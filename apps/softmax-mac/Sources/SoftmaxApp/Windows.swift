@@ -83,135 +83,145 @@ struct SettingsView: View {
     }
     #endif
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[layoutTextScale > 1 ? 1 : 2]) {
-                TextField("Filter settings  /", text: $query).focused($searchFocused)
-                    .modifier(SoftmaxSearchFieldFrame())
-                    .background(NativeFieldProbe(anchor: searchAnchor).accessibilityHidden(true))
-                    .coglet(id: "settings.search", registry: model.appControls, window: "settings",
-                        route: model.selectedTab.route, role: "text_field", label: "Search settings",
-                        verbs: ["type_text"], value: {
-                            .map([.init("kind", .text("text")), .init("value", .text(query))])
-                        }, focus: { NativeControlFocus.clearOtherWindows(except: searchAnchor.view?.window); searchFocused = true; return true },
-                        focused: {
-                            NativeControlFocus.isTextFocus(searchFocused, field: searchAnchor.view, in: NativeControlFocus.window(identified: "softmax.settings"))
-                        },
-                        focusSettles: true,
-                        failure: model.appControlFailure, invoke: { args in
-                            guard case .map(let fields) = args,
-                                  let value = fields.first(where: { $0.key == "value" }), case .text(let text) = value.value else {
-                                throw ControlRegistryFailure.unsupported
+        // A Form's ideal document width must not become the window's width.
+        // Propose the actual viewport to both panes before measuring any rows.
+        GeometryReader { viewport in
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[layoutTextScale > 1 ? 1 : 2]) {
+                    TextField("Filter settings  /", text: $query).focused($searchFocused)
+                        .modifier(SoftmaxSearchFieldFrame())
+                        .background(NativeFieldProbe(anchor: searchAnchor).accessibilityHidden(true))
+                        .coglet(id: "settings.search", registry: model.appControls, window: "settings",
+                            route: model.selectedTab.route, role: "text_field", label: "Search settings",
+                            verbs: ["type_text"], value: {
+                                .map([.init("kind", .text("text")), .init("value", .text(query))])
+                            }, focus: { NativeControlFocus.clearOtherWindows(except: searchAnchor.view?.window); searchFocused = true; return true },
+                            focused: {
+                                NativeControlFocus.isTextFocus(searchFocused, field: searchAnchor.view, in: NativeControlFocus.window(identified: "softmax.settings"))
+                            },
+                            focusSettles: true,
+                            failure: model.appControlFailure, invoke: { args in
+                                guard case .map(let fields) = args,
+                                      let value = fields.first(where: { $0.key == "value" }), case .text(let text) = value.value else {
+                                    throw ControlRegistryFailure.unsupported
+                                }
+                                query = text
+                            })
+                        .accessibilityLabel("Search settings").onSubmit {
+                            #if SOFTMAX_TEST_HOST
+                            capture(.submitEnter)
+                            #endif
+                            #if SOFTMAX_TEST_HOST
+                            defer { capture(.submitExit) }
+                            #endif
+                            if !tabs.contains(model.selectedTab), let tab = tabs.first { model.selectedTab = tab }
+                        }
+                        .onKeyPress(.downArrow) {
+                            #if SOFTMAX_TEST_HOST
+                            capture(.downEnter)
+                            #endif
+                            #if SOFTMAX_TEST_HOST
+                            defer { capture(.downExit) }
+                            #endif
+                            guard !tabs.isEmpty else { return .handled }
+                            let index = tabs.firstIndex(of: model.selectedTab) ?? 0
+                            model.selectedTab = tabs[min(index + 1, tabs.count - 1)]
+                            return .handled
+                        }
+                        .onKeyPress(.upArrow) {
+                            #if SOFTMAX_TEST_HOST
+                            capture(.upEnter)
+                            #endif
+                            #if SOFTMAX_TEST_HOST
+                            defer { capture(.upExit) }
+                            #endif
+                            guard !tabs.isEmpty else { return .handled }
+                            let index = tabs.firstIndex(of: model.selectedTab) ?? 0
+                            model.selectedTab = tabs[max(index - 1, 0)]
+                            return .handled
+                        }
+                    ForEach(tabs) { tab in
+                        let select = { model.selectedTab = tab }
+                        Button(action: select) {
+                            HStack(spacing: 8) {
+                                Image(systemName: tab.symbol).frame(width: 16).accessibilityHidden(true)
+                                highlightedMatch(tab.rawValue, query: query)
+                                Spacer(minLength: 0)
+                                if tab == .permissions && missingPermissions {
+                                    Circle().fill(.orange).frame(width: 6, height: 6)
+                                        .accessibilityHidden(true)
+                                }
                             }
-                            query = text
-                        })
-                    .accessibilityLabel("Search settings").onSubmit {
-                        #if SOFTMAX_TEST_HOST
-                        capture(.submitEnter)
-                        #endif
-                        #if SOFTMAX_TEST_HOST
-                        defer { capture(.submitExit) }
-                        #endif
-                        if !tabs.contains(model.selectedTab), let tab = tabs.first { model.selectedTab = tab }
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                                .background(model.selectedTab == tab ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl))
+                                .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl)
+                                    .strokeBorder(model.selectedTab == tab && (contrast == .increased || forceContrast) ? accent : .clear, lineWidth: 2))
+                        }.buttonStyle(.borderless)
+                            .fontWeight(model.selectedTab == tab ? .semibold : .regular)
+                            .accessibilityLabel(tab.rawValue)
+                            .accessibilityHint(tab == .permissions && missingPermissions ? "Missing permissions" : "")
+                            .accessibilityAddTraits(model.selectedTab == tab ? .isSelected : [])
+                            // The sidebar is visible on every route, so it registers under the actual open route.
+                            .coglet(id: tab.controlID, registry: model.appControls,
+                                window: "settings", route: model.selectedTab.route, role: "tab",
+                                label: tab.rawValue, verbs: ["press"], value: { .map([.init("kind", .text("none"))]) },
+                                failure: model.appControlFailure, invoke: { _ in select() })
                     }
-                    .onKeyPress(.downArrow) {
-                        #if SOFTMAX_TEST_HOST
-                        capture(.downEnter)
-                        #endif
-                        #if SOFTMAX_TEST_HOST
-                        defer { capture(.downExit) }
-                        #endif
-                        guard !tabs.isEmpty else { return .handled }
-                        let index = tabs.firstIndex(of: model.selectedTab) ?? 0
-                        model.selectedTab = tabs[min(index + 1, tabs.count - 1)]
-                        return .handled
-                    }
-                    .onKeyPress(.upArrow) {
-                        #if SOFTMAX_TEST_HOST
-                        capture(.upEnter)
-                        #endif
-                        #if SOFTMAX_TEST_HOST
-                        defer { capture(.upExit) }
-                        #endif
-                        guard !tabs.isEmpty else { return .handled }
-                        let index = tabs.firstIndex(of: model.selectedTab) ?? 0
-                        model.selectedTab = tabs[max(index - 1, 0)]
-                        return .handled
-                    }
-                ForEach(tabs) { tab in
-                    let select = { model.selectedTab = tab }
-                    Button(action: select) {
-                        HStack(spacing: 8) {
-                            Image(systemName: tab.symbol).frame(width: 16).accessibilityHidden(true)
-                            highlightedMatch(tab.rawValue, query: query)
-                            Spacer(minLength: 0)
-                            if tab == .permissions && missingPermissions {
-                                Circle().fill(.orange).frame(width: 6, height: 6)
-                                    .accessibilityHidden(true)
+                    if tabs.isEmpty { Text("No matching settings") }
+                    Spacer()
+                    CogletButton("Keyboard shortcuts  ?", id: "settings.shortcuts.open", registry: model.appControls,
+                        window: "settings", route: model.selectedTab.route,
+                        failure: model.appControlFailure) {
+                            #if SOFTMAX_TEST_HOST
+                            model.wireProofShortcutPresses += 1
+                            #endif
+                            model.keyboardShortcutsOpen = true
+                        }
+                        .keyboardShortcut("?", modifiers: [])
+                }.padding(16).frame(width: 180)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                Divider()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.selectedTab.rawValue).softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
+                        .accessibilityIdentifier("settings.detail.title")
+                        .padding(SoftmaxDesignTokens.spacing[4])
+                    Form {
+                        Group {
+                            switch model.selectedTab {
+                            case .general: generalSections
+                            case .voice: voiceSections
+                            case .permissions: PermissionsSettings(model: model)
+                            case .connections: connectionSections
+                            case .plugins: PluginsSettings(model: model)
+                            }
+                            if let message = model.attentionMessage {
+                                Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
                             }
                         }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(6)
-                            .background(model.selectedTab == tab ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl))
-                            .overlay(RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl)
-                                .strokeBorder(model.selectedTab == tab && (contrast == .increased || forceContrast) ? accent : .clear, lineWidth: 2))
-                    }.buttonStyle(.borderless)
-                        .fontWeight(model.selectedTab == tab ? .semibold : .regular)
-                        .accessibilityLabel(tab.rawValue)
-                        .accessibilityHint(tab == .permissions && missingPermissions ? "Missing permissions" : "")
-                        .accessibilityAddTraits(model.selectedTab == tab ? .isSelected : [])
-                        // The sidebar is visible on every route, so it registers under the actual open route.
-                        .coglet(id: tab.controlID, registry: model.appControls,
-                            window: "settings", route: model.selectedTab.route, role: "tab",
-                            label: tab.rawValue, verbs: ["press"], value: { .map([.init("kind", .text("none"))]) },
-                            failure: model.appControlFailure, invoke: { _ in select() })
-                }
-                if tabs.isEmpty { Text("No matching settings") }
-                Spacer()
-                CogletButton("Keyboard shortcuts  ?", id: "settings.shortcuts.open", registry: model.appControls,
-                    window: "settings", route: model.selectedTab.route,
-                    failure: model.appControlFailure) {
-                        #if SOFTMAX_TEST_HOST
-                        model.wireProofShortcutPresses += 1
-                        #endif
-                        model.keyboardShortcutsOpen = true
+                        // Native grouped forms apply their own label hierarchy. Use
+                        // the native primary style and a stronger body face so plain
+                        // row copy remains legible at the supported 1x display scale.
+                        .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                        .foregroundStyle(.primary)
+                        .listRowBackground(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
+                        .toggleStyle(.switch)
                     }
-                    .keyboardShortcut("?", modifiers: [])
-            }.padding(16).frame(width: 180)
-            Divider()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(model.selectedTab.rawValue).softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
-                    .accessibilityIdentifier("settings.detail.title")
-                    .padding(SoftmaxDesignTokens.spacing[4])
-                Form {
-                    Group {
-                        switch model.selectedTab {
-                        case .general: generalSections
-                        case .voice: voiceSections
-                        case .permissions: PermissionsSettings(model: model)
-                        case .connections: connectionSections
-                        case .plugins: PluginsSettings(model: model)
-                        }
-                        if let message = model.attentionMessage {
-                            Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
-                        }
-                    }
-                    // Native grouped forms apply their own label hierarchy. Use
-                    // the native primary style and a stronger body face so plain
-                    // row copy remains legible at the supported 1x display scale.
-                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-                    .foregroundStyle(.primary)
-                    .listRowBackground(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
-                    .toggleStyle(.switch)
+                    .formStyle(.grouped)
+                    .scrollContentBackground(.hidden)
+                    .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
                 }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
-                .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
+                // Each route owns its native scroll/document and accessibility subtree.
+                // Reusing the owner across differently sized pages can leave rendered
+                // controls inside the viewport but outside its native hit region.
+                .id(model.selectedTab)
+                .frame(width: max(0, viewport.size.width - 181), height: viewport.size.height,
+                       alignment: .topLeading)
             }
-            // Each route owns its native scroll/document and accessibility subtree.
-            // Reusing the owner across differently sized pages can leave rendered
-            // controls inside the viewport but outside its native hit region.
-            .id(model.selectedTab)
-        }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
+            .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(SoftmaxTheme())
             .environment(\.groupedSettingsText, true)
             #if SOFTMAX_TEST_HOST
             .onAppear { capture(.viewAppear) }

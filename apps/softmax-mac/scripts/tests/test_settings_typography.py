@@ -40,6 +40,8 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertNotIn('weight: .regular', source)
         self.assertIn('weight: .medium', row)
         self.assertIn('control()\n                .fixedSize(horizontal: true, vertical: false)', row)
+        # Choosing by ideal width stacks every control that has a long subtitle.
+        self.assertNotIn('ViewThatFits(', row)
         leaf = source.split('struct SettingsRowText:', 1)[1].split('struct SettingsBodyText:', 1)[0]
         self.assertNotIn('.white', leaf)
         self.assertNotIn('.black', leaf)
