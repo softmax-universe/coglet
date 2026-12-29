@@ -484,7 +484,6 @@ impl DurableStore {
             return Err("resource_exhausted: transaction too large".into());
         }
         self.poisoned = true;
-        mark(&self.phase, Phase::WalWriteEnter);
         if let Some(frames) = &mut self.disposable {
             // No filesystem or spill backend exists in this mode. Preserve the
             // exact encoded frame once; export never re-encodes committed state.
