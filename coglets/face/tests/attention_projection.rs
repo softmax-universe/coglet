@@ -201,6 +201,64 @@ fn not_found_retires_session_and_summary_stays_bounded_data() {
     assert_eq!(reopened.capability, "speech.session_open");
     assert_ne!(reopened.args["session"], open.args["session"]);
 }
+fn stored_state(h: &Memory) -> serde_json::Value {
+    serde_json::from_slice(&h.files[coglet_face::STATE_PATH]).unwrap()
+}
+
+#[test]
+fn spoofed_open_outcomes_preserve_capture_and_transcript_fallback() {
+    let source = format!("surface:{}", "b".repeat(64));
+    for wrong_source in [true, false] {
+        for status in ["succeeded", "failed", "cancelled", "expired"] {
+            for legitimate in ["succeeded", "failed"] {
+                let mut h = installed(true);
+                summary(&mut h, 1, ROUTER, "heard public words");
+                run(&mut h, 2, &[event("speech.start", 1, 1, 0, "")]).unwrap();
+                let open = h.actions.last().unwrap().clone();
+                let before = stored_state(&h);
+                let mut spoof = outcome(&open, &source, status);
+                if wrong_source {
+                    spoof.source = format!("surface:{}", "a".repeat(64));
+                } else {
+                    spoof.correlation_id = "e".repeat(32);
+                }
+                run(&mut h, 3, &[spoof]).unwrap();
+                let after = stored_state(&h);
+                assert_eq!(after["sources"], before["sources"]);
+                assert_eq!(after["sessions"], before["sessions"]);
+                assert!(injections(&h).is_empty());
+                assert_eq!(after["sources"][&source]["provider"], false);
+                assert_eq!(after["sources"][&source]["open_action"], open.id);
+
+                // A final received while admission is pending still takes the
+                // ordinary transcript path, rather than disappearing as cloud-handled.
+                let mut pending = h.clone();
+                run(&mut pending, 4, &[event("speech.end", 2, 1, 1, "pending words")]).unwrap();
+                assert_eq!(pending.actions.last().unwrap().capability, "speech.speak_chunk");
+                assert_eq!(pending.actions.last().unwrap().args["text"].as_text(), Some("pending words"));
+
+                // Neither a spoofed success nor a spoofed failure may steal the
+                // association needed to settle the legitimate response later.
+                run(&mut h, 4, &[outcome(&open, &source, legitimate)]).unwrap();
+                let settled = stored_state(&h);
+                let success = legitimate == "succeeded";
+                assert_eq!(settled["sources"][&source]["provider"], success);
+                assert!(settled["sources"][&source]["open_action"].is_null());
+                assert_eq!(injections(&h).len(), usize::from(success));
+                let count = h.actions.len();
+                run(&mut h, 5, &[event("speech.end", 2, 1, 1, "final words")]).unwrap();
+                if success {
+                    assert_eq!(h.actions.len(), count);
+                } else {
+                    assert_eq!(h.actions.len(), count + 1);
+                    assert_eq!(h.actions.last().unwrap().capability, "speech.speak_chunk");
+                    assert_eq!(h.actions.last().unwrap().args["text"].as_text(), Some("final words"));
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn disabled_state_has_no_new_fields() {
     let mut h = installed(false);
