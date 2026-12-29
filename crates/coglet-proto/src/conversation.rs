@@ -494,7 +494,13 @@ pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message>
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid() || (picture != matches!(message, Message::ConversationImageTurn { .. } | Message::PlacePresence { .. })) {
+    if !message.valid()
+        || (picture
+            != matches!(
+                message,
+                Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }
+            ))
+    {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -504,7 +510,10 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation message".into());
     }
     let bytes = serde_json::to_vec(message)?;
-    let cap = if matches!(message, Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }) {
+    let cap = if matches!(
+        message,
+        Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }
+    ) {
         MAX_IMAGE_FRAME
     } else {
         MAX_FRAME
@@ -513,7 +522,10 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());
-    let marker = if matches!(message, Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }) {
+    let marker = if matches!(
+        message,
+        Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }
+    ) {
         0x8000_0000
     } else {
         0

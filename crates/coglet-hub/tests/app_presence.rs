@@ -5,14 +5,14 @@ use coglet_hub::{
 };
 #[path = "app_presence/bubbles.rs"]
 mod bubbles;
-#[path = "app_presence/places.rs"]
-mod places;
-#[path = "app_presence/place_wire.rs"]
-mod place_wire;
 #[path = "app_presence/chrome.rs"]
 mod chrome;
 #[path = "app_presence/hermetic.rs"]
 mod hermetic;
+#[path = "app_presence/place_wire.rs"]
+mod place_wire;
+#[path = "app_presence/places.rs"]
+mod places;
 #[path = "app_presence/retention.rs"]
 mod retention;
 #[path = "app_presence/web.rs"]
