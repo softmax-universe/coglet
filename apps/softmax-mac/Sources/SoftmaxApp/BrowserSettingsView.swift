@@ -84,7 +84,7 @@ struct BrowserSettingsView: View {
             }
             .nativeBrowserSetting(id: "settings.connectedapps.check_edits", registry: registry,
                 role: "toggle", label: "Check page changes with a picture", verbs: ["toggle"], failure: failure)
-            Text("After some changes to a page, Softmax sends a small picture of the tab to its AI model provider. Never for sensitive sites, or password or payment pages.")
+            Text("After some changes to a page, Softmax sends a small picture of the tab to its AI model provider. This includes password pages, payment pages and sensitive sites.")
                 .modifier(SettingsBodyText())
             sites
             // Only offered while a browser is actually connected.
