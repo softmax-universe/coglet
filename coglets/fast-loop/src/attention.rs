@@ -118,6 +118,7 @@ pub enum Input {
         generation: u64,
         fragment: Fragment,
     },
+    /// Public presence data only; never a private instruction or reasoning.
     Presence {
         fragment: Fragment,
     },

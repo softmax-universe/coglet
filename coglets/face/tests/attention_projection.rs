@@ -49,6 +49,7 @@ fn run(host: &mut Memory, step: u64, events: &[Event]) -> Result<(), HostError> 
     *host = overlay;
     Ok(())
 }
+#[allow(dead_code)]
 fn turn(n: u32, seq: u64, text: &str) -> Vec<Event> {
     vec![
         event("speech.start", seq, n, 0, ""),
