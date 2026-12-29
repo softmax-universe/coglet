@@ -3,8 +3,8 @@ use coglet_proto::{authority::Grant, transport::Session};
 use serde_json::{Value, json};
 use std::io;
 
-/// `hub.rpc` sits outside the `hub-method` schema. Only `peer.allow` requests
-/// accept it; the other grant operations still refuse it at validation.
+/// `hub.rpc` sits outside the `hub-method` schema. Operator grant requests
+/// accept it too, with a null target only.
 pub(super) fn grantable_method(method: &Value) -> bool {
     method == coglet_proto::rpc::METHOD || crate::operator::valid_current("hub-method", method)
 }
