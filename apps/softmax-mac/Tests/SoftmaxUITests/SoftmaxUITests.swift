@@ -718,6 +718,20 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
             let scroll = settings.scrollViews.firstMatch
+            if id == "connections" {
+                // Audit the production disclosure inside Settings too, not just
+                // calibration or a clipped row at the end of the document.
+                let picture = settings.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@",
+                    "After some changes to a page, Softmax sends a small picture")).firstMatch
+                reveal(picture, in: scroll)
+                XCTAssertTrue(scroll.frame.contains(picture.frame), "Audit the entire provider disclosure")
+                try activateForAudit(app)
+                try app.performAccessibilityAudit(for: .contrast) { issue in
+                    if self.isSystemChrome(issue) { return true }
+                    self.recordContrastFailure(issue)
+                    return false
+                }
+            }
             for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
             try activateForAudit(app)
             let scrolled = XCTAttachment(screenshot: settings.screenshot())
