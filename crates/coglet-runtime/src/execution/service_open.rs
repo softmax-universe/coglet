@@ -38,8 +38,15 @@ impl RuntimeService {
             None => DurableStore::disposable(),
         };
         Self::open_configured_store(
-            Path::new(""), setup, queue_capacity, catalog, None, None,
-            &|| Ok(0), Some(store), false,
+            Path::new(""),
+            setup,
+            queue_capacity,
+            catalog,
+            None,
+            None,
+            &|| Ok(0),
+            Some(store),
+            false,
         )
     }
 

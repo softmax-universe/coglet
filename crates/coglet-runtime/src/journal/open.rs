@@ -63,7 +63,9 @@ impl DurableStore {
         };
         let (mut store, complete) = Self::recover_frames(&mut file, journal, pending)?;
         if strict {
-            if file.metadata().map_err(|e| e.to_string())?.len() != complete || store.state.is_none() {
+            if file.metadata().map_err(|e| e.to_string())?.len() != complete
+                || store.state.is_none()
+            {
                 return Err("incomplete historical WAL".into());
             }
         } else if pending {
@@ -322,32 +324,34 @@ impl DurableStore {
             previous = hash;
             complete = file.stream_position().map_err(|e| e.to_string())?;
         }
-        Ok((Self {
-            file: None,
-            disposable: Some(Vec::new()),
-            state: state.map(Arc::new),
-            initial_state,
-            pending_repair: None,
-            journal,
-            raw: raw_records,
-            db_artifacts_hashes: Arc::new(db_artifacts_hashes),
-            previous,
-            poisoned: false,
-            min_delta: state_delta::MIN_DELTA,
-            chain: false,
-            logs: Arc::new(logs),
-            #[cfg(feature = "private-ownership-foundation")]
-            private_log_records: Arc::new(private_log_records),
-            phase: None,
-            #[cfg(test)]
-            before_commit: None,
-            #[cfg(test)]
-            before_repair: None,
-            #[cfg(all(test, feature = "native-engine"))]
-            during_encode: None,
-            #[cfg(all(test, feature = "native-engine"))]
-            during_sync: None,
-        }, complete))
+        Ok((
+            Self {
+                file: None,
+                disposable: Some(Vec::new()),
+                state: state.map(Arc::new),
+                initial_state,
+                pending_repair: None,
+                journal,
+                raw: raw_records,
+                db_artifacts_hashes: Arc::new(db_artifacts_hashes),
+                previous,
+                poisoned: false,
+                min_delta: state_delta::MIN_DELTA,
+                chain: false,
+                logs: Arc::new(logs),
+                #[cfg(feature = "private-ownership-foundation")]
+                private_log_records: Arc::new(private_log_records),
+                phase: None,
+                #[cfg(test)]
+                before_commit: None,
+                #[cfg(test)]
+                before_repair: None,
+                #[cfg(all(test, feature = "native-engine"))]
+                during_encode: None,
+                #[cfg(all(test, feature = "native-engine"))]
+                during_sync: None,
+            },
+            complete,
+        ))
     }
-
 }
