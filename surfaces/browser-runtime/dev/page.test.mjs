@@ -58,8 +58,20 @@ test("the script on a site tells its frame what it is and whether the person is 
   const last = () => ({ ...told.at(-1).data });
   assert.equal(told.at(-1).to, "https://cogora.test");
   assert.deepEqual(last(), {
-    cogent: "page", session: "s1", visible: true, focused: true, focused_ms: 0, icon: "aWNvbg==", name: "Shop",
+    cogent: "page", session: "s1", visible: true, focused: true, focused_ms: 60_000, icon: "aWNvbg==", name: "Shop",
   });
+  ask("https://cogora.test", undefined);
+  // Explicit stop (no session), then start: focus itself has not changed.
+  listeners.message({ source: frame.contentWindow, origin: "https://cogora.test", data: { cogent: "page?" } });
+  const paused = told.length;
+  now = 71_000;
+  ticks[0]();
+  assert.equal(told.length, paused);
+  ask("https://cogora.test", "s2");
+  assert.equal(last().focused_ms, 70_000, "stop/start preserves focus age");
+  now = 81_000;
+  ask("https://cogora.test", "s3");
+  assert.equal(last().focused_ms, 80_000, "runtime reconnect preserves focus age");
   assert.ok(!JSON.stringify(told).includes("secret"), "the site only");
   const count = told.length;
   now = 5000;
