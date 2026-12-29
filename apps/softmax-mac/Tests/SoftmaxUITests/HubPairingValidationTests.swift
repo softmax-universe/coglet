@@ -126,8 +126,10 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(sheet.frame.contains(connect.frame))
         XCTAssertLessThanOrEqual(feedback.frame.maxY, connect.frame.minY)
         try assertOneXContrast(feedback)
-        // Native contrast / text-clipping audits use the actual rendered sheet.
-        try app.performAccessibilityAudit(for: [.contrast, .textClipped])
+        // Run every audit supported by macOS on the actual rendered sheet.
+        // textClipped is not a macOS audit member; the geometry checks above
+        // independently require the entire validation message to be revealable.
+        try app.performAccessibilityAudit()
         let attachment = XCTAttachment(screenshot: sheet.screenshot())
         attachment.name = "pairing-validation-" + tag
         attachment.lifetime = .keepAlways
