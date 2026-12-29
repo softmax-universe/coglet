@@ -28,7 +28,8 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
                 // delayed draft requests clearing responders across windows.
                 let setupDraft = NSTextField(string: "Setup input")
                 welcome.contentView?.addSubview(setupDraft)
-                welcome.makeKeyAndOrderFront(nil)
+                waitUntilKey(welcome)
+                XCTAssertTrue(app.keyWindow === welcome, "fixture must own the key window before invoking typing")
                 XCTAssertTrue(welcome.makeFirstResponder(setupDraft))
                 let responder = try XCTUnwrap(welcome.firstResponder)
                 delegate.orbOverlay.bubble.draft = "Unsent message"
