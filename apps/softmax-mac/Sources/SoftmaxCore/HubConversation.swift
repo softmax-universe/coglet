@@ -35,6 +35,8 @@ public enum HubConversationEvent: Sendable {
 }
 @MainActor public protocol ConversationHubLink: HubLink {
     var conversationSupported: Bool { get }
+    var conversationImagesSupported: Bool { get }
+    func conversationImageTurn(text: String, turnID: String, image: ConversationImage) throws
     var domainUpdatesSupported: Bool { get }
     var onConversation: ((HubConversationEvent) -> Void)? { get set }
     func conversationTurn(text: String, turnID: String, source: ConversationSource) throws
@@ -48,6 +50,8 @@ public enum HubConversationEvent: Sendable {
     func replyModeChanged(audio: Bool) throws
 }
 public extension ConversationHubLink {
+    var conversationImagesSupported: Bool { false }
+    func conversationImageTurn(text: String, turnID: String, image: ConversationImage) throws { throw HubError.unavailable }
     var domainUpdatesSupported: Bool { false }
     func foregroundChanged(_ snapshot: ForegroundSnapshot) throws {}
     func replyModeChanged(audio: Bool) throws {}

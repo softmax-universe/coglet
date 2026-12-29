@@ -476,14 +476,29 @@ final class ShellModel: ObservableObject {
         return runtime.canSubmitTranscript
     }
 
-    func submitText(_ draft: String) async -> Bool {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, canSendText else { return false }
+    func submitText(_ draft: String, image: ConversationImage? = nil) async -> Bool {
+        let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = words.isEmpty && image != nil ? "What is in this picture?" : words
+        guard !text.isEmpty, text.utf8.count <= 4096, canSendText else { return false }
         sendingText = true; textSendError = nil
         localTurnRecorded = false
         defer { sendingText = false }
         do {
-            try await deliverConversation(text, source: .text, generation: runtime.generation, localScrollRequest: draft)
+            if let image {
+                guard let connection = hubConnection, connection.conversationDestination == .remote,
+                      connection.conversationImagesSupported else {
+                    textSendError = "Image not sent — this router does not support pasted images. Your draft is kept."
+                    return false
+                }
+                // No local command shortcuts, runtime fallback or Cogent image upload.
+                cancelHubConversation(); replies.presenter.clear()
+                let id = UUID().uuidString.lowercased()
+                faceHost.hubConversation.begin(id)
+                do { try connection.conversationImageTurn(text: text, turnID: id, image: image) }
+                catch { faceHost.hubConversation.stop(); throw error }
+            } else {
+                try await deliverConversation(text, source: .text, generation: runtime.generation, localScrollRequest: draft)
+            }
         } catch {
             textSendError = hubConnection?.conversationDestination == .remote
                 ? "Message not sent — check router connection and conversation support."
@@ -491,7 +506,7 @@ final class ShellModel: ObservableObject {
             return false
         }
         if localTurnRecorded { localTurnRecorded = false; return true }
-        conversationTurns.append(text)
+        conversationTurns.append(image == nil ? text : "(I showed you a picture.) \(text)")
         if conversationTurns.count > 100 { conversationTurns.removeFirst() }
         return true
     }

@@ -276,6 +276,17 @@ final class BubbleState: ObservableObject {
     @Published var presentation: BubblePresentation?
     /// The typed, unsent message. It outlives the composer view and is never written to disk.
     @Published var draft = ""
+    @Published var attachment: ConversationImagePaste?
+    @Published var imageError: String?
+
+    func pasteImage(_ board: NSPasteboard) -> Bool {
+        do {
+            guard let image = try ConversationImagePaste.read(board) else { return false }
+            attachment = image; imageError = nil
+        } catch { imageError = (error as? LocalizedError)?.errorDescription ?? "Image could not be read." }
+        return true
+    }
+    func removeImage() { attachment = nil; imageError = nil }
 }
 
 /// Single persistent hosting view; its size is driven explicitly by `OrbOverlay.positionChat()`.
@@ -450,9 +461,13 @@ struct BabybearComposerView: View {
 
     private func sendDraft() {
         let submitted = state.draft
+        let image = state.attachment
         guard !Self.isTooLong(submitted) else { return }
         Task { @MainActor in
-            if await model.submitText(submitted), state.draft == submitted { state.draft = "" }
+            if await model.submitText(submitted, image: image?.image) {
+                if state.draft == submitted { state.draft = "" }
+                if state.attachment?.id == image?.id { state.removeImage() }
+            }
         }
     }
 
@@ -464,7 +479,20 @@ struct BabybearComposerView: View {
             } else if let error = model.textSendError {
                 Text(error).modifier(SoftmaxErrorText())
             }
-            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss)
+            if let error = state.imageError {
+                Text(error).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+            }
+            if let attachment = state.attachment {
+                HStack(spacing: 12) {
+                    Image(nsImage: attachment.thumbnail).resizable().scaledToFit()
+                        .frame(width: 72 * scale, height: 64 * scale)
+                        .accessibilityLabel("Attached image")
+                    Button("Remove image", action: state.removeImage)
+                        .accessibilityIdentifier("chat.image.remove")
+                }
+                .modifier(ComposerFrameReport(id: "chat.image", report: frameChanged))
+            }
+            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss, pasteImage: state.pasteImage)
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                     label: "Message draft", verbs: ["type_text"], value: {
@@ -487,7 +515,7 @@ struct BabybearComposerView: View {
                     .modifier(ComposerFrameReport(id: "chat.composer.talk", report: frameChanged))
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
                     adapterSynchronous: false, failure: model.appControlFailure) { sendDraft() }
-                    .disabled(!model.canSendText || state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    .disabled(!model.canSendText || (state.attachment == nil && state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         || Self.isTooLong(state.draft))
                     .modifier(ComposerFrameReport(id: "chat.send", report: frameChanged))
             }

@@ -641,7 +641,8 @@ mod tests {
         assert!(Message::Selected { version: 4 }.valid());
         assert!(Message::Selected { version: 5 }.valid());
         assert!(Message::Selected { version: 6 }.valid());
-        assert!(!Message::Selected { version: 7 }.valid());
+        assert!(Message::Selected { version: 7 }.valid());
+        assert!(!Message::Selected { version: 8 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
