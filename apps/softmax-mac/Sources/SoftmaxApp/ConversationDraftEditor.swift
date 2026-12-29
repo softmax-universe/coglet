@@ -99,7 +99,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
         }
 
         func focusDraftIfRequested() {
-            guard wantsDraftFocus, let window, window.isVisible,
+            guard wantsDraftFocus, allowsDraftFocus(), let window, window.isVisible,
                   window.firstResponder !== self else { return }
             // Transfer focus only once the editor has a real window. A nil
             // window must not clear the responder in some unrelated window.
