@@ -1014,7 +1014,13 @@ fn detached_route_changing_start_drops_report_in_both_event_orders() {
 
 #[test]
 fn detached_only_effective_route_changes_fence_injection() {
-    for case in ["same_route", "stale", "same_utterance", "other_source", "switch_back"] {
+    for case in [
+        "same_route",
+        "stale",
+        "same_utterance",
+        "other_source",
+        "switch_back",
+    ] {
         let (mut m, session, request) = detached();
         let mut change = start(3, 'f');
         change
@@ -1026,7 +1032,9 @@ fn detached_only_effective_route_changes_fence_injection() {
             }
             "stale" => change.seq = 1,
             "same_utterance" => {
-                change.payload.insert("utterance".into(), Value::Text("e".repeat(32)));
+                change
+                    .payload
+                    .insert("utterance".into(), Value::Text("e".repeat(32)));
             }
             "other_source" => change.source = format!("surface:{}", "9".repeat(64)),
             _ => {}
