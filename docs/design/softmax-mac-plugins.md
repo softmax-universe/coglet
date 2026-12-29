@@ -299,7 +299,6 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
 | `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
-
 | `window.arrange` | `placement` (`left`\|`right`\|`top`\|`bottom`\|`fill`\|`centre`) | `{arranged, app}`; `{error: "NoAccessibility" \| "NoWindow" \| "NoAnswer" \| "Denied" \| "FullScreen" \| "NotMovable" \| "NotResizable" \| "NotMoved" \| "NotExact" \| "Unavailable"}` |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
