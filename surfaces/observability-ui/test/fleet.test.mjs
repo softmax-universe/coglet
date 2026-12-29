@@ -73,3 +73,16 @@ test('views share one state, and saved filters of the browser are read with care
   assert.deepEqual(savedFrom('["a","a",1," "]'), ['a']);
   assert.deepEqual(savedFrom('{'), []);
 });
+
+
+test('an entirely unknown intermediate folder preserves missing contributions for ancestors', () => {
+  const nested = normalizeSnapshot({ scope: 's', root: { id: 'root', label: 'root', kind: 'group', children: [
+    { id: 'unknown', label: 'unknown', kind: 'group', children: [coglet('missing', {}, { waiting: null })] },
+    coglet('known', {}, { waiting: 3 }),
+  ] } });
+  const r = rowsOf(nested, new Rates());
+  assert.equal(r.get('unknown').sum.waiting, null);
+  assert.ok(r.get('unknown').partial.has('waiting'));
+  assert.equal(r.get('root').sum.waiting, 3);
+  assert.ok(r.get('root').partial.has('waiting'));
+});
