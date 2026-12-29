@@ -219,7 +219,7 @@ import FoundationNetworking
         else if route == .localMac || route == .text, connecting == nil { finishPendingLocally() }
     }
     private func beginProviderTurn() {
-        guard !began, turn != nil else { return }
+        guard !began, turn != nil, !discardingResponse else { return }
         began = true
         nativeMedia?.enqueue(.begin)
         _ = openai?.beginTurn(positionMs: 0, utterance: utteranceID) ?? gemini?.beginTurn(positionMs: 0, utterance: utteranceID)
@@ -229,7 +229,7 @@ import FoundationNetworking
         liveBuffer = []; liveStopped = false
     }
     private var mayUpload: Bool {
-        ready && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+        ready && !discardingResponse && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
@@ -269,7 +269,7 @@ import FoundationNetworking
         }
     }
     private func sendPending() {
-        guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
+        guard let pending, ready, !discardingResponse, !requiresSessionAdmission || admittedSession != nil else { return }
         // Live frames and the authoritative capture must share one origin, or the
         // already-uploaded prefix is misaligned. Fail closed to the local path.
         if let origin = liveOrigin, uploadedSamples > 0,
@@ -306,7 +306,8 @@ import FoundationNetworking
             let output = openai?.receive(text) ?? gemini?.receive(text) ?? ProviderOutput()
             if output.failed { failed(reason: "provider_error"); return }
             if output.outputFinished || output.providerInterrupted {
-                discardingResponse = false; responseActive = false; flushInjections()
+                discardingResponse = false; responseActive = false
+                beginProviderTurn(); flushLive(); sendPending(); flushInjections()
             }
             return
         }
@@ -417,6 +418,7 @@ import FoundationNetworking
     }
     private func flushInjections() {
         guard ready, admittedSession != nil, !responseActive, !rendering, !discardingResponse,
+              turn == nil || submitted || answered,
               !injections.isEmpty else { return }
         let next = injections.removeFirst(); sendInjection(next.0, mode: next.1)
     }
