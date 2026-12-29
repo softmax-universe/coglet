@@ -485,8 +485,10 @@ mod graph {
                 calls.push(operation.to_owned());
                 Ok(match operation {
                     "browser.use_open_tab" => page(),
-                    "browser.edit" => json!({"tab_id": 1, "nav_seq": 4, "completed": 1, "changed": 1,
-                        "undoable": 1, "stop": "done", "snapshot": page()}),
+                    "browser.edit" => {
+                        json!({"tab_id": 1, "nav_seq": 4, "completed": 1, "changed": 1,
+                        "undoable": 1, "stop": "done", "snapshot": page()})
+                    }
                     look::CAPABILITY => json!({"tab_id": 1, "data": "cGljdHVyZQ"}),
                     _ => json!({"tab_id": 1, "nav_seq": 4, "text": "Send", "truncated": false}),
                 })
@@ -494,7 +496,10 @@ mod graph {
             let mut task = task(&endpoint, &offered);
             task.first = Some("use_open_tab");
             let _ = task.run(Warm::start(&offered), &mut app, &|| true);
-            let edited = calls.iter().position(|call| call == "browser.edit").unwrap();
+            let edited = calls
+                .iter()
+                .position(|call| call == "browser.edit")
+                .unwrap();
             let looked = calls.iter().position(|call| call == look::CAPABILITY);
             assert!(looked.is_some_and(|looked| looked > edited), "{calls:?}");
         }
