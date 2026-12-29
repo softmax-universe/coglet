@@ -189,6 +189,9 @@ pub use site::PresenceSite;
 #[path = "conversation_place.rs"]
 mod place;
 pub use place::{DeviceAttribution, PresencePlace};
+#[cfg(test)]
+#[path = "conversation_place_tests.rs"]
+mod place_tests;
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
