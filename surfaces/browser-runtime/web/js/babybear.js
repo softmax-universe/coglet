@@ -573,9 +573,13 @@ class Babybear extends HTMLElement {
     if (typeof text !== "string") return;
     // A late form notification does not answer the current question or stop its tracking.
     const speech = told.late ? undefined : this.#reading?.speech;
-    if (!told.late) this.#settled();
+    const pictured = !told.late && this.#pictured;
+    if (!told.late) {
+      this.#settled();
+      this.#pictured = false; // Answered.
+    }
     // It answered the words alone, so what it says and does is not about the picture.
-    if (this.#pictured && !told.late && told.say !== undefined && !told.saw) told = { trouble: text = NOT_SEEN };
+    if (pictured && told.say !== undefined && !told.saw) told = { trouble: text = NOT_SEEN };
     this.#faulted = false; // It works, so the next failed step is the first again.
     this.#retry = RETRY;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
