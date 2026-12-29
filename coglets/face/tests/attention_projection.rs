@@ -1,5 +1,5 @@
 use ciborium::Value;
-use coglet_face::{STATE_PATH, wake};
+use coglet_face::wake;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
 use std::collections::{BTreeMap};
 

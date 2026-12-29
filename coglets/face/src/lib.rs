@@ -493,12 +493,7 @@ struct AttentionSummary {
     #[serde(default)]
     router: String,
 }
-fn project_attention<H: Host>(
-    ctx: &mut Context<'_, H>,
-    own: &str,
-    state: &mut State,
-    events: &[Event],
-) -> Result<(), HostError> {
+fn retire_attention(state: &mut State, events: &[Event]) {
     // Only exact retained action/session/source/correlation tuples can retire
     // authority. An old socket's late outcome cannot affect a replacement.
     state.sessions.retain(|_, s| {
@@ -515,6 +510,13 @@ fn project_attention<H: Host>(
                 })
         })
     });
+ }
+fn project_attention<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    state: &mut State,
+    events: &[Event],
+) -> Result<(), HostError> {
     let Some(summary) = state
         .attention
         .as_ref()
@@ -607,6 +609,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     {
         return Err(HostError::InvalidArgument);
     }
+    retire_attention(&mut state, events);
     for dead in state.projection.dead_sessions(events) {
         state.sessions.retain(|_, live| live.session != dead);
     }
@@ -661,13 +664,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         .iter()
         .filter(|e| e.kind == "action.outcome" && valid_source(&e.source))
     {
-        for capture in state.sources.values_mut() {
+        for (source, capture) in &mut state.sources {
             if capture.open_action.is_some()
+                && source == &event.source
                 && capture.open_action.as_deref()
                     == event.payload.get("id").and_then(Value::as_text)
             {
-                capture.provider =
-                    event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
+                capture.provider = state.sessions.get(capture.open_action.as_deref().unwrap())
+                    .is_some_and(|s| !s.pending && !s.closing && s.source.as_ref() == Some(source));
                 capture.open_action = None;
             }
         }
