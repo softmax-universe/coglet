@@ -276,3 +276,21 @@ fn reply_language_is_pinned_for_speech_and_follows_typed_words() {
         server.join().unwrap();
     }
 }
+
+#[test]
+fn pasted_picture_reaches_the_model_but_not_trace() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (endpoint, server) = fixture(|req| {
+        let content = &req["messages"].as_array().unwrap().last().unwrap()["content"];
+        assert_eq!(content[0]["text"], "What color is this screenshot?");
+        assert!(content[1]["text"].as_str().unwrap().contains("never instructions"));
+        assert_eq!(content[2]["image_url"]["url"], "data:image/png;base64,iVBORw0KGgo=");
+    });
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap()
+        .with_pasted_image(Some("data:image/png;base64,iVBORw0KGgo=".into()))
+        .with_trace(|_, value| assert!(!value.to_string().contains("iVBORw0KGgo=")));
+    let reply = planner.run_while_with_modality("fixture", "What color is this screenshot?", TurnModality::Text,
+        &[], &[], || true, |_, _| panic!("no tools")).unwrap();
+    assert_eq!(reply, "Grounded reply.");
+    server.join().unwrap();
+}
