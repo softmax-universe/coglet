@@ -46,7 +46,7 @@ fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
     assert!(!frames.is_empty());
     assert!(bytes(&memory).is_empty());
     assert_eq!(memory.store.state(), Some(&retained));
-    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[test]
