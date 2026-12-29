@@ -109,6 +109,47 @@ try {
   assert.equal(there.said, "It costs 12.");
   console.log("ok a plain page with <coglet-babybear look>");
 
+  // A late look must not send an old question after its replacement (or its image parts).
+  const racing = await visit(`${host.url}/plain`);
+  await racing.locator("coglet-babybear #bear").click();
+  await racing.evaluate(() => {
+    window.looks = [];
+    document.querySelector("coglet-babybear").page = () => new Promise((resolve) => looks.push(resolve));
+  });
+  for (const text of ["Question A", "Question B"]) {
+    await racing.locator("coglet-babybear input").fill(text);
+    await racing.locator("coglet-babybear input").press("Enter");
+  }
+  assert.equal(await racing.evaluate(() => looks.length), 2);
+  await racing.evaluate(async () => { looks[1]("Honey costs 23"); await Promise.resolve(); });
+  await racing.waitForFunction(() => submitted.length === 1);
+  await racing.evaluate(async () => { looks[0]("Honey costs 99"); await Promise.resolve(); });
+  assert.deepEqual(await racing.evaluate(() => submitted.map(({ text, page }) => ({ text, page }))),
+    [{ text: "Question B", page: "Honey costs 23" }]);
+  assert.equal(await racing.locator("coglet-babybear #bubble").textContent(), "It costs 23.");
+  console.log("ok delayed questions cannot supersede newer questions");
+
+  // Empty descendants must spend the same work budget as the outer page walk.
+  for (const referenced of [false, true]) {
+    const bounded = await visit(`${host.url}/unread`);
+    const result = await bounded.evaluate((referenced) => {
+      const spans = "<span></span>".repeat(30_000) + "<span>BEYOND_BUDGET</span>";
+      document.body.innerHTML = referenced
+        ? `<button aria-labelledby="label">Fallback</button><div id="label">${spans}</div>`
+        : `<button>${spans}</button>`;
+      let visits = 0;
+      const original = window.getComputedStyle;
+      window.getComputedStyle = (...args) => { visits++; return original(...args); };
+      try { return { look: softmaxLook(document.body), visits }; }
+      finally { window.getComputedStyle = original; }
+    }, referenced);
+    assert.ok(result.visits <= 20_000, `name traversal used ${result.visits} style reads`);
+    assert.doesNotMatch(result.look, /BEYOND_BUDGET/);
+    assert.match(result.look, /left out here\.$/);
+    await bounded.close();
+  }
+  console.log("ok names and referenced labels share the traversal budget");
+
   const unread = await visit(`${host.url}/unread`);
   const nothing = await ask(unread, unread);
   assert.equal(nothing.question.page, undefined);
