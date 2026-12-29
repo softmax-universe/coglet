@@ -321,9 +321,8 @@ mod graph {
             if self.lost.borrow().is_some() {
                 return reply.send(Err(refusal("cancelled")));
             }
-<<<<<<< a513671b41866057b191a5fbb8dcaaa331762a8e
             let edits = (operation == "browser.edit").then(|| args["edits"].clone());
-            let result = (self.browser)(operation, args);
+            let mut result = (self.browser)(operation, args);
             if let Ok(result) = &result {
                 if edits.is_some() {
                     self.editor = from.to_owned();
