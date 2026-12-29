@@ -165,7 +165,7 @@ struct SettingsBodyText: ViewModifier {
     func body(content: Content) -> some View {
         if grouped {
             content
-                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: weight))
                 .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
                 .modifier(SettingsTextPixelAlignment())
         } else {
