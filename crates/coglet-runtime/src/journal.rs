@@ -15,8 +15,8 @@ use std::{
 
 const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 mod commit;
-mod open;
 mod disposable;
+mod open;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
 mod phase_tests;
@@ -489,20 +489,20 @@ impl DurableStore {
             frame.extend_from_slice(raw);
             frames.push(frame.into());
         } else {
-        let file = self.file.as_mut().ok_or("WAL commit in progress")?;
-        file.write_all(&(raw.len() as u32).to_be_bytes())
-            .and_then(|_| file.write_all(raw))
-            .and_then(|_| {
-                mark(&self.phase, Phase::WalWriteDone);
-                mark(&self.phase, Phase::WalSyncEnter);
-                #[cfg(all(test, feature = "native-engine"))]
-                if let Some(hook) = &self.during_sync {
-                    hook();
-                }
-                file.sync_all()
-            })
-            .map_err(|e| e.to_string())?;
-        mark(&self.phase, Phase::WalSyncDone);
+            let file = self.file.as_mut().ok_or("WAL commit in progress")?;
+            file.write_all(&(raw.len() as u32).to_be_bytes())
+                .and_then(|_| file.write_all(raw))
+                .and_then(|_| {
+                    mark(&self.phase, Phase::WalWriteDone);
+                    mark(&self.phase, Phase::WalSyncEnter);
+                    #[cfg(all(test, feature = "native-engine"))]
+                    if let Some(hook) = &self.during_sync {
+                        hook();
+                    }
+                    file.sync_all()
+                })
+                .map_err(|e| e.to_string())?;
+            mark(&self.phase, Phase::WalSyncDone);
         }
         mark(&self.phase, Phase::CacheEnter);
         self.state = Some(Arc::new(state.into_owned()));
