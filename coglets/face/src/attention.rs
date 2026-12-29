@@ -69,8 +69,7 @@ pub(super) fn observe(latest: &mut Option<Latest>, row: &serde_json::Value) {
 /// may settle it. Sessions opened without it keep the earlier behavior.
 pub(super) fn owns(session: &ProviderSession, outcome: &Event) -> bool {
     session.correlation.as_ref().is_none_or(|correlation| {
-        *correlation == outcome.correlation_id
-            && session.source.as_deref() == Some(&outcome.source)
+        *correlation == outcome.correlation_id && session.source.as_deref() == Some(&outcome.source)
     })
 }
 
