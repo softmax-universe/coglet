@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 
 /// Exercises OS credentials, framing, validation, policy and admission through
 /// the actual operator socket. No `Service::run` task is needed for eviction.
-async fn operate(socket: &Path, id: &str, op: &str, params: Value) -> Result<Value, Error> {
+pub(super) async fn operate(socket: &Path, id: &str, op: &str, params: Value) -> Result<Value, Error> {
     let mut stream = tokio::net::UnixStream::connect(socket).await?;
     let request = serde_json::to_vec(&json!({
         "version":"local-1","operation_id":id.repeat(16),
