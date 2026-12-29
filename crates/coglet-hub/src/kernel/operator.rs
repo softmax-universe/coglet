@@ -4,7 +4,7 @@
 use super::*;
 use crate::operator::{
     PeerIdentity, Request,
-    service::{Provisioning, common_error},
+    service::{Provisioning, common_error, dynamic::DynamicEnrollment},
 };
 use coglet_proto::authority::{LocalConfiguration, LocalInvite};
 use rusqlite::Transaction;
@@ -133,6 +133,12 @@ fn apply_configuration(
                 target,
                 p["generation"].as_u64().ok_or(Error::Invalid)?,
             )?;
+            if method == coglet_proto::rpc::METHOD {
+                tx.execute(
+                    "DELETE FROM rpc_grants WHERE peer=?1",
+                    [node(p, "peer")?.to_string()],
+                )?;
+            }
             if method == "hub.events"
                 && let Some(coglet) = target
             {
@@ -156,6 +162,15 @@ fn apply_configuration(
         }
         Some("enrollment.invite") => {
             let peer = node(p, "expected_device")?;
+            // Revocation blocks re-enrollment until `peer.allow` lifts it.
+            let revoked: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM revoked_peers WHERE peer=?1)",
+                [peer.to_string()],
+                |r| r.get(0),
+            )?;
+            if revoked {
+                return Err(Error::Denied);
+            }
             let grants = p["grants"]
                 .as_array()
                 .ok_or(Error::Invalid)?
@@ -207,13 +222,13 @@ impl Kernel {
         peer: PeerIdentity,
         request: Request,
         provisioning: Provisioning,
-        allow_dynamic: bool,
+        dynamic: DynamicEnrollment,
     ) -> Result<Value> {
         let boundary = self.boundary.clone();
         let changed = self.changed.clone();
         self.work(move |s| {
             let _fence = boundary.lock().map_err(|_| Error::Denied)?;
-            if !provisioning.permits_with_dynamic(peer, &request, allow_dynamic) {
+            if !provisioning.permits_with_dynamic(peer, &request, &dynamic) {
                 return Err(Error::Denied);
             }
             let admitted = s.store.operator_admit(peer, &request)?;
