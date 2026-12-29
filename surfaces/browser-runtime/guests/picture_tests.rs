@@ -283,6 +283,32 @@ fn pictured_details_are_recognized_before_truncation_for_pending_and_closed_form
     }
 }
 
+#[cfg(feature = "cogent")]
+#[test]
+fn the_cogent_refuses_pictured_details_while_a_form_is_handed_over() {
+    let mut fake = Fake::new(&["chat.complete", "chat.step", "router.send"]);
+    let form = json!({"origin": "https://forms.example", "fields": ["birthday"],
+        "allowed_fields": ["birthday"]});
+    let asked = ask(
+        &mut fake,
+        json!({"text": "Fill this form", "chrome": {"tasks": true, "form": form}}),
+    );
+    assert_eq!(asked[0].1, "chat.complete");
+    // Its outcome has not come back, so no form is under way yet.
+    let asked = ask(
+        &mut fake,
+        json!({"text": "{\"values\":{\"birthday\":\"PRIVATE\"},\"keep\":false}",
+            "image": {"type": "image/jpeg", "data": jpeg()}}),
+    );
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].1, "router.send", "no model action is allowed");
+    let answer = inner(&asked[0].2, "payload_json");
+    let trouble = answer["trouble"].as_str().unwrap();
+    assert!(trouble.contains("without a picture"), "{trouble}");
+    assert!(!fake.kept().contains("PRIVATE"));
+    assert!(!fake.kept().contains("SECRET"));
+}
+
 #[cfg(feature = "babybear")]
 fn submit(fake: &mut Fake, what: Value) -> Vec<(String, String, Value)> {
     let payload = json!({"target": "babybear", "text": what.to_string()});
