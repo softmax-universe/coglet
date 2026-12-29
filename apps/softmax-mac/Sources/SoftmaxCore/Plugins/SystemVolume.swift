@@ -32,12 +32,17 @@ public enum VolumeOutcome: Equatable, Sendable {
     public nonisolated static let volumeTool = "system.volume"
     public nonisolated static let descriptor = PluginDescriptor(
         id: SystemVolumeCore.pluginID, name: "System",
-        summary: "Control this Mac's volume and mute, or ask a running app to quit normally.",
+        summary: "Control this Mac's volume and mute, read its battery, charger and startup disk space, or ask a running app to quit normally.",
         kinds: [.adapter], enabledByDefault: false)
+    public nonisolated static let batteryDiskTool = "system.battery_disk"
     /// Kept in the controller contract for bounded implementations.
     static let wait: Duration = .seconds(5)
     private let controller: VolumeControlling
-    public init(controller: VolumeControlling) { self.controller = controller }
+    private let batteryDisk: BatteryDiskReading?
+    public init(controller: VolumeControlling, batteryDisk: BatteryDiskReading? = nil) {
+        self.controller = controller
+        self.batteryDisk = batteryDisk
+    }
 
     public nonisolated static func request(_ args: [String: Any]) throws -> VolumeChange {
         guard Set(args.keys).isSubset(of: ["level", "muted"]) else { throw AgentToolArguments.Failure.invalid }
