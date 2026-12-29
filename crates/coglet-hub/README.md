@@ -858,14 +858,7 @@ ceilings for every operation above. To bound it, also set the top-level
 Peers that no `operator.grants` ceiling names can then get only these grants;
 named peers keep exactly their own ceilings. An empty list allows no grant, and
 without `allow_dynamic_enrollment` the list has no effect. `grant.revoke` is not
-bounded by it. Absence of `operator` keeps the listener but
-refuses `local-1` admissions; it never derives an actor from the UID. A missing
-operation or ceiling denies admission. Configuration operations use the caller's
-atomic Store transaction. `serve` also installs the qualified initial-deploy saga
-executor for `deploy`, `push`, `stop` and `status`; build operations additionally
-require protected `recipes` and current exact downstream authority. See
-[operator-saga.md](operator-saga.md) for the executed real-iroh mock/runtime matrix,
-explicit binary and privileged proofs, and initial-deploy-only limits.
+bounded by it.
 
 To allow whole-peer retirement, explicitly include `"peer.revoke"` in
 `operator.operations`. This authorizes the configured service UID to revoke any
