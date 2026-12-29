@@ -16,15 +16,11 @@ import XCTest
 }
 
 @MainActor final class FileFindTests: XCTestCase {
-    private var base: URL!
+    /// Each test has its own instance, and so its own folder.
+    private let base = FileManager.default.temporaryDirectory.appendingPathComponent("FileFindTests-\(UUID().uuidString)")
     private var home: URL { base.appendingPathComponent("home") }
 
-    override func setUpWithError() throws {
-        base = FileManager.default.temporaryDirectory.appendingPathComponent("FileFindTests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws { try FileManager.default.removeItem(at: base) }
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: base) }
 
     /// A file under the test folder, `seconds` after 1970. Returns its path.
     @discardableResult private func file(_ path: String, _ seconds: TimeInterval = 0) throws -> String {
