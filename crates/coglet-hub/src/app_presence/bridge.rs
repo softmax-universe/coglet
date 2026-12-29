@@ -225,6 +225,7 @@ impl Bridge {
                     reg.domain.clone(),
                     reg.device.parse().map_err(|_| "invalid device")?,
                     reg.match_rules,
+                    reg.place,
                 )
                 .await
                 .map_err(|_| "registration rejected")?;

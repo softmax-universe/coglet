@@ -283,7 +283,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V8).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V9).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -316,6 +316,7 @@ impl Message {
                         .iter()
                         .all(|u| u.valid() && seen.insert(u.domain.as_str()))
             }
+            Self::PlacePresence { places, .. } => places.len() <= 33 && places.iter().all(PresencePlace::valid),
             Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
                 valid_companion_domain(domain) && id(turn_id)
