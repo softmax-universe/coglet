@@ -29,6 +29,12 @@ private final class ConversationTestLink: ConversationHubLink {
     private(set) var cancelledTurns: [String] = []
     private(set) var replyAudio: [Bool] = []
     private(set) var consumedUpdates: [(domain: String, turnID: String)] = []
+    var conversationImagesSupported = true
+    var images: [ConversationImage] = []
+    func conversationImageTurn(text: String, turnID: String, image: ConversationImage) throws {
+        if failTurns { throw HubError.unavailable }
+        texts.append(text); images.append(image)
+    }
     var failTurns = false
     var failConsumes = false
     func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
@@ -69,6 +75,29 @@ private final class RecordingLauncher: AppLaunching {
 }
 
 final class ConversationTests: XCTestCase {
+    @MainActor
+    func testImageOnlySendAndRefusalsKeepBytesOutOfHistory() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start(); defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        let image = try ConversationImage(type: "image/png", bytes: Data([137,80,78,71,13,10,26,10]))
+        let sent = await model.submitText("", image: image)
+        XCTAssertTrue(sent); XCTAssertEqual(link.images, [image])
+        XCTAssertEqual(link.texts, ["What is in this picture?"])
+        XCTAssertEqual(model.conversationTurns, ["(I showed you a picture.) What is in this picture?"])
+        link.conversationImagesSupported = false
+        let oldRouter = await model.submitText("look", image: image)
+        XCTAssertFalse(oldRouter); XCTAssertNotNil(model.textSendError)
+        link.conversationImagesSupported = true; link.failTurns = true
+        let failed = await model.submitText("look", image: image)
+        XCTAssertFalse(failed); XCTAssertEqual(link.images.count, 1)
+        XCTAssertFalse(model.conversationTurns.joined().contains(image.data))
+    }
+
     func testComputerBridgePluginCatalogUsesCoreAllowlistAndKeepsFirstEntry() {
         let tools: [[String: Any]] = [
             ["name": "unknown.tool"], ["name": 42], [:],

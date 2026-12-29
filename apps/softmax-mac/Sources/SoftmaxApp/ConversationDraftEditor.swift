@@ -8,6 +8,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
     @Binding var focused: Bool
     let submit: () -> Void
     var dismiss: () -> Void = {}
+    var pasteImage: (NSPasteboard) -> Bool = { _ in false }
     @Environment(\.softmaxTextScale) private var textScale
     @Environment(\.colorScheme) private var colorScheme
 
@@ -52,6 +53,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
         let scroll = Self.makeScrollView(textScale: textScale)
         let editor = scroll.documentView as? DraftTextView
         editor?.delegate = context.coordinator
+        editor?.onPasteImage = { context.coordinator.parent.pasteImage($0) }
         editor?.onEscape = { context.coordinator.parent.dismiss() }
         scroll.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         return scroll
@@ -82,6 +84,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
     }
 
     final class DraftTextView: NSTextView {
+        var onPasteImage: ((NSPasteboard) -> Bool)?
         var onEscape: (() -> Void)?
         private var requestedFont: NSFont?
 
@@ -129,6 +132,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
         }
 
         override func paste(_ sender: Any?) {
+            if onPasteImage?(.general) == true { return }
             // Drafts are plain text: never import the source application's font.
             pasteAsPlainText(sender)
             applyRequestedFont()

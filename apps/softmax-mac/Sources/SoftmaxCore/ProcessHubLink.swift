@@ -10,7 +10,8 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public var conversationSupported: Bool { (1...6).contains(conversationVersion) }
+    public var conversationSupported: Bool { (1...7).contains(conversationVersion) }
+    public var conversationImagesSupported: Bool { conversationVersion >= 7 }
     public var domainUpdatesSupported: Bool { conversationVersion >= 4 }
     nonisolated static func isValidCompanionDomain(_ domain: String) -> Bool {
         guard (1...64).contains(domain.utf8.count),
@@ -260,7 +261,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...6).contains($0) ? $0 : nil } ?? 0; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...7).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
@@ -301,7 +302,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         guard let input else { throw HubError.unavailable }
         var data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
         data.append(10)
-        guard data.count <= 16384 else { throw HubError.pairing }
+        guard data.count <= (object["type"] as? String == "conversation_image_turn" ? 192 * 1024 : 16384) else { throw HubError.pairing }
         do { try input.write(contentsOf: data) } catch { throw HubError.unavailable }
     }
     public func connect(_ pairing: HubPairing) throws {
@@ -335,6 +336,14 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         var command: [String: Any] = ["type": "conversation_turn", "text": text, "turn_id": turnID, "source": source.rawValue]
         if conversationVersion >= 3, let focusSeq { command["focus_seq"] = focusSeq }
         do { try send(command) }
+        catch { failConversation(); throw error }
+    }
+    public func conversationImageTurn(text: String, turnID: String, image: ConversationImage) throws {
+        guard conversationImagesSupported, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count <= 4096, UUID(uuidString: turnID) != nil else { throw HubError.unavailable }
+        if let old = activeTurn { try conversationCancel(turnID: old) }
+        activeTurn = turnID
+        do { try send(["type": "conversation_image_turn", "text": text, "turn_id": turnID, "image": image.wire]) }
         catch { failConversation(); throw error }
     }
     public func consumeDomainUpdates(domain: String, turnID: String) throws {

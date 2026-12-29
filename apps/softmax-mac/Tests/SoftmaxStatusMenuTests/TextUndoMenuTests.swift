@@ -25,8 +25,17 @@ final class TextUndoMenuTests: XCTestCase {
         NSApp.mainMenu = menu
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-        XCTAssertTrue(window.makeFirstResponder(field))
+        // Activation/key-window delivery is asynchronous in the hosted app.
+        // Without servicing the run loop, the menu searches another window's
+        // responder chain even though this field has its own field editor.
+        let deadline = Date().addingTimeInterval(2)
+        while !window.isKeyWindow, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
         XCTAssertTrue(window.isKeyWindow)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertTrue(NSApp.keyWindow === window)
+        XCTAssertTrue(window.firstResponder === field.currentEditor())
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         // Use the actual field editor's input path, not a pre-seeded undo action.
         editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))

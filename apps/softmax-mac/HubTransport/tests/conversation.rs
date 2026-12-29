@@ -553,3 +553,55 @@ async fn helper_conversation_timeout_emits_offline_and_closes_link() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn image_helper_negotiates_and_legacy_router_refuses_without_dropping_picture() {
+    tokio::time::timeout(Duration::from_secs(45), async {
+        let router = endpoint().await;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_softmax-hub-link"))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        input.write_all(format!("{}\n", json!({"key":"65".repeat(32)})).as_bytes()).await.unwrap();
+        let device = event(&mut lines).await["device"].as_str().unwrap().parse().unwrap();
+        let server = router.clone();
+        let serving = tokio::spawn(async move {
+            for version in [7, 6] {
+                let c = loop { if let Ok(c) = server.accept().await.unwrap().await { break c; } };
+                let (mut send, mut recv, _) = conversation::accept_versioned_with(&c, device, &[version]).await.unwrap();
+                if version == 7 {
+                    let turn = conversation::read(&mut recv).await.unwrap();
+                    assert!(matches!(&turn, Message::ConversationImageTurn { image, .. } if image.valid() && image.data.len() > 16384));
+                    conversation::write(&mut send, &Message::TurnDone { turn_id: "picture".into() }).await.unwrap();
+                } else {
+                    assert!(tokio::time::timeout(Duration::from_millis(300), conversation::read(&mut recv)).await.is_err());
+                    let text = conversation::read(&mut recv).await.unwrap();
+                    assert!(matches!(text, Message::ConversationTurn { .. }));
+                    conversation::write(&mut send, &Message::TurnDone { turn_id: "text".into() }).await.unwrap();
+                }
+                // Keep the connection until the client asks for disconnect.
+                c.closed().await;
+            }
+        });
+        let pairing = json!({"hub":router.id().to_string(),"addresses":router.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>()});
+        // Canonical PNG header plus zero bytes, at the exact encoded cap.
+        let mut bytes = vec![0u8; 122880]; bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        let data = conversation::encode_base64(&bytes);
+        for version in [7, 6] {
+            input.write_all(format!("{pairing}\n").as_bytes()).await.unwrap();
+            assert_eq!(event(&mut lines).await["conversation_version"], version);
+            let turn = json!({"type":"conversation_image_turn","turn_id":"picture","text":"What is here?","image":{"type":"image/png","data":data}});
+            input.write_all(format!("{turn}\n").as_bytes()).await.unwrap();
+            assert_eq!(event(&mut lines).await["type"], if version == 7 { "turn_done" } else { "conversation_error" });
+            if version == 6 {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                input.write_all(format!("{}\n", json!({"type":"conversation_turn","text":"still works","turn_id":"text","source":"text"})).as_bytes()).await.unwrap();
+                assert_eq!(event(&mut lines).await["type"], "turn_done");
+            }
+            input.write_all(b"{}\n").await.unwrap();
+            assert_eq!(event(&mut lines).await["state"], "offline");
+        }
+        serving.await.unwrap(); drop(input);
+        assert!(child.wait().await.unwrap().success()); router.close().await;
+    }).await.unwrap();
+}

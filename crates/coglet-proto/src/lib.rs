@@ -28,3 +28,5 @@ pub mod transfer;
 pub mod transport;
 pub mod validator;
 pub mod wire;
+
+pub mod conversation_image;

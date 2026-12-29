@@ -80,6 +80,11 @@ public final class HubConnection {
         guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
         try transport.conversationTurn(text: text, turnID: turnID, source: source, focusSeq: focusSeq)
     }
+    public var conversationImagesSupported: Bool { (link as? any ConversationHubLink)?.conversationImagesSupported == true }
+    public func conversationImageTurn(text: String, turnID: String, image: ConversationImage) throws {
+        guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
+        try transport.conversationImageTurn(text: text, turnID: turnID, image: image)
+    }
     public func conversationCancel(turnID: String) { try? (link as? any ConversationHubLink)?.conversationCancel(turnID: turnID) }
     public func consumeDomainUpdates(domain: String, turnID: String) throws {
         guard domainUpdatesSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
