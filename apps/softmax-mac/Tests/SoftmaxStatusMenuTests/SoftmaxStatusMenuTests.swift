@@ -103,7 +103,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
                 "menu.commands", "menu.console", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
-                ["Show Babybear", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
+                ["Show Babybear", "Type to Babybear", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)

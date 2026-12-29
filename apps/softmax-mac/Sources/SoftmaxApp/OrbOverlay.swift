@@ -275,8 +275,9 @@ enum BubblePresentation: Equatable { case halo, composer }
 @MainActor
 final class BubbleState: ObservableObject {
     @Published var presentation: BubblePresentation?
-    /// The typed, unsent message. It outlives the composer view and is never written to disk.
+    /// Each explicit Type request also refocuses an already-open composer.
     @Published var focusRequest = 0
+    /// The typed, unsent message. It outlives the composer view and is never written to disk.
     @Published var draft = ""
     @Published var attachment: ConversationImagePaste?
     @Published var imageError: String?
@@ -528,7 +529,10 @@ struct BabybearComposerView: View {
         .modifier(ComposerFrameReport(id: "bubble", report: frameChanged))
         .coordinateSpace(.named("babybear.composer"))
         .onAppear { if state.focusRequest > 0 { draftFocused = true } }
-        .onChange(of: state.focusRequest) { draftFocused = true }
+        .onChange(of: state.focusRequest) {
+            draftFocused = false
+            DispatchQueue.main.async { draftFocused = true }
+        }
         .fixedSize(horizontal: true, vertical: true)
     }
 

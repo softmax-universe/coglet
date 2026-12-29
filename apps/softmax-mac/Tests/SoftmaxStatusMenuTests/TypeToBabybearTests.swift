@@ -58,6 +58,7 @@ final class TypeToBabybearTests: XCTestCase {
                     }
                 }
                 func expectComposer() async throws {
+                    try await Task.sleep(for: .milliseconds(20))
                     for _ in 0..<200 {
                         if ConversationDraftEditor.draftIsFirstResponder() { break }
                         try await Task.sleep(for: .milliseconds(10))

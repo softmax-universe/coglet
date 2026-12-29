@@ -584,7 +584,9 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 5))
         XCTAssertTrue(face.buttons["face.open_chat"].exists)
         // Type opens the composer directly, without another click on Babybear.
-        XCTAssertTrue(app.dialogs["Softmax Chat"].waitForExistence(timeout: 5))
+        let composer = app.dialogs["Softmax Chat"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCTAssertTrue(composer.textViews["chat.draft"].waitForExistence(timeout: 5))
         // NSStatusItem retains its AX menu even after tracking ends.
         XCTAssertTrue(waitUntil(5, { !menu.menuItems["menu.summon_coglet"].isHittable }))
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-return-dismissed")).probe, open: false)
@@ -701,7 +703,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let controls = ["face.open_chat"]
         try captureCoverage(scope: face, owner: "face", route: "face", tag: "floating",
             sentinel: face.buttons["face.open_chat"], anchors: controls, expecting: expecting(controls))
-        // Type opens the composer directly, without another click on Babybear.
+        face.buttons["face.open_chat"].click()
         let conversation = app.dialogs["Softmax Chat"]
         XCTAssertTrue(conversation.buttons["chat.open_keyboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(conversation.buttons["chat.voice.talk"].exists)
@@ -982,7 +984,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             XCTAssertEqual(fresh.probe.faceLevel, state == "listening" ? 0.5 : 0)
         }
         // Text entry is still available, but only by explicitly clicking Babybear.
-        // Type opens the composer directly, without another click on Babybear.
+        face.buttons["face.open_chat"].click()
         let chat = app.dialogs["Softmax Chat"]
         XCTAssertTrue(chat.buttons["chat.open_keyboard"].waitForExistence(timeout: 5))
         chat.buttons["chat.open_keyboard"].click()
