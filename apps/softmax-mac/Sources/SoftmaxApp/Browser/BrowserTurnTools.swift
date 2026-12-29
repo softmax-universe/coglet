@@ -203,7 +203,7 @@ public final class BrowserTurnTools {
         let adapter = adapter()
         if await !adapter.isConnected {
             guard operation == "browser.open" else { return Self.failure("not_connected") }
-            guard eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
+            guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
             let task: ActiveTask
             if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
             guard task.turn == turn, task.fence.isOpen, !task.isCancelled else { return Self.failure("cancelled") }
