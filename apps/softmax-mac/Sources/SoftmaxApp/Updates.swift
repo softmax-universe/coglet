@@ -215,8 +215,9 @@ final class UpdateController: ObservableObject {
         self.enabled = enabled
             ?? (Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String == "developer-id"
                 && !ProcessInfo.processInfo.arguments.contains("--ui-testing"))
-        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: availability, userDriverDelegate: nil)
-        self.preferences = preferences ?? controller.updater
+        let sparkle = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: availability, userDriverDelegate: nil)
+        controller = sparkle
+        self.preferences = preferences ?? sparkle.updater
         availability.changed = { [weak self] in self?.updateAvailable = $0 }
     }
 
