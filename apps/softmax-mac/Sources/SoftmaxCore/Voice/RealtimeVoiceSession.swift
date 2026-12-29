@@ -66,6 +66,9 @@ import FoundationNetworking
     private var committed: Utterance?
     private var commitDeadline: Task<Void, Never>?
     private var isIdleWarmSocket: Bool { ready && turn == nil && pending == nil && committed == nil && !submitted }
+    public static func usesTextTurns(remote: Bool, delegatesLiveVoiceToFace: Bool) -> Bool {
+        remote && !delegatesLiveVoiceToFace
+    }
     public var requiresSessionAdmission = false
     public private(set) var admittedSession: String?
     public var onSessionClosed: ((String) -> Void)?

@@ -183,8 +183,9 @@ import SoftmaxCore
     /// A paired router owns the conversation, so the provider only transcribes (no spoken
     /// reply, no session admission). Switching modes retires any socket of the other mode.
     func syncConversationMode() {
-        let remote = shell?.hubConnection?.conversationDestination == .remote
-            && shell?.hubConnection?.delegatesLiveVoiceToFace != true
+        let remote = RealtimeVoiceSession.usesTextTurns(
+            remote: shell?.hubConnection?.conversationDestination == .remote,
+            delegatesLiveVoiceToFace: shell?.hubConnection?.delegatesLiveVoiceToFace == true)
         let needsAdmission = !remote
         if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
             shell?.ptt.cancel(); session.close(); warm.close()

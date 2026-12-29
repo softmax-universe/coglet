@@ -41,6 +41,11 @@ import FoundationNetworking
         XCTFail("provider setup did not install its deterministic socket callback")
     }
 
+    func testConversationModeRequiresExplicitDelegation() {
+        XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
+        XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
+        XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: false, delegatesLiveVoiceToFace: false))
+    }
     func testAdmittedInjectionModesStableSessionAndCloseForBothProviders() async {
         for route in [VoiceRoute.openaiRealtime, .geminiLive] {
             let h = SessionSocketHarness(), voice = session(h, route: route)
@@ -86,6 +91,26 @@ import FoundationNetworking
             voice.close(); XCTAssertEqual(closed, [id])
             XCTAssertFalse(voice.injectContext(session: id, eventID: "5", text: "Stale", mode: .whenIdle))
         }
+    }
+
+    func testInjectionQueueIsBoundedAndDoesNotPlayPrewarmOutput() async {
+        let h = SessionSocketHarness(), voice = session(h)
+        voice.warm(); await settle(h); h.receive?("{\"type\":\"session.updated\"}")
+        var audio = 0
+        voice.onAudio = { _ in audio += 1 }
+        h.receive?("{\"type\":\"response.output_audio.delta\",\"item_id\":\"unsolicited\",\"delta\":\"AAA=\"}")
+        XCTAssertEqual(audio, 0)
+        let id = String(repeating: "c", count: 32)
+        voice.openSpeechSession(id: id, route: VoiceRoute.openaiRealtime.rawValue) { XCTAssertTrue($0) }
+        XCTAssertTrue(voice.injectContext(session: id, eventID: "first", text: "First", mode: .whenIdle))
+        for n in 0..<16 {
+            XCTAssertTrue(voice.injectContext(session: id, eventID: "queued-\(n)", text: "Later", mode: .whenIdle))
+        }
+        XCTAssertFalse(voice.injectContext(session: id, eventID: "overflow", text: "No", mode: .whenIdle))
+        let before = h.socket.sent.count
+        XCTAssertTrue(voice.injectContext(session: id, eventID: "first", text: "First", mode: .whenIdle))
+        XCTAssertEqual(h.socket.sent.count, before)
+        voice.close()
     }
 
     func testReadyProviderCannotReceiveAudioUntilSDKAdmittedSessionOpen() async {
