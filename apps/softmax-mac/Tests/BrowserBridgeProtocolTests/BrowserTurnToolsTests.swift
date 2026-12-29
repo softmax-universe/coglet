@@ -202,8 +202,8 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "replace": turn = "b"; tools.turnChanged()
             default: call.cancel()
             }
-            let result = await call.value
-            XCTAssertEqual(code(result), "cancelled", action)
+            let error = await call.value
+            XCTAssertEqual(error, "cancelled", action)
             XCTAssertLessThan(start.duration(to: .now), .seconds(1), action)
             XCTAssertTrue(chrome.log.value.isEmpty)
         }
