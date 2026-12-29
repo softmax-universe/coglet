@@ -485,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if policy == .regular {
             installMainMenu()
-            NSApp.activate(ignoringOtherApps: true)
+            if activating { activateApp() }
         }
     }
 
