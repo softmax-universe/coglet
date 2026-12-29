@@ -12,8 +12,8 @@ import SoftmaxCore
         return FileSearchHits(paths: try await SpotlightQuery().run(name: name, folders: open), closed: closed)
     }
 
-    /// Spotlight leaves out what an app may not see, without saying so. Opening each folder first
-    /// makes macOS ask where it has not yet, and tells a refusal apart from nothing found.
+    /// A query does not say that a folder is closed to the app. Opening each folder first makes
+    /// macOS ask where it has not yet, and tells a refusal apart from nothing found.
     /// It stays off the main thread, because it waits while macOS asks.
     private nonisolated static func closed(_ folders: [URL]) async -> [String] {
         await Task.detached(priority: .userInitiated) {
