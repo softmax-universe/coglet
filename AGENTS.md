@@ -132,10 +132,12 @@ weaken security, required tests, independent review, or merge-queue gates.
   `swift test --package-path sdk/surface-swift` from the repository root.
   The Go deep workflow runs all module and emitter tests. The Swift workflow
   runs the full Swift SDK tests on matching main pushes and on demand.
-- Dispatch individual deep workflows for cross-platform checks. Adding
-  `full-ci` to a ready PR requests Rust, conformance, Go, browser and Mac
-  workflows with their path selectors. Use `mac-ci` for Mac alone. Label runs
-  cover the head at request time. Dispatch `stability` or `surface-readiness`
+- Dispatch individual deep workflows for cross-platform checks.
+  `rust-deep.yml`, `docs-browser.yml` and `softmax-mac-deep.yml` do not run on
+  PR labels: before merge, dispatch them on your branch and record each run URL
+  and qualified SHA in the PR. Dispatch again after a new push. Adding
+  `full-ci` to a ready PR requests the conformance, Go and Hub work host
+  workflows. Label runs cover the head at request time. Dispatch `stability` or `surface-readiness`
   for repeated stress tests. A green core check does not qualify a release or
   a cross-architecture publication.
 - Optimize CI cost per landed change alongside time to green. Count PR updates,
