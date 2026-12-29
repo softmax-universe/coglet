@@ -1,0 +1,62 @@
+import AppKit
+import XCTest
+@testable import Softmax
+
+@MainActor
+final class TextUndoMenuTests: XCTestCase {
+    private func key(shift: Bool = false, window: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+            modifierFlags: shift ? [.command, .shift] : .command,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: shift ? "Z" : "z", charactersIgnoringModifiers: "z",
+            isARepeat: false, keyCode: 6))
+    }
+
+    func testInstalledMenuUndoesAndRedoesRealFieldEditing() throws {
+        let previousMenu = NSApp.mainMenu
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close(); NSApp.mainMenu = previousMenu }
+        let field = NSTextField(frame: NSRect(x: 20, y: 30, width: 250, height: 24))
+        window.contentView?.addSubview(field)
+        let menu = NSMenu()
+        menu.addItem(EditMenu.item())
+        NSApp.mainMenu = menu
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertTrue(window.isKeyWindow)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        // Use the actual field editor's input path, not a pre-seeded undo action.
+        editor.insertText("hello", replacementRange: NSRange(location: 0, length: 0))
+        editor.breakUndoCoalescing()
+        XCTAssertEqual(editor.string, "hello")
+        XCTAssertTrue(try menu.performKeyEquivalent(with: key(window: window)))
+        XCTAssertEqual(editor.string, "")
+        XCTAssertTrue(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
+        XCTAssertEqual(editor.string, "hello")
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertFalse(try menu.performKeyEquivalent(with: key(window: window)))
+        XCTAssertFalse(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
+    }
+
+    func testDraftKeepsItsOwnKeyEquivalents() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scroll = ConversationDraftEditor.makeScrollView(textScale: 1)
+        window.contentView = scroll
+        let editor = try XCTUnwrap(scroll.documentView as? ConversationDraftEditor.DraftTextView)
+        window.makeKeyAndOrderFront(nil)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        XCTAssertNil(EditMenu.action("z"))
+        editor.insertText("draft", replacementRange: NSRange(location: 0, length: 0))
+        editor.breakUndoCoalescing()
+        XCTAssertTrue(try editor.performKeyEquivalent(with: key(window: window)))
+        XCTAssertEqual(editor.string, "")
+        XCTAssertTrue(try editor.performKeyEquivalent(with: key(shift: true, window: window)))
+        XCTAssertEqual(editor.string, "draft")
+    }
+}
