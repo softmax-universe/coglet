@@ -1,9 +1,5 @@
 name: Softmax Mac deep
 on:
-  push:
-    branches: [main]
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
