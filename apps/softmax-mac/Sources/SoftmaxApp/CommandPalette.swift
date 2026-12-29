@@ -111,6 +111,8 @@ struct CommandPaletteView: View {
     var model: ShellModel? = nil
     @State private var selected = 0
     @FocusState private var focused: Bool
+    @Environment(\.softmaxTextScale) private var textScale
+    var availableSize: CGSize = CommandPaletteMetrics.availableSize()
     @Environment(\.colorScheme) private var scheme
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var matches: [SoftmaxCommand] {
