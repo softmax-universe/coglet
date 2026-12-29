@@ -244,8 +244,10 @@ impl DurableStore {
                 .map_err(|e| e.to_string())?;
             file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
             self.pending_repair = None;
-            self.initial_state = None;
         }
+        // The bootstrap trust basis is only needed during admission, including
+        // fileless adoption. Do not retain another full Wasm/file encoding.
+        self.initial_state = None;
         Ok(())
     }
 
