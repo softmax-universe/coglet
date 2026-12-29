@@ -137,7 +137,7 @@ struct SurfaceFailureView: View {
 }
 
 /// Outside the view class so that AppKit may resolve the color off the main actor.
-private func surfaceColor(light: Color, dark: Color) -> NSColor {
+func surfaceColor(light: Color, dark: Color) -> NSColor {
     NSColor(name: nil) { NSColor($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) }
 }
 
