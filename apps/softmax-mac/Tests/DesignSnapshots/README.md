@@ -41,3 +41,9 @@ come from Actions run
 source commit `dce368a69a9fe41b06fcad59607da7d3c96f061f`. Each old and new pair was compared
 side by side, and only that title and the menu width it sets changed. That run matched every
 other reference.
+
+The two `settings-plugins` references, with the **Clipboard** plugin row, come from Actions run
+[52425450056](https://github.com/softmax-universe/coglet/actions/runs/52425450056),
+source commit `be72a9563c09a16d252642b15e337d934fbabc21`. Above the new row each pair is
+unchanged, and below it the list is the same, moved down by the row's height. That run matched
+every other reference.
