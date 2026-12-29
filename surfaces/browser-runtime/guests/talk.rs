@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 const TALK: &str = "/data/talk.json";
 const MAX_TEXT: usize = 4096;
+/// The page-render JSON budget, shared by the face and helper delivery accounting.
+pub const MAX_SHOWN: usize = 16_000;
 /// What a page may say about itself, in bytes.
 const MAX_PAGE: usize = 12 * 1024;
 /// Page actions in one answer, and the bytes of each.
