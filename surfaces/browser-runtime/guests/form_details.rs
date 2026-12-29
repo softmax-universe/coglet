@@ -500,6 +500,8 @@ pub fn heard<H: Host>(
     b: &Value,
     e: &Event,
 ) -> Result<bool, HostError> {
+    // Timers may be delivered after messages: expiry is checked at acceptance too.
+    expire(ctx, m, e)?;
     let mut state: State = json_file(ctx, STATE)?;
     if kind == "store.result" {
         if let Some(at) = state.pending.iter().position(|p| {
