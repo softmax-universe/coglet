@@ -42,7 +42,7 @@ struct UnreadBubblesView: View {
         UnreadBubbleList(unread: unread, isBelowHead: isBelowHead, actions: actions, width: bubbleWidth, onElementFrame: onElementFrame)
     }
 
-    @MainActor static func naturalHeight(_ unread: UnreadBubbles, width: CGFloat = Self.width,
+    @MainActor static func naturalHeight(_ unread: UnreadBubbles, width: CGFloat = UnreadBubblesView.width,
                                          scale: Double = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1) -> CGFloat {
         NSHostingView(rootView: SoftmaxWindowRoot {
             UnreadBubbleList(unread: unread, isBelowHead: false, actions: .init(), width: width)

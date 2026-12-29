@@ -20,7 +20,7 @@ final class UnreadBubblesLayoutTests: XCTestCase {
                 if scale == 1 { XCTAssertEqual(width, 280) }
                 let height = UnreadBubblesView.naturalHeight(unread, width: width, scale: scale)
                 for below in [false, true] {
-                    let head = CGRect(x: screen.maxX - 80, y: below ? screen.maxY - 80 : screen.minY, width: 80, height: 80)
+                    let head = CGRect(x: below ? screen.minX + 40 : screen.maxX - 120, y: below ? screen.maxY - 80 : screen.minY, width: 80, height: 80)
                     let visibleHeight = DomainUpdateBubblesLayout.visibleHeight(anchor: head, in: screen)
                     let size = DomainUpdateBubblesLayout.panelSize(icons: icons, bubblesHeight: height,
                                                                  visibleHeight: visibleHeight, bubbleWidth: width)
