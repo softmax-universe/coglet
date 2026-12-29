@@ -53,7 +53,11 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 let hint = palette.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "results ·")).firstMatch
                 XCTAssertTrue(hint.exists)
                 XCTAssertTrue(palette.frame.contains(hint.frame), "The complete hint must fit")
-                assertTextFits(try XCTUnwrap(hint.value as? String), in: hint.frame,
+                // The hint wraps within the content width (20pt padding per side);
+                // its frame must be tall enough for every line at that width.
+                let hintRegion = CGRect(x: hint.frame.minX, y: hint.frame.minY,
+                                        width: palette.frame.width - 40, height: hint.frame.height)
+                assertTextFits(try XCTUnwrap(hint.value as? String), in: hintRegion,
                                fontSize: 11 * CGFloat(Double(scale)!))
                 // Reserve the native field's horizontal chrome around its placeholder.
                 assertTextFits("Search commands and settings", in: search.frame.insetBy(dx: 6, dy: 0),
