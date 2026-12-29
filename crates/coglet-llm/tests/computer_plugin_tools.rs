@@ -164,6 +164,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "music.control",
         "music.play",
         "system.volume",
+        "system.battery_disk",
         "applescript.search_notes",
         "applescript.create_note",
         "applescript.finder_selection",
