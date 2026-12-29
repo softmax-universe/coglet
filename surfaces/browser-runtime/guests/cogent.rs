@@ -298,6 +298,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
                     (said, false, id)
                 } else if let Some(Ask { mut turn, chrome }) = asked.ask {
+                    // Recognize private detail attempts before cutting away their markers.
+                    let details = detail_answer(&turn.text);
                     turn.text = cut(turn.text.trim()).to_owned();
                     picture = turn.image.is_some();
                     if let Some(image) = &turn.image {
