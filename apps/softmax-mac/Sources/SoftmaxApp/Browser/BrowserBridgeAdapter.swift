@@ -652,6 +652,14 @@ public actor BrowserBridgeAdapter {
 
     var allowsEverySite: Bool { policy().allSites }
 
+    /// Whether a picture of this page may go to the model (ADR-0080): a site that Softmax may
+    /// use, which the person has not marked sensitive, nor any site above it.
+    func mayPicture(url: String) -> Bool {
+        let snapshot = policy()
+        guard let origin = BrowserOrigin.canonical(url: url), snapshot.admits(origin) else { return false }
+        return !snapshot.sensitiveOrigins.contains { BrowserOrigin.blocking($0, covers: origin) }
+    }
+
     /// True for a site the person could add in Settings: a web address on neither list.
     /// Never when every site is allowed.
     func needsAllowing(url: String) -> Bool {
