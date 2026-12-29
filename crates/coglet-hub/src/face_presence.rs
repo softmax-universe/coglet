@@ -364,10 +364,26 @@ impl FacePresenceService {
                         break;
                     }
                 }
-                Message::ConversationImageTurn { text, turn_id, image } if version >= 7 => {
-                    if sh.inbound.send(FaceInbound::Turn {
-                        turn_id, text, source: Source::Text, image: Some(image), focus_seq: None, generation,
-                    }).await.is_err() { break; }
+                Message::ConversationImageTurn {
+                    text,
+                    turn_id,
+                    image,
+                } if version >= 7 => {
+                    if sh
+                        .inbound
+                        .send(FaceInbound::Turn {
+                            turn_id,
+                            text,
+                            source: Source::Text,
+                            image: Some(image),
+                            focus_seq: None,
+                            generation,
+                        })
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
                 Message::ConversationCancel { turn_id } => {
                     if let Ok(turns) = sh.turns.lock()

@@ -301,9 +301,11 @@ impl Message {
                     && !text.trim().is_empty()
                     && text.len() <= 4096
             }
-            Self::ConversationImageTurn { text, turn_id, image } => {
-                id(turn_id) && !text.trim().is_empty() && text.len() <= 4096 && image.valid()
-            }
+            Self::ConversationImageTurn {
+                text,
+                turn_id,
+                image,
+            } => id(turn_id) && !text.trim().is_empty() && text.len() <= 4096 && image.valid(),
             Self::ConversationCancel { turn_id }
             | Self::ConversationError { turn_id }
             | Self::TurnDone { turn_id } => id(turn_id),
@@ -441,7 +443,9 @@ pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message>
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid() || (size > MAX_FRAME && !matches!(message, Message::ConversationImageTurn { .. })) {
+    if !message.valid()
+        || (size > MAX_FRAME && !matches!(message, Message::ConversationImageTurn { .. }))
+    {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -451,7 +455,11 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation message".into());
     }
     let bytes = serde_json::to_vec(message)?;
-    let cap = if matches!(message, Message::ConversationImageTurn { .. }) { MAX_IMAGE_FRAME } else { MAX_FRAME };
+    let cap = if matches!(message, Message::ConversationImageTurn { .. }) {
+        MAX_IMAGE_FRAME
+    } else {
+        MAX_FRAME
+    };
     if bytes.len() > cap {
         return Err("invalid conversation size".into());
     }
