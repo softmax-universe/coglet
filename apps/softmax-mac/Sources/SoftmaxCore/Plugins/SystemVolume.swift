@@ -88,6 +88,16 @@ public enum VolumeOutcome: Equatable, Sendable {
                 properties: ["level": ["type": "integer", "minimum": 0, "maximum": 100] as [String: Any],
                              "muted": ["type": "boolean"] as [String: Any]],
                 perform: { try await self.volume($0) })
-        ])
+        ]
+        if let batteryDisk {
+            tools.append(PluginTool(
+                name: Self.batteryDiskTool,
+                description: "Read this Mac's battery and startup disk: battery_percent, charging, on_mains, minutes_left on battery or minutes_to_full while charging (only when macOS has an estimate), and disk_free_bytes of disk_total_bytes (1 GB is 1,000,000,000 bytes). A Mac without a battery has no battery fields. unreadable names what macOS did not say. It changes nothing.",
+                perform: {
+                    guard $0.isEmpty else { throw AgentToolArguments.Failure.invalid }
+                    return BatteryDiskAnswer.answer(await batteryDisk.read())
+                }))
+        }
+        return PluginToolSet(pluginID: Self.pluginID, tools: tools)
     }
 }
