@@ -233,22 +233,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             return Err(Error::Invalid);
         }
         for (i, grant) in grants.iter().enumerate() {
-            // `hub.rpc` is grantable but not in the `hub-method` schema, so
-            // `grant.provision` validation alone would refuse to restore it.
-            if grant["method"] == coglet_proto::rpc::METHOD {
-                closed(
-                    grant,
-                    &["peer", "method", "target", "generation", "expires_unix_s"],
-                )?;
-                if !grant["target"].is_null()
-                    || grant["generation"].as_u64().is_none()
-                    || grant["expires_unix_s"].as_u64().is_none()
-                {
-                    return Err(Error::Invalid);
-                }
-            } else {
-                validate_params("grant.provision", grant)?;
-            }
+            validate_params("grant.provision", grant)?;
             if grant["peer"] != p["peer"] || grants[..i].contains(grant) {
                 return Err(Error::Invalid);
             }
