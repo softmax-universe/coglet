@@ -356,7 +356,9 @@ pub fn heard<H: Host>(
     ));
     let text = format!("From my helper {name}: {text}");
     let mut state: State = json_file(ctx, STATE)?;
-    state.pending.retain(|e| !(e.helper == from && body["id"] == e.id));
+    state
+        .pending
+        .retain(|e| !(e.helper == from && body["id"] == e.id));
     let errands = &mut state.errands;
     let at = errands
         .iter()
@@ -413,7 +415,9 @@ pub fn came_back<H: Host>(
     } else if let Some(at) = state.errands.iter().position(|e| is(&e.send)) {
         if failed {
             let errand = state.errands.remove(at);
-            state.pending.retain(|e| e.helper != errand.helper || e.id != errand.id);
+            state
+                .pending
+                .retain(|e| e.helper != errand.helper || e.id != errand.id);
             let why = format!(
                 "I could not reach my helper {}, so it did not get my request.",
                 name(&errand.helper)
