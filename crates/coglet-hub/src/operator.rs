@@ -228,20 +228,19 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     }
     if op == "peer.allow" {
         closed(p, &["peer", "grants"])?;
-        let grants = p["grants"].as_array().ok_or(Error::Invalid)?;
-        if !valid("node-id", &p["peer"]) || grants.len() > 64 {
+        if !valid("node-id", &p["peer"]) {
             return Err(Error::Invalid);
         }
-        for (i, grant) in grants.iter().enumerate() {
-            validate_params("grant.provision", grant)?;
-            if grant["peer"] != p["peer"] || grants[..i].contains(grant) {
-                return Err(Error::Invalid);
-            }
-        }
-        return Ok(());
+        return validate_grants(&p["grants"], &p["peer"]);
     }
-    if op == "private_row.get" {
-        closed(p, &["store", "id"])?;
+    if matches!(op, "private_row.get" | "private_row.put") {
+        let put = op == "private_row.put";
+        let fields: &[&str] = if put {
+            &["store", "id", "value"]
+        } else {
+            &["store", "id"]
+        };
+        closed(p, fields)?;
         let store_ok = matches!(
             p["store"].as_str(),
             Some("mail" | "health" | "location" | "person")
@@ -249,21 +248,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         let id_ok = p["id"]
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.len() <= 512);
-        if !store_ok || !id_ok {
-            return Err(Error::Invalid);
-        }
-        return Ok(());
-    }
-    if op == "private_row.put" {
-        closed(p, &["store", "id", "value"])?;
-        let store_ok = matches!(
-            p["store"].as_str(),
-            Some("mail" | "health" | "location" | "person")
-        );
-        let id_ok = p["id"]
-            .as_str()
-            .is_some_and(|s| !s.is_empty() && s.len() <= 512);
-        let val_ok = p["value"].as_str().is_some_and(|s| s.len() <= 524_288);
+        let val_ok = !put || p["value"].as_str().is_some_and(|s| s.len() <= 524_288);
         if !store_ok || !id_ok || !val_ok {
             return Err(Error::Invalid);
         }
@@ -315,22 +300,24 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
                     && s.bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             }),
-            "grants" => {
-                let grants = p[field].as_array().ok_or(Error::Invalid)?;
-                if grants.len() > 64 {
-                    return Err(Error::Invalid);
-                }
-                for (i, grant) in grants.iter().enumerate() {
-                    validate_params("grant.provision", grant)?;
-                    if grant["peer"] != p["expected_device"] || grants[..i].contains(grant) {
-                        return Err(Error::Invalid);
-                    }
-                }
-                true
-            }
+            "grants" => validate_grants(&p[field], &p["expected_device"]).is_ok(),
             _ => false,
         };
         if !ok {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
+}
+
+fn validate_grants(value: &Value, expected_peer: &Value) -> Result<()> {
+    let grants = value.as_array().ok_or(Error::Invalid)?;
+    if grants.len() > 64 {
+        return Err(Error::Invalid);
+    }
+    for (i, grant) in grants.iter().enumerate() {
+        validate_params("grant.provision", grant)?;
+        if grant["peer"] != *expected_peer || grants[..i].contains(grant) {
             return Err(Error::Invalid);
         }
     }
