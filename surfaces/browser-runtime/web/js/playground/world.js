@@ -522,6 +522,8 @@ export class World extends EventTarget {
   /** Every action: how the Cogent is told to write it, and what makes a step of its
    *  words, or nothing if they make no sense. `at` is where its paw goes. */
   #offers = {
+    inspect: { how: "inspect (read the live room again)", step: (args) => !args.length && { what: "inspect" } },
+    place: { how: "place THING on|beside TARGET (TARGET: player|string|lamp|window or a THING; photos on string hang by their tape in separate slots)", step: ([thing, relation, target, extra]) => !extra && this.#isThing(thing) && ["on", "beside"].includes(relation) && this.#geometry.goal(thing, relation, target) && { what: "place", thing, relation, target } },
     move: { how: "move THING X Y", step: ([thing, x, y]) => this.#isThing(thing) && x !== undefined && Number.isFinite(+x) && Number.isFinite(+(y ?? NaN))
       && { what: "move", thing, to: [within(+x, 2, 98), within(+y, 6, 96)] } },
     hop: { how: "hop THING", step: ([thing]) => this.#isThing(thing) && { what: "hop", thing } },
