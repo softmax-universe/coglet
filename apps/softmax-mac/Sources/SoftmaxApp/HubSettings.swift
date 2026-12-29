@@ -268,6 +268,11 @@ private struct HubPairingSheet: View {
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(SoftmaxDesignTokens.spacing[4]).frame(width: 500, height: 440)
+            // Give the sheet's native content group a useful description while
+            // preserving each field, disclosure and action as a separate child.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Pair router")
+            .accessibilityIdentifier("hub.pairing.sheet")
             .modifier(SoftmaxTheme())
             .onAppear {
                 model.hubPairingRoute = route
