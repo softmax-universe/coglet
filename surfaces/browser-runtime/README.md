@@ -256,6 +256,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   each action on a line that starts with `>`, and the page gets those lines with the event
   `cogent-answer` and carries out the ones that it offers. `web/js/babybear.js` lists the
   other methods, events and attributes for pages.
+- **On any other page**: with the attribute `look`, each question that somebody asks goes
+  with a read-only look at the page ([below](#what-a-look-at-a-page-reads)). The page writes no
+  description. A `page` function goes first. Without the attribute nothing is read.
 - **On Softmax's home page**: `COGORA_URL=… COGORA_TOKEN_COMMAND=… node dev/homepage.mjs`
   serves the live page on this computer with the bear in its corner, while the app does
   not run. Whoever can open
