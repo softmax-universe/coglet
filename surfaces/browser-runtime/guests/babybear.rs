@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 /// Exchanges the model is reminded of.
 const HISTORY: usize = 8;
 /// The most bytes of JSON for the page. The runtime takes 16 KiB for a text.
-const MAX_SHOWN: usize = 16_000;
+const MAX_SHOWN: usize = crate::talk::MAX_SHOWN;
 /// Of these, what the words get at least if there is also a lot to do.
 const MIN_SAY: usize = 1_000;
 /// The most bytes of news. Escaped as JSON they still fit for the page.
