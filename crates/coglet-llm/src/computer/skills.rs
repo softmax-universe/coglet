@@ -195,3 +195,10 @@ impl Skills {
         }
     }
 }
+
+/// Only lookup metadata goes into turn logs, never the guidance text.
+pub fn trace_result(tool: &str, args: &Value, result: &Value) -> Value {
+    json!({"path":args.get("path"),"query":args.get("query"),
+        "found": if tool == FIND { result["skills"].as_array().is_some_and(|hits| !hits.is_empty()) } else { result.get("skill").is_some() },
+        "error":result.get("error")})
+}

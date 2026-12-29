@@ -649,6 +649,9 @@ impl Planner {
                 return Ok(text.into());
             }
             if wrap_up {
+                for call in &pending {
+                    self.trace("tool_refused", || json!({"tool":call["function"]["name"],"reason":"planner step budget exceeded"}));
+                }
                 return Err("planner step budget exceeded".into());
             }
             messages.push(message);
@@ -662,9 +665,13 @@ impl Planner {
                 skill_rounds += 1;
             }
             for call in pending {
+                let refused = |reason: &str| {
+                    self.trace("tool_refused", || json!({"tool":call["function"]["name"],"reason":reason}));
+                    reason.to_owned()
+                };
                 let name = call["function"]["name"]
                     .as_str()
-                    .ok_or("invalid tool call")?;
+                    .ok_or_else(|| refused("invalid tool call"))?;
                 let skill = is_skill(&call);
                 if !skill || !skills.can_read() {
                     calls += 1;
@@ -674,26 +681,27 @@ impl Planner {
                 let cap = match names.get(name) {
                     Some(cap) => cap.as_str(),
                     None if code || offers_skills => "",
-                    None => return Err("unknown tool call".into()),
+                    None => return Err(refused("unknown tool call")),
                 };
                 let is_browser = browser::is_browser(cap);
                 let over = calls > BROWSER_CALLS;
                 if calls > CALLS && !is_browser && !code && !session.used() {
-                    return Err("planner tool budget exceeded".into());
+                    return Err(refused("planner tool budget exceeded"));
                 }
                 let raw = call["function"]["arguments"]
                     .as_str()
-                    .ok_or("invalid tool arguments")?;
+                    .ok_or_else(|| refused("invalid tool arguments"))?;
                 let long = matches!(cap, "browser.edit" | "browser.save_text");
                 let display = cap == "display.show";
                 let copies = cap == CLIPBOARD;
                 if raw.len() > if long { 65_536 } else { 16_384 } {
-                    return Err("tool arguments too large".into());
+                    return Err(refused("tool arguments too large"));
                 }
                 let args = match serde_json::from_str::<Value>(raw) {
                     Ok(args) => args,
                     // Cut off in the middle of a long text. Nothing was sent, so it can be split.
                     Err(_) if long || display || copies => {
+                        refused("cut_off");
                         // 8192 UTF-8 bytes can require as many tokens, plus JSON framing.
                         writing = writing.max(if display || copies {
                             12_288
@@ -722,13 +730,13 @@ impl Planner {
                             json!({"error":"cut_off","note":note}).to_string()}));
                         continue;
                     }
-                    Err(_) => return Err("invalid tool arguments".into()),
+                    Err(_) => return Err(refused("invalid tool arguments")),
                 };
                 if !args.is_object() {
-                    return Err("invalid tool arguments".into());
+                    return Err(refused("invalid tool arguments"));
                 }
                 if !active() {
-                    return Err("planner cancelled".into());
+                    return Err(refused("planner cancelled"));
                 }
                 // Other tools before it mean that there is more to say than its answer.
                 let whole = alone && calls == 1 && cap == browser::TASK && args["whole"] == true;
@@ -738,6 +746,7 @@ impl Planner {
                     _ => args.clone(),
                 });
                 let called = Instant::now();
+                let mut dispatched = false;
                 let result = if over {
                     json!({"error":"tool_budget_exceeded","note":"Answer now."})
                 } else if skill {
@@ -752,7 +761,9 @@ impl Planner {
                         }
                         near_end().then_some(browser::code::Stop::Time)
                     };
-                    browser::code::run(&args, &mut session, &mut code_calls, stop, &mut execute)?
+                    browser::code::run_traced(&args, &mut session, &mut code_calls, stop, &mut execute, |tool, reason| {
+                        self.trace("tool_refused", || json!({"tool":tool,"reason":reason}));
+                    })?
                 } else if cap.is_empty() {
                     json!({"error":"unknown_tool","note":"Use only the offered tools. Chrome tools start with chrome_. There is no commit: keep the tab as waiting and name the button to press."})
                 } else if session.read_page() && !browser::allowed_after_page(cap) {
@@ -760,6 +771,7 @@ impl Planner {
                 } else if is_browser {
                     match session.request(cap, args) {
                         Ok(args) => {
+                            dispatched = true;
                             let raw = execute(cap, args)?;
                             let mut result = session.result(cap, &raw);
                             if cap == "browser.use_open_tab"
@@ -773,6 +785,7 @@ impl Planner {
                         Err(reason) => json!({"error":"invalid_argument","note":reason}),
                     }
                 } else {
+                    dispatched = true;
                     let result = execute(cap, args)?;
                     read_private |= private::read(cap, &result);
                     result
@@ -783,9 +796,13 @@ impl Planner {
                 {
                     pages.push(messages.len());
                 }
+                if !dispatched && !code && let Some(error) = result["error"].as_str() {
+                    refused(result["note"].as_str().unwrap_or(error));
+                }
                 self.trace("tool", || {
                     json!({"tool":if cap.is_empty() { name } else { cap },"args":given,
-                        "took_ms":called.elapsed().as_millis() as u64,"result":result})
+                        "took_ms":called.elapsed().as_millis() as u64,"result":
+                        if skill { skills::trace_result(name, given.as_ref().unwrap_or(&Value::Null), &result) } else { result.clone() }})
                 });
                 // Written for the person already, so another round would only repeat it.
                 if whole
