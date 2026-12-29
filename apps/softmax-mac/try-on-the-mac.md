@@ -7,3 +7,8 @@
 - Try an app that macOS refuses to open. A known permission denial should say macOS blocked it; an ordinary start failure should say the app was found but failed to start.
 
 A successful request confirms dispatch, not that a game window is visible. Steam may show its own update, login or launch dialog. Verify the visible game separately when qualifying a release candidate.
+
+## Talk HUD in press-again mode
+
+- Hide Babybear, turn on **Toggle mode** in Settings > Voice, press the talk key and let go. The HUD should say **Listening · press again to send**, also with Text size at its largest, with no clipped text; VoiceOver should announce the same. The next press sends.
+- Turn **Toggle mode** off and hold the key. The HUD should say **Listening · release to send**.

@@ -128,6 +128,29 @@ must stay unknown and must not be blindly retried. No `intent.report` status is
 currently accepted as evidence. Honest unavailable behavior is not an end-to-end
 `do`/`ask`/`remember` execution proof or the ADR's future receipt/cancellation proof.
 
+### Background asks (ADR-0077, off by default)
+
+`detached_timeout_us` (1 to 600000000) in `/code/face/work.json` opts `ask` into
+background work. `remember`, `recall` and browser `do` stay synchronous.
+
+When the router reports the admission as succeeded, Face answers the provider call
+once with `{accepted: true, request}` and keeps the binding through later turns
+and barge-ins. This needs an admitted realtime session, outside room mode, and one
+of four free slots; otherwise the call stays synchronous. Until admission, the
+`timeout_us` and turn fences apply as before. The terminal report reaches the
+current session through `interaction.inject_context`. Without a session it is
+dropped, because Face stores no answer text. `face.work_cancel` `{request}` from
+the speech source cancels the request (no shipped surface sends it yet). Expiry
+and a configuration change cancel it too.
+
+**Do not rely on more than 30 seconds yet.** The WorkRouter, the runtime clock
+mapping and `fast-loop-work` still end execution at the `intent.request`
+deadline. Face waits longer, but those parts do not.
+
+The installation also needs the `interaction.inject_context` grant. Before going
+back to an older Face, remove `detached_timeout_us` and let Face wake once: an
+older version cannot read state that has it.
+
 `tests/tools.rs` covers both unavailable speech paths and all three tools plus
 aliases, malformed arguments/envelopes, canonical errors, legacy-state migration,
 untrusted report statuses and no revival after the next turn. These tests use a

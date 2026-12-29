@@ -1,5 +1,24 @@
 # Reviewed native design references
 
+## Welcome copy refresh (visual review pending)
+
+The 18 Welcome and voice-page references changed by the Babybear/shortcut wording
+fix are copied byte-for-byte from the native design artifact in Actions run
+[52569570503](https://github.com/softmax-universe/coglet/actions/runs/52569570503),
+source commit `cbce3a5881c8c1f1d9d02f3e89657f74c2c94905`, artifact
+[18170860364](https://github.com/softmax-universe/coglet/actions/runs/52569570503/artifacts/18170860364).
+The archive SHA-256 is `5c650a64a541073a81541e22cb6adac615db1a823d0f30ab5927029592d9660e`.
+Only the 18 onboarding PNGs reported as different by that run were replaced;
+the other 117 references are unchanged. Changed pixels are confined to the
+Welcome description and voice/permission copy areas; all captures remain 620×600.
+The unchanged comparator passes all 135 artifact captures against these references.
+Its missing-coverage and raster-mutation tests also pass. No tolerance or coverage
+was relaxed. This artifact comparison is not a fresh native render or visual
+approval: independent visual review of the linked native comparisons and a new
+Mac CI comparison remain required. No images were synthesized or recolored.
+
+## Earlier reference provenance
+
 The 312 non-menu PNGs were captured by the native SwiftUI design matrix in GitHub
 Actions run [49120701556](https://github.com/softmax-universe/coglet/actions/runs/49120701556),
 source commit `c057e693307808051410035fb68de8ab4b7b115f`.

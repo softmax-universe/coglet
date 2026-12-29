@@ -1,0 +1,6 @@
+100644 2d82ea31f464d8238f65f395dfe2a1c5370c3775 1	apps/softmax-mac/Sources/SoftmaxApp/TalkHUD.swift
+100644 d91b7ae3691a00043434ca2fda55943df24b5123 2	apps/softmax-mac/Sources/SoftmaxApp/TalkHUD.swift
+100644 d60b2378b221bb9f4adc0aed59fcb06ca7c121f7 3	apps/softmax-mac/Sources/SoftmaxApp/TalkHUD.swift
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/TalkHUD.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/TalkHUD.swift
