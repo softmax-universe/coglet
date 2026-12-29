@@ -171,6 +171,13 @@ enum SignedUpdatePolicy {
     }
 }
 
+/// The two Sparkle preferences Settings shows. Sparkle stores them; tests use a fake.
+@MainActor protocol UpdatePreferences: AnyObject {
+    var automaticallyChecksForUpdates: Bool { get set }
+    var automaticallyDownloadsUpdates: Bool { get set }
+}
+extension SPUUpdater: UpdatePreferences {}
+
 /// One updater shared by the menu and Settings. Development/UI-test builds never
 /// start network checks; only a verified Developer ID release enables updating.
 @MainActor
@@ -180,15 +187,37 @@ final class UpdateController: ObservableObject {
     @Published private(set) var updateAvailable = false
     let enabled: Bool
     var installationToken: UUID? { availability.installationToken }
-    @Published var automaticallyChecks: Bool {
-        didSet { if enabled { controller.updater.automaticallyChecksForUpdates = automaticallyChecks } }
-    }
+    private let preferences: any UpdatePreferences
 
-    init() {
-        enabled = Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String == "developer-id"
-            && !ProcessInfo.processInfo.arguments.contains("--ui-testing")
-        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: availability, userDriverDelegate: nil)
-        automaticallyChecks = controller.updater.automaticallyChecksForUpdates
+    // Read through to Sparkle, so a switch never shows a value Sparkle did not keep.
+    var automaticallyChecks: Bool {
+        get { preferences.automaticallyChecksForUpdates }
+        set {
+            guard enabled else { return }
+            objectWillChange.send()
+            preferences.automaticallyChecksForUpdates = newValue
+        }
+    }
+    var automaticallyInstalls: Bool {
+        get { preferences.automaticallyDownloadsUpdates }
+        set {
+            guard canChooseAutomaticInstall else { return }
+            objectWillChange.send()
+            preferences.automaticallyDownloadsUpdates = newValue
+        }
+    }
+    var canChooseAutomaticInstall: Bool { enabled && automaticallyChecks }
+
+    /// Sparkle's own update dialog can change these too.
+    func refreshPreferences() { objectWillChange.send() }
+
+    init(preferences: (any UpdatePreferences)? = nil, enabled: Bool? = nil) {
+        self.enabled = enabled
+            ?? (Bundle.main.object(forInfoDictionaryKey: "SoftmaxReleaseChannel") as? String == "developer-id"
+                && !ProcessInfo.processInfo.arguments.contains("--ui-testing"))
+        let sparkle = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: availability, userDriverDelegate: nil)
+        controller = sparkle
+        self.preferences = preferences ?? sparkle.updater
         availability.changed = { [weak self] in self?.updateAvailable = $0 }
     }
 
@@ -263,6 +292,32 @@ struct UpdatesView: View {
             CogletToggle("Automatically check for updates", id: "\(idPrefix).automatic_checks", registry: registry,
                 window: window, route: route, showsLabel: false, isOn: $updates.automaticallyChecks, failure: failure)
                 .toggleStyle(.switch).disabled(!updates.enabled)
+        }
+        AutomaticInstallRow(updates: updates, registry: registry, failure: failure, route: route,
+            id: "\(idPrefix).automatic_installs")
+    }
+}
+
+/// Installing and restarting unasked is the person's own choice: `.localOnlySetting`,
+/// so the app surface refuses to turn it on for an adapter. Off is Sparkle's default.
+struct AutomaticInstallRow: View {
+    static let title = "Install updates automatically"
+    static let subtitle = "Softmax restarts to install a new version once you stop using it."
+    @ObservedObject var updates: UpdateController
+    let registry: ControlRegistry
+    let failure: (ControlRegistryFailure) -> Void
+    var route = "general"
+    var id = "settings.updates.automatic_installs"
+    var body: some View {
+        SettingsRow(title: Self.title, subtitle: Self.subtitle) {
+            LocalSettingsSwitch(Self.title, isOn: $updates.automaticallyInstalls)
+                .localOnlySetting(id: id, registry: registry, route: route, role: "toggle",
+                    label: Self.title, verbs: ["toggle"], failure: failure)
+                // Outside the registration, so the catalog reports it as disabled too.
+                .disabled(!updates.canChooseAutomaticInstall)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            updates.refreshPreferences()
         }
     }
 }
