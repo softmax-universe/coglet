@@ -120,3 +120,26 @@ fn attached_store_cannot_spoof_owner_and_form_handover_blocks_search() {
     f.model_says(&model, &format!("ASK_HELPER: {STORE} Find blue notes."));
     assert!(f.sent().iter().all(|(_, to, _, _)| to != STORE));
 }
+
+#[test]
+fn legacy_attachment_is_offered_and_stores_obey_helper_limits() {
+    let mut f = Fake::new(Some(json!({"form_details_store":STORE})));
+    f.owner_asks(1, "Find blue notes");
+    let (_, prompt) = f.model();
+    assert!(prompt.contains(STORE) && prompt.contains("Form details."));
+    for ask in [
+        json!({"text":"Find blue notes","seen":true}),
+        json!({"text":"Find blue notes","page":"Search the store"}),
+        json!({"text":"Find blue notes","image":{"type":"image/png","data":"aGk="}}),
+        json!({"text":"{\"values\":{\"birthday\":\"1990-02-03\"},\"keep\":false}"}),
+    ] {
+        let mut f = attached();
+        f.hears(FACE, "cogent.ask", json!({"number":1,"ask":ask}));
+        // Pictures may be refused without a model; neither path may ask a store.
+        for action in &f.actions {
+            let args = serde_json::to_value(&action.args).unwrap();
+            assert_ne!(args["target_path"], STORE);
+            assert!(!args.to_string().contains("Your helpers:"));
+        }
+    }
+}
