@@ -26,8 +26,6 @@ const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
-let reportingEnabled = false, forgetPage = () => {};
-let pageSession; // Only a live server instruction permits reports.
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
