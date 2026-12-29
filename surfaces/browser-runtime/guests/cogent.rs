@@ -358,7 +358,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         } else if !can(&manifest, "chat.step") {
                             Some(NO_EYES)
                         } else {
-                            (details && form_details::guards(ctx, from)?)
+                            (details && (handing || form_details::guards(ctx, from)?))
                                 .then_some(NO_PICTURED_DETAILS)
                         };
                         if let Some(why) = why {
