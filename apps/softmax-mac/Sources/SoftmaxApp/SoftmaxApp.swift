@@ -443,6 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showConsole() {
+        unhideForRequest()
         if consoleController == nil {
             consoleController = ConsoleWindowController(model: model) { [weak self] in
                 self?.updateActivationPolicy()
