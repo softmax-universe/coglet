@@ -309,10 +309,11 @@ async function connection(t, answer = () => new Response(null, { status: 503 }))
   const send = openStream("https://cogora.invalid", { type: "register" }, {
     frame: (message) => received.push(message), closed: (reason) => closed.push(reason),
   });
-  const feed = async (message) => {
-    input.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(message)}\n\n`));
+  const raw = async (bytes) => {
+    input.enqueue(typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes);
     await settle();
   };
+  const feed = (message) => raw(`data: ${JSON.stringify(message)}\n\n`);
   await feed({ type: "registered", runtime_id: "r1" });
   t.after(() => send.end());
   return {
