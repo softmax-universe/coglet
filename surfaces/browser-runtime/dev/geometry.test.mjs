@@ -172,7 +172,7 @@ try {
       assert.equal(before.cleared, true, mutation);
       assert.equal(before.cleanSave, true, mutation);
       assert.equal(before.unrelated, true, mutation);
-      await page.setViewportSize({ width, height: mutation === 'size' ? 850 : 900 });
+      await page.setViewportSize({ width, height: page.viewportSize().height === 900 ? 850 : 900 });
       await page.waitForTimeout(100);
       const after = await page.evaluate(() => {
         const w = window.room;
