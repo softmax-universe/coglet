@@ -79,7 +79,7 @@ fn run(replies: Vec<Value>, nodes: Value, picture: Value) -> Run {
     });
     let traced = Arc::new(Mutex::new(String::new()));
     let log = traced.clone();
-    let planner = Planner::with_endpoint("gpt-5.4", endpoint)
+    let planner = Planner::with_endpoint("gpt-5.4".into(), endpoint)
         .unwrap()
         .with_trace(move |step, value| *log.lock().unwrap() += &format!("{step} {value}\n"));
     let catalog = ["browser.open", "browser.snapshot", "browser.edit"]
