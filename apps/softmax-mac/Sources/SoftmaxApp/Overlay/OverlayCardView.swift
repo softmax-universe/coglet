@@ -75,7 +75,6 @@ public final class OverlayCardStore {
     public static let defaultCardSize = CGSize(width: 340, height: 220)
 
     private var cardsByID: [String: OverlayCardState] = [:]
-    private var cardOrder: [String] = []
     private var hostedViews: [String: NSView] = [:]
     private weak var canvasByCardIDLookup: OverlayWindowManager?
 
