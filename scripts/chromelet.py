@@ -105,18 +105,15 @@ def status(root: Path, source: Path) -> list[str]:
 
 def sync(root: Path, source: Path) -> bool:
     """Write the copies of the checkout's HEAD. Says whether anything changed: a newer
-    commit that leaves these files alone is not recorded."""
-    sources = read(source, "HEAD")
-    new = copies(sources)
+    commit that leaves the copies alone is not recorded."""
+    new = copies(read(source, "HEAD"))
     lock = {
         "commit": git(source, "rev-parse", "HEAD").decode().strip(),
-        "sources": {path: blob(data) for path, data in sources.items()},
         "copies": {path: blob(data) for path, data in sorted(new.items())},
     }
     if (root / LOCK).is_file():
         old = json.loads((root / LOCK).read_text())
-        same = all(old.get(part) == lock[part] for part in ("sources", "copies"))
-        if same and not differing(root, lock["copies"]):
+        if old["copies"] == lock["copies"] and not differing(root, lock["copies"]):
             return False
     for path, data in new.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
