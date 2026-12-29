@@ -164,6 +164,50 @@ test("checked page actions finish before completion words, and failures replace 
   it.says('Placement could not be verified.');
 });
 
+/** A bear whose page is still busy with an answer's actions. `finish` ends that. */
+async function checking() {
+  const it = await bear(), held = [];
+  it.element.beforeAnswer = () => new Promise((resolve) => held.push(resolve));
+  it.element.ask("tidy up");
+  it.told({ show: "thinking" });
+  it.told({ say: "Old.", do: ["hop ball"] });
+  assert.ok(it.element.engaged, "it is not done yet");
+  return Object.assign(it, { held, async finish(at = 0) { held[at](); await settle(); } });
+}
+const escape = (it) => it.element.shadowRoot.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+for (const [name, interrupt] of [
+  ["a new question", (it) => it.element.ask("something else")],
+  ["Escape", escape],
+  ["a lost connection", () => globalThis.runtime({ event: "disconnected" })],
+  ["a failed step of the coglet", () => globalThis.runtime({ event: "fault", coglet: "c1" })],
+  ["another face", (it) => { it.element.setAttribute("words", ""); it.element.attributeChangedCallback(); }],
+]) {
+  test(`after ${name} an answer that waited for its page is neither shown nor said`, async () => {
+    const it = await checking();
+    interrupt(it);
+    await settle();
+    const before = it.part("#bubble").textContent;
+    globalThis.uttered = globalThis.stopped = undefined;
+    await it.finish();
+    it.says(before);
+    assert.deepEqual([globalThis.uttered, globalThis.stopped], [undefined, undefined]);
+  });
+}
+
+test("an old completion does not stop the speech of a newer answer", async () => {
+  const it = await checking();
+  it.element.ask("something else");
+  it.told({ say: "New.", do: [] });
+  await it.finish(1);
+  it.says("New.");
+  globalThis.uttered(true);
+  globalThis.stopped = undefined;
+  await it.finish(0);
+  it.says("New.");
+  it.looks("speaking");
+  assert.equal(globalThis.stopped, undefined);
+});
+
 test("the coglet says what went wrong", async () => {
   const it = await bear();
   it.element.ask("three");
