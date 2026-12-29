@@ -390,6 +390,7 @@ impl FacePresenceService {
                     if sh
                         .inbound
                         .send(FaceInbound::ForegroundChanged {
+                            generation,
                             seq,
                             app_bundle_id,
                             app_name,
