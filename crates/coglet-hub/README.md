@@ -827,7 +827,30 @@ Replace the illustrative identity/expiry values with explicit local provisioning
 The UID must equal the actual service UID; the actor uses the common source-ID
 syntax. There are no ticket grants or wildcard peers/methods/targets. Each exact
 policy ceiling bounds both grant provisioning and initial invite grants; even an
-empty invite needs an allowed peer. Absence of `operator` keeps the listener but
+empty invite needs an allowed peer. `grant.provision`, `grant.revoke`,
+`enrollment.invite` and ceilings accept `"hub.rpc"` with a null target only.
+`grant.provision` changes an enrolled peer and never enrolls one: a new peer
+joins through `enrollment.window`, `enrollment.invite` and `hub.enroll`. A
+revoked peer gets no invite until `peer.allow` lifts the revocation.
+
+The top-level `"allow_dynamic_enrollment": true` lifts the peer and method
+ceilings for every operation above. To bound it, also set the top-level
+`dynamic_enrollment_grants`, at most 64 exact entries:
+
+```json
+{
+  "allow_dynamic_enrollment": true,
+  "dynamic_enrollment_grants": [
+    {"method": "device.register", "target": null},
+    {"method": "hub.rpc", "target": null}
+  ]
+}
+```
+
+Peers that no `operator.grants` ceiling names can then get only these grants;
+named peers keep exactly their own ceilings. An empty list allows no grant, and
+without `allow_dynamic_enrollment` the list has no effect. `grant.revoke` is not
+bounded by it. Absence of `operator` keeps the listener but
 refuses `local-1` admissions; it never derives an actor from the UID. A missing
 operation or ceiling denies admission. Configuration operations use the caller's
 atomic Store transaction. `serve` also installs the qualified initial-deploy saga
