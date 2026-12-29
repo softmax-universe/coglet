@@ -227,6 +227,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         if chat == nil {
             let panel = BabybearBubblePanel(contentRect: CGRect(origin: .zero, size: chatSize),
                                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.allowsKeyboardFocus = { [weak model] in model?.state != .onboarding }
             panel.title = "Softmax Chat"
             panel.delegate = self
             panel.identifier = NSUserInterfaceItemIdentifier("softmax.chat")
