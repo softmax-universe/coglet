@@ -158,6 +158,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.close",
         "display.list",
         "apps.launch",
+        "apps.quit",
         "screen_share.connect",
         "music.now_playing",
         "music.control",
@@ -184,6 +185,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Changing the Mac's volume is an effect that page or private words must not cause.
     assert!(!browser::allowed_after_page("system.volume"));
     assert!(!private::allowed_after("system.volume"));
+    assert!(!browser::allowed_after_page("apps.quit"));
+    assert!(!private::allowed_after("apps.quit"));
 }
 
 #[test]

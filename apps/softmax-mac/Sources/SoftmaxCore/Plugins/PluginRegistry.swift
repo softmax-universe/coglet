@@ -124,6 +124,19 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         objectWillChange.send()
     }
 
+    /// Separate, local opt-in: existing System volume permission never grants app quitting.
+    /// No migration from `plugins.enabled.system`; absence always means no consent.
+    public static let appQuittingPreferenceKey = "plugins.system.allowAppQuitting"
+
+    public var isAppQuittingEnabled: Bool {
+        isEnabled(SystemVolumeCore.pluginID) && defaults.bool(forKey: Self.appQuittingPreferenceKey)
+    }
+
+    public func setAppQuittingEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Self.appQuittingPreferenceKey)
+        objectWillChange.send()
+    }
+
     /// Deactivates everything (app termination).
     public func deactivateAll() {
         for id in Array(active) { deactivate(id) }
