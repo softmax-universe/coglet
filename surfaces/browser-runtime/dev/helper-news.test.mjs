@@ -70,5 +70,15 @@ test("superseded helper news preserves the current question, timer and streaming
       return { kept, streaming, settled: !bear.engaged && timer.cleared && reader.stopped && answers.length === 1 };
     });
     assert.deepEqual(result, { kept: true, streaming: true, settled: true });
+    assert.equal(await page.evaluate(() => submits.at(-1).cogent), "/user/test/cogent/babybear");
+    // A news-only update must not cancel the unanswered question's actual deadline.
+    assert.equal(await page.evaluate(async () => {
+      bear.ask("third");
+      const timer = questionTimers.at(-1);
+      bear.textContent = JSON.stringify({ news: "Another helper update" });
+      await new Promise(resolve => queueMicrotask(resolve));
+      timer.run();
+      return bear.shadowRoot.querySelector("#bubble").textContent;
+    }), "I got no answer. Please ask me again.");
   } finally { await browser.close(); }
 });
