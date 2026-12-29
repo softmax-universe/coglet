@@ -190,7 +190,6 @@ fn a_late_answer_reaches_the_owner() {
     assert_eq!(news.len(), 1);
     assert_eq!(news[0].1, FACE);
     assert_eq!(news[0].3["news"], "From my helper cards: The card is done.");
-    // It is gone, so the news waits for the next answer.
     f.came_back(json!({"id": news[0].0, "status": "failed"}));
     f.hears(
         HELPER,
