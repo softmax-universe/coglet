@@ -83,7 +83,7 @@ class ChromeletTest(unittest.TestCase):
         self.commit()
         self.assertEqual(
             chromelet.status(self.root, self.source),
-            ["behind: skills/browser.pack.json changed in chromelet"],
+            [f"behind: {chromelet.BROWSER}/browser.pack.json changed in chromelet"],
         )
         self.assertTrue(chromelet.sync(self.root, self.source))
         self.assertEqual(chromelet.status(self.root, self.source), [])
