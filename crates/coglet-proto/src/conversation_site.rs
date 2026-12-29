@@ -74,5 +74,4 @@ mod tests {
             r#"{"type":"site_presence","revision":4}"#
         );
     }
-
 }
