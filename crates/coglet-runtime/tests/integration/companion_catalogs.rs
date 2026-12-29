@@ -6,7 +6,8 @@ use coglet_runtime::{TrustedExtensionCatalog, digest};
 use coglet_types::{Value, validate_with_schema};
 use std::path::PathBuf;
 
-const FAMILIES: [(&str, usize); 5] = [
+const FAMILIES: [(&str, usize); 6] = [
+    ("interaction_session", 2),
     ("screen", 5),
     ("overlay", 13),
     ("browser", 18), // ADR-0049: browser.eval is not a permitted operation.
