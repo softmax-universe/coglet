@@ -594,6 +594,26 @@ impl Planner {
             if wrap_up {
                 request["tool_choice"] = json!("none");
             }
+            // The edit is on the person's screen already. A last round could not undo it.
+            let look = (!wrap_up && active())
+                .then(|| check.borrow_mut().take())
+                .flatten();
+            if let Some(args) = look {
+                let looked = Instant::now();
+                // A picture that fails to come does not fail the turn.
+                if let Ok(answer) = execute(browser::look::CAPABILITY, args) {
+                    self.trace("page_check", || {
+                        let mut report = browser::look::report(&answer);
+                        report["took_ms"] = json!(looked.elapsed().as_millis() as u64);
+                        report
+                    });
+                    if let Some(message) = check.borrow_mut().message(&answer)
+                        && let Some(sent) = request["messages"].as_array_mut()
+                    {
+                        sent.push(message);
+                    }
+                }
+            }
             if !active() {
                 return Err("planner cancelled".into());
             }
