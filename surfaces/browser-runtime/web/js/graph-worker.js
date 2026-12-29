@@ -26,6 +26,7 @@ async function open({ wasm, members }) {
   core = await loadCore(await WebAssembly.compileStreaming(fetch(url)), fail);
   const dir = core.wasi.folder("graph");
   core.command({ op: "graph.open", dir, wasm: hex(new Uint8Array(wasm)), members });
+  post({ opened: true });
 }
 
 let opened;
