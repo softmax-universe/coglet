@@ -219,18 +219,38 @@ mod graph {
         /// From the threads that wait for the model. They may outlive the turn, so they
         /// do not get its log.
         replies: (Sender<Value>, Receiver<Value>),
+        /// An edit to look at, and the coglet that made it.
+        check: look::Check,
+        editor: String,
     }
     impl Outside<'_> {
         fn replied(&self) {
             self.replies.1.try_iter().for_each(self.task.replied);
         }
+
+        /// Adds the picture to the editor's next model request. It is added here, so no
+        /// coglet holds it.
+        fn look(&mut self, request: &mut Value) {
+            let Some(args) = self.check.take() else {
+                return;
+            };
+            if let Ok(answer) = (self.browser)(look::CAPABILITY, args)
+                && let Some(message) = self.check.message(&answer)
+                && let Some(messages) = request["messages"].as_array_mut()
+            {
+                messages.push(message);
+            }
+        }
     }
 
     impl Host for Outside<'_> {
-        fn call(&mut self, _: &str, capability: &str, request: Value, reply: Reply) {
+        fn call(&mut self, from: &str, capability: &str, request: Value, reply: Reply) {
             self.replied();
             if capability == "model.chat" {
                 let mut request = request;
+                if from == self.editor && self.lost.borrow().is_none() {
+                    self.look(&mut request);
+                }
                 request["model"] = json!(self.task.model);
                 let (key, endpoint) = (self.task.key, self.task.endpoint);
                 let call = self.client.post(endpoint).bearer_auth(key);
