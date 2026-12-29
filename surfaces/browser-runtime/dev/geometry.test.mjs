@@ -43,7 +43,7 @@ try {
         return { rect: rect(p), error: Math.hypot(tape[0] - target.x, tape[1] - target.y) };
       });
       // Privacy: both DOM and state contain the secret; only safe originals may leave.
-      w.state.own = 'PRIVATE_SENTINEL'; w.state.words['home sign'] = 'PRIVATE_SENTINEL'; w.state.secret = ['home sign']; w.load(w.state);
+      w.state.own = 'PRIVATE_SENTINEL'; w.state.text = 'own'; w.state.words['home sign'] = 'PRIVATE_SENTINEL'; w.state.secret = ['home sign']; w.load(w.state);
       const safe = w.describe('', false), full = w.describe('', true);
       return { missed, star, player, photos, safe, full, guide: w.guide(), invalid: await w.act(['inspect #own', 'place star on #player', 'place star on player extra']) };
     });
