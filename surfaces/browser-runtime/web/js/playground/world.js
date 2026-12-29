@@ -562,7 +562,7 @@ export class World extends EventTarget {
       `- ${id}: ${about}, ${this.state.hat === id ? "on your head" : `at ${this.state.things[id].map(Math.round).join(" ")}`}${this.state.sizes[id] ? `, ${this.state.sizes[id]}` : ""}`).join("\n");
   }
   /** What another bear, or a person, has to know to write actions. */
-  guide() { return `${PLACES}\n\nThings:\n${this.#thingsNow}\n\nActions:\n${this.#actions}`; }
+  guide() { return `${PLACES}\n\nLive DOM:\n${this.snapshot(false)}\n\nThings:\n${this.#thingsNow}\n\nActions:\n${this.#actions}`; }
   #isThing(id) { return Object.hasOwn(THINGS, id ?? ""); }
 
   /** One line of the Cogent as a step, or undefined. */
