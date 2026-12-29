@@ -469,6 +469,10 @@ class Babybear extends HTMLElement {
     this.#faulted = false; // It works, so the next failed step is the first again.
     this.#retry = RETRY;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
+    if (this.beforeAnswer) {
+      try { text = await this.beforeAnswer(actions) ?? text; }
+      catch { text = "I could not check the result. Please try again."; }
+    }
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
     this.#bubble.textContent = text;
     if (this.#listening) { // The person has the word.
