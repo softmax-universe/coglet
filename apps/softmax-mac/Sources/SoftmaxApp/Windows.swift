@@ -476,6 +476,22 @@ struct OnboardingView: View {
         get { model.onboardingStep }
         nonmutating set { model.onboardingStep = newValue }
     }
+    var frameChanged: (String, CGRect) -> Void = { _, _ in }
+    var welcomeCopy: String {
+        "Softmax lives in your menu bar. Babybear stays nearby when you need it, out of the way when you don’t."
+    }
+    var voiceCopy: String {
+        model.toggleMode
+            ? "Microphone access is used when you press \(model.hotkeyName) to talk. Press again to send. No always-on listening."
+            : "Microphone access is used when you hold \(model.hotkeyName) to talk. Release to send. No always-on listening."
+    }
+    var monitoringCopy: String {
+        "Input Monitoring lets \(model.hotkeyName) activate push-to-talk outside Softmax. Typed text is not retained."
+    }
+    private func copyText(_ text: String, id: String) -> some View {
+        Text(text).fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged(id, $0) }
+    }
     private let titles = ["Welcome to Softmax", "Voice & shortcut", "Hub & ready"]
     private var route: String { ["welcome", "permissions", "hub"][step] }
     /// Both ViewThatFits layouts use these ids; only the chosen layout is mounted, and a
@@ -517,6 +533,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
             Text("\(step + 1) of 3").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
             Text(titles[step]).softmaxFont(SoftmaxDesignTokens.fontDisplay, weight: .semibold)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged("title", $0) }
             ScrollView {
                 VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
                 Image("onboarding-\(["welcome", "permissions", "hub"][step])").resizable().scaledToFit()
@@ -525,14 +542,14 @@ struct OnboardingView: View {
                     switch step {
                     case 0:
                         Text("Speak without switching apps.").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                        Text("Softmax lives in your menu bar. Face stays nearby when you need it, out of the way when you don’t.")
+                        copyText(welcomeCopy, id: "welcome")
                         Text("Microphone and global shortcut access are optional. You choose when audio is live.")
                     case 1:
                         Text("Let Softmax hear you.").softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
-                        Text("Microphone access is used when you hold to talk. Release the shortcut to send. No always-on listening in v1.")
+                        copyText(voiceCopy, id: "voice")
                         MicrophoneControls(model: model, window: "onboarding", route: "permissions", idPrefix: "onboarding.permissions")
                         Divider()
-                        Text("Input Monitoring lets Right Option activate push-to-talk outside Softmax. Typed text is not retained.")
+                        copyText(monitoringCopy, id: "monitoring")
                         Text("Input Monitoring: \(model.permissions.inputMonitoring.displayLabel)")
                         ViewThatFits(in: .horizontal) {
                             HStack { inputMonitoringButtons }
@@ -547,6 +564,7 @@ struct OnboardingView: View {
                             : "Voice not set up · return to Settings to review permissions and connection.")
                     }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged("page", $0) }
                 if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()) }
                 }
             }
@@ -560,6 +578,7 @@ struct OnboardingView: View {
                 }
                 advanceButton
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged("footer", $0) }
         }.padding(SoftmaxDesignTokens.spacing[4]).frame(minWidth: 620, minHeight: 600).modifier(SoftmaxTheme())
     }
 }
