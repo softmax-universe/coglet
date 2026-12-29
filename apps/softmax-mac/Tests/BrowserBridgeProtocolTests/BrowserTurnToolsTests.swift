@@ -39,6 +39,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         let oldJoin = LockedBox(false)
         let badBatch = LockedBox(false)
         let editChanged = LockedBox<Int64>(1)
+        /// The page that a picture is of.
+        let seenURL = LockedBox("https://shop.example/lamps")
         /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
