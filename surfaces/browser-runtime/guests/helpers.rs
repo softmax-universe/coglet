@@ -389,7 +389,12 @@ pub fn came_back<H: Host>(
                     });
                     save(ctx, &mut state)?;
                     return reply_with_news(
-                        ctx, manifest, &held.from, held.number, json!({"say": ""}), cause,
+                        ctx,
+                        manifest,
+                        &held.from,
+                        held.number,
+                        json!({"say": ""}),
+                        cause,
                     );
                 }
                 None => tell(ctx, manifest, &mut state, why, busy, cause)?,
