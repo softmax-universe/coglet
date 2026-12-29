@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func observeDisplayWindows() { model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy(activating: false) } } // the host activates on open; a close must not take focus
     var activatesWindowsDuringTesting = false // opt in without starting production services
+    private var policyAwaitsUnhide = false
     lazy var activateApp: () -> Void = { NSApp.activate(ignoringOtherApps: true) } // replaceable in tests
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
