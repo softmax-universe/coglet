@@ -412,6 +412,9 @@ voice, and questions while the connection breaks. A word of a test's name runs o
 voice, without a browser or Cogora. `node --test dev/worker.test.mjs` tests, in the same way,
 that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` tests.
 
+`node dev/picture.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` pastes pictures in Chromium
+and asks the cogent about them.
+
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
 
 `node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
