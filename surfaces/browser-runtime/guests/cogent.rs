@@ -232,11 +232,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                 }
                 let mut cancelled = false;
-                // One with a picture is for the model, never for a form.
+                // Pictures are never form details, but explicit cancellation still applies.
                 let pictured = !body["ask"]["image"].is_null();
+                let cancels = form_details::cancelled(&body);
                 if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
-                    && !pictured
-                    && form_details::cancelled(&body)
+                    && cancels
                 {
                     let mut talk: Talk = read(ctx)?;
                     let before = talk.waiting.len();
