@@ -448,9 +448,7 @@ pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message>
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid()
-        || (picture != matches!(message, Message::ConversationImageTurn { .. }))
-    {
+    if !message.valid() || (picture != matches!(message, Message::ConversationImageTurn { .. })) {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -469,7 +467,11 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());
-    let marker = if matches!(message, Message::ConversationImageTurn { .. }) { 0x8000_0000 } else { 0 };
+    let marker = if matches!(message, Message::ConversationImageTurn { .. }) {
+        0x8000_0000
+    } else {
+        0
+    };
     frame.extend(((bytes.len() as u32) | marker).to_be_bytes());
     frame.extend(bytes);
     w.write_all(&frame).await?;
