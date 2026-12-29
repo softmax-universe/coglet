@@ -84,7 +84,7 @@ fn disposable_bootstrap_matches_durable_and_refuses_torn_forged_or_wrong_setup()
     script["termination"] = json!("aborted");
     script["failure"] = json!({"kind":"guest_return","error":{"code":"invalid_argument","message":"nonzero handle","retryable":false}});
     let result = memory.run_next(&setup["inputs"], &mut MockEngine::new(script));
-    assert!(result.is_ok());
+    assert_eq!(result.unwrap().unwrap()["journal"]["status"], "aborted");
     let exported = bytes(&memory);
     let restored = open_memory(Some(exported.clone().into()), &setup);
     assert_eq!(bytes(&restored), exported);
