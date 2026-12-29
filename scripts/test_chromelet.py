@@ -89,5 +89,103 @@ class ChromeletTest(unittest.TestCase):
         self.assertEqual(chromelet.status(self.root, self.source), [])
 
 
+WORKFLOW = Path(chromelet.ROOT, ".github/workflows/chromelet-refresh.yml")
+BOT = "bot@example.invalid"
+# Before a push, someone else moves the branch to $RACE.
+GIT = """#!/bin/sh
+if [ "$1" = push ] && [ -n "$RACE" ]; then
+  "$REAL_GIT" -C "$ORIGIN" update-ref "refs/heads/$BRANCH" "$RACE"
+fi
+exec "$REAL_GIT" "$@"
+"""
+# No pull request exists yet.
+GH = """#!/bin/sh
+case "$*" in *length*) echo 0 ;; esac
+"""
+
+
+class RefreshPushTest(ChromeletTest.__base__):
+    """The workflow's shell step, against local stand-ins for GitHub."""
+
+    write = ChromeletTest.write
+    commit = ChromeletTest.commit
+
+    def setUp(self):
+        ChromeletTest.setUp(self)
+        base = self.root.parent
+        self.origin = base / "origin.git"
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        for name, text in (("git", GIT), ("gh", GH)):
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+        self.env = dict(
+            os.environ,
+            HOME=str(base),
+            GIT_CONFIG_GLOBAL=os.devnull,
+            PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            REAL_GIT=shutil.which("git"),
+            ORIGIN=str(self.origin),
+            BRANCH="chromelet-refresh",
+            BOT=BOT,
+        )
+        script = self.root / "scripts/chromelet.py"
+        script.write_text(Path(chromelet.__file__).read_text())
+        self.run_git(base, "init", "-q", "--bare", "-b", "main", str(self.origin))
+        self.run_git(self.root, "init", "-q", "-b", "main")
+        self.run_git(self.root, "add", "-A")
+        self.run_git(self.root, "commit", "-qm", "x")
+        self.run_git(self.root, "push", "-q", str(self.origin), "main")
+        self.runs = 0
+
+    def run_git(self, folder, *args):
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        done = subprocess.run(
+            ["git", *who, *args], cwd=folder, env=self.env, check=True, capture_output=True, text=True
+        )
+        return done.stdout.strip()
+
+    def by_hand(self):
+        """A commit of a person's, ready to be put on the branch."""
+        args = ("commit-tree", "main^{tree}", "-p", "main", "-m", "by hand")
+        return self.run_git(self.origin, *args)
+
+    def branch(self):
+        return self.run_git(self.origin, "rev-parse", self.env["BRANCH"])
+
+    def refresh(self, graph, race=""):
+        self.write("coglets/chrome/graph.json", graph)
+        self.commit()
+        self.runs += 1
+        work = self.root.parent / f"work{self.runs}"
+        self.run_git(self.root.parent, "clone", "-q", str(self.origin), str(work))
+        self.run_git(work, "clone", "-q", str(self.source), ".chromelet")
+        step = textwrap.dedent(WORKFLOW.read_text().split("        run: |\n")[-1])
+        env = dict(self.env, RACE=race)
+        return subprocess.run(["bash", "-c", step], cwd=work, env=env, capture_output=True, text=True)
+
+    def test_it_creates_and_updates_its_own_branch(self):
+        for graph in ("one\n", "two\n"):
+            done = self.refresh(graph)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            copy = f"{self.env['BRANCH']}:{chromelet.CHROME}/graph.json"
+            self.assertEqual(self.run_git(self.origin, "show", copy), graph.strip())
+
+    def test_a_branch_that_appears_before_the_push_is_kept(self):
+        hand = self.by_hand()
+        done = self.refresh("one\n", race=hand)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("rejected", done.stderr)
+        self.assertEqual(self.branch(), hand)
+
+    def test_a_commit_that_arrives_before_the_push_is_kept(self):
+        self.assertEqual(self.refresh("one\n").returncode, 0)
+        hand = self.by_hand()
+        done = self.refresh("two\n", race=hand)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("rejected", done.stderr)
+        self.assertEqual(self.branch(), hand)
+
+
 if __name__ == "__main__":
     unittest.main()
