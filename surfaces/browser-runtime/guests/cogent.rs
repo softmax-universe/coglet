@@ -364,6 +364,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     number: number.into(),
                     chrome,
                     form,
+                    picture,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
                 talk.waiting.drain(..old);
