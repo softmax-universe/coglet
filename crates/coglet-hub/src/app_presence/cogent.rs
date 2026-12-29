@@ -378,7 +378,8 @@ fn valid_home(path: &str) -> bool {
 }
 /// `/user/NAME/NAME` or `/user/NAME/cogent/babybear`, in the same way.
 fn valid_cogent(path: &str) -> bool {
-    path.strip_suffix("/cogent/babybear").is_some_and(valid_home)
+    path.strip_suffix("/cogent/babybear")
+        .is_some_and(valid_home)
         || path
             .rsplit_once('/')
             .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
@@ -681,7 +682,11 @@ mod tests {
     #[test]
     fn a_cogent_may_be_one_level_further_down() {
         assert!(valid_cogent("/user/dana/cogent/babybear"));
-        for path in ["/user/dana/x/babybear", "/user/../cogent/babybear", "/user/dana/cogent/x"] {
+        for path in [
+            "/user/dana/x/babybear",
+            "/user/../cogent/babybear",
+            "/user/dana/cogent/x",
+        ] {
             assert!(!valid_cogent(path), "{path}");
         }
     }

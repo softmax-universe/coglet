@@ -37,6 +37,8 @@ const MAX_REQUEST: usize = 4096;
 const MAX_TEXT: usize = 2048;
 /// Requests and news that are kept at once. The oldest is given up.
 const MAX_KEPT: usize = 8;
+/// The most bytes of news that join one answer. The page has room for about twice as much.
+const MAX_JOINED: usize = 8192;
 const ASKED: &str = "I have asked my helper. I will tell you what it says.";
 
 /// Each helper's path and what the owner says of it.
@@ -205,11 +207,15 @@ pub fn add_news<H: Host>(ctx: &mut Context<'_, H>, body: &mut Value) -> Result<(
     };
     let mut state: State = json_file(ctx, STATE)?;
     let mut all = vec![say.to_owned()];
+    let mut joined = 0;
     state.news.retain(|news| {
-        if news.send.is_none() {
+        // What has no room now comes with a later answer.
+        let joins = news.send.is_none() && joined + news.text.len() <= MAX_JOINED;
+        if joins {
+            joined += news.text.len();
             all.push(news.text.clone());
         }
-        news.send.is_some()
+        !joins
     });
     if all.len() > 1 {
         all.retain(|part| !part.is_empty());

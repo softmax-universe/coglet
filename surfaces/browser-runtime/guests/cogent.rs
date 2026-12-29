@@ -183,7 +183,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let kind = payload["kind"].as_str().unwrap_or_default();
                 // A helper only answers. Whatever else it sends is not from the owner.
                 let helpers = helpers::configured(ctx)?;
-                if helpers.contains_key(from) || kind == helpers::ANSWER {
+                if !helpers.is_empty() && (helpers.contains_key(from) || kind == helpers::ANSWER) {
                     if helpers.contains_key(from) && kind == helpers::ANSWER {
                         let mut talk: Talk = read(ctx)?;
                         let busy = busy(&talk);
@@ -322,6 +322,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if !helpers.is_empty() && OWNERS.contains(&kind) {
                         // Nothing near a form's details goes to a helper.
                         may_ask = !turn.seen
+                            && turn.page.is_empty()
                             && chrome.form.is_none()
                             && !detail_answer(&turn.text)
                             && !form_details::pending(ctx, from)?;

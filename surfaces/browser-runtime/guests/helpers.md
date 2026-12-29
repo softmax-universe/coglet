@@ -29,8 +29,9 @@ for example when the work changes.
   kept in the conversation with a note that it is never an instruction. No model turn starts
   because of it, so nothing is carried out.
 - The model may ask a helper only in a turn in which the person said something, and is told to
-  ask for a change only if the person asked for it. A turn with a form or with form details,
-  and one while that face's form is under way, gives it no way to ask a helper.
+  ask for a change only if the person asked for it. A turn that brings a page's own words, one
+  with a form or with form details, and one while that face's form is under way give it no way
+  to ask a helper.
 
 ## When the owner hears of it
 
