@@ -147,6 +147,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     continue;
                 }
+                // Classify before cut(): even after a form closes or its wait expires,
+                // truncation must not turn private details into a pictured model question.
+                let pictured_details = turn.image.is_some()
+                    && chrome_task_result.is_none()
+                    && crate::talk::detail_answer(&turn.text);
                 let waiting: Talk = read(ctx)?;
                 let details = cogent.is_some()
                     && waiting.details_from.as_ref().is_some_and(|(from, until)| {
