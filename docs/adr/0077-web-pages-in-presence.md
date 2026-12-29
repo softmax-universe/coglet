@@ -1,8 +1,14 @@
 # ADR-0077: A web page with a runtime is part of the cogent's presence
 
-- Status: Proposed
+- Status: Accepted for live-listener-only reporting; no saved visit history
 - Date: 2026-12-29
 - Supersedes / superseded by: Builds on ADR-0036 (presence) and ADR-0072 (one active face).
+
+Owner decision, 2026-12-29, relayed in the task's recorded owner decision on the
+recommendation “Approve, with the changes”: “Yes do whatever you think should be done here”.
+Acceptance is limited to the revised scope below: reporting only while the person's own
+Mac app listens, with no saved visit history. It does not authorize the earlier automatic
+reporting on feature advertisement.
 
 ## Context
 
@@ -17,13 +23,35 @@ to presence, and tells the device its origin, name and icon. Presence grants no 
 
 ### 1. What a page runtime reports
 
-Cogora's `registered` frame says `"features": ["page"]` if it takes this frame. A runtime
-sends it only then, after `registered` and on each change:
+Cogora's `registered` frame advertises `"features": ["page-listener-v1"]` only if it
+implements the entire listener lifecycle below. Advertisement alone never permits reports.
+The new runtime sends `{"type":"page_reporting_ready"}` once after that registration;
+only these ready runtimes receive commands. An older page therefore receives no unknown
+frame, and an older server (including one advertising only `page`) receives no new frame.
+
+Only while a live authenticated `/v1/runtimes/pages` listener of exactly the same person
+exists does Cogora send `{"type":"page_reporting","session":"<opaque interval>"}` to
+ready account-owned Connect runtimes. Visitors, signed-out and other people's runtimes
+are excluded. The interval is fresh on every start and runtime reconnect, bounded to 128
+characters, and bound to that runtime connection and listener interval. It grants no rights.
+Connect then asks its embedding script for fresh metadata; it never replays cached facts:
 
 ```json
-{"type": "page", "site": "https://example.com", "name": "Example", "icon": "<base64 PNG>",
- "visible": true, "focused": true, "focused_ms": 1200, "browser": "chrome", "platform": "mac"}
+{"type": "page", "session": "<opaque interval>", "site": "https://example.com",
+ "name": "Example", "icon": "<base64 PNG>", "visible": true, "focused": true,
+ "focused_ms": 1200, "browser": "chrome", "platform": "mac"}
 ```
+
+Cogora accepts reports only on that ready runtime connection, for its current interval,
+while a same-person listener still exists. On last listener loss it invalidates the interval,
+forgets all reports, and sends `{"type":"page_reporting"}` (no session). A late report is
+ignored, not stored. Disconnect, sign-out and reconnect also invalidate and forget. Connect
+stops parent sampling on stop/disconnect and fences late callbacks and parent replies with
+the interval. No listener means no reports, even with the feature enabled. A new listener
+gets an empty list until fresh reports arrive. Multiple listeners do not create histories.
+The server must bound and rate-limit reports and retain them **only in memory**: never in
+logs, durable members, grants, receipts, audit or outbox (nor as hashes of sites). A server
+without this lifecycle must not advertise `page-listener-v1`.
 
 - `site` is an origin, never a URL. Only the runtime in Softmax Connect's frame reports: that
   is how a site has a runtime. It does so only when an account is signed in there. A runtime that is a tab of its own, or in an extension, sends
@@ -48,8 +76,13 @@ administrator) that sent `page`, each with the fields above and `focused_ms` as 
 of sending, and `here`: whether the runtime connects from the same network address as this
 request. No address is passed on. One comes at once and one on every change: a page opened, focused, hidden or
 gone. A comment line comes at least every 15 seconds. The router holds the stream only while
-a browser is in front on this Mac, and forgets the pages when it ends or is silent for 45
-seconds. Nothing is polled.
+the Mac app is attached and a fresh foreground observation says a browser is in front, and forgets the pages when it ends or is silent for 45
+seconds. Nothing is polled. Detach clears foreground, pages and browsing, closes the stream,
+cancels reconnect, and fences late events. Reattach requires a fresh foreground observation.
+A change of foreground browser also starts a new observation interval. Stream loss clears
+the display before any retry. Cogora must end reports when this last listener disconnects;
+feature advertisement is never sufficient. Server request/access logs must exclude page
+report bodies and site metadata; disconnect cleanup must not write a visit record.
 
 ### 3. Which Mac, without the extension
 
@@ -62,6 +95,12 @@ A page counts only if all of these hold:
   that was left focused on another computer got it before.
 
 If pages of different sites count, or none does, the browser's icon shows.
+
+This is a display guess only, never routing, authorization, permissions or evidence of
+which device owns a runtime. The router never creates a durable `web:<origin>` member:
+site data and its hash bypass `transition()`, `presence_upsert_member`, and every durable
+presence mechanism. The native domain's routing and durable snapshot stay unchanged.
+Only the ephemeral `site_presence` display frame carries the current site.
 
 This is inference, not proof. A page that gets the focus on another Mac of the same network,
 while the same kind of browser is in front here, counts until this Mac's browser comes to the front again. It
@@ -98,5 +137,5 @@ get none of this and `presence_update` is unchanged.
 
 ## Compatibility
 
-Older Cogora: no `page` feature and no stream (404), so nothing changes. Older page: it sends
+Older Cogora: no `page-listener-v1` feature and no stream (404), so nothing changes. Older page: it sends
 no `page`. Older device: it offers v6 or lower. Each part can ship alone.
