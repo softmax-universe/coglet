@@ -214,6 +214,7 @@ export class World extends EventTarget {
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id) {
     const [x, y] = this.state.things[id], element = this.#things[id];
+    element.classList.remove("resting");
     element.style.left = `${x}%`;
     element.style.top = `${y}%`;
     const picture = Object.hasOwn(PICTURES, id);
