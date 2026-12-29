@@ -8,6 +8,7 @@
 
 import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor, failedBelow, peerWires, wiresBetween, deepestSelectedOwner } from './model.mjs';
 import { COLUMNS, NO_ROLE, bytes, clock, short } from './rows.mjs';
+import { createHostTabs } from './host-tabs.mjs';
 import { resizeEdge } from './resize.mjs';
 import { el, sEl, sparklineSvg, viewDescriptors, renderDescriptors, hostPending, dispatchHost, dispatchKey } from './descriptors.mjs';
 
@@ -133,6 +134,7 @@ function writeNumbers(dl, lines) {
 }
 
 export function createPanel(rootEl, callbacks, options = {}) {
+  const hostTabs = createHostTabs(options.inspectorTabs);
   const state = {
     tab: 'overview',
     selectionKey: '',
@@ -186,8 +188,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   const body = el('div', { class: 'sp-body' });
   const tabbar = el('div', { class: 'obs-pill-group inspector-tabs', role: 'tablist', 'aria-label': 'Inspector view' });
-  const tabs = ['overview', 'patches', 'memories'].map(key => {
-    const button = el('button', { type: 'button', role: 'tab', 'data-tab': key }, key[0].toUpperCase() + key.slice(1));
+  const tabs = [...['overview', 'patches', 'memories'].map(key => ({ key, label: key[0].toUpperCase() + key.slice(1) })), ...hostTabs.entries].map(({ key, label }) => {
+    const button = el('button', { type: 'button', role: 'tab', 'data-tab': key }, label);
     button.addEventListener('click', () => { state.tab = key; rerender(); });
     button.addEventListener('keydown', e => {
       const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
@@ -599,6 +601,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
   /** An update that changes nothing here leaves the panel alone, with its focus, its selected text and what is typed in it. */
   function update(model, selectedIds) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
+    // Host availability may depend on model fields not present in built-in telemetry.
+    if (hostTabs.entries.length) { state.content = content; render(model, selectedIds); return; }
     if (content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
       state.lastModel = model;
       if (state.summary?.section) updateNumbers([...selectedIds].map(id => model.nodes.get(id)).filter(Boolean));
@@ -632,7 +636,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const again = focusKey ? [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey) : null;
     again?.focus({ preventScroll: true });
     // What had the focus may have gone with the tab: it must not fall to the page.
-    if (gone && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs[0]).focus({ preventScroll: true });
+    if (gone && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
     if (held) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
@@ -654,12 +658,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function draw(model, selectedIds, key) {
     // Another selection or scope drops the draft and the query, also an answer still under way.
     if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; state.generation++; state.kept = {}; state.toTop = true; }
+    const selNodes = model ? [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean) : [];
+    const hostOffered = hostTabs.offer(model, selNodes, key);
     state.summary = null;
     state.lastModel = model;
     state.lastSelectedIds = new Set(selectedIds);
     if (!model || selectedIds.size === 0) { aside.hidden = true; return; }
     aside.hidden = false;
-    const selNodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     if (!selNodes.length) { aside.hidden = true; return; }
     // It is read from the top. Only now: a hidden element takes no scroll position, and the node may come later.
     if (state.toTop) { body.scrollTop = 0; state.toTop = false; }
@@ -676,9 +681,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
       patches: telemetry.patches !== undefined,
       memories: telemetry.memories !== undefined || (selNodes.length === 1 && typeof options.onQueryMemories === 'function'),
     };
+    for (const def of hostOffered) offered[def.key] = true;
     if (!offered[state.tab]) state.tab = 'overview';
     tabs.forEach(b => { b.hidden = !offered[b.dataset.tab]; });
-    tabbar.hidden = !offered.patches && !offered.memories;
+    tabbar.hidden = !offered.patches && !offered.memories && !hostOffered.length;
+    if (!hostOffered.some(d => d.key === state.tab)) hostTabs.stop();
     toolbar.hidden = state.tab !== 'overview' || rangeGroup.hidden;
     tabs.forEach(b => { b.setAttribute('aria-selected', String(b.dataset.tab === state.tab)); b.tabIndex = b.dataset.tab === state.tab ? 0 : -1; b.classList.toggle('active', b.dataset.tab === state.tab); });
     actionsEl.replaceChildren();
@@ -736,6 +743,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       if (state.tab === 'overview') body.append(sec, betweenSection(model, wiresBetween(model, selectedIds)));
     }
 
+    if (hostOffered.some(d => d.key === state.tab)) { body.append(hostTabs.show(state.tab, options)); return; }
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);
@@ -812,6 +820,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       searchInput.focus();
     },
     dropAnswers() {
+      hostTabs.stop();
       state.generation++; // an answer still under way is not shown
       if (state.kept.memories) { state.kept.memories.asked = false; state.kept.memories.result.replaceChildren(); }
       state.content = null; // so that the next update draws again, even one that brings the same patches back
@@ -820,8 +829,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     setTimeRange(r) { state.timeRange = r; syncToolbar(); rerender(); },
     closeSearch() { if (searchDlg.open) searchDlg.close(); },
     searchOpen: () => searchDlg.open,
-    resetState() { state.tab = 'overview'; state.selectionKey = ''; state.generation++; if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
-    destroy() { state.generation++; if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
+    resetState() { hostTabs.stop(); state.tab = 'overview'; state.selectionKey = ''; state.generation++; if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
+    destroy() { hostTabs.destroy(); state.generation++; if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
   };
 }
 
