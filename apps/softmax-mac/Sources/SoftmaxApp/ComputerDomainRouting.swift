@@ -91,6 +91,9 @@ extension ShellModel {
         if BrowserTurnTools.operations[name] != nil {
             return await browserTurnTools.perform(name, args, turn: call["turn_id"] as? String)
         }
+        if name == BrowserTurnTools.look {
+            return await browserTurnTools.look(args, turn: call["turn_id"] as? String)
+        }
         do {
             let wire = try Self.computerWire(args)
             // Validate the frozen surface contract before any native effect.
