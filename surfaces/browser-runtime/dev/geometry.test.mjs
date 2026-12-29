@@ -158,7 +158,7 @@ try {
           honey.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: x + 20, clientY: y }));
         } else {
           if (mutation === 'wear') w.guest(false, true);
-          const command = { move: 'move honey 60 70', size: 'size honey big', wear: 'wear honey', place: 'place honey beside lamp' }[mutation];
+          const command = { move: 'move honey 60 70', size: 'size honey big', wear: 'wear honey', place: 'place honey on player' }[mutation];
           const failed = await w.act([command]);
           if (failed.length) throw new Error(JSON.stringify(failed));
         }
