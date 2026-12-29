@@ -541,7 +541,10 @@ mod graph {
             task.first = Some("use_open_tab");
             let _ = task.run(Warm::start(&offered), &mut app, &|| true);
             assert!(calls.iter().any(|call| call == PRESS), "{calls:?}");
-            assert!(!calls.iter().any(|call| call == look::CAPABILITY), "{calls:?}");
+            assert!(
+                !calls.iter().any(|call| call == look::CAPABILITY),
+                "{calls:?}"
+            );
         }
 
         /// The planner knows that it is about the page in front, so no model says so again.

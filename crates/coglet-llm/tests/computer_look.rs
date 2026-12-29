@@ -88,7 +88,7 @@ fn run(replies: Vec<Value>, nodes: Value, picture: Value) -> Run {
         "browser.edit",
         "browser.add_script",
     ]
-        .map(|name| json!({"name":name,"parameters":{"type":"object"}}));
+    .map(|name| json!({"name":name,"parameters":{"type":"object"}}));
     let mut calls = Vec::new();
     let answer = planner
         .run(
