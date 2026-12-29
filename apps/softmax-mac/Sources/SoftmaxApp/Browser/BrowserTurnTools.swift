@@ -201,7 +201,35 @@ public final class BrowserTurnTools {
             return Self.failure("invalid_argument")
         }
         let adapter = adapter()
-        guard await adapter.isConnected else { return Self.failure("not_connected") }
+        if await !adapter.isConnected {
+            guard operation == "browser.open" else { return Self.failure("not_connected") }
+            guard eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
+            let task: ActiveTask
+            if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
+            guard task.turn == turn, task.fence.isOpen, !task.isCancelled else { return Self.failure("cancelled") }
+            guard !task.launchAttempted else { return Self.failure("not_connected") }
+            task.launchAttempted = true
+            guard launchBrowser() else { return Self.failure("not_connected") }
+            // Only startup is retried, never a browser operation. The three-second cap is
+            // separate from the adapter's reply timeout and the router's 60-second limit.
+            let deadline = ContinuousClock.now.advanced(by: connectionWait)
+            let startup = Task { @MainActor [currentTurn] in
+                while !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
+                      currentTurn() == turn, ContinuousClock.now < deadline {
+                    if await adapter.isConnected { return true }
+                    do { try await Task.sleep(for: .milliseconds(20)) } catch { return false }
+                }
+                return false
+            }
+            task.startup = startup
+            let connected = await withTaskCancellationHandler {
+                await startup.value
+            } onCancel: { startup.cancel() }
+            task.startup = nil
+            guard turn == currentTurn(), task.fence.isOpen, !task.isCancelled,
+                  eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
+            guard connected else { return Self.failure("not_connected") }
+        }
         if let site = Self.siteArgument[operation], await adapter.needsAllowing(url: args[site]?.stringValue ?? "") {
             return Self.failure("site_not_allowed")
         }
