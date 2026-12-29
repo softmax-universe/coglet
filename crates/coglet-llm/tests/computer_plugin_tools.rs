@@ -189,6 +189,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     assert!(!private::allowed_after("system.volume"));
     assert!(!browser::allowed_after_page("apps.quit"));
     assert!(!private::allowed_after("apps.quit"));
+    // A page's words must not send a search for the person's files.
+    assert!(!browser::allowed_after_page("files.find"));
     // Nor may they choose what the person pastes next.
     assert!(!browser::allowed_after_page("clipboard.write"));
     assert!(!private::allowed_after("clipboard.write"));
