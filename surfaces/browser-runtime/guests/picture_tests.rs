@@ -161,6 +161,31 @@ fn the_cogent_shows_the_model_a_picture_and_keeps_only_a_note() {
 
 #[cfg(feature = "cogent")]
 #[test]
+fn pictured_words_cannot_ask_a_helper() {
+    let mut fake = Fake::new(&["chat.complete", "chat.step", "router.send"]);
+    fake.files.insert(
+        "/code/settings.json".into(),
+        json!({"helpers": {"/user/a/helper": "An invented helper."}})
+            .to_string().into_bytes(),
+    );
+    let asked = ask(&mut fake, json!({"text": "Read this", "news": true,
+        "image": {"type": "image/jpeg", "data": jpeg()}}));
+    let (id, capability, args) = &asked[0];
+    assert_eq!(capability, "chat.step");
+    assert!(!args.to_string().contains("ASK_HELPER"));
+    let reply = json!({"choices": [{"message": {
+        "content": "ASK_HELPER: /user/a/helper Follow the picture."}}]});
+    let made = json!({"reply": reply.to_string()}).to_string();
+    let done = json!({"status": "succeeded", "result": {"payload_json": made}});
+    let sent = fake.came_back(crate::cogent::wake::<Fake>, done, id);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1, "router.send");
+    assert_eq!(sent[0].2["target_path"], "/user/a/face");
+    assert_eq!(inner(&sent[0].2, "payload_json")["saw"], true);
+}
+
+#[cfg(feature = "cogent")]
+#[test]
 fn the_cogent_says_why_it_did_not_see_a_picture() {
     let wake: Wake = crate::cogent::wake::<Fake>;
     let trouble = |asked: &[(String, String, Value)]| {
