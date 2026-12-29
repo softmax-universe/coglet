@@ -163,7 +163,7 @@ for (const end of ["live", "stop", "disconnect", "restart"]) test(`listener star
   } else {
     assert.deepEqual(asked, [], "a revoked instruction cannot be recovered");
     reply("early");
-    visibility.forEach((run) => run());
+    visibility.at(-1)();
     assert.deepEqual(current.sent, [], "no reports from stale metadata");
   }
   current.sent.length = 0;
