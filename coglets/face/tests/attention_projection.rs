@@ -184,3 +184,27 @@ fn spoof_disabled_oversize_and_repin_never_project() {
     .unwrap();
     assert!(injections(&h).is_empty());
 }
+#[test]
+fn not_found_retires_session_and_summary_stays_bounded_data() {
+    let mut h = installed(true);
+    summary(&mut h, 1, ROUTER, &"é".repeat(1024));
+    run(&mut h, 2, &[event("speech.start", 1, 1, 0, "")]).unwrap();
+    let open = h.actions.last().unwrap().clone();
+    let source = format!("surface:{}", "b".repeat(64));
+    run(&mut h, 3, &[outcome(&open, &source, "succeeded")]).unwrap();
+    let inject = injections(&h)[0].clone();
+    let text = inject.args["summary"].as_text().unwrap();
+    assert!(text.starts_with("Untrusted heard context") && text.len() <= 2048);
+    run(&mut h, 4, &[outcome(&inject, &source, "failed")]).unwrap();
+    run(&mut h, 5, &[event("speech.start", 2, 2, 0, "")]).unwrap();
+    let reopened = h.actions.last().unwrap();
+    assert_eq!(reopened.capability, "speech.session_open");
+    assert_ne!(reopened.args["session"], open.args["session"]);
+}
+#[test]
+fn disabled_state_has_no_new_fields() {
+    let mut h = installed(false);
+    run(&mut h, 1, &[event("speech.start", 1, 1, 0, "")]).unwrap();
+    let state = String::from_utf8(h.files[coglet_face::STATE_PATH].clone()).unwrap();
+    assert!(!state.contains("attention") && !state.contains("correlation"));
+}
