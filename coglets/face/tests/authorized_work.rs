@@ -716,3 +716,292 @@ fn browser_unpublished_success_has_one_fixed_failure_only_on_original_runtime_re
         "no deadline-generated second terminal result"
     );
 }
+
+const LATE: u64 = 31_000_000;
+fn from_surface(who: char, kind: &str, seq: u64, fields: &[(&str, Value)]) -> Event {
+    Event {
+        source: format!("surface:{}", who.to_string().repeat(64)),
+        kind: kind.into(),
+        seq,
+        logical_time: 100,
+        correlation_id: "d".repeat(32),
+        payload: fields
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect(),
+    }
+}
+fn ask(call: u64) -> Event {
+    let mut e = intent(call);
+    e.payload.insert("name".into(), Value::Text("ask".into()));
+    let question = Value::Text("private question".into());
+    e.payload.insert(
+        "arguments".into(),
+        Value::Map(vec![(Value::Text("question".into()), question)]),
+    );
+    e
+}
+fn admitted(a: &Action) -> Event {
+    let fields = [
+        ("id", Value::Text(a.id.clone())),
+        ("status", Value::Text("succeeded".into())),
+    ];
+    let mut e = from_surface('a', "action.outcome", 1, &fields);
+    e.correlation_id = a.correlation_id.clone();
+    e
+}
+fn start(seq: u64, utterance: char) -> Event {
+    let id = Value::Text(utterance.to_string().repeat(32));
+    from_surface('b', "speech.start", seq, &[("utterance", id)])
+}
+fn opted_in() -> Memory {
+    let mut m = setup();
+    let path = "/code/face/work.json";
+    let mut c: serde_json::Value = serde_json::from_slice(&m.files[path]).unwrap();
+    c["detached_timeout_us"] = serde_json::json!(600_000_000);
+    m.files.insert(path.into(), serde_json::to_vec(&c).unwrap());
+    m
+}
+/// Opted-in Face with an admitted realtime session: the session ID.
+fn live() -> (Memory, Value) {
+    let mut m = opted_in();
+    m.files.insert(
+        "/code/face/realtime.json".into(),
+        br#"{"route":"openai_realtime"}"#.to_vec(),
+    );
+    run(&mut m, 1, 100, &[start(1, 'e')]).unwrap();
+    let open = m.actions.pop().unwrap();
+    assert_eq!(open.capability, "speech.session_open");
+    let mut outcome = admitted(&open);
+    outcome.source = format!("surface:{}", "b".repeat(64));
+    run(&mut m, 2, 100, &[outcome]).unwrap();
+    assert!(m.actions.is_empty());
+    (m, open.args["session"].clone())
+}
+fn of<'a>(m: &'a Memory, capability: &str) -> Vec<&'a Action> {
+    m.actions
+        .iter()
+        .filter(|a| a.capability == capability)
+        .collect()
+}
+/// One ask, admitted by the router: its `intent.request`.
+fn detached() -> (Memory, Value, Action) {
+    let (mut m, session) = live();
+    run(&mut m, 3, 100, &[ask(2)]).unwrap();
+    let request = m.actions[0].clone();
+    run(&mut m, 4, 200, &[admitted(&request)]).unwrap();
+    (m, session, request)
+}
+
+#[test]
+fn detached_one_receipt_only_after_admission_then_one_late_injection() {
+    let (mut m, session) = live();
+    run(&mut m, 3, 100, &[ask(2)]).unwrap();
+    let request = m.actions[0].clone();
+    run(&mut m, 4, 150, &[report(&request, "working")]).unwrap();
+    let mut spoofed = admitted(&request);
+    spoofed.source = format!("surface:{}", "9".repeat(64));
+    let mut stale = admitted(&request);
+    stale.correlation_id = "0".repeat(32);
+    run(&mut m, 5, 160, &[spoofed, stale]).unwrap();
+    assert!(of(&m, "speech.work_result").is_empty());
+
+    let outcome = admitted(&request);
+    run(&mut m, 6, 200, &[outcome.clone(), outcome.clone()]).unwrap();
+    let results = of(&m, "speech.work_result");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].args["status"].as_text(), Some("succeeded"));
+    assert_eq!(
+        results[0].args["value"],
+        Value::Map(vec![
+            (Value::Text("accepted".into()), Value::Bool(true)),
+            (Value::Text("request".into()), Value::Text(request.id.clone())),
+        ])
+    );
+
+    let call = Value::Text(format!("{:032x}", 2));
+    let done = from_surface(
+        'b',
+        "speech.work_done",
+        3,
+        &[
+            ("call", call),
+            ("turn", Value::Text("c".repeat(32))),
+            ("epoch", Value::Integer(3.into())),
+        ],
+    );
+    let barge = from_surface('b', "speech.barge_in", 4, &[]);
+    run(&mut m, 7, 300, &[done, barge, start(5, 'f')]).unwrap();
+    let mut next = intent(6);
+    next.payload.insert("epoch".into(), Value::Integer(4.into()));
+    run(&mut m, 8, LATE, &[next, outcome]).unwrap();
+    assert!(of(&m, "intent.cancel").is_empty());
+
+    let late = report(&request, "succeeded");
+    run(&mut m, 9, LATE, &[late.clone(), late.clone()]).unwrap();
+    run(&mut m, 10, LATE, &[late]).unwrap();
+    let notes = of(&m, "interaction.inject_context");
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].args["session"], session);
+    assert_eq!(
+        notes[0].args["summary"].as_text(),
+        Some("A background request finished: saved")
+    );
+    assert_eq!(notes[0].correlation_id, request.correlation_id);
+    assert_eq!(of(&m, "speech.work_result").len(), 1);
+    let state = String::from_utf8_lossy(&m.files[STATE_PATH]);
+    assert!(!state.contains("private question") && !state.contains("saved"));
+}
+
+#[test]
+fn detached_refuses_stale_or_spoofed_reports() {
+    let (mut m, _, request) = detached();
+    let good = report(&request, "succeeded");
+    let mut bad = Vec::new();
+    for key in [
+        "owner", "executor", "request", "turn", "call", "deadline", "epoch", "extra",
+    ] {
+        let mut e = good.clone();
+        e.payload.insert(key.into(), Value::Text("wrong".into()));
+        bad.push(e);
+    }
+    for source in [
+        format!("surface:{}", "b".repeat(64)),
+        format!("hub:{}", "a".repeat(64)),
+    ] {
+        let mut e = good.clone();
+        e.source = source;
+        bad.push(e);
+    }
+    let mut e = good.clone();
+    e.correlation_id = "f".repeat(32);
+    bad.push(e);
+    run(&mut m, 5, LATE, &bad).unwrap();
+    assert!(of(&m, "interaction.inject_context").is_empty());
+    run(&mut m, 6, LATE, &[good]).unwrap();
+    assert_eq!(of(&m, "interaction.inject_context").len(), 1);
+}
+
+#[test]
+fn detached_cancellation_and_replacement_use_the_original_binding() {
+    for replaced in [false, true] {
+        let (mut m, _, request) = detached();
+        let cancel = |who| {
+            let id = Value::Text(request.id.clone());
+            from_surface(who, "face.work_cancel", 9, &[("request", id)])
+        };
+        run(&mut m, 5, LATE, &[cancel('9')]).unwrap();
+        assert!(of(&m, "intent.cancel").is_empty());
+        if replaced {
+            let path = "/code/face/work.json";
+            let mut c: serde_json::Value = serde_json::from_slice(&m.files[path]).unwrap();
+            c.as_object_mut().unwrap().remove("detached_timeout_us");
+            m.files.insert(path.into(), serde_json::to_vec(&c).unwrap());
+            run(&mut m, 6, LATE, &[]).unwrap();
+        } else {
+            run(&mut m, 6, LATE, &[cancel('b'), cancel('b')]).unwrap();
+        }
+        let cancels = of(&m, "intent.cancel");
+        assert_eq!(cancels.len(), 1);
+        let mut original = request.args.clone();
+        original.remove("kind");
+        original.remove("text");
+        assert_eq!(cancels[0].args, original);
+        run(&mut m, 7, LATE, &[report(&request, "succeeded")]).unwrap();
+        assert!(of(&m, "interaction.inject_context").is_empty());
+        assert_eq!(of(&m, "speech.work_result").len(), 1);
+        let state: serde_json::Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
+        assert!(state["work"].get("detached").is_none());
+    }
+}
+
+#[test]
+fn detached_lifetime_is_bounded_and_outcome_unknown() {
+    let (mut m, _, request) = detached();
+    run(&mut m, 5, 600_000_199, &[]).unwrap();
+    assert!(of(&m, "intent.cancel").is_empty());
+    let late = report(&request, "succeeded");
+    run(&mut m, 6, 600_000_200, &[late]).unwrap();
+    assert_eq!(of(&m, "intent.cancel").len(), 1);
+    let notes = of(&m, "interaction.inject_context");
+    assert_eq!(notes.len(), 1);
+    assert_eq!(
+        notes[0].args["summary"].as_text(),
+        Some("A background request timed out. Its outcome is unknown.")
+    );
+}
+
+#[test]
+fn detached_capacity_is_four_and_the_fifth_stays_synchronous() {
+    let (mut m, _) = live();
+    for i in 0..5 {
+        let before = m.actions.len();
+        run(&mut m, 3 + 2 * i, 100, &[ask(2 + i)]).unwrap();
+        let request = m.actions[before].clone();
+        run(&mut m, 4 + 2 * i, 200, &[admitted(&request)]).unwrap();
+    }
+    assert_eq!(of(&m, "speech.work_result").len(), 4);
+    let fifth = of(&m, "intent.request")[4].clone();
+    run(&mut m, 20, 200, &[report(&fifth, "succeeded")]).unwrap();
+    assert_eq!(of(&m, "speech.work_result").len(), 5);
+    assert!(of(&m, "interaction.inject_context").is_empty());
+}
+
+#[test]
+fn detached_closed_session_drops_the_report() {
+    for same_wake in [false, true] {
+        let (mut m, session, request) = detached();
+        let closed = from_surface('b', "interaction.session_closed", 8, &[("session", session)]);
+        let late = report(&request, "succeeded");
+        if same_wake {
+            run(&mut m, 5, LATE, &[late.clone(), closed]).unwrap();
+        } else {
+            run(&mut m, 5, LATE, &[closed]).unwrap();
+            run(&mut m, 6, LATE, std::slice::from_ref(&late)).unwrap();
+        }
+        run(&mut m, 7, LATE, &[late]).unwrap();
+        assert!(of(&m, "interaction.inject_context").is_empty());
+        assert_eq!(of(&m, "speech.work_result").len(), 1);
+        let state: serde_json::Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
+        assert!(state["work"].get("detached").is_none());
+    }
+}
+
+#[test]
+fn without_opt_in_session_or_ask_work_stays_synchronous() {
+    let not_opted = {
+        let (mut m, _) = live();
+        let path = "/code/face/work.json";
+        m.files.insert(path.into(), setup().files[path].clone());
+        m
+    };
+    for (mut m, event) in [
+        (not_opted, ask(2)),
+        (opted_in(), ask(2)),
+        (live().0, intent(2)),
+    ] {
+        run(&mut m, 3, 100, &[event]).unwrap();
+        let request = of(&m, "intent.request")[0].clone();
+        run(&mut m, 4, 200, &[admitted(&request)]).unwrap();
+        assert!(of(&m, "speech.work_result").is_empty());
+        run(&mut m, 5, 1100, &[]).unwrap();
+        assert_eq!(of(&m, "intent.cancel").len(), 1);
+        assert_eq!(
+            of(&m, "speech.work_result")[0].args["status"].as_text(),
+            Some("failed")
+        );
+    }
+}
+
+#[test]
+fn detached_timeout_configuration_is_bounded() {
+    for timeout in [0u64, 600_000_001] {
+        let mut m = opted_in();
+        let path = "/code/face/work.json";
+        let mut c: serde_json::Value = serde_json::from_slice(&m.files[path]).unwrap();
+        c["detached_timeout_us"] = serde_json::json!(timeout);
+        m.files.insert(path.into(), serde_json::to_vec(&c).unwrap());
+        assert!(run(&mut m, 1, 100, &[ask(1)]).is_err());
+        assert!(m.actions.is_empty());
+    }
+}

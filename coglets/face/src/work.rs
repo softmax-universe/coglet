@@ -3,6 +3,10 @@ use super::*;
 use coglet_types::browser_work::{BrowserBinding, INTENT_PIN, SUMMARY, command_url};
 const PATH: &str = "/code/face/work.json";
 const PIN: &str = "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346";
+/// Longest opt-in background lifetime of an admitted `ask` (ADR-0077).
+const MAX_DETACHED_US: u64 = 600_000_000;
+/// `interaction.inject_context` summary bound (interaction_session catalog).
+const MAX_NOTE_BYTES: usize = 2048;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
@@ -13,6 +17,9 @@ struct Config {
     timeout_us: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     browser: Option<BrowserBinding>,
+    /// Absent (the default) keeps every call synchronous.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    detached_timeout_us: Option<u64>,
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +31,9 @@ pub(super) struct WorkState {
     fenced: bool,
     ledger: Vec<String>,
     pending: BTreeMap<String, Binding>,
+    /// Admitted background asks: no turn, barge-in or admission-timer fence.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    detached: BTreeMap<String, Binding>,
 }
 impl WorkState {
     /// Only original browser request receipts from the configured router may
@@ -63,6 +73,12 @@ struct Binding {
     /// Original unpublished result ID, not result data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     result_action: Option<String>,
+    /// May detach on admission; only an opted-in `ask`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    detachable: bool,
+    /// Background expiry. `deadline` stays the immutable admission tuple.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires: Option<u64>,
 }
 fn executor<'a>(p: &'a Binding, c: &'a Config) -> &'a str {
     p.browser
@@ -184,6 +200,97 @@ fn browser_error(v: &Value) -> Value {
     }
     redacted
 }
+/// The admitted realtime session of the speech source: the committed Face
+/// state, corrected by this wake's lifecycle events. Room mode has none.
+fn live_session<H: Host>(
+    ctx: &mut Context<'_, H>,
+    source: &str,
+    events: &[Event],
+) -> Result<Option<String>, HostError> {
+    if ctx.read_file(room::CONFIG)?.is_some() {
+        return Ok(None);
+    }
+    let lifecycle = || events.iter().filter(|e| e.source == source);
+    Ok(load(ctx)?
+        .sessions
+        .into_iter()
+        .find(|(id, live)| {
+            let outcome = |wanted: &[&str]| {
+                lifecycle().any(|e| {
+                    e.kind == "action.outcome"
+                        && text(&e.payload, "id").ok() == Some(id.as_str())
+                        && text(&e.payload, "status").is_ok_and(|v| wanted.contains(&v))
+                })
+            };
+            live.source.as_deref() == Some(source)
+                && !live.closing
+                && (!live.pending || outcome(&["succeeded"]))
+                && !outcome(&["failed", "cancelled", "expired"])
+                && !lifecycle().any(|e| {
+                    e.kind == "interaction.session_closed"
+                        && text(&e.payload, "session").ok() == Some(live.session.as_str())
+                })
+        })
+        .map(|(_, live)| live.session))
+}
+/// Add a background outcome to the current session. It is context, not a
+/// provider result. Without a session the text is dropped, never persisted.
+fn inject<H: Host>(
+    ctx: &mut Context<'_, H>,
+    own: &str,
+    c: &Config,
+    p: &Binding,
+    events: &[Event],
+    mut note: String,
+) -> Result<(), HostError> {
+    let Some(session) = live_session(ctx, &c.speech_source, events)? else {
+        return Ok(());
+    };
+    let mut end = note.len().min(MAX_NOTE_BYTES);
+    while !note.is_char_boundary(end) {
+        end -= 1;
+    }
+    note.truncate(end);
+    let event_id = ctx.next_id()?;
+    let args = BTreeMap::from([
+        ("session".into(), Value::Text(session)),
+        ("event_id".into(), Value::Text(event_id)),
+        ("urgency".into(), Value::Text("when_idle".into())),
+        ("summary".into(), Value::Text(note)),
+        ("source_kind".into(), Value::Text("intent_report".into())),
+    ]);
+    emit_action(ctx, own, "interaction.inject_context", args, &p.correlation)
+}
+/// Status, summary and error of a well-formed report for this exact binding.
+fn report<'a>(
+    e: &'a Event,
+    p: &Binding,
+    own: &str,
+    c: &Config,
+) -> Option<(&'a str, &'a str, Option<&'a Value>)> {
+    if tuple(p, own, c)
+        .iter()
+        .any(|(k, v)| e.payload.get(k) != Some(v))
+    {
+        return None;
+    }
+    let status = text(&e.payload, "status").ok()?;
+    let summary = text(&e.payload, "summary").ok()?;
+    let error = e.payload.get("error");
+    let bad = matches!(status, "failed" | "cancelled" | "needs_help");
+    if summary.len() > 4096
+        || !matches!(
+            status,
+            "working" | "succeeded" | "failed" | "cancelled" | "needs_help"
+        )
+        || e.payload.len() != if bad { 10 } else { 9 }
+        || (bad && !error.is_some_and(|v| error_valid(v, status)))
+        || (!bad && error.is_some())
+    {
+        return None;
+    }
+    Some((status, summary, error))
+}
 pub(super) fn route<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
@@ -213,24 +320,27 @@ pub(super) fn route<H: Host>(
                     .is_some_and(|v| hex_id(v, 64))
                 || c.timeout_us == 0
                 || c.timeout_us > 30_000_000
+                || c.detached_timeout_us
+                    .is_some_and(|t| t == 0 || t > MAX_DETACHED_US)
             {
                 return Err(HostError::InvalidArgument);
             }
             Ok(c)
         })
         .transpose()?;
-    if s.pending.len() > 4 || s.ledger.len() > 128 || s.ledger.iter().any(|v| !hex_id(v, 32)) {
+    if s.pending.len() > 4 || s.detached.len() > 4 || s.ledger.len() > 128 || s.ledger.iter().any(|v| !hex_id(v, 32)) {
         return Err(HostError::InvalidArgument);
     }
     if config != s.config {
         // Re-provisioning fences return authority before ordinary cancellation.
         s.fenced = true;
         if let Some(old) = &s.config {
-            for p in s.pending.values() {
+            for p in s.pending.values().chain(s.detached.values()) {
                 cancel(ctx, own, old, p)?;
             }
         }
         s.pending.clear();
+        s.detached.clear();
         s.config = config.clone();
     }
     let Some(c) = config else {
@@ -300,7 +410,28 @@ pub(super) fn route<H: Host>(
         cancel(ctx, own, &c, &p)?;
         finish(ctx, own, &p, "failed", unknown())?;
     }
+    let lapsed: Vec<_> = s
+        .detached
+        .iter()
+        .filter(|(_, p)| p.expires.is_none_or(|at| ctx.logical_time >= at))
+        .map(|(k, _)| k.clone())
+        .collect();
+    for k in lapsed {
+        let p = s.detached.remove(&k).unwrap();
+        cancel(ctx, own, &c, &p)?;
+        let note = "A background request timed out. Its outcome is unknown.";
+        inject(ctx, own, &c, &p, events, note.into())?;
+    }
     for e in events {
+        if e.kind == "face.work_cancel" && e.source == c.speech_source {
+            if e.payload.len() == 1
+                && let Ok(id) = text(&e.payload, "request")
+                && let Some(p) = s.detached.remove(id)
+            {
+                cancel(ctx, own, &c, &p)?;
+            }
+            continue;
+        }
         if e.kind == "runtime.action_rejected" && e.source == own {
             let key = s
                 .pending
@@ -365,6 +496,8 @@ pub(super) fn route<H: Host>(
             let mut p = Binding {
                 browser: None,
                 result_action: None,
+                detachable: false,
+                expires: None,
                 request: ctx.next_id()?,
                 turn: turn.into(),
                 call: call.into(),
@@ -420,6 +553,7 @@ pub(super) fn route<H: Host>(
                     continue;
                 }
             };
+            p.detachable = kind == "ask" && c.detached_timeout_us.is_some();
             if s.pending.len() == 4 {
                 finish(
                     ctx,
@@ -458,6 +592,24 @@ pub(super) fn route<H: Host>(
                 continue;
             };
             let Some(p) = s.pending.get(id) else {
+                // A late report for an admitted background ask.
+                if e.kind == "intent.report"
+                    && let Some(p) = s.detached.get(id)
+                    && e.correlation_id == p.correlation
+                    && let Some((status, summary, error)) = report(e, p, own, &c)
+                    && status != "working"
+                {
+                    let unknown = error.and_then(Value::as_map).is_some_and(|m| m.len() == 4);
+                    let note = match status {
+                        "succeeded" => format!("A background request finished: {summary}"),
+                        "cancelled" => "A background request was cancelled.".into(),
+                        "needs_help" => "A background request needs help to continue.".into(),
+                        _ if unknown => "A background request failed. Its outcome is unknown.".into(),
+                        _ => "A background request failed.".into(),
+                    };
+                    let p = s.detached.remove(id).unwrap();
+                    inject(ctx, own, &c, &p, events, note)?;
+                }
                 continue;
             };
             if p.result_action.is_some()
@@ -468,6 +620,33 @@ pub(super) fn route<H: Host>(
             }
             if e.kind == "action.outcome" {
                 // A successful admission is NOT task success. Rejected admission releases the slot.
+                // An opted-in ask detaches here, if a session can take its report
+                // and a slot is free; otherwise it stays synchronous.
+                if text(&e.payload, "status").ok() == Some("succeeded")
+                    && p.detachable
+                    && s.detached.len() < 4
+                    && let Some(timeout) = c.detached_timeout_us
+                    && live_session(ctx, &c.speech_source, events)?.is_some()
+                {
+                    let mut p = s.pending.remove(id).unwrap();
+                    let expires = ctx
+                        .logical_time
+                        .checked_add(timeout)
+                        .ok_or(HostError::InvalidArgument)?;
+                    let receipt = Value::Map(vec![
+                        (Value::Text("accepted".into()), Value::Bool(true)),
+                        (
+                            Value::Text("request".into()),
+                            Value::Text(p.request.clone()),
+                        ),
+                    ]);
+                    finish(ctx, own, &p, "succeeded", receipt)?;
+                    let timer = ctx.next_id()?;
+                    ctx.timer(&timer, expires)?;
+                    p.expires = Some(expires);
+                    s.detached.insert(p.request.clone(), p);
+                    continue;
+                }
                 if text(&e.payload, "status").ok() != Some("failed") {
                     continue;
                 }
@@ -484,30 +663,10 @@ pub(super) fn route<H: Host>(
                 finish(ctx, own, &p, "failed", err)?;
                 continue;
             }
-            let expected = tuple(p, own, &c);
-            if expected.iter().any(|(k, v)| e.payload.get(k) != Some(v)) {
-                continue;
-            }
-            let Ok(status) = text(&e.payload, "status") else {
+            let Some((status, summary, error)) = report(e, p, own, &c) else {
                 continue;
             };
-            let Ok(summary) = text(&e.payload, "summary") else {
-                continue;
-            };
-            if summary.len() > 4096 {
-                continue;
-            }
-            let error = e.payload.get("error");
             let bad = matches!(status, "failed" | "cancelled" | "needs_help");
-            if !matches!(
-                status,
-                "working" | "succeeded" | "failed" | "cancelled" | "needs_help"
-            ) || e.payload.len() != if bad { 10 } else { 9 }
-                || (bad && !error.is_some_and(|v| error_valid(v, status)))
-                || (!bad && error.is_some())
-            {
-                continue;
-            }
             if p.browser.is_some()
                 && ((status == "succeeded" && summary != SUMMARY)
                     || (status != "succeeded" && !summary.is_empty()))
