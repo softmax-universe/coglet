@@ -5,6 +5,8 @@ use coglet_hub::{
 };
 #[path = "app_presence/bubbles.rs"]
 mod bubbles;
+#[path = "app_presence/places.rs"]
+mod places;
 #[path = "app_presence/chrome.rs"]
 mod chrome;
 #[path = "app_presence/hermetic.rs"]
