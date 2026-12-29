@@ -168,7 +168,7 @@ pub enum Message {
         domain: String,
         ids: Vec<String>,
     },
-    /// v7, hub -> device: the web page with a runtime that the person is on. Without `site`
+    /// v8, hub -> device: the web page with a runtime that the person is on. Without `site`
     /// there is none.
     PlacePresence {
         revision: u64,
@@ -494,7 +494,7 @@ pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message>
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid() || (picture != matches!(message, Message::ConversationImageTurn { .. })) {
+    if !message.valid() || (picture != matches!(message, Message::ConversationImageTurn { .. } | Message::PlacePresence { .. })) {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -504,7 +504,7 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation message".into());
     }
     let bytes = serde_json::to_vec(message)?;
-    let cap = if matches!(message, Message::ConversationImageTurn { .. }) {
+    let cap = if matches!(message, Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }) {
         MAX_IMAGE_FRAME
     } else {
         MAX_FRAME
@@ -513,7 +513,7 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());
-    let marker = if matches!(message, Message::ConversationImageTurn { .. }) {
+    let marker = if matches!(message, Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }) {
         0x8000_0000
     } else {
         0
@@ -537,7 +537,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=8).
+    /// Negotiated version (1..=9).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,

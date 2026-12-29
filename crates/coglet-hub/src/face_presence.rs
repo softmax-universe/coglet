@@ -327,7 +327,7 @@ impl FacePresenceService {
             }
         }
         // Replay while still holding no lock: the channel is fresh, so this cannot block.
-        if version >= VERSION_V3
+        if (VERSION_V3..conversation::VERSION_V9).contains(&version)
             && let Some(update) = sh.presence.lock().ok().and_then(|p| p.clone())
         {
             let _ = replay.try_send(presence_for_version(update, version));

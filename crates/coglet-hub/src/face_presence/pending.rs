@@ -14,7 +14,7 @@ impl FaceHandle {
         pending_updates: Vec<PendingDomainUpdate>,
     ) -> Result<bool> {
         // Inline icons are optional. Bound their aggregate, not just each icon.
-        let mut budget = 4096usize;
+        let mut budget = 64 * 1024usize;
         for place in &mut places {
             if let Some(icon) = &place.icon {
                 if icon.len() > budget {
@@ -24,23 +24,7 @@ impl FaceHandle {
                 }
             }
         }
-        let mut update = Message::PlacePresence {
-            revision,
-            places,
-            pending_updates,
-        };
-        // Existing pending entries can be large. Drop optional old item text to fit
-        // the ordinary conversation frame, retaining counts and identities.
-        if serde_json::to_vec(&update)
-            .map_or(true, |v| v.len() > coglet_proto::conversation::MAX_FRAME)
-            && let Message::PlacePresence {
-                pending_updates, ..
-            } = &mut update
-        {
-            for entry in pending_updates {
-                entry.items.clear();
-            }
-        }
+        let update = Message::PlacePresence { revision, places, pending_updates };
         if !update.valid() {
             return Err(FacePresenceError::Speech("invalid place presence".into()));
         }
