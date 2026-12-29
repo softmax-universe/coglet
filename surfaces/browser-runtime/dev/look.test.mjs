@@ -97,7 +97,7 @@ function reads(look) {
   for (const line of [/^heading1 "The honey shop" \d+ \d+ \d+ \d+$/m, /^text "Honey costs 12 euros\." /m, /^link "every day" /m,
     /^button "Menu" collapsed /m, /^button "Buy now" disabled /m, /^checkbox "Gift wrap" checked /m, /^textbox "Your name" /m,
     /^textbox "Note" /m, /^combobox "Size" /m, /^textbox "Message" /m, /^textbox "Search" /m, /^button "Terms" collapsed /m,
-    /^button "Safe" /m, /^frame "A map" /m]) assert.match(look, line);
+    /^button "Safe" /m, /^button "Send" /m, /^text "In a shadow root" /m, /^frame "A map" /m]) assert.match(look, line);
   assert.doesNotMatch(look, /SECRET|PRIVATE|PASSWORD/);
 }
 
