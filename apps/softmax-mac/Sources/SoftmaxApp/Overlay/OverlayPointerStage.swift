@@ -546,8 +546,11 @@ public final class OverlayPointerStage {
         container.addSublayer(cursor)
 
         if let label, !label.isEmpty {
-            let badge = makeLabelLayer(text: label, tone: .ink, highContrast: plan.highContrastOutline)
-            badge.frame = CGRect(x: 24, y: 12, width: min(240, max(56, CGFloat(label.count) * 7.5 + 16)), height: 24)
+            let badge = makeLabelLayer(
+                text: label, tone: .ink, highContrast: plan.highContrastOutline,
+                minimumWidth: 56, maximumWidth: 240
+            )
+            badge.frame.origin = CGPoint(x: 24, y: 12)
             container.addSublayer(badge)
         }
     }
@@ -599,9 +602,11 @@ public final class OverlayPointerStage {
         }
 
         if let label, !label.isEmpty {
-            let badge = makeLabelLayer(text: label, tone: tone, highContrast: plan.highContrastOutline)
-            let width = min(280, max(60, CGFloat(label.count) * 7.5 + 16))
-            badge.frame = CGRect(x: 0, y: -28, width: width, height: 24)
+            let badge = makeLabelLayer(
+                text: label, tone: tone, highContrast: plan.highContrastOutline,
+                minimumWidth: 60, maximumWidth: 280
+            )
+            badge.frame.origin = CGPoint(x: 0, y: -28)
             container.addSublayer(badge)
         }
 
@@ -648,21 +653,33 @@ public final class OverlayPointerStage {
         }
     }
 
-    private func makeLabelLayer(text: String, tone: OverlayToneToken, highContrast: Bool) -> CALayer {
+    private func makeLabelLayer(
+        text: String, tone: OverlayToneToken, highContrast: Bool,
+        minimumWidth: CGFloat, maximumWidth: CGFloat
+    ) -> CALayer {
+        // Measure and render the same font, including fallback fonts for wide glyphs.
+        let font = NSFont.systemFont(ofSize: 12)
+        let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])
+        let measuredSize = label.size()
+        let width = min(maximumWidth, max(minimumWidth, ceil(measuredSize.width) + 16))
+        let textHeight = max(16, ceil(measuredSize.height))
         let pill = CALayer()
+        pill.bounds = CGRect(x: 0, y: 0, width: width, height: textHeight + 8)
         pill.cornerRadius = 6
         pill.backgroundColor = (highContrast ? tone.highContrastColor : tone.color).cgColor
         pill.borderWidth = highContrast ? 1.5 : 0.5
         pill.borderColor = NSColor.white.withAlphaComponent(highContrast ? 0.95 : 0.35).cgColor
 
         let textLayer = CATextLayer()
-        textLayer.string = text
-        textLayer.fontSize = 12
+        textLayer.string = label
+        textLayer.font = font
+        textLayer.fontSize = font.pointSize
         textLayer.foregroundColor = NSColor.white.cgColor
         textLayer.alignmentMode = .center
         textLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
         textLayer.truncationMode = .end
-        textLayer.frame = CGRect(x: 6, y: 4, width: 220, height: 16)
+        textLayer.isWrapped = false
+        textLayer.frame = pill.bounds.insetBy(dx: 8, dy: 4)
         pill.addSublayer(textLayer)
         return pill
     }
