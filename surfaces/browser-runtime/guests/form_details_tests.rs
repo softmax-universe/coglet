@@ -250,7 +250,9 @@ fn banned_kinds_are_refused_and_store_away_is_plain_language() {
     f.start(form(&["birthday"]));
     f.messages();
     f.expire_at(100_000_001);
-    assert_eq!(f.messages()[0].1["say"], AWAY);
+    let messages = f.messages();
+    Fake::says(&messages[0].1, "Please provide birthday");
+    assert!(messages[0].1["chrome_task"].is_null());
 }
 #[test]
 fn no_form_means_no_store_disclosure_and_old_saved_talk_is_readable() {
@@ -1069,3 +1071,6 @@ fn browser_timeout_does_not_claim_the_task_stopped_or_invite_resubmission() {
     Fake::says(&replies[0].1, "Check Chrome before starting it again");
     f.closed();
 }
+
+#[path = "form_details_multi_tests.rs"]
+mod multi_tests;

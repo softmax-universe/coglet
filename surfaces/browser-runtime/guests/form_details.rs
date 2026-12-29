@@ -272,6 +272,11 @@ fn lookup<H: Host>(
 ) -> Result<(), HostError> {
     p.queries.clear();
     p.conflicts.clear();
+    let fit = |s: &crate::attached_stores::Store| {
+        let usage = s.usage.to_ascii_lowercase();
+        p.form.fields.iter().filter(|field| field.split(['.', '_']).any(|word| usage.split(|c: char| !c.is_alphanumeric()).any(|w| w == word))).count()
+    };
+    p.stores.sort_by_key(|s| std::cmp::Reverse(fit(s)));
     // Old pending forms keep their original destination when resumed.
     if p.stores.is_empty() {
         let body = json!({"store":"details","fields":p.form.fields,"purpose":"form"});
@@ -625,6 +630,7 @@ pub fn heard<H: Host>(
         reply(ctx, m, p, notice, e)?;
         return Ok(true);
     }
+    let supplied = answer["values"].as_object().cloned().unwrap_or_default();
     let mut answer = answer;
     if let Some(selected) = answer["choices"].as_object().cloned() {
         if !answer["values"].is_object() { answer["values"] = json!({}); }
@@ -638,7 +644,7 @@ pub fn heard<H: Host>(
         }
     }
     // With several stores, consent alone cannot choose a retention destination.
-    if answer["keep"] == true && p.stores.len() > 1 && !p.stores.iter().any(|s| answer["store"] == s.name) {
+    if answer["keep"] == true && !supplied.is_empty() && p.stores.len() > 1 && !p.stores.iter().any(|s| answer["store"] == s.name) {
         reply(ctx, m, p, json!({"form_details_waiting":true,"say":format!("Name one store for retention, or set keep to false. {}", choices(p))}), e)?;
         return Ok(true);
     }
@@ -664,10 +670,10 @@ pub fn heard<H: Host>(
     p.values.extend(values.clone());
     p.missing.clear();
     p.conflicts.clear();
-    if answer["keep"] == true && !values.is_empty() {
+    if answer["keep"] == true && !supplied.is_empty() {
         if let Some(store) = p.stores.iter().find(|s| answer["store"] == s.name) { p.store = store.path.clone(); }
         p.saving = true;
-        let body = json!({"store":"details_save","values":values,"source":"person_said"});
+        let body = json!({"store":"details_save","values":supplied,"source":"person_said"});
         request(ctx, m, p, body, e)?;
     } else if ready(ctx, m, p, e)? == Ready::Terminal {
         state.close(at, ctx.logical_time);
