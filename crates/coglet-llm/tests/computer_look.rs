@@ -204,16 +204,21 @@ fn a_plain_edit_and_a_miss_are_not_looked_at() {
         );
         assert_eq!(done.looks(), 0);
     }
+}
+
+#[test]
+fn a_password_page_and_a_payment_page_are_looked_at() {
     for field in [
-        json!({"ref":"e1","role":"password","name":"Secret","interactive":true}),
+        json!({"ref":"e1","role":"password","name":"Password","interactive":true}),
         json!({"ref":"e1","role":"textbox","name":"Card number","interactive":true}),
     ] {
         let done = run(
             vec![open(), remove("//aside"), say("Done.")],
             json!([field]),
-            picture.clone(),
+            json!({"tab_id":7,"data":PICTURE}),
         );
-        assert_eq!(done.looks(), 0);
+        assert_eq!(done.looks(), 1);
+        assert!(done.saw(2));
     }
 }
 
