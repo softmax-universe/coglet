@@ -8,7 +8,7 @@ final class TextUndoMenuTests: XCTestCase {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
             modifierFlags: shift ? [.command, .shift] : .command,
             timestamp: 0, windowNumber: window.windowNumber, context: nil,
-            characters: shift ? "Z" : "z", charactersIgnoringModifiers: "z",
+            characters: shift ? "Z" : "z", charactersIgnoringModifiers: shift ? "Z" : "z",
             isARepeat: false, keyCode: 6))
     }
 
