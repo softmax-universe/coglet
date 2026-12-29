@@ -47,7 +47,7 @@ export class Geometry {
     const r = box(e), t = box(dest);
     if (target === "string") {
       if (relation !== "on" || !this.pictures.includes(thing)) return;
-      const p = this.stringPoint((this.pictures.indexOf(thing) + 0.5) / this.pictures.length);
+      const p = this.stringPoint(0.1 + 0.8 * this.pictures.indexOf(thing) / Math.max(1, this.pictures.length - 1));
       if (!p) return;
       // Tape's centre is at 50%, 1.5% of the photo, about which the photo tilts.
       const photo = e.querySelector(".photo"), h = photo.offsetHeight;
