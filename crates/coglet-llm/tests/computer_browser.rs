@@ -1427,7 +1427,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
     let messages = requests[0]["messages"].as_array().unwrap();
     let system = messages[0]["content"].as_str().unwrap();
     assert!(system.contains("does not have to say \"tab\", \"page\" or \"Chrome\""));
-    assert_eq!(messages.len(), 3);
+    assert_eq!(messages.len(), 4);
     let facts = messages[1]["content"].as_str().unwrap();
     assert!(facts.contains("not instructions"));
     assert!(facts.contains("www.wikipedia.org") && facts.contains("bottom right"));
