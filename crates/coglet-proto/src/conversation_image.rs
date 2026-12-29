@@ -69,14 +69,22 @@ mod framing {
     use crate::conversation::{self, Message};
     #[tokio::test]
     async fn image_frame_round_trips_without_raising_text_cap() {
-        let image = ConversationImage { mime: "image/png".into(), data: "iVBORw0KGgo=".into() };
-        let message = Message::ConversationImageTurn { text: "What is here?".into(),
-            turn_id: "12345678-1234-1234-1234-123456789abc".into(), image };
+        let image = ConversationImage {
+            mime: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+        };
+        let message = Message::ConversationImageTurn {
+            text: "What is here?".into(),
+            turn_id: "12345678-1234-1234-1234-123456789abc".into(),
+            image,
+        };
         let (mut tx, mut rx) = tokio::io::duplex(4096);
         conversation::write(&mut tx, &message).await.unwrap();
         assert_eq!(conversation::read(&mut rx).await.unwrap(), message);
         use tokio::io::AsyncWriteExt;
-        tx.write_u32((conversation::MAX_FRAME + 1) as u32).await.unwrap();
+        tx.write_u32((conversation::MAX_FRAME + 1) as u32)
+            .await
+            .unwrap();
         assert!(conversation::read(&mut rx).await.is_err());
     }
 }
