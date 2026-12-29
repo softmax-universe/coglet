@@ -128,7 +128,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome_task_result,
                     keep: kept,
                     recall,
+                    image_part,
                 } = submitted;
+                if let Some(part) = image_part {
+                    collect(ctx, part)?;
+                    continue;
+                }
                 if let (Some(path), true) = (&cogent, recall || kept.is_some()) {
                     let place = match kept {
                         Some(text) => json!({"keep": text}),
