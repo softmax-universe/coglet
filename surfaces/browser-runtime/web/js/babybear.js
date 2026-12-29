@@ -526,7 +526,7 @@ class Babybear extends HTMLElement {
 
   /** What the cogent tells without a question. An answer under way repeats it. */
   #news(text) {
-    const under = performance.now() < this.#awaits;
+    const under = this.#checking || performance.now() < this.#awaits;
     if (under || this.#listening) this.#untold.push(text);
     if (this.#listening) return; // The person has the word.
     this.#bubble.textContent = text;
