@@ -237,7 +237,7 @@ export class World extends EventTarget {
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
-    if (!restore) { delete this.state.resting[id]; delete this.state.placements[id]; }
+    if (!restore) this.#unrest(id);
     element.classList.toggle("resting", this.state.resting[id] === true);
     element.style.left = `${x}%`;
     element.style.top = `${y}%`;
