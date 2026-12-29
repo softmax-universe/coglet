@@ -363,7 +363,8 @@ async fn app_presence_publication_keeps_focus_with_committed_snapshot() {
     let (absent, app) = published.borrow_and_update().clone();
     assert!(!absent.face_present);
     assert!(absent.present.is_empty());
-    assert_eq!(app, "minecraft");
+    // Detach invalidates the observation source, including its foreground display.
+    assert_eq!(app, "computer");
     backend
         .foreground(2, "com.apple.finder".into())
         .await
