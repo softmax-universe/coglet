@@ -42,7 +42,8 @@ struct DisplaySurfacesSettings: View {
         }
     }
 
-    private func promptForURL() {
+    /// The URL field has the keyboard when the prompt opens, so typing and pasting work at once.
+    static func urlPrompt() -> (alert: NSAlert, field: NSTextField) {
         let alert = NSAlert()
         alert.messageText = "Open URL in Surface"
         alert.informativeText = "https:// pages, images and movies; http:// only for localhost."
