@@ -178,8 +178,32 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if chrome_task_result.is_some() && cogent.is_none() {
                     continue;
                 }
-                if turn.text.is_empty() && chrome_task_result.is_none() {
+                let picture = turn.image.is_some() && chrome_task_result.is_none();
+                if turn.text.is_empty() && chrome_task_result.is_none() && !picture {
                     continue;
+                }
+                if picture {
+                    let data = collected(ctx)?;
+                    if let Some(image) = &mut turn.image
+                        && image.is_object()
+                    {
+                        image["data"] = data.into();
+                    }
+                    let why = match &cogent {
+                        None => Some(NEEDS_COGENT),
+                        Some(_) => (turn.image.as_ref().and_then(data_url))
+                            .is_none()
+                            .then_some(NOT_A_PICTURE),
+                    };
+                    if let Some(why) = why {
+                        // The newest question, so no older answer stands for it.
+                        let mut talk: Talk = read(ctx)?;
+                        talk.asked += 1;
+                        talk.open = None;
+                        keep(ctx, &talk)?;
+                        render(ctx, &manifest, json!({"trouble": why}), event)?;
+                        continue;
+                    }
                 }
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
