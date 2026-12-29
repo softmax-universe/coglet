@@ -206,14 +206,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         form_details::close_face(ctx, from)?;
                     }
                 }
-                if form_details::heard(
-                    ctx,
-                    &manifest,
-                    from,
-                    payload["kind"].as_str().unwrap_or_default(),
-                    &body,
-                    event,
-                )? {
+                if !pictured
+                    && form_details::heard(
+                        ctx,
+                        &manifest,
+                        from,
+                        payload["kind"].as_str().unwrap_or_default(),
+                        &body,
+                        event,
+                    )?
+                {
                     continue;
                 }
                 if cancelled {
