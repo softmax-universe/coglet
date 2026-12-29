@@ -75,6 +75,7 @@ class ChromeletTest(unittest.TestCase):
 
     def test_a_change_upstream_shows_as_behind(self):
         self.write("README.md", "not a copied part\n")
+        self.write(chromelet.MANIFEST, '{"key": "public", "version": "2"}')
         self.commit()
         self.assertEqual(chromelet.status(self.root, self.source), [])
         self.assertFalse(chromelet.sync(self.root, self.source))
