@@ -96,6 +96,7 @@ export class World extends EventTarget {
   home = false; // whether the Cogent has been adopted
   #alone = false; #yours = true; // see `guest`
   #world = $("world"); #things = {}; #log = []; #weather; #paw = new Paw(); #turn = Promise.resolve();
+  #geometry = new Geometry(this.#world, this.#things, Object.keys(PICTURES));
   #bear; #signs = new Map(); // each element that has words of its own, and those
 
   constructor(bear) {
