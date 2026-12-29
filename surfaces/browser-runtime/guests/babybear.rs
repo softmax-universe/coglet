@@ -35,7 +35,6 @@ const MIN_SAY: usize = 1_000;
 /// The pieces of the picture for the next question: their number, a newline, their text.
 const PICTURE: &str = "/data/picture";
 const NEEDS_COGENT: &str = "I can look at pictures only with my Cogent, so I did not see yours.";
-const BLIND_COGENT: &str = "My Cogent cannot look at pictures yet, so it did not see yours.";
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
