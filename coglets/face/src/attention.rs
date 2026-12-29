@@ -25,13 +25,19 @@ pub(super) struct Latest {
     summary: String,
 }
 
-/// Apply the installed pin. A removed or changed pin drops the old summary.
+/// Apply the installed pin. A removed or changed pin drops the old summary;
+/// removal also drops the session fields, restoring the earlier state shape.
 pub(super) fn configure<H: Host>(
     ctx: &mut Context<'_, H>,
     latest: &mut Option<Latest>,
+    sessions: &mut BTreeMap<String, ProviderSession>,
 ) -> Result<bool, HostError> {
     let Some(bytes) = ctx.read_file(CONFIG)? else {
         *latest = None;
+        for session in sessions.values_mut() {
+            session.correlation = None;
+            session.attention_action = None;
+        }
         return Ok(false);
     };
     if bytes.len() > 256 {

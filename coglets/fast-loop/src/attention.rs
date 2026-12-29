@@ -201,7 +201,7 @@ impl Attention {
         };
         let (mut low, mut high) = (0, 2048);
         while low < high {
-            let mid = (low + high + 1) / 2;
+            let mid = (low + high).div_ceil(2);
             if render(mid).len() <= 2048 {
                 low = mid;
             } else {

@@ -474,7 +474,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::Conflict);
     }
     state.last_step = Some(ctx.step);
-    let projects_attention = attention::configure(ctx, &mut state.attention)?;
+    let projects_attention = attention::configure(ctx, &mut state.attention, &mut state.sessions)?;
     state.room_cfg = room_config(ctx)?;
     if state.room_cfg.is_none() {
         state.room = room::RoomState::default();

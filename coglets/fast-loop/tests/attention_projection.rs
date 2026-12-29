@@ -1,18 +1,16 @@
-#![allow(dead_code)]
-//! Public guest-channel tests: scripted inputs only, no provider or wall clock.
+//! Heard-only projection over the guest channel: scripted inputs, no provider.
 use coglet_fast_loop_reference::{AUTHORITY, COGLET, attention::*, wake};
-use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest, Operation};
+use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-const MEMORY: &str = "surface:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 fn f(s: &str) -> Fragment {
     Fragment {
         text: s.into(),
         tokens: s.len() as u64,
     }
 }
-fn config(memory: bool) -> Config {
+fn config() -> Config {
     Config {
         system: f("SYSTEM\n"),
         presence: f("PRESENCE\n"),
@@ -25,10 +23,7 @@ fn config(memory: bool) -> Config {
             note_bytes: 64,
             note_tokens: 64,
         },
-        memory: memory.then(|| MemoryBinding {
-            source: MEMORY.into(),
-            scope: "attention.note".into(),
-        }),
+        memory: None,
         router: false,
     }
 }
@@ -38,8 +33,7 @@ struct Rig {
     effects: Vec<Action>,
     step: u64,
     rows: u64,
-    refuse: bool,
-    requests: Vec<LlmRequest>,
+    requests: usize,
     trace: Vec<(u64, String, String, Value, String)>,
     actions: Vec<String>,
 }
@@ -47,17 +41,13 @@ impl Host for Rig {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
         match op {
             Operation::Llm => {
-                self.requests
-                    .push(coglet_types::decode_typed("abi::llm-request", bytes).unwrap());
+                self.requests += 1;
                 return 0;
             }
             Operation::Timer => return 0,
             _ => assert_eq!(op, Operation::Emit),
         }
         let action: Action = coglet_types::decode_typed("common::action", bytes).unwrap();
-        if action.capability == "memory.write" && self.refuse {
-            return 3;
-        }
         self.effects.push(action);
         0
     }
@@ -81,10 +71,10 @@ impl Host for Rig {
     }
 }
 impl Rig {
-    fn new(memory: bool) -> Self {
+    fn new() -> Self {
         let mut rig = Self::default();
         rig.files
-            .insert(CONFIG.into(), serde_json::to_vec(&config(memory)).unwrap());
+            .insert(CONFIG.into(), serde_json::to_vec(&config()).unwrap());
         rig
     }
     fn input(
@@ -157,41 +147,12 @@ impl Rig {
             o => panic!("{o:?}"),
         }
     }
-    fn note(&mut self, now: u64, generation: u64) -> Output {
-        self.command(
-            now,
-            Input::Note {
-                generation,
-                fragment: f(&format!("NOTE {generation}\n")),
-            },
-        )
-    }
-    fn state(&self) -> Attention {
-        serde_json::from_slice::<Value>(&self.files[STATE])
-            .map(|v| serde_json::from_value(v["attention"].clone()).unwrap())
-            .unwrap()
-    }
-    fn ack(&mut self, now: u64, a: &Action, source: &str, success: bool) {
-        let mut payload = json!({"id":a.id,"status":if success {"succeeded"} else {"failed"},"correlation_id":a.correlation_id});
-        if success {
-            payload["result"] = json!({});
-        } else {
-            payload["error"] = json!({"code":"resource_exhausted","message":"offline"});
-        }
-        self.input(
-            now,
-            source,
-            "action.outcome",
-            payload,
-            Some(a.correlation_id.clone()),
-        );
-    }
 }
 
 #[test]
 fn heard_only_notes_presence_bounds_and_frozen_actions() {
     fn trace() -> Rig {
-        let mut r = Rig::new(false);
+        let mut r = Rig::new();
         r.files.insert(
             "/code/attention-face.json".into(),
             br#"{"enabled":true}"#.to_vec(),
@@ -239,13 +200,14 @@ fn heard_only_notes_presence_bounds_and_frozen_actions() {
         serde_json::from_str::<Value>(text).unwrap();
         r.command(9, Input::Prompt);
         assert!(r.effects.is_empty());
+        assert_eq!(r.requests, 0);
         r
     }
     let a = trace();
     let b = trace();
     assert_eq!(a.files, b.files);
     assert_eq!(format!("{:?}", a.actions), format!("{:?}", b.actions));
-    let mut disabled = Rig::new(false);
+    let mut disabled = Rig::new();
     disabled.event(1, "heard");
     assert!(disabled.effects.is_empty());
     let state = String::from_utf8(disabled.files[STATE].clone()).unwrap();
