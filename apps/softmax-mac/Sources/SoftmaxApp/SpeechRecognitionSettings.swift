@@ -16,10 +16,14 @@ struct SpeechRecognitionSettings: View {
             if denied {
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsErrorLine(text: VoiceNotices.speechPermission, frameChanged: textFrameChanged)
-                    Button("Open Speech Recognition Settings", action: openSettings)
+                    Button(action: openSettings) {
+                        // Apply the scaled font to the label: the native bordered style
+                        // otherwise replaces a font inherited from the button itself.
+                        Text("Open Speech Recognition Settings")
+                            .softmaxFont(SettingsTypography.labelSize)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                         .buttonStyle(.bordered)
-                        .softmaxFont(SettingsTypography.labelSize)
-                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("settings.audio.speech_recognition")
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { buttonFrameChanged?($0) }
                 }
