@@ -446,9 +446,28 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 json!({"say": say, "do": done})
             }
         },
-        Err(why) => json!({"trouble": why}),
+        Err(why) => {
+            // No adapter that can do this step, or one whose model takes no pictures.
+            let code = outcome["error"]["code"].as_str().unwrap_or_default();
+            let why = match code {
+                "not_found" | "unknown_capability" | "adapter_unavailable" if asked.picture => {
+                    NO_EYES
+                }
+                "invalid" if asked.picture => PICTURE_REFUSED,
+                _ => why,
+            };
+            json!({"trouble": why})
+        }
     };
+    if asked.picture && body["say"].is_string() {
+        body["saw"] = true.into();
+    }
     Some((asked.from, asked.number, body))
+}
+
+fn can(manifest: &Value, capability: &str) -> bool {
+    let all = manifest["required_capabilities"].as_array();
+    all.is_some_and(|all| all.iter().any(|it| it == capability))
 }
 
 /// Adds what was said in another face. False if all of it was known.
