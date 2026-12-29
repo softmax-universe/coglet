@@ -12,8 +12,15 @@
 //!   question gets its answer.
 //! - `{"place": TEXT}` is what the cogent keeps for the page, once the page asked for it.
 //!
+//! A picture is more than one submit takes, so its base64 comes first, in pieces:
+//! `{"image_part": {"at": N, "data": TEXT}}`, where `at` counts from 0. The question then
+//! holds `"image": {"type": MIME}`. Only a cogent looks at pictures, see `cogent.rs`, and
+//! the answer to such a question has `"saw": true`. The pieces are dropped with the question.
+//!
 //! `cogent.rs` says what it exchanges with a cogent.
-use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
+use crate::talk::{
+    MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, read, split,
+};
 use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
