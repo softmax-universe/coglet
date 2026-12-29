@@ -532,7 +532,8 @@ fn project_attention<H: Host>(
     for session in state
         .sessions
         .values_mut()
-        .filter(|s| !s.pending && !s.closing)
+        .filter(|s| !s.pending && !s.closing && s.source.as_deref().is_some_and(valid_source)
+            && s.correlation.as_deref().is_some_and(|c| hex_id(c, 32)))
     {
         if session.attention_injected.as_ref() == Some(&summary.summary) {
             continue;
