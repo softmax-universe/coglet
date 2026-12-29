@@ -68,6 +68,22 @@ class ChromeletTest(unittest.TestCase):
         self.assertTrue(chromelet.sync(self.root, self.source))
         self.assertEqual(chromelet.check(self.root), [])
 
+    def test_removed_or_extra_copy_entries_fail(self):
+        record = self.root / chromelet.LOCK
+        original = json.loads(record.read_text())
+        for path in original["copies"]:
+            with self.subTest(missing=path):
+                lock = json.loads(json.dumps(original))
+                del lock["copies"][path]
+                record.write_text(json.dumps(lock))
+                self.assertEqual(chromelet.check(self.root), [f"{path}: missing from chromelet copy record"])
+        record.write_text(json.dumps({**original, "copies": {}}))
+        self.assertEqual(len(chromelet.check(self.root)), len(original["copies"]))
+        lock = json.loads(json.dumps(original))
+        lock["copies"]["extra.txt"] = chromelet.blob(b"extra")
+        record.write_text(json.dumps(lock))
+        self.assertEqual(chromelet.check(self.root), ["extra.txt: unexpected chromelet copy record"])
+
     def test_a_hand_edit_of_the_record_does_not_hide_a_difference(self):
         copy = f"{chromelet.CHROME}/graph.json"
         (self.root / copy).write_text("edited by hand\n")
