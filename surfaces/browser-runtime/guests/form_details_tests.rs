@@ -693,6 +693,30 @@ fn babybear_never_shows_a_form_result_again() {
         1
     );
 }
+#[cfg(feature = "babybear")]
+#[test]
+fn babybear_keeps_its_wait_past_a_duplicate_answer() {
+    let (mut f, lookup) = Fake::lookup(&["birthday"]);
+    f.store(json!({"id":lookup["id"],"values":{}}));
+    let question = f.messages().remove(0).1;
+    let mut face = Fake::default();
+    face.with_manifest();
+    submit(&mut face, "Fill the form", Some("/cogent"));
+    answered(&mut face, 1, question);
+    let answer = owner_values(true);
+    submit(&mut face, &answer, Some("/cogent"));
+    f.owner(json!({"number":2,"ask":{"text":answer}}));
+    assert_eq!(f.messages()[0].0, "store.details_save");
+    submit(&mut face, &answer, Some("/cogent"));
+    f.owner(json!({"number":3,"ask":{"text":answer}}));
+    let notice = f.messages().remove(0).1;
+    // Shown also when a later question is already open.
+    submit(&mut face, "What's the weather?", Some("/cogent"));
+    assert_eq!(answered(&mut face, 3, notice).len(), 1);
+    // Still waiting: a long structured answer is not cut like ordinary chat.
+    let long = format!("{{\"values\":\"{}\"}}", "x".repeat(5000));
+    assert_eq!(sent_text(&submit(&mut face, &long, Some("/cogent"))), long);
+}
 #[test]
 fn browser_missing_fields_stay_within_the_ceiling_twice_at_most() {
     let mut f = Fake::configured();

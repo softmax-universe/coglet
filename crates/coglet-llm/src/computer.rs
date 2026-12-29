@@ -17,6 +17,7 @@ pub const CAPABILITIES: &[&str] = &[
     "display.close",
     "display.list",
     "apps.launch",
+    "apps.quit",
     "screen_share.connect",
     "music.now_playing",
     "music.control",

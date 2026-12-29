@@ -847,6 +847,28 @@ Unlike `grant.revoke`, it retires the whole peer and blocks further enrollment.
 This operation is idempotent but does not retain an operator receipt for replay;
 a lost response can be retried to enforce the same revocation.
 
+To recover a revoked peer, explicitly include `"peer.allow"` in
+`operator.operations`; `"peer.revoke"` does not imply it. A `local-1` request uses
+`"op":"peer.allow"` and the closed
+`"params":{"peer":"RUNTIME_NODE_ID","grants":[...]}`, with at most 64 grants of
+the `grant.provision` shape for that same peer. Every grant must be within an exact
+policy ceiling, and the peer must be named by one even when `grants` is `[]`
+(dynamic enrollment lifts both limits). `peer.allow` also accepts `"hub.rpc"`
+with a null target, in the request and in a ceiling.
+
+An applied receipt means the revocation fence is cleared, the peer is enrolled
+again and holds the listed grants. Scopes, delegations, invites, mail routing,
+the device registry entry and purged private attachments are not restored, so the
+peer reconnects and registers its device again. A peer that is neither revoked nor
+enrolled is refused: new peers still need an invite. For an already-enrolled
+peer, only an exact retry matching every stored grant's method, target, expiry
+and generation is accepted (order does not matter). Empty or narrower lists,
+additional grants and changed grant versions are refused without changing
+authority; use `grant.revoke` / `grant.provision` or revoke the peer before a new
+recovery. This preserves grant generation and tombstone protections. No operator
+receipt is retained for replay, so a request resent after a later `peer.revoke`
+allows the peer again.
+
 ### Bounded attach provisioning (ADR-0047)
 
 The independent optional top-level `observation` config enables only `local-2`

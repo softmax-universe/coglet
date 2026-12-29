@@ -544,7 +544,9 @@ pub fn heard<H: Host>(
     let p = &mut state.pending[at];
     p.number = b["number"].clone();
     if p.missing.is_empty() || !p.request.is_empty() {
-        say(ctx, m, p, NOT_WAITING, e)?;
+        // Null leaves Babybear's wait as it is: a duplicate answer does not end it.
+        let notice = json!({"say":NOT_WAITING,"form_details_waiting":null});
+        reply(ctx, m, p, notice, e)?;
         return Ok(true);
     }
     let Some(values) = answer["values"].as_object().filter(|v| {

@@ -93,6 +93,7 @@ impl Provisioning {
                         | "device.list"
                         | "peer.policy.set"
                         | "peer.revoke"
+                        | "peer.allow"
                         | "private_row.get"
                         | "private_row.put"
                         | "coglet.register"
@@ -103,7 +104,7 @@ impl Provisioning {
             })
             || self.grants.iter().any(|g| {
                 g.peer.parse::<iroh::EndpointId>().is_err()
-                    || !super::valid_current("hub-method", &json!(g.method))
+                    || !peer::grantable_method(&json!(g.method))
                     || !super::valid_current("hub-target", &json!(g.target))
             })
         {
@@ -191,6 +192,13 @@ impl Provisioning {
                         .as_array()
                         .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
             }
+            // As for an invite, even an empty list needs a peer the policy names.
+            Some("peer.allow") => {
+                self.grants.iter().any(|g| p["peer"] == g.peer)
+                    && p["grants"]
+                        .as_array()
+                        .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
+            }
             Some(
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
                 | "private_row.put" | "peer.revoke",
@@ -220,6 +228,10 @@ impl Provisioning {
             Some("enrollment.invite") => p["grants"]
                 .as_array()
                 .is_some_and(|gs| gs.iter().all(|g| self.permits_dynamic_grant(g))),
+            Some("peer.allow") => p["grants"].as_array().is_some_and(|gs| {
+                gs.iter()
+                    .all(|g| self.permits_grant(g) || self.permits_dynamic_grant(g))
+            }),
             _ => false,
         }
     }
@@ -227,7 +239,7 @@ impl Provisioning {
         p["peer"]
             .as_str()
             .is_some_and(|s| s.parse::<iroh::EndpointId>().is_ok())
-            && super::valid_current("hub-method", &p["method"])
+            && peer::grantable_method(&p["method"])
             && super::valid_current("hub-target", &p["target"])
     }
     fn permits_grant(&self, p: &Value) -> bool {
@@ -257,6 +269,8 @@ pub struct Service {
     observation: Option<Arc<ObservationPolicy>>,
     slots: Arc<Mutex<observe::Slots>>,
     observation_admission: tokio::sync::Mutex<()>,
+    /// Keeps `peer.allow` out until a revocation has evicted its sessions.
+    revocation: tokio::sync::Mutex<()>,
     wake: tokio::sync::Notify,
     execution: tokio::sync::Mutex<()>,
     private_rows: Option<Arc<crate::private_rows::PrivateRows>>,
@@ -281,6 +295,7 @@ impl Service {
             observation: None,
             slots: Arc::default(),
             observation_admission: tokio::sync::Mutex::new(()),
+            revocation: Default::default(),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
             private_rows: None,
@@ -302,6 +317,7 @@ impl Service {
             observation: None,
             slots: Arc::default(),
             observation_admission: tokio::sync::Mutex::new(()),
+            revocation: Default::default(),
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
             private_rows: None,
@@ -323,53 +339,17 @@ impl Service {
         self.executor = Some(executor);
         self
     }
-    /// Detach and close any active session whose peer has been revoked.
-    pub fn evict_revoked(&self) {
-        let revoked: Vec<(String, Session)> = {
-            let Ok(mut sessions) = self.sessions.lock() else {
-                return;
-            };
-            let keys: Vec<String> = sessions
-                .keys()
-                .filter(|k| {
-                    k.parse::<iroh::EndpointId>()
-                        .is_ok_and(|id| self.kernel.is_peer_revoked(id))
-                })
-                .cloned()
-                .collect();
-            if keys.is_empty() {
-                return;
-            }
-            let mut lifetimes = self
-                .session_lifetimes
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let mut removed = Vec::with_capacity(keys.len());
-            for key in keys {
-                if let Some(old) = lifetimes.remove(&key) {
-                    old.store(false, std::sync::atomic::Ordering::Release);
-                }
-                if let Some((_, session)) = sessions.remove(&key) {
-                    removed.push((key, session));
-                }
-            }
-            removed
-        };
-        for (_, session) in revoked {
-            session.close(2, b"peer revoked");
-        }
-    }
-
     /// Authenticated sessions only; downstream Authority still checks every poll.
     pub fn attach(&self, session: Session) -> Result<()> {
         self.attach_token(session, 0)
     }
     fn attach_token(&self, session: Session, token: u64) -> Result<()> {
+        let mut sessions = self.sessions.lock().map_err(|_| Error::Denied)?;
+        // Checked under `sessions`, so no eviction runs between this and insert.
         if self.kernel.is_peer_revoked(session.peer()) {
             session.close(2, b"peer revoked");
             return Err(Error::Denied);
         }
-        let mut sessions = self.sessions.lock().map_err(|_| Error::Denied)?;
         if sessions.len() >= 128 && !sessions.contains_key(&session.peer().to_string()) {
             return Err(Error::Full);
         }
@@ -961,6 +941,9 @@ impl Handler for Service {
             let op = request.value()["op"].clone();
             if op == "peer.revoke" {
                 return self.revoke_peer(request, id, op).await;
+            }
+            if op == "peer.allow" {
+                return self.allow_peer(request, id, op).await;
             }
             if let Some(reply) = self.admit_non_persisted(request.clone(), id.clone(), op.clone()) {
                 return Ok(reply);

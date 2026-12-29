@@ -45,6 +45,33 @@ import XCTest
         XCTAssertTrue(second.isEnabled("off"))
     }
 
+    func testExistingSystemPreferenceDoesNotGrantQuittingAndConsentPersistsSeparately() throws {
+        let (defaults, cleanup) = try makeDefaults(); defer { cleanup() }
+        defaults.set(true, forKey: PluginRegistry.preferenceKey(SystemVolumeCore.pluginID))
+        func launch() -> PluginRegistry {
+            let registry = PluginRegistry(defaults: defaults)
+            registry.register(SystemVolumeCore.descriptor)
+            return registry
+        }
+        let first = launch()
+        XCTAssertTrue(first.isEnabled(SystemVolumeCore.pluginID))
+        XCTAssertFalse(first.isAppQuittingEnabled)
+        XCTAssertNil(defaults.object(forKey: PluginRegistry.appQuittingPreferenceKey))
+        first.setEnabled(false, id: SystemVolumeCore.pluginID)
+        first.setEnabled(true, id: SystemVolumeCore.pluginID)
+        XCTAssertFalse(first.isAppQuittingEnabled, "Toggling volume must not imply new consent")
+        first.setAppQuittingEnabled(true)
+        let second = launch()
+        XCTAssertTrue(second.isAppQuittingEnabled)
+        second.setAppQuittingEnabled(false)
+        let third = launch()
+        XCTAssertFalse(third.isAppQuittingEnabled)
+        XCTAssertTrue(third.isEnabled(SystemVolumeCore.pluginID), "Revocation preserves volume permission")
+        third.setAppQuittingEnabled(true)
+        third.setEnabled(false, id: SystemVolumeCore.pluginID)
+        XCTAssertFalse(launch().isAppQuittingEnabled, "System off wins even with persisted quit consent")
+    }
+
     func testActivationFollowsEnablement() throws {
         let (defaults, cleanup) = try makeDefaults(); defer { cleanup() }
         let registry = PluginRegistry(defaults: defaults)
