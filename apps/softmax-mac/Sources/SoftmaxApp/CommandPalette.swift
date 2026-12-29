@@ -154,6 +154,7 @@ struct CommandPaletteView: View {
                 .onKeyPress(.upArrow) { selected = max(0, selected - 1); return .handled }
             Text("\(matches.count) results · ↑ ↓ select · Return open · Esc cancel")
                 .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                .fixedSize(horizontal: false, vertical: true)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
