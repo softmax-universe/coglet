@@ -85,7 +85,7 @@ fn a_hundred_disposable_guests_release_exported_bootstrap_encodings() {
     // the incremental working-store cost: keeping the full bootstrap frames
     // in addition would add four further code-sized encodings per guest.
     assert!(
-        retained < 100 * CODE_BYTES as isize * 22,
+        retained < 100 * CODE_BYTES as isize * 10,
         "retained {retained}"
     );
     drop(guests);
