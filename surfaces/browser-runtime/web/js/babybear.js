@@ -70,6 +70,7 @@ import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
 import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
 import { check, cogora, emit, watch } from "./coglet-runtime.js";
+import "./look.js"; // softmaxLook
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
