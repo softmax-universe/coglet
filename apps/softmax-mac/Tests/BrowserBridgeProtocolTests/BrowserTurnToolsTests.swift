@@ -738,7 +738,9 @@ final class BrowserTurnToolsTests: XCTestCase {
         capture.cancel()
         let error = await capture.value
         XCTAssertEqual(error, "cancelled")
-        let next = await tools.perform("browser.snapshot", ["tab_id": 3], turn: "a")
+        // Use the normal closed snapshot arguments; a rejected request would not
+        // demonstrate that cancellation left the task usable.
+        let next = await tools.perform("browser.snapshot", ["tab_id": 7, "max_nodes": 256], turn: "a")
         XCTAssertNil(code(next))
         XCTAssertEqual(next["tab_id"] as? Int64, 7)
         let snapshot = try XCTUnwrap(chrome.sent.value.last)
