@@ -57,7 +57,7 @@ final class SteamAppInventoryTests: XCTestCase {
         let launcher = Launcher()
         let tools = AppLauncherCore.toolSet(launcher: { launcher }, resolver: AppNameResolver())
         let tool = tools.tools[0]
-        let missing = try await tool.perform(["name": "Mindustri"])
+        let missing = try await tool.perform(["name": "Mndustry"])
         XCTAssertEqual(missing["error"] as? String, "NotFound")
         XCTAssertEqual(missing["message"] as? String, AppLaunchOutcome.notFound.explanation)
         XCTAssertEqual((missing["candidates"] as? [String])?.first, "Mindustry")

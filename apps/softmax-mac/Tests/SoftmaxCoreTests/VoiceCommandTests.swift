@@ -112,7 +112,7 @@ import XCTest
         let (router, launcher, _, cleanup) = try make(); defer { cleanup() }
         launcher.launchSucceeds = false
         let handled = await router.handle("open safari")
-        XCTAssertEqual(handled?.result, VoiceCommandResult(reply: "I couldn't open Safari.", succeeded: false))
+        XCTAssertEqual(handled?.result, VoiceCommandResult(reply: AppLaunchOutcome.failed.explanation, succeeded: false))
     }
 
     func testPrefilterBoundsAndVerbs() {
