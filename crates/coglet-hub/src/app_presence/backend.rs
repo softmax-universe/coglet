@@ -1,5 +1,5 @@
 //! One serialized writer for Face, foreground, and domain lifecycle changes.
-use super::{unread, web};
+use super::{domain_badge, unread, web};
 use crate::{
     Error, Kernel, Store,
     face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
@@ -243,7 +243,7 @@ impl AppPresenceBackend {
             None => (focus(&l).active_app, l.foreground_name.clone()),
         };
         if !l.domains.contains_key(&target) {
-            return Err(format!("{} disconnected", display(&target)));
+            return Err(format!("{} disconnected", domain_badge(&target).label));
         }
         Ok((target, app_name))
     }
@@ -824,10 +824,6 @@ impl AppPresenceBackend {
         self.local.lock().unwrap().handle.clone()
     }
 }
-// Domain adapters have no Wasm tree/generation. Use the bounded hub-status
-// wire shape, not Kernel::status() (an aggregate operator report).
-pub use super::place::domain_badge;
-
 fn sanitize_proactive_speech(payload: &serde_json::Value) -> Option<(String, String)> {
     let kind = payload.get("kind").and_then(serde_json::Value::as_str);
     let is_speech = kind == Some("speech")
@@ -872,11 +868,10 @@ fn push_domain_turn(l: &mut Local, domain: &str, text: String) {
     }
     turns.push_back(coglet_llm::computer::bounded_history_text(&text));
 }
+// Domain adapters have no Wasm tree/generation. Use the bounded hub-status
+// wire shape, not Kernel::status() (an aggregate operator report).
 fn domain_status() -> serde_json::Value {
     json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
-}
-fn display(name: &str) -> String {
-    domain_badge(name).label
 }
 fn focus(l: &Local) -> Focus {
     let name = l

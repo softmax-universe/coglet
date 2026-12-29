@@ -2,7 +2,7 @@
 mod accounts;
 mod backend;
 mod place;
-pub use place::PlaceDescription;
+pub use place::{PlaceDescription, domain_badge};
 mod bridge;
 mod chrome;
 mod cleaner;
@@ -16,7 +16,7 @@ pub mod socket;
 mod turn_log;
 mod unread;
 pub mod web;
-pub use backend::{AppPresenceBackend, Focus, MatchRule, domain_badge};
+pub use backend::{AppPresenceBackend, Focus, MatchRule};
 pub use dispatcher::PresenceOutboxDispatcher;
 
 use serde::Deserialize;
