@@ -89,8 +89,15 @@ def differing(root: Path, expected: dict[str, str]) -> list[str]:
 
 def check(root: Path) -> list[str]:
     lock = json.loads((root / LOCK).read_text())
-    wrong = differing(root, lock["copies"])
-    return [f"{path}: not the copy of chromelet {lock['commit']}" for path in wrong]
+    expected = set(VERBATIM) | {f"{FIXTURES}/manifest-key.json"} | {
+        f"{BROWSER}/browser/shared/{name}.{suffix}"
+        for name in SHARED for suffix in ("txt", "json")
+    }
+    recorded = set(lock["copies"])
+    problems = [f"{path}: missing from chromelet copy record" for path in sorted(expected - recorded)]
+    problems += [f"{path}: unexpected chromelet copy record" for path in sorted(recorded - expected)]
+    wrong = differing(root, {path: lock["copies"][path] for path in expected & recorded})
+    return problems + [f"{path}: not the copy of chromelet {lock['commit']}" for path in wrong]
 
 
 def status(root: Path, source: Path) -> list[str]:
