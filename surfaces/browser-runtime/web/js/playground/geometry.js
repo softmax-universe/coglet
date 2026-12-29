@@ -9,8 +9,9 @@ const visible = (element) => {
 export class Geometry {
   constructor(world, things, pictures) { Object.assign(this, { world, things, pictures }); }
   target(name) {
-    const id = { player: "player", string: "line", lamp: "lamp", window: "sky" }[name];
-    const element = id ? document.getElementById(id) : this.things[name];
+    const landmarks = { player: "player", string: "line", lamp: "lamp", window: "sky" };
+    const id = Object.hasOwn(landmarks, name ?? "") ? landmarks[name] : undefined;
+    const element = id ? document.getElementById(id) : Object.hasOwn(this.things, name ?? "") ? this.things[name] : undefined;
     return visible(element) ? element : undefined;
   }
   point(x, y) {
