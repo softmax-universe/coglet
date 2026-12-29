@@ -48,10 +48,12 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 XCTAssertTrue(search.exists)
                 XCTAssertTrue(palette.frame.contains(search.frame))
                 XCTAssertEqual(search.frame.height, CGFloat(27 + 10 * (Double(scale)! - 1) / 0.6), accuracy: 0.5)
-                let hint = palette.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "results ·")).firstMatch
+                // macOS exposes static text as the element's value, not its label.
+                let hint = palette.staticTexts.matching(NSPredicate(format: "value CONTAINS %@", "results ·")).firstMatch
                 XCTAssertTrue(hint.exists)
                 XCTAssertTrue(palette.frame.contains(hint.frame), "The complete hint must fit")
-                assertTextFits(hint.label, in: hint.frame, fontSize: 11 * CGFloat(Double(scale)!))
+                assertTextFits(try XCTUnwrap(hint.value as? String), in: hint.frame,
+                               fontSize: 11 * CGFloat(Double(scale)!))
                 // Reserve the native field's horizontal chrome around its placeholder.
                 assertTextFits("Search commands and settings", in: search.frame.insetBy(dx: 6, dy: 0),
                                fontSize: 14 * CGFloat(Double(scale)!))
