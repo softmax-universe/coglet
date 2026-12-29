@@ -33,9 +33,15 @@ struct ConversationImagePaste {
             // Open the user-selected file, not an arbitrary URL, bounded before allocating.
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let handle: FileHandle
-            do { handle = try FileHandle(forReadingFrom: url) } catch { throw Failure.unreadable }
+            let fd = url.withUnsafeFileSystemRepresentation { path in
+                path.map { Darwin.open($0, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW) } ?? -1
+            }
+            guard fd >= 0 else { throw Failure.unreadable }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             defer { try? handle.close() }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Failure.unsupported }
+            guard info.st_size > 0, info.st_size <= maximumInputBytes else { throw Failure.tooLarge }
             let bytes = try handle.read(upToCount: maximumInputBytes + 1) ?? Data()
             return try decode(bytes)
         }
