@@ -5,8 +5,9 @@ public struct InstalledApp: Equatable, Sendable {
     public let name: String
     public let bundleID: String
     public let path: String
-    public init(name: String, bundleID: String, path: String) {
-        self.name = name; self.bundleID = bundleID; self.path = path
+    public let steamAppID: String?
+    public init(name: String, bundleID: String, path: String, steamAppID: String? = nil) {
+        self.name = name; self.bundleID = bundleID; self.path = path; self.steamAppID = steamAppID
     }
 }
 
