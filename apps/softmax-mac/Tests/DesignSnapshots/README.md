@@ -52,6 +52,16 @@ text recognition identifies the Windows row and updated volume/battery/disk summ
 inspection establishes identical sidebars and content above y=911; the lower content from
 (200,980) to (745,1645) is byte-identical after a 75px downward shift for the new row.
 The scrolling page consequently shows less of its bottom in the fixed-height capture.
-These captures were inspected programmatically, not opened visually in this worker; independent
-visual review remains required. Copying native output and passing the comparator alone are not
-visual approval.
+The preparing worker inspected these captures programmatically; that was not visual approval.
+A subsequent [independent visual inspection](https://github.com/softmax-universe/coglet/pull/1942#issuecomment-8200143300)
+reviewed both appearances alongside the previous references and difference images. It found the
+Windows row, icon, text, off toggle, spacing, contrast and displaced lower content visually
+acceptable, with no layout, clipping or rendering defects. The inspection identifies the exact
+reference bytes by SHA-256:
+
+- Light: `24c63c89def40c8e39964b7e0e8d408716973496e5d9d8e4bbd583452c31bc01`
+- Dark: `b14799239e15b0e92e8b27a9c1a96d9930c0c7cf018f458ef6e264806357a11e`
+
+That inspection covers these two reference images only, not merge approval or qualification of
+later source changes. Copying native output and passing the comparator alone are not visual
+approval.
