@@ -13,8 +13,9 @@ final class LocalBrowserScroll {
     let focus: UInt64
     let started = ContinuousClock.now
     var task: Task<Void, Never>?
-    init(_ direction: LocalBrowserScrollIntent, source: ConversationSource, focus: UInt64) {
-        self.direction = direction; self.source = source; self.focus = focus
+    init(_ direction: LocalBrowserScrollIntent?, pageCommand: LocalPageCommand? = nil,
+         source: ConversationSource, focus: UInt64) {
+        self.direction = direction; self.pageCommand = pageCommand; self.source = source; self.focus = focus
     }
     func mark(_ stage: String, _ outcome: String = "pending") {
         // Fixed host-owned labels only; never errors, request text or browser data.
