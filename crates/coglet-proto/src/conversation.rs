@@ -39,6 +39,8 @@ pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 pub const VERSION_V8: u32 = 8;
 /// v9 unifies application, game and page display records.
 pub const VERSION_V9: u32 = 9;
+/// Server support is not constrained by the Hello array bound.
+pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 // Keep Hello within the eight-entry bound understood by older routers.
 // v2-only routers negotiate text v1; v3+ retain their highest supported version.
 pub const OFFER_V9: [u32; 8] = [1, 3, 4, 5, 6, 7, 8, 9];
@@ -170,13 +172,13 @@ pub enum Message {
         domain: String,
         ids: Vec<String>,
     },
-    /// v8, hub -> device: the web page with a runtime that the person is on. Without `site`
-    /// there is none.
+    /// v9, router -> device: one ephemeral display snapshot for every kind of place.
     PlacePresence {
         revision: u64,
         places: Vec<PresencePlace>,
         pending_updates: Vec<PendingDomainUpdate>,
     },
+    /// v8, router -> device: the current page, absent when none.
     SitePresence {
         revision: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
