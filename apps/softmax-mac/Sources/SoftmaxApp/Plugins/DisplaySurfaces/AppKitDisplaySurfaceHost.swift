@@ -95,7 +95,12 @@ import SwiftUI
         opened.removeAll { $0.window == nil }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
                                                  after: opened.last?.window, onClosed: onClosed)
+        surface.onWindowClosed = { [weak self] in self?.onWindowsChanged?() }
         opened.append(surface)
+        // Promote and install the menu before asking AppKit to make this window key.
+        onWindowsChanged?()
+        NSApp.activate(ignoringOtherApps: true)
+        surface.window?.makeKeyAndOrderFront(nil)
         return surface
     }
 }
