@@ -310,13 +310,16 @@ pub fn heard<H: Host>(
         .position(|e| e.helper == from && body["id"] == *e.id);
     match at.and_then(|at| errands.remove(at).held) {
         Some(held) => {
-            let say = [held.words.as_str(), &text].join("\n\n");
-            let say = json!({"say": say.trim()});
-            let send = reply(ctx, manifest, &held.from, held.number, say, cause)?;
-            state.news.push(News {
-                text,
-                send: Some(send),
-            });
+            state.news.push(News { text, send: None });
+            save(ctx, &mut state)?;
+            return reply_with_news(
+                ctx,
+                manifest,
+                &held.from,
+                held.number,
+                json!({"say": held.words.trim()}),
+                cause,
+            );
         }
         None => tell(ctx, manifest, &mut state, text, busy, cause)?,
     }
