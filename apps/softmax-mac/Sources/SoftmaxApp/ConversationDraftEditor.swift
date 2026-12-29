@@ -9,6 +9,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
     let submit: () -> Void
     var dismiss: () -> Void = {}
     var pasteImage: (NSPasteboard) -> Bool = { _ in false }
+    var allowsDraftFocus: () -> Bool = { true }
     @Environment(\.softmaxTextScale) private var textScale
     @Environment(\.colorScheme) private var colorScheme
 
