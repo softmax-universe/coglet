@@ -55,3 +55,8 @@ The scrolling page consequently shows less of its bottom in the fixed-height cap
 These captures were inspected programmatically, not opened visually in this worker; independent
 visual review remains required. Copying native output and passing the comparator alone are not
 visual approval.
+
+During the Find files / Windows merge conflict resolution, these two references were retained
+from main, not synthesized or spliced. They do not yet qualify the combined plugin list with
+Find files and Windows. A fresh native capture and independent visual review are required
+before updating these references; the strict comparator remains unchanged.
