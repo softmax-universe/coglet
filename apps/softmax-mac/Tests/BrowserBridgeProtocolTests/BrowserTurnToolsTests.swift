@@ -670,7 +670,7 @@ final class BrowserTurnToolsTests: XCTestCase {
     }
 
     /// ADR-0080.
-    func testAPictureOfASensitiveSiteNeverReachesTheRouter() async {
+    func testPasswordPaymentAndSensitivePagesArePicturedAndBlockedSitesAreNot() async {
         let sensitive = LockedBox<[String]>([])
         let adapter = BrowserBridgeAdapter(
             policy: { BrowserPolicySnapshot(allSites: true, sensitiveOrigins: sensitive.value) }, consent: Person(false))
