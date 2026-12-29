@@ -229,9 +229,6 @@ impl AppPresenceBackend {
         let _writer = self.writer.lock().await;
         {
             let mut l = self.local.lock().unwrap();
-            if !l.face_present {
-                return Ok(());
-            }
             if l.ring.back().is_some_and(|(old, _, _)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
@@ -239,7 +236,7 @@ impl AppPresenceBackend {
                 if l.foreground != bundle {
                     l.front_since = Instant::now();
                 }
-                let browsing = web::browser_family(&bundle).is_some();
+                let browsing = l.face_present && web::browser_family(&bundle).is_some();
                 if !browsing {
                     l.pages.0.clear();
                 }

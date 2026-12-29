@@ -251,14 +251,16 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     assert_eq!(next_site(&mut app).await, None);
 
     // An older app gets no frame that it could not read.
+    let session = backend.computer_session();
     app.connection.close(0u32.into(), b"done");
     watching.abort();
+    let _ = watching.await;
     let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V6)
         .await
         .unwrap();
     assert_eq!(old.version, conversation::VERSION_V6);
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !backend.get_snapshot().face_present {
+        while !backend.get_snapshot().face_present || backend.computer_session() == session {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
