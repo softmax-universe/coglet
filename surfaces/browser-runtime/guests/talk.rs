@@ -248,6 +248,47 @@ mod tests {
     }
 
     #[test]
+    fn only_pictures_of_the_four_kinds_and_small_enough_are_taken() {
+        let image = |kind: &str, data: &str| data_url(&json!({"type": kind, "data": data}));
+        for (kind, data) in [
+            ("image/png", "iVBORw0KGgoAAAA="),
+            ("image/jpeg", "/9j/4AAQ"),
+            ("image/webp", "UklGRiQA"),
+            ("image/gif", "R0lGODlh"),
+        ] {
+            assert_eq!(
+                image(kind, data).unwrap(),
+                format!("data:{kind};base64,{data}")
+            );
+        }
+        assert!(image("image/svg+xml", "PHN2Zz4=").is_none());
+        assert!(image("image/png", "/9j/4AAQ").is_none(), "not what it says");
+        assert!(image("image/jpeg", "/9j/\"}").is_none(), "not base64");
+        let long = format!("/9j/{}", "A".repeat(MAX_IMAGE));
+        assert!(image("image/jpeg", &long).is_none());
+        assert!(image("image/jpeg", &long[..MAX_IMAGE]).is_some());
+    }
+
+    #[test]
+    fn a_picture_goes_with_the_words_and_the_oldest_exchanges_give_way() {
+        let turn: Turn = serde_json::from_value(json!({"text": "What is it?"})).unwrap();
+        let past: Past = (0..24)
+            .map(|n| (format!("q{n}"), "\"".repeat(2000)))
+            .collect();
+        let url = format!("data:image/jpeg;base64,/9j/{}", "A".repeat(MAX_IMAGE - 4));
+        let request = step("I.", &past, &turn, &url);
+        assert!(json!(request).to_string().len() <= MAX_REQUEST);
+        let request: Value = serde_json::from_str(&request).unwrap();
+        let all = request["messages"].as_array().unwrap();
+        assert!(all[0]["content"].as_str().unwrap().contains(PICTURED));
+        assert!(all.len() > 2 && all.len() < 50, "{}", all.len());
+        assert_eq!(all[all.len() - 3]["content"], "q23");
+        let content = &all.last().unwrap()["content"];
+        assert_eq!(content[0]["text"], "What is it?");
+        assert_eq!(content[1]["image_url"]["url"], url);
+    }
+
+    #[test]
     fn a_page_is_marked_as_content_and_nothing_changes_without_one() {
         let turn = |json| serde_json::from_value::<Turn>(json).unwrap();
         let plain = messages("I.", &vec![], &turn(json!({"text": "Hi"})));
