@@ -134,7 +134,10 @@ import XCTest
 
     private func toggle(_ label: String, in view: NSView) -> NSSwitch? {
         if let control = view as? NSSwitch, control.accessibilityLabel() == label { return control }
-        return view.subviews.lazy.compactMap { self.toggle(label, in: $0) }.first
+        for child in view.subviews {
+            if let found = toggle(label, in: child) { return found }
+        }
+        return nil
     }
 
     private func height(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight, _ width: CGFloat) -> CGFloat {
