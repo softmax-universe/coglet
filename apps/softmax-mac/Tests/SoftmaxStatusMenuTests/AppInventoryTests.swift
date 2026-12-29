@@ -61,6 +61,28 @@ final class AppInventoryTests: XCTestCase {
         XCTAssertFalse(launcher.isScanning)
     }
 
+    func testComputerDiscoveryReturnsWhileSteamScanIsHeldAndThenUsesCache() async throws {
+        let app = try fixtureApp()
+        let scan = FakeScan(inline: [], background: [app], holdBackground: true)
+        defer { scan.gate?.signal() }
+        let discovery = MacOSAppDiscovery(scanSteam: { scan.scan() })
+        _ = discovery.snapshot()
+        for _ in 0..<500 where scan.backgroundScans == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(scan.backgroundScans, 1)
+        XCTAssertTrue(discovery.isScanningSteam)
+        // The gate is still held: a synchronous Steam scan would hang this request.
+        let held = discovery.snapshot()
+        XCTAssertFalse(String(describing: held).contains(app.bundleID))
+        XCTAssertEqual(scan.inlineScans, 0)
+        XCTAssertEqual(scan.backgroundScans, 1)
+        scan.gate?.signal()
+        for _ in 0..<500 where discovery.isScanningSteam { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(discovery.isScanningSteam)
+        XCTAssertTrue(String(describing: discovery.snapshot()).contains(app.bundleID))
+        XCTAssertEqual(scan.backgroundScans, 1)
+        XCTAssertEqual(scan.inlineScans, 0)
+    }
+
     func testWarmInventoryIsSharedByVoiceAndToolLaunches() async throws {
         let app = try fixtureApp(), opened = Opened()
         let scan = FakeScan(inline: [], background: [app])
