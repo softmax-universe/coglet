@@ -187,23 +187,23 @@ private struct HubPairingSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
                     Text("Copy this device’s public ID in Settings and use it when creating the router invitation. Paste the local pairing envelope or import its QR image; no lookup service is contacted.")
-                    SecureField("Pairing code", text: $code)
-                        .pairingField("pairing.code", "Pairing code", $code, secure: true, sheet: self).disabled(manual)
+                    SecureField("Pairing code", text: edited($code))
+                        .pairingField("pairing.code", "Pairing code", edited($code), secure: true, sheet: self).disabled(manual)
                     CogletButton("Import QR image…", id: "\(idPrefix).pairing.import_qr", registry: model.appControls,
                         window: window, route: route, sensitive: true, adapterSynchronous: false, failure: model.appControlFailure, action: importQR)
                         .disabled(manual)
                     DisclosureGroup(isExpanded: $manual) {
                         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
-                            TextField("Router name", text: $name)
-                                .pairingField("pairing.router_name", "Router name", $name, secure: false, sheet: self)
-                            TextField("Pinned router node ID (64 lowercase hex)", text: $node)
-                                .pairingField("pairing.router_node", "Pinned router node ID", $node, secure: false, sheet: self)
-                            TextField("IP:port addresses, comma-separated", text: $address)
-                                .pairingField("pairing.router_addresses", "Router addresses", $address, secure: false, sheet: self)
-                            TextField("HTTPS relay URL (optional)", text: $relay)
-                                .pairingField("pairing.relay_url", "Relay URL", $relay, secure: false, sheet: self)
-                            SecureField("Invitation (64 lowercase hex, optional for enrolled device)", text: $invite)
-                                .pairingField("pairing.invitation", "Invitation", $invite, secure: true, sheet: self)
+                            TextField("Router name", text: edited($name))
+                                .pairingField("pairing.router_name", "Router name", edited($name), secure: false, sheet: self)
+                            TextField("Pinned router node ID (64 lowercase hex)", text: edited($node))
+                                .pairingField("pairing.router_node", "Pinned router node ID", edited($node), secure: false, sheet: self)
+                            TextField("IP:port addresses, comma-separated", text: edited($address))
+                                .pairingField("pairing.router_addresses", "Router addresses", edited($address), secure: false, sheet: self)
+                            TextField("HTTPS relay URL (optional)", text: edited($relay))
+                                .pairingField("pairing.relay_url", "Relay URL", edited($relay), secure: false, sheet: self)
+                            SecureField("Invitation (64 lowercase hex, optional for enrolled device)", text: edited($invite))
+                                .pairingField("pairing.invitation", "Invitation", edited($invite), secure: true, sheet: self)
                         }.padding(.top, SoftmaxDesignTokens.spacing[1])
                     } label: {
                         // Scope the identifier/registration to the native header.
@@ -220,6 +220,11 @@ private struct HubPairingSheet: View {
                                     }
                                     manual = value
                                 })
+                    }
+                    if let validation {
+                        Text(validation).modifier(SoftmaxErrorText())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("hub.pairing.validation")
                     }
                     if let error { Text(error).modifier(SoftmaxErrorText()) }
                     if !model.testing && model.hubConnection?.deviceID == nil {
@@ -249,7 +254,10 @@ private struct HubPairingSheet: View {
                 }
                 #endif
             }
-            .onChange(of: manual) { _, _ in model.hubPairingRoute = route }
+            .onChange(of: manual) { _, _ in
+                model.hubPairingRoute = route
+                error = nil
+            }
             .onDisappear {
                 enrollmentLifetime.cancel(); clearSecrets(); model.hubPairingRoute = nil
                 #if SOFTMAX_TEST_HOST
@@ -284,7 +292,10 @@ private struct HubPairingSheet: View {
                 text.wrappedValue = value
             })
     }
-    private func clearSecrets() { code = ""; invite = "" }
+    private func clearSecrets() {
+        code = ""; invite = ""; name = ""; node = ""; address = ""; relay = ""
+        manual = false; inputEdited = false; error = nil
+    }
     @MainActor private func connect(context: ControlRegistry.EffectContext?) async throws {
         // Completing real enrollment changes identity authority. Keep the shared
         // native command but refuse adapters until that terminal path is qualified.
@@ -321,7 +332,7 @@ private struct HubPairingSheet: View {
                                            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { throw HubError.pairing }
             let values = detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
             guard values.count == 1, let value = values.first, (try? HubPairing.parse(value)) != nil else { throw HubError.pairing }
-            code = value; error = nil
+            code = value; inputEdited = true; error = nil
         } catch { self.error = "Choose an image containing one valid router pairing QR code." }
     }
 }
