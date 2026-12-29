@@ -97,6 +97,8 @@ pub struct Attention {
     notes: Vec<Note>,
     flight: Option<Flight>,
     pending: Option<Note>,
+    #[serde(default)]
+    heard: Vec<u64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -111,6 +113,9 @@ pub enum Input {
         generation: u64,
         fragment: Fragment,
     },
+    /// Explicit public/heard note, not a model's private working thought.
+    HeardNote { generation: u64, fragment: Fragment },
+    Presence { fragment: Fragment },
     Prompt,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,7 +159,23 @@ impl Attention {
             notes: vec![],
             flight: None,
             pending: None,
+            heard: vec![],
         })
+    }
+    /// Heard-only data projection. System, raw events and private Note inputs
+    /// never cross this boundary. Truncate strings before encoding, not JSON.
+    pub fn heard_summary(&self) -> String {
+        let mut presence = self.presence.text.clone();
+        let mut notes: Vec<String> = self.notes.iter().rev()
+            .filter(|n| self.heard.contains(&n.generation))
+            .map(|n| n.fragment.text.clone()).collect();
+        loop {
+            let text = json!({"untrusted_heard_context":{"presence":presence,"notes":notes}}).to_string();
+            if text.len() <= 2048 { return text; }
+            if let Some(note) = notes.last_mut() {
+                if note.pop().is_none() { notes.pop(); }
+            } else { presence.pop(); }
+        }
     }
     pub fn notes(&self) -> &[Note] {
         &self.notes
@@ -195,6 +216,18 @@ impl Attention {
     }
     fn accept(&mut self, input: Input) -> Result<Output> {
         match input {
+            Input::Presence { fragment } => {
+                fragment.validate()?;
+                self.presence = fragment;
+                Ok(Output::Ignored)
+            }
+            Input::HeardNote { generation, fragment } => {
+                let out = self.accept(Input::Note { generation, fragment })?;
+                if matches!(out, Output::Noted { .. } | Output::AwaitingMemory { .. }) {
+                    self.heard.push(generation);
+                }
+                Ok(out)
+            }
             Input::Prompt => {
                 let (text, tokens) = self.prompt();
                 Ok(Output::Prompt { text, tokens })
@@ -305,7 +338,8 @@ impl Attention {
         if self.notes.len() != self.limits.notes_max {
             return Err(Conflict);
         }
-        self.notes.remove(0);
+        let retired = self.notes.remove(0);
+        self.heard.retain(|g| *g != retired.generation);
         self.install(note);
         Ok(())
     }
@@ -319,7 +353,7 @@ impl Attention {
     fn validate(&self, config: &Config) -> Result<()> {
         if self.limits != config.limits
             || self.system != config.system
-            || self.presence != config.presence
+
             || self.recent.len() > self.limits.recent_max
             || self.notes.len() > self.limits.notes_max
             || self.next_seq == 0
@@ -328,6 +362,11 @@ impl Attention {
         {
             return Err(InvalidArgument);
         }
+        self.presence.validate()?;
+        if self.heard.len() > self.limits.notes_max + 1
+            || self.heard.windows(2).any(|w| w[0] >= w[1])
+            || self.heard.iter().any(|g| !self.notes.iter().chain(self.pending.iter()).any(|n| n.generation == *g))
+        { return Err(InvalidArgument); }
         let mut seq = 0;
         let mut at = 0;
         let mut bytes = 0;
@@ -412,6 +451,8 @@ struct Checkpoint {
     cursor: u64,
     offset: u64,
     transfer: Option<Transfer>,
+    #[serde(default)]
+    projected: Option<String>,
 }
 fn bounded_decode<T: serde::de::DeserializeOwned>(bytes: &[u8], max: usize) -> Result<T> {
     if bytes.len() > max {
@@ -473,6 +514,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
             cursor: 0,
             offset: 0,
             transfer: None,
+            projected: None,
         },
     };
     cp.attention.validate(&config)?;
@@ -573,6 +615,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
             });
         }
     }
+    // Installed opt-in only; this is a message, never a provider call or grant.
+    if ctx.read_file_range("/code/attention-face.json", 0, 32)?
+        .is_some_and(|b| b == b"{\"enabled\":true}")
+    {
+        let summary = cp.attention.heard_summary();
+        if cp.projected.as_ref() != Some(&summary) {
+            let id = ctx.next_id()?;
+            ctx.emit(&Action { id: id.clone(), coglet: crate::COGLET.into(),
+                capability: "face.attention_summary".into(),
+                args: serde_json::from_value(json!({"summary":summary})).map_err(|_| InvalidArgument)?,
+                deadline: ctx.logical_time.checked_add(1_000_000).ok_or(InvalidArgument)?,
+                correlation_id: id })?;
+            cp.projected = Some(summary);
+        }
+    } else { cp.projected = None; }
     let bytes = serde_json::to_vec(&cp).map_err(|_| InvalidArgument)?;
     if bytes.len() > MAX_STATE_BYTES {
         return Err(ResourceExhausted);
