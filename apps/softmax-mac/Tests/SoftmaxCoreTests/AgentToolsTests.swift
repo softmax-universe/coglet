@@ -121,6 +121,21 @@ import XCTest
         XCTAssertTrue(names(rig).isEmpty)
     }
 
+    func testBatteryAndDiskFollowTheSystemSwitch() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(names(rig).contains("system.battery_disk"))
+        let off = await rig.tools.perform("system.battery_disk", [:])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        XCTAssertNil(off["disk_free_bytes"])
+        rig.registry.setEnabled(true, id: SystemVolumeCore.pluginID)
+        let on = await rig.tools.perform("system.battery_disk", [:])
+        XCTAssertEqual(on["battery_percent"] as? Int, 57)
+        let denied = await rig.tools.perform("system.battery_disk", ["path": "/"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: SystemVolumeCore.pluginID)
+        XCTAssertFalse(names(rig).contains("system.battery_disk"))
+    }
+
     func testQuitRequiresSeparateConsentAndSystemEnablement() async throws {
         let rig = try make(); defer { rig.cleanup() }
         XCTAssertFalse(SystemVolumeCore.descriptor.enabledByDefault)
