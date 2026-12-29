@@ -476,6 +476,22 @@ struct OnboardingView: View {
         get { model.onboardingStep }
         nonmutating set { model.onboardingStep = newValue }
     }
+    var frameChanged: (String, CGRect) -> Void = { _, _ in }
+    var welcomeCopy: String {
+        "Softmax lives in your menu bar. Babybear stays nearby when you need it, out of the way when you don’t."
+    }
+    var voiceCopy: String {
+        model.toggleMode
+            ? "Microphone access is used when you press \(model.hotkeyName) to talk. Press again to send. No always-on listening."
+            : "Microphone access is used when you hold \(model.hotkeyName) to talk. Release to send. No always-on listening."
+    }
+    var monitoringCopy: String {
+        "Input Monitoring lets \(model.hotkeyName) activate push-to-talk outside Softmax. Typed text is not retained."
+    }
+    private func copyText(_ text: String, id: String) -> some View {
+        Text(text).fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged(id, $0) }
+    }
     private let titles = ["Welcome to Softmax", "Voice & shortcut", "Hub & ready"]
     private var route: String { ["welcome", "permissions", "hub"][step] }
     /// Both ViewThatFits layouts use these ids; only the chosen layout is mounted, and a
