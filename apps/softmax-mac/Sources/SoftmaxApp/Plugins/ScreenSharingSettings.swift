@@ -176,7 +176,7 @@ private struct ComputerTextField: View {
         TextField(title, text: $text, prompt: Text(title)).labelsHidden()
             // Native rounded fields can keep their 25 pt intrinsic height even
             // when the inherited theme font grows. Propose scaled geometry too.
-            .softmaxFont(13)
+            .softmaxFont(SoftmaxDesignTokens.fontBody)
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel(label)
             .frame(minWidth: 60, maxWidth: .infinity, minHeight: ceil(25 * scale))
