@@ -212,6 +212,18 @@ struct SpotifyAccountRow: View {
         .task { if !account.signedIn { await flow.lookForID() } }
     }
 
+    /// Setup, progress and errors show in the row. What signing in gives is under Privacy and access.
+    private var notes: [PluginNote] {
+        let text = Self.subtitle(signedIn: account.signedIn, flow: flow.state, signOutFailed: signOutFailed, clientID: account.clientID)
+        if signOutFailed { return [PluginNote(text: text, isError: true)] }
+        if account.signedIn { return [] }
+        switch flow.state {
+        case .waiting: return [PluginNote(text: text)]
+        case .failed: return [PluginNote(text: text, isError: true)]
+        case .idle: return hasID ? [] : [PluginNote(text: text, isError: !account.clientID.isEmpty)]
+        }
+    }
+
     /// The ID is needed once. After that, connecting is one button.
     private var hasID: Bool { Self.isID(account.clientID) }
     private static func isID(_ text: String) -> Bool {
