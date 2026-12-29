@@ -67,9 +67,8 @@
     if (source !== frame.contentWindow || origin !== page.origin) return;
     if (data?.cogent === "page?") {
       session = typeof data.session === "string" && data.session ? data.session : undefined;
-      icon = since = last = undefined;
+      icon = last = undefined;
       if (session) reports();
-      else { clearInterval(timer); timer = undefined; }
     }
     if (data?.cogent === "hidden") {
       session = icon = since = last = undefined;
