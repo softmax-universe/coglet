@@ -28,10 +28,11 @@ final class OrbPlacementTests: XCTestCase {
         let overlay = OrbOverlay(model: ShellModel(testing: true), preferences: preferences) {
             .init(all: screens, main: screens.first)
         }
+        let others = NSApp.windows
         overlay.setVisible(true)
         defer { overlay.setVisible(false) }
-        let panel = try XCTUnwrap(NSApp.windows.first {
-            $0.identifier?.rawValue == "softmax.orb" && $0.isVisible
+        let panel = try XCTUnwrap(NSApp.windows.first { window in
+            window.identifier?.rawValue == "softmax.orb" && !others.contains { $0 === window }
         })
         if let target {
             panel.setFrameOrigin(target)
