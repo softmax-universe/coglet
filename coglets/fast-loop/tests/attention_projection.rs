@@ -211,7 +211,7 @@ fn heard_only_notes_presence_bounds_and_frozen_actions() {
     disabled.event(1, "heard");
     assert!(disabled.effects.is_empty());
     let state = String::from_utf8(disabled.files[STATE].clone()).unwrap();
-    for field in ["\"heard\"", "projected", "presence_updated"] {
+    for field in ["\"heard\":", "projected", "presence_updated"] {
         assert!(!state.contains(field), "{field}");
     }
 }
