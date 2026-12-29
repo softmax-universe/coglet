@@ -1,6 +1,0 @@
-100644 2faa0aafd28dc947f26c472efb1669e8748cb536 1	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TypeToBabybearOnboardingTests.swift
-100644 9e12f56801f0f5881822895efb7e19ce1212f0f7 2	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TypeToBabybearOnboardingTests.swift
-100644 a52a16081dd6e800da81f4f36bcd1edcb7513c8b 3	apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TypeToBabybearOnboardingTests.swift
-
-Auto-merging apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TypeToBabybearOnboardingTests.swift
-CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxStatusMenuTests/TypeToBabybearOnboardingTests.swift
