@@ -17,9 +17,8 @@ public enum SteamAppInventory {
         var result: [InstalledApp] = []
         for library in libraries {
             let steamapps = library.appendingPathComponent("steamapps")
-            let manifests = (try? FileManager.default.contentsOfDirectory(at: steamapps,
-                includingPropertiesForKeys: nil)) ?? []
-            for manifest in manifests.sorted(by: { $0.path < $1.path }).prefix(4096)
+            let manifests = children(in: steamapps, limit: 4096)
+            for manifest in manifests
                 where manifest.lastPathComponent.hasPrefix("appmanifest_") && manifest.pathExtension == "acf" {
                 guard let text = read(manifest) else { continue }
                 let fields = pairs(text)
