@@ -187,8 +187,8 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
             let host = NSHostingView(rootView: ImageSurfaceView(url: file, policy: policy))
             let window = present(host, scheme: scheme)
             defer { window.contentView = nil; window.close() }
-            XCTAssertTrue(spin { self.find(ImageSurfaceFailureControls.Controls.self, in: host) != nil })
-            let controls = try XCTUnwrap(find(ImageSurfaceFailureControls.Controls.self, in: host))
+            XCTAssertTrue(spin { self.find(SurfaceFailureControls.Controls.self, in: host) != nil })
+            let controls = try XCTUnwrap(find(SurfaceFailureControls.Controls.self, in: host))
             host.layoutSubtreeIfNeeded()
             controls.layoutSubtreeIfNeeded()
 
@@ -219,7 +219,7 @@ final class ImageSurfaceRecoveryTests: XCTestCase {
 
             try png().write(to: file)
             controls.button.performClick(nil)
-            XCTAssertTrue(spin { self.find(ImageSurfaceFailureControls.Controls.self, in: host) == nil
+            XCTAssertTrue(spin { self.find(SurfaceFailureControls.Controls.self, in: host) == nil
                 && self.find(NSScrollView.self, in: host) != nil })
         }
     }

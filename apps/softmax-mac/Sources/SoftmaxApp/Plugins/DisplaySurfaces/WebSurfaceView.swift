@@ -142,12 +142,7 @@ struct WebSurfaceView: View {
         ZStack {
             WebSurfaceContent(url: url, coordinator: coordinator)
             if let failure = coordinator.failure {
-                VStack(spacing: 12) {
-                    Text(verbatim: failure)
-                    Button("Try again") { coordinator.retry() }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.background)
+                SurfaceFailureView(source: "web", message: failure) { coordinator.retry() }
             }
         }
     }
