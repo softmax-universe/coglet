@@ -55,7 +55,10 @@ final class DisplayWindowActivationTests: XCTestCase {
     }
 
     func testManagerCloseAndLastOfSeveral() throws {
-        try withDisplayApp { model, _ in
+        try withDisplayApp { model, delegate in
+            var activations = 0
+            delegate.activateApp = { activations += 1 }
+            defer { XCTAssertEqual(activations, 0, "closing a display window must not take focus") }
             let first = try model.displaySurfaces.open(.text("one"))
             let last = try model.displaySurfaces.open(.text("two"))
             XCTAssertTrue(model.displaySurfaces.close(first))
