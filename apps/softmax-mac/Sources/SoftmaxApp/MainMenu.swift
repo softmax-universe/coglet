@@ -4,6 +4,8 @@ import AppKit
 @MainActor
 enum MainMenu {
     static func install(aboutItem: NSMenuItem, settingsItem: NSMenuItem, quitItem: NSMenuItem) {
+        // SwiftUI's own menu also has a "Softmax" item, but no Edit menu.
+        guard NSApp.mainMenu?.item(withTitle: "Edit") == nil else { return }
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem(title: "Softmax", action: nil, keyEquivalent: "")

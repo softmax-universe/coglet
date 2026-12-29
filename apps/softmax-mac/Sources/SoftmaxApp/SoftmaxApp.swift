@@ -510,8 +510,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func installMainMenu() {
-        // SwiftUI's own menu also has a "Softmax" item, but no Edit menu.
-        guard NSApp.mainMenu?.item(withTitle: "Edit") == nil else { return }
         let aboutItem = NSMenuItem(title: "About Softmax", action: #selector(openAboutMenuItem), keyEquivalent: "")
         aboutItem.target = self
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsMenuItem), keyEquivalent: ",")
