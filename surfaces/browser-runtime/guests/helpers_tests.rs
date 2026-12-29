@@ -347,6 +347,75 @@ fn pages_and_form_details_give_no_way_to_a_helper() {
 
 #[cfg(feature = "babybear")]
 #[test]
+fn only_news_that_survives_babybears_render_budget_is_delivered() {
+    const COGENT: &str = "/user/alex/cogent/babybear";
+    let mut cogent = Fake::configured();
+    let mut face = Fake::new(None);
+    let wake_face = |f: &mut Fake, kind: &str, payload: Value| {
+        f.step += 1;
+        let event: Event = serde_json::from_value(json!({
+            "source": format!("coglet:{}", "1".repeat(64)), "kind": kind, "seq": f.step,
+            "logical_time": 1, "payload": payload, "correlation_id": "2".repeat(32),
+        }))
+        .unwrap();
+        let step = f.step;
+        crate::babybear::wake(&mut Context::new(f, step, 1, 7), &[event]).unwrap();
+        std::mem::take(&mut f.actions)
+    };
+    let news: Vec<_> = (0..3)
+        .map(|i| format!("item-{i}: {}", "\"\\\u{1}".repeat(300)))
+        .collect();
+    for number in 1..=3 {
+        let page = json!({"text": "Hello", "news": true, "cogent": COGENT});
+        let actions = wake_face(
+            &mut face,
+            "page.submit",
+            json!({"target": "babybear", "text": page.to_string()}),
+        );
+        let args = serde_json::to_value(&actions[0].args).unwrap();
+        cogent.hears(FACE, "cogent.ask", serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap());
+        let (model, _) = cogent.model();
+        if number == 1 {
+            // All three arrive while the model is busy, so they wait for its answer.
+            for text in &news {
+                cogent.hears(HELPER, ANSWER, json!({"id": "late", "text": text}));
+            }
+            assert!(cogent.actions.is_empty());
+        }
+        let answer = if number == 1 { "\"\\\u{1}".repeat(850) } else { "Hi.".into() };
+        cogent.model_says(&model, &answer);
+        let sent = cogent.sent();
+        assert_eq!(sent.len(), 1);
+        let rendered = wake_face(
+            &mut face,
+            "router.message",
+            json!({"sender_path": COGENT, "payload_json": sent[0].3.to_string()}),
+        );
+        assert_eq!(rendered.len(), 1);
+        assert_eq!(rendered[0].capability, "page.render");
+        let args = serde_json::to_value(&rendered[0].args).unwrap();
+        let text = args["text"].as_str().unwrap();
+        assert!(text.len() <= crate::talk::MAX_SHOWN);
+        let shown: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(shown["say"], sent[0].3["say"], "Babybear must not truncate joined news");
+        let say = shown["say"].as_str().unwrap();
+        match number {
+            1 => {
+                assert!(say.contains(&news[0]) && say.contains(&news[1]));
+                assert!(!say.contains(&news[2]));
+            }
+            2 => assert!(say.contains(&news[2]) && !say.contains(&news[0])),
+            _ => assert_eq!(say, "Hi."),
+        }
+        cogent.came_back(json!({"id": sent[0].0, "status": "ok"}));
+        let state: State = serde_json::from_slice(&cogent.files[STATE]).unwrap();
+        assert_eq!(state.news.len(), if number == 1 { 1 } else { 0 });
+        assert!(state.news.iter().all(|n| n.send.is_none()));
+    }
+}
+
+#[cfg(feature = "babybear")]
+#[test]
 fn babybear_shows_news_only_from_the_cogent_that_it_asked() {
     let mut f = Fake::new(None);
     let submit = json!({"text": "Hi", "news": true, "cogent": "/user/alex/cogent/babybear"});
