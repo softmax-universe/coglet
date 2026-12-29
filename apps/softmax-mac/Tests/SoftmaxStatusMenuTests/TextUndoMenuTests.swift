@@ -37,6 +37,7 @@ final class TextUndoMenuTests: XCTestCase {
         XCTAssertTrue(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
         XCTAssertEqual(editor.string, "hello")
         XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertNil(EditMenu.action("z"))
         XCTAssertFalse(try menu.performKeyEquivalent(with: key(window: window)))
         XCTAssertFalse(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
     }
