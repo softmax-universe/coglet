@@ -360,8 +360,7 @@ private final class TextEditMenu: NSMenu {
     }
 
     static func item() -> NSMenuItem {
-        let menu = NSMenu(title: "Edit")
-        menu.delegate = TextUndoActions.shared
+        let menu = TextEditMenu(title: "Edit")
         for (title, selector, key, modifiers) in [
             ("Undo", #selector(TextUndoActions.undo(_:)), "z", NSEvent.ModifierFlags.command),
             ("Redo", #selector(TextUndoActions.redo(_:)), "Z", [.command, .shift])
