@@ -10,7 +10,7 @@ final class SettingsErrorTextTests: XCTestCase {
     /// Settings detail width at the minimum window width.
     private let size = NSSize(width: 579, height: 900)
     private let longError = String(repeating: "The runtime could not open its saved surface state. ", count: 6)
-        + "/Users/example/Library/Application-Support/Softmax/runtime/a-very-long-unbroken-file-name.wal"
+        + "/Library/Application-Support/Softmax/runtime/a-very-long-unbroken-file-name.wal"
 
     func testLongRuntimeErrorWrapsUnclippedWithContrast() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
