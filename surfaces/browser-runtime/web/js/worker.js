@@ -21,7 +21,6 @@ let core, send;
 let runtime; // The id here, while Cogora knows it.
 let checked = -Infinity; // When that was last looked up.
 let journals; // The core's folder for them.
-let around, takesPages, pageSession; // The page around the frame, and whether Cogora wants to know.
 
 const now = () => Math.floor((performance.timeOrigin + performance.now()) * 1000);
 const post = (message) => self.postMessage(message);
@@ -92,13 +91,6 @@ function run(id) {
   }
 }
 
-function tellPage() {
-  if (!runtime || !takesPages || !pageSession || !around) return;
-  const { focused_at, ...page } = around;
-  const focused_ms = page.focused ? Math.max(0, Date.now() - focused_at) : 0;
-  send({ type: "page", ...page, focused_ms, session: pageSession });
-}
-
 /** What Cogora can ask for. A throw becomes the call's error. */
 const calls = {
   launch,
@@ -115,21 +107,13 @@ const calls = {
 };
 
 const fromCogora = {
-  registered({ runtime_id, path, owner, features }) {
+  registered({ runtime_id, path, owner }) {
     runtime = runtime_id;
-    // Do not declare readiness or accept intervals until collection can avoid
-    // revealing private listener activity to the embedding site/icon host.
-    takesPages = false;
-    pageSession = around = undefined;
-    if (takesPages) send({ type: "page_reporting_ready" });
+    // No page_reporting_ready until a privacy-safe metadata handshake exists.
     status("connected", { runtime, path, owner });
   },
-  page_reporting({ session }) {
-    // Feature advertisement is not consent. Only the server's live-listener command is.
-    pageSession = takesPages && typeof session === "string" && session.length <= 128 && session ? session : undefined;
-    around = undefined;
-    post({ type: "page-reporting", session: pageSession });
-  },
+  // Ignore unsolicited intervals: browser page reporting is disabled (ADR-0079).
+  page_reporting() {},
   error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
     try {
@@ -145,11 +129,7 @@ const fromCogora = {
 };
 
 const fromPage = {
-  page({ page, session }) {
-    if (!pageSession || session !== pageSession) return;
-    around = page;
-    tellPage();
-  },
+  page() {}, // Also refuse stale/unsolicited metadata from older frame code.
   event({ kind, payload }) {
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
@@ -202,8 +182,6 @@ function connection() {
       },
       closed(reason) {
         runtime = undefined;
-        pageSession = around = undefined;
-        post({ type: "page-reporting" });
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.
         for (const id of [...coglets.keys()]) stop(id);

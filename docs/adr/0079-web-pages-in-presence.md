@@ -10,6 +10,25 @@ Acceptance is limited to the revised scope below: reporting only while the perso
 Mac app listens, with no saved visit history. It does not authorize the earlier automatic
 reporting on feature advertisement.
 
+## Implementation hold: browser reporting disabled
+
+The listener-only scope above remains accepted, but this revision does **not** enable
+browser collection or reporting. A listener-dependent cross-origin `page?` handshake
+reveals the private listener lifecycle to the embedding site; icon fetches expose it too.
+Collecting metadata unconditionally is not an acceptable workaround. Until a privacy-safe
+handshake is designed and reviewed, Connect collects no site metadata, fetches no icon,
+and sends no page reports. The Worker never sends `page_reporting_ready` and ignores
+start/stop commands and unsolicited or stale page facts. `reportPage()` is an inert
+compatibility entry point. Start before initialization, stop, disconnect and reconnect
+therefore cannot activate reporting or retain facts. The surrounding site still learns
+only the existing frame sizing/dismissal signals, not private interval identifiers.
+
+Sections 1–2 describe the required **future** server/collector contract, not an enabled
+browser implementation. Explicit authorization, fresh metadata after each start, stop
+forgetting and stale-interval fencing remain requirements for any replacement; enabling
+that replacement needs new privacy regression evidence. Router/protocol support remains,
+but this browser cannot supply it. End-to-end site display is not delivered by this PR.
+
 ## Context
 
 A web page that runs a Softmax runtime is one more place where the person's cogent has
