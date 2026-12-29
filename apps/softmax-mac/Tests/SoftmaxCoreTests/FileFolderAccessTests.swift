@@ -3,6 +3,7 @@ import XCTest
 @testable import SoftmaxCore
 
 final class FileFolderAccessTests: XCTestCase {
+    private let folderNames = ["Desktop", "Documents", "Downloads", "Pictures"]
     func testCancellationReturnsWhileFirstProbeIsHeldAndStopsLaterProbes() async throws {
         let started = expectation(description: "first folder probe held")
         let returned = expectation(description: "cancelled search returned")
