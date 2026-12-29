@@ -36,11 +36,7 @@ impl Check {
                 let changed = result["changed"]
                     .as_u64()
                     .is_some_and(|changed| changed > 0);
-                if !plain
-                    && changed
-                    && result["stop"] != "navigated"
-                    && !private(&result["snapshot"])
-                {
+                if !plain && changed && result["stop"] != "navigated" {
                     self.tab = result["tab_id"].as_u64();
                 }
             }
