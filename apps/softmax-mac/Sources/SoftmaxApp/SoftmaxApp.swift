@@ -45,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // Shared by native reopen and the menu item; replaceable in delegate tests
     // so routing can be exercised without presenting windows or starting audio.
     lazy var summonCoglet: () -> Void = { [weak self] in self?.showConversation() }
-
     override init() {
         model = ShellModel()
         super.init()
