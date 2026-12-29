@@ -118,6 +118,9 @@ public final class BrowserTurnTools {
     private let adapter: @MainActor () -> BrowserBridgeAdapter
     private let currentTurn: @MainActor () -> String?
     private let wholeTasks: @MainActor () -> Bool
+    /// Starts at most one enabled, non-running browser; false means no suitable browser.
+    private let launchBrowser: @MainActor () -> Bool
+    private let connectionWait: Duration
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
