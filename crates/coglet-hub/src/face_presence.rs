@@ -474,12 +474,7 @@ impl FaceHandle {
             return Ok(());
         };
         let _transition = self.shared.transition.lock().await;
-        let current = self
-            .shared
-            .session
-            .lock()
-            .ok()
-            .is_some_and(|s| s.as_ref().is_some_and(|s| s.generation == generation));
+        let current = generation == self.generation() && self.is_face_present();
         if current {
             backend
                 .foreground_with_name(seq, app_bundle_id, app_name)
