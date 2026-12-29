@@ -96,6 +96,8 @@ struct Submitted {
     keep: Option<String>,
     #[serde(default)]
     recall: bool,
+    /// Asks nothing either.
+    image_part: Option<Part>,
 }
 
 #[coglet]
