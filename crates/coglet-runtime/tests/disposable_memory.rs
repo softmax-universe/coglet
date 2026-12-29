@@ -1,7 +1,6 @@
-//! Issue #1231: live heap retained per step must follow what the step changed,
-//! not the size of the coglet's file tree. Measured with a counting allocator
-//! (deterministic live bytes, not resident memory), so this binary holds
-//! exactly one test and drives the service through its public API only.
+//! Count live heap for 100 fileless runtime fixtures after exact frame handoff.
+//! This measures host state, not native guest-engine heaps or process RSS.
+//! A single test keeps counting-allocator measurements isolated.
 use coglet_runtime::{RuntimeService, cbor, digest};
 use serde_json::{Value, json};
 use std::alloc::{GlobalAlloc, Layout, System};
