@@ -367,13 +367,19 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let menu = NSMenu()
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsItem), keyEquivalent: "")
         let hide = NSMenuItem(title: "Hide Babybear", action: #selector(hideItem), keyEquivalent: "")
-        for (item, id) in [(settings, "face.menu.settings"), (hide, "face.menu.hide")] {
+        var items = [(settings, "face.menu.settings"), (hide, "face.menu.hide")]
+        if shell.replies.presenter.canShowLast {
+            let last = NSMenuItem(title: "Show last reply", action: #selector(showLastReplyItem), keyEquivalent: "")
+            items.insert((last, "face.menu.last_reply"), at: 0)
+        }
+        for (item, id) in items {
             item.target = self
             SoftmaxStatusMenu.identify(item, as: id)
             menu.addItem(item)
         }
         return menu
     }
+    @objc private func showLastReplyItem() { shell.replies.presenter.showLast() }
     @objc private func openSettingsItem() { onOpenSettings?() }
     @objc private func hideItem() { hide() }
     var onEscape: (() -> Bool)?

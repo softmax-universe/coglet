@@ -99,4 +99,69 @@ final class ReplyPresenterTests: XCTestCase {
         presenter.set("Next.", chunk: 0, turn: "b")
         XCTAssertEqual(presenter.visibleText, "Next.")
     }
+
+    @MainActor func testLastReplyComesBackAfterExpiryDismissAndClearWithTheNormalExpiry() {
+        var time = 0.0
+        let presenter = ReplyPresenter(now: { time })
+        XCTAssertFalse(presenter.canShowLast)
+        presenter.showLast(); XCTAssertNil(presenter.visibleText)
+        presenter.set("One.", chunk: 0, turn: "a"); presenter.set("Two.", chunk: 1, turn: "a"); presenter.finish("a")
+        time = 7; presenter.tick(); XCTAssertNil(presenter.visibleText)
+        XCTAssertTrue(presenter.canShowLast)
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "One. Two.")
+        time = 12; presenter.tick(); XCTAssertNotNil(presenter.visibleText)
+        time = 13; presenter.tick(); XCTAssertNil(presenter.visibleText, "it expires again")
+        presenter.showLast(); presenter.dismiss(); XCTAssertNil(presenter.visibleText, "close works")
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "One. Two.")
+        presenter.clear(); XCTAssertNil(presenter.visibleText)
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "One. Two.")
+    }
+
+    @MainActor func testLastReplyShowsWithTextRepliesOffAndIsNeverANoticeOrReminder() {
+        var time = 0.0
+        let presenter = ReplyPresenter(now: { time })
+        presenter.modes = .init(voice: true, text: false)
+        presenter.notice("Not sent."); XCTAssertFalse(presenter.canShowLast)
+        presenter.clear()
+        XCTAssertTrue(presenter.remind("Tea", ids: [1])); XCTAssertFalse(presenter.canShowLast)
+        presenter.dismiss()
+        presenter.set(ReplyPresenter.audioOnlyNotice, chunk: .max, turn: "audio"); presenter.finish()
+        XCTAssertFalse(presenter.canShowLast)
+        presenter.set("Spoken.", chunk: 0, turn: "a"); presenter.finish()
+        XCTAssertNil(presenter.visibleText)
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "Spoken.", "the person asked")
+        time = 7; presenter.tick(); XCTAssertNil(presenter.visibleText)
+        presenter.notice("Not heard.")
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "Spoken.", "a notice gives way")
+        presenter.clear()
+        XCTAssertTrue(presenter.remind("Tea", ids: [2]))
+        XCTAssertFalse(presenter.canShowLast)
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "Tea", "a reminder stays")
+        presenter.dismiss()
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "Spoken.")
+        XCTAssertFalse(presenter.remind("Tea", ids: [3]), "a reminder waits for it, as for any reply")
+    }
+
+    @MainActor func testLastReplyNeverReplacesAReplyThatIsComingIn() {
+        var time = 0.0
+        let presenter = ReplyPresenter(now: { time })
+        presenter.set("Old.", chunk: 0, turn: "a"); presenter.finish()
+        presenter.begin("b")
+        XCTAssertFalse(presenter.canShowLast, "a new turn without words yet")
+        presenter.showLast(); XCTAssertNil(presenter.visibleText); XCTAssertEqual(presenter.turn, "b")
+        presenter.set("New", chunk: 0, turn: "b"); presenter.dismiss()
+        presenter.showLast(); XCTAssertEqual(presenter.visibleText, "New")
+        time = 500; presenter.tick(); XCTAssertEqual(presenter.visibleText, "New", "still coming in")
+        presenter.set("words.", chunk: 1, turn: "b"); XCTAssertEqual(presenter.visibleText, "New words.")
+        presenter.clear(); presenter.showLast()
+        presenter.set("More.", chunk: 2, turn: "b")
+        XCTAssertEqual(presenter.visibleText, "New words. More.", "a late part joins the reply shown again")
+        presenter.set("Next.", chunk: 0, turn: "c"); XCTAssertEqual(presenter.visibleText, "Next.")
+        presenter.finish(); presenter.clear(); presenter.showLast()
+        XCTAssertEqual(presenter.visibleText, "Next.", "the newest reply is kept")
+        presenter.modes.text = false
+        XCTAssertEqual(presenter.visibleText, "Next.")
+        presenter.set("Hidden.", chunk: 0, turn: "d")
+        XCTAssertNil(presenter.visibleText, "asking covers only the reply asked for")
+    }
 }

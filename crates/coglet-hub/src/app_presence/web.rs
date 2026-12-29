@@ -99,7 +99,7 @@ pub(super) fn on_screen(
 }
 
 /// The device draws it, so it is a PNG of a bounded size and nothing else.
-fn is_small_png(icon: &str) -> bool {
+pub(super) fn is_small_png(icon: &str) -> bool {
     if icon.len() > MAX_SITE_ICON {
         return false;
     }

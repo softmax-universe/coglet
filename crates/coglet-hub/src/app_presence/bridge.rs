@@ -21,6 +21,8 @@ struct Register {
     device: String,
     match_rules: Vec<MatchRule>,
     #[serde(default)]
+    place: Option<super::PlaceDescription>,
+    #[serde(default)]
     catalog: Vec<Value>,
     #[serde(default)]
     subscribe_presence: bool,
@@ -219,10 +221,11 @@ impl Bridge {
                 return Err("Conflict".into());
             }
             self.backend
-                .connect_domain(
+                .connect_place(
                     reg.domain.clone(),
                     reg.device.parse().map_err(|_| "invalid device")?,
                     reg.match_rules,
+                    reg.place,
                 )
                 .await
                 .map_err(|_| "registration rejected")?;

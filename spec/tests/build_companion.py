@@ -303,7 +303,7 @@ def fixtures(family, rules):
         over('overlay-dismissed', setp(['reason'], 'timeout'), 'dismissed-unknown-reason')
     if family == 'browser':
         steps = rules['browser-step']['items']
-        ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * 10), 'batch-steps-max')
+        ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * (20 - len(steps))), 'batch-steps-max')
         over('browser-batch', setp(['steps'], [sample(rules, steps[0])] * 21), 'batch-steps-over')
         over('browser-batch', setp(['steps'], []), 'batch-steps-empty')
         over('browser-batch', setp(['steps'], [{'kind': 'submit', 'ref': 'e1'}]), 'batch-no-sensitive-submit')
@@ -312,6 +312,15 @@ def fixtures(family, rules):
         over('browser-batch', setp(['steps'], [{'kind': 'click', 'ref': 'e1', 'x': 3}]), 'step-unknown-field')
         ok('browser-batch', setp(['steps'], [{'kind': 'hide'}]), 'batch-hide-ads')
         over('browser-batch', setp(['steps'], [{'kind': 'hide', 'selector': '.ad'}]), 'batch-hide-no-selector')
+        show = {'kind': 'scroll_into_view', 'ref': 'e1'}
+        ok('browser-batch', setp(['steps'], [show]), 'batch-scroll-into-view')
+        over('browser-batch', setp(['steps'], [{'kind': 'scroll_into_view'}]), 'batch-scroll-into-view-no-ref')
+        over('browser-batch', setp(['steps'], [{**show, 'dy_px': 1}]), 'batch-scroll-into-view-no-offset')
+        over('browser-batch', setp(['steps'], [{**show, 'text': 'note'}]), 'batch-scroll-into-view-no-text')
+        ok('browser-batch-result', setp(['in_view'], ['e1']), 'batch-in-view')
+        ok('browser-batch-result', lambda v: v.pop('in_view', None), 'batch-in-view-absent')
+        over('browser-batch-result', setp(['in_view'], []), 'batch-in-view-empty')
+        over('browser-batch-result', setp(['in_view'], ['e1'] * 21), 'batch-in-view-over')
         ok('browser-node', lambda v: v.pop('checked', None), 'node-not-a-toggle')
         ok('browser-node', setp(['checked'], 'mixed'), 'node-checked-mixed')
         over('browser-node', setp(['checked'], True), 'node-checked-bool')

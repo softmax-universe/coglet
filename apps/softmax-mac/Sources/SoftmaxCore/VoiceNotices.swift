@@ -5,6 +5,7 @@ public enum VoiceNotices {
     public static let router = "That wasn't sent, because the router couldn't take it. Check its connection in Settings."
     public static let runtime = "That wasn't sent, because this Mac's runtime couldn't take it. Check Runtime & logs in Settings."
     public static let speech = "That speech wasn't recognized. Try again, or click Babybear and type."
+    public static let speechPermission = "Speech Recognition is not allowed. Check Voice & Shortcuts in Settings, or click Babybear and type."
     public static let stopped = "The router stopped before it finished replying."
     public static let silence = "Nothing was heard. Try again, a little closer to the microphone."
     public static let unavailable = "Speech recognition isn't available on this Mac. Click Babybear and type instead."

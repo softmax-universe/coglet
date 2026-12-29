@@ -93,6 +93,21 @@ async fn run() -> Result<()> {
         if command.get("type").is_some() {
             continue;
         }
+        // The app can send these before it has read `offline`: {} to
+        // disconnect, or a token request for the link that just dropped.
+        // Anything with more fields is read as a pairing, and fails if broken.
+        if let Some(fields) = command.as_object() {
+            if fields.is_empty() {
+                continue;
+            }
+            if fields.len() == 1
+                && let Some(request) = fields.get("realtime_token")
+            {
+                let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+                emit(json!({"realtime_token":{"id":id,"error":"unavailable"}})).await?;
+                continue;
+            }
+        }
         let pairing: Pairing = serde_json::from_value(command)?;
         let mut addr = EndpointAddr::new(pairing.hub.parse::<EndpointId>()?);
         for a in pairing.addresses {

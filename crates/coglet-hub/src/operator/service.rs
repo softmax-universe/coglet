@@ -15,11 +15,14 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex},
 };
+pub(crate) mod dynamic;
 mod observe;
 mod peer;
 mod provision;
 pub(crate) mod sender;
 pub use crate::kernel::operator::SpawnPolicy;
+use dynamic::DynamicEnrollment;
+pub use dynamic::DynamicGrant;
 pub use observe::{ObservationMapping, ObservationPolicy};
 pub use sender::{SenderMapping, SenderPolicy};
 type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
@@ -206,42 +209,6 @@ impl Provisioning {
             _ => false, // A qualified saga owns downstream dispatch, never this configuration handler.
         }
     }
-    pub(crate) fn permits_with_dynamic(
-        &self,
-        peer: PeerIdentity,
-        request: &Request,
-        allow_dynamic: bool,
-    ) -> bool {
-        if self.permits(peer, request) {
-            return true;
-        }
-        if !allow_dynamic {
-            return false;
-        }
-        let r = request.value();
-        if peer.uid != self.uid || !self.operations.iter().any(|op| r["op"] == *op) {
-            return false;
-        }
-        let p = &r["params"];
-        match r["op"].as_str() {
-            Some("grant.provision" | "grant.revoke") => self.permits_dynamic_grant(p),
-            Some("enrollment.invite") => p["grants"]
-                .as_array()
-                .is_some_and(|gs| gs.iter().all(|g| self.permits_dynamic_grant(g))),
-            Some("peer.allow") => p["grants"].as_array().is_some_and(|gs| {
-                gs.iter()
-                    .all(|g| self.permits_grant(g) || self.permits_dynamic_grant(g))
-            }),
-            _ => false,
-        }
-    }
-    fn permits_dynamic_grant(&self, p: &Value) -> bool {
-        p["peer"]
-            .as_str()
-            .is_some_and(|s| s.parse::<iroh::EndpointId>().is_ok())
-            && peer::grantable_method(&p["method"])
-            && super::valid_current("hub-target", &p["target"])
-    }
     fn permits_grant(&self, p: &Value) -> bool {
         self.grants.iter().any(|g| {
             p["peer"] == g.peer
@@ -274,7 +241,7 @@ pub struct Service {
     wake: tokio::sync::Notify,
     execution: tokio::sync::Mutex<()>,
     private_rows: Option<Arc<crate::private_rows::PrivateRows>>,
-    allow_dynamic_enrollment: bool,
+    dynamic: DynamicEnrollment,
 }
 impl Service {
     pub(crate) fn turn_kernel(&self) -> Kernel {
@@ -299,7 +266,7 @@ impl Service {
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
             private_rows: None,
-            allow_dynamic_enrollment: false,
+            dynamic: DynamicEnrollment::default(),
         })
     }
     /// Listen but refuse admission until explicit local mapping is supplied.
@@ -321,7 +288,7 @@ impl Service {
             wake: tokio::sync::Notify::new(),
             execution: tokio::sync::Mutex::new(()),
             private_rows: None,
-            allow_dynamic_enrollment: false,
+            dynamic: DynamicEnrollment::default(),
         }
     }
     pub fn with_private_rows(
@@ -332,7 +299,7 @@ impl Service {
         self
     }
     pub fn with_dynamic_enrollment(mut self, allow: bool) -> Self {
-        self.allow_dynamic_enrollment = allow;
+        self.dynamic.allowed = allow;
         self
     }
     pub fn with_executor(mut self, executor: Executor) -> Self {
@@ -931,7 +898,7 @@ impl Handler for Service {
             let provisioning = self
                 .provisioning
                 .as_ref()
-                .filter(|p| p.permits_with_dynamic(peer, &request, self.allow_dynamic_enrollment));
+                .filter(|p| p.permits_with_dynamic(peer, &request, &self.dynamic));
             let Some(provisioning) = provisioning else {
                 return Ok(Reply::Rejected(
                     json!({"version":request.value()["version"],"operation_id":request.value()["operation_id"],"op":request.value()["op"],"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
@@ -950,12 +917,7 @@ impl Handler for Service {
             }
             match self
                 .kernel
-                .operator_configuration(
-                    peer,
-                    request,
-                    provisioning.clone(),
-                    self.allow_dynamic_enrollment,
-                )
+                .operator_configuration(peer, request, provisioning.clone(), self.dynamic.clone())
                 .await
             {
                 Ok(response) => Ok(Reply::Admitted(tokio::sync::watch::channel(response).1)),

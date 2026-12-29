@@ -1380,6 +1380,9 @@ final class SoftmaxUITests: XCTestCase {
         let automatic = settings.descendants(matching: .any)["settings.updates.automatic_checks"]
         XCTAssertTrue(automatic.exists)
         XCTAssertFalse(automatic.isEnabled)
+        let installs = settings.descendants(matching: .any)["settings.updates.automatic_installs"]
+        XCTAssertTrue(installs.exists)
+        XCTAssertFalse(installs.isEnabled)
         app.terminate()
     }
 }

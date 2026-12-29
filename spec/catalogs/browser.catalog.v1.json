@@ -275,6 +275,19 @@
             "min": 1,
             "op": "array"
           }
+        },
+        {
+          "name": "in_view",
+          "optional": true,
+          "type": {
+            "item": {
+              "name": "browser-ref",
+              "op": "ref"
+            },
+            "max": 20,
+            "min": 1,
+            "op": "array"
+          }
         }
       ],
       "op": "record"
@@ -2785,6 +2798,27 @@
             {
               "name": "ref",
               "optional": true,
+              "type": {
+                "name": "browser-ref",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "scroll_into_view"
+              }
+            },
+            {
+              "name": "ref",
+              "optional": false,
               "type": {
                 "name": "browser-ref",
                 "op": "ref"

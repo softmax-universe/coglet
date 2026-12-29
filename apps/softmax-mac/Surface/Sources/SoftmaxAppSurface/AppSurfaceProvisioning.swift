@@ -9,6 +9,7 @@ public struct AppSurfaceProvisioning {
     public static let legacyCatalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
     /// Current app catalog: adds the `plugins` Settings route.
     public static let catalogPin = "bf0220ed1f9e40096eecca55ff2400f4f4b2d4b8ab41d72d32f965151bd8f421"
+    public static let interactionSessionCatalogPin = "cafdc55c2845b13a3c6db39916770bb4de8b2a5aa3c7e87e60977c61665d1c35"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     /// Immutable rc9 catalog: retain its ledger identity; only unchanged native schemas are admitted.
     public static let legacyOverlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"
@@ -62,7 +63,7 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        var allowedPins: Set<String> = [Self.catalogPin, Self.legacyCatalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
+        var allowedPins: Set<String> = [Self.interactionSessionCatalogPin, Self.catalogPin, Self.legacyCatalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
         if faceWork?.browser != nil {
             guard profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
             allowedPins.formUnion([FaceWorkProvisioning.browserIntentPin, FaceWorkProvisioning.browserCatalogPin])
@@ -77,7 +78,7 @@ public struct AppSurfaceProvisioning {
                 throw AppSurfaceFailure.permissionDenied
             }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.catalogPin, Self.legacyCatalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
+               !([Self.interactionSessionCatalogPin, Self.catalogPin, Self.legacyCatalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
@@ -138,7 +139,9 @@ public struct AppSurfaceProvisioning {
         if loadedPins.contains(Self.macOSCatalogPin) { macOS.insert("macos.open_file") }
         var qualifiedOverlay = legacyOverlay ? overlay.subtracting(["overlay.figure", "overlay.edit"]) : overlay
         if currentOverlay { qualifiedOverlay.insert("overlay.image") }
-        let permitted = foundation.union(intent).union(screen).union(qualifiedOverlay).union(macOS)
+        let interaction: Set<String> = loadedPins.contains(Self.interactionSessionCatalogPin)
+            ? ["interaction.inject_context", "interaction.session_closed"] : []
+        let permitted = foundation.union(intent).union(screen).union(qualifiedOverlay).union(macOS).union(interaction)
         let available = builtins + (catalog?.operations.filter { permitted.contains($0.name) } ?? [])
         // Hub and runtime observations are not adapter capabilities.
         // Capture a local value, not partially initialized self, in the filter.
