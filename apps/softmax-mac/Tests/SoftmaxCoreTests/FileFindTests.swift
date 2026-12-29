@@ -16,6 +16,61 @@ import XCTest
 }
 
 @MainActor final class FileFindTests: XCTestCase {
+    func testTimeoutIncludesHeldValidation() async throws {
+        let searcher = FakeFileSearch()
+        let core = try core(searcher, timeout: .milliseconds(30))
+        let started = expectation(description: "validation started")
+        let release = AsyncStream<Void>.makeStream()
+        core.validate = { _, _ in
+            started.fulfill()
+            // Deliberately ignores cancellation like a stalled metadata syscall.
+            await withCheckedContinuation { continuation in
+                Task.detached {
+                    for await _ in release.stream { break }
+                    continuation.resume()
+                }
+            }
+            return []
+        }
+        defer { release.continuation.finish() }
+        let returned = expectation(description: "timeout returned")
+        let call = Task { @MainActor in
+            let result = try await core.find(["query": "invoice"])
+            XCTAssertEqual(result["error"] as? String, "TimedOut")
+            returned.fulfill()
+        }
+        await fulfillment(of: [started, returned], timeout: 2)
+        try await call.value
+    }
+
+    func testCancellationReturnsDuringHeldValidation() async throws {
+        let searcher = FakeFileSearch()
+        let core = try core(searcher, timeout: .seconds(30))
+        let started = expectation(description: "validation started")
+        let release = AsyncStream<Void>.makeStream()
+        core.validate = { _, _ in
+            started.fulfill()
+            await withCheckedContinuation { continuation in
+                Task.detached {
+                    for await _ in release.stream { break }
+                    continuation.resume()
+                }
+            }
+            return []
+        }
+        defer { release.continuation.finish() }
+        let returned = expectation(description: "cancelled call returned")
+        let call = Task { @MainActor in
+            let result = try await core.find(["query": "invoice"])
+            XCTAssertEqual(result["error"] as? String, "Unavailable")
+            returned.fulfill()
+        }
+        await fulfillment(of: [started], timeout: 2)
+        call.cancel()
+        await fulfillment(of: [returned], timeout: 2)
+        try await call.value
+    }
+
     /// Each test has its own instance, and so its own folder.
     private let base = FileManager.default.temporaryDirectory.appendingPathComponent("FileFindTests-\(UUID().uuidString)")
     private var home: URL { base.appendingPathComponent("home") }

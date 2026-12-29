@@ -38,16 +38,22 @@ public struct FileSearchHits: Sendable {
         self.searcher = searcher; self.home = home; self.timeout = timeout; self.timeZone = timeZone
     }
 
-    private enum Outcome: Sendable { case found(FileSearchHits), failed, timedOut }
+    private enum Outcome: Sendable { case found(FileSearchHits, [Found]), failed, timedOut }
+
+    // Injectable admission seam for held filesystem validation tests. Disk work never runs on the main actor.
+    var validate: @Sendable ([String], URL) async -> [Found] = { paths, home in
+        await Task.detached(priority: .userInitiated) { Self.admitted(paths, home: home) }.value
+    }
 
     /// Throws before anything is searched. Every other failure is data.
     public func find(_ args: [String: Any]) async throws -> [String: Any] {
         let raw = try AgentToolArguments.strings(args, required: ["query": Self.maxQueryBytes])["query"] ?? ""
         let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let home = self.home.resolvingSymlinksInPath().standardizedFileURL
+        let home = self.home.standardizedFileURL
         let hits: FileSearchHits
+        let files: [Found]
         switch await search(query, in: Self.folders.map { home.appendingPathComponent($0, isDirectory: true) }) {
-        case .found(let found): hits = found
+        case .found(let found, let admitted): hits = found; files = admitted
         case .failed: return ["error": "Unavailable"]
         case .timedOut:
             return ["error": "TimedOut", "note": "The search took too long. If macOS is asking for access to a folder, answer it and ask again."]
@@ -55,8 +61,6 @@ public struct FileSearchHits: Sendable {
         let closed = Self.folders.filter { hits.closed.contains($0) }
         if closed.count == Self.folders.count { return ["error": "NotAllowed"] }
         let paths = hits.paths
-        // Each candidate is looked at on disk, so this stays off the main thread.
-        let files = await Task.detached(priority: .userInitiated) { Self.admitted(paths, home: home) }.value
         let time = LocalTime(timeZone: timeZone)
         var answer: [String: Any] = [
             "files": files.prefix(Self.maxResults).map {
@@ -68,19 +72,25 @@ public struct FileSearchHits: Sendable {
         return answer
     }
 
-    /// Answers within `timeout` even when the searcher does not return, as while macOS asks about a folder.
+    /// Bounds Spotlight and filesystem admission together, without awaiting a stalled worker at timeout.
     private func search(_ query: String, in folders: [URL]) async -> Outcome {
         let (outcomes, done) = AsyncStream.makeStream(of: Outcome.self, bufferingPolicy: .bufferingOldest(1))
-        let searcher = self.searcher, timeout = self.timeout
+        let searcher = self.searcher, timeout = self.timeout, validate = self.validate, home = self.home
         let search = Task { @MainActor in
-            do { done.yield(.found(try await searcher.search(name: query, folders: folders))) }
+            do {
+                let hits = try await searcher.search(name: query, folders: folders)
+                guard !Task.isCancelled else { return }
+                let files = await validate(hits.paths, home)
+                guard !Task.isCancelled else { return }
+                done.yield(.found(hits, files))
+            }
             catch { done.yield(.failed) }
         }
         let timer = Task {
             try? await Task.sleep(for: timeout)
             if !Task.isCancelled { done.yield(.timedOut) }
         }
-        defer { search.cancel(); timer.cancel() }
+        defer { search.cancel(); timer.cancel(); done.finish() }
         for await outcome in outcomes { return outcome }
         return .failed // The caller was cancelled.
     }
@@ -95,6 +105,7 @@ public struct FileSearchHits: Sendable {
         var seen = Set<String>()
         var found: [Found] = []
         for path in paths.prefix(maxCandidates) {
+            guard !Task.isCancelled else { break }
             let url = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
             guard url.path.hasPrefix(home.path + "/"), seen.insert(url.path).inserted else { continue }
             let parts = Array(url.pathComponents.dropFirst(depth))
