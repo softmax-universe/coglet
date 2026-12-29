@@ -417,8 +417,8 @@ Calendar app. It only reads.
 
 Built-in plugins, **off by default**, that answer questions from the person's own accounts. They only read.
 
-- **Two steps.** Switching one on offers its tool. It reads nothing until the person has also pressed Connect in
-  Settings and signed in, in their browser. The app opens only `https://connect.composio.dev/` pages, and only
+- **Two conditions.** The switch offers its tool, and it reads nothing until the person has also signed in, in
+  their browser. Connect in Settings does both: it switches the plugin on and starts the sign-in. The app opens only `https://connect.composio.dev/` pages, and only
   after that press.
 - **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
   but the hub never passes the call on. It checks the switch again before each read.
