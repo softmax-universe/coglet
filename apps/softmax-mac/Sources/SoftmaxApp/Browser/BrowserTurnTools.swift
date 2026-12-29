@@ -337,11 +337,12 @@ public final class BrowserTurnTools {
             let result = try await adapter.hostOnly("task.look", args: .object(["tab_id": .int(Int64(tab))]),
                                                     cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                     unlessStoppedSince: generation, authorized: { fence.isOpen })
-            // The turn, the setting or the site rules may have changed meanwhile.
-            guard fence.isOpen, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
             guard result["tab_id"] == .int(Int64(tab)),
                   let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
                   let data = result["data"]?.stringValue else { return Self.failure("permission_denied") }
+            // The policy actor hop can overlap Stop, turn replacement or the off-switch.
+            // Recheck on MainActor after the final suspension, immediately before release.
+            guard fence.isOpen, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
             task.hasRead = true
             task.hasReadPage = true
             return ["tab_id": tab, "data": data]
