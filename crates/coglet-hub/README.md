@@ -877,8 +877,8 @@ To recover a revoked peer, explicitly include `"peer.allow"` in
 `"params":{"peer":"RUNTIME_NODE_ID","grants":[...]}`, with at most 64 grants of
 the `grant.provision` shape for that same peer. Every grant must be within an exact
 policy ceiling, and the peer must be named by one even when `grants` is `[]`
-(dynamic enrollment lifts both limits). `peer.allow` also accepts `"hub.rpc"`
-with a null target, in the request and in a ceiling.
+(dynamic enrollment changes both limits, as described above). `peer.allow` also
+accepts `"hub.rpc"` with a null target, in the request and in a ceiling.
 
 An applied receipt means the revocation fence is cleared, the peer is enrolled
 again and holds the listed grants. Scopes, delegations, invites, mail routing,
