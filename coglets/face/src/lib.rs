@@ -180,7 +180,8 @@ fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<State, HostError> {
         return Err(HostError::ResourceExhausted);
     }
     let state: State = serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument)?;
-    if state.sources.len() > MAX_SOURCES
+    if state.attention.as_ref().is_some_and(|s| s.summary.is_empty() || s.summary.len() > 2048 || !router_source(&s.router))
+        || state.sources.len() > MAX_SOURCES
         || state.sources.iter().any(|(source, c)| {
             !valid_source(source) || c.utterance.as_ref().is_some_and(|id| !hex_id(id, 32))
         })
@@ -895,6 +896,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             apps::reply(ctx, &own, cfg, &mut state.asks, row)?;
         }
     }
+    project_attention(ctx, &own, &mut state, events)?;
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
     let live_session = state
         .sessions
@@ -922,7 +924,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             say_row(ctx, &own, &mut state.words, &row, state.room_cfg.is_some())?;
         }
     }
-    project_attention(ctx, &own, &mut state, events)?;
     let bytes = serde_json::to_vec(&state).map_err(|e| HostError::Encoding(e.to_string()))?;
     if bytes.len() > MAX_STATE_BYTES {
         return Err(HostError::ResourceExhausted);

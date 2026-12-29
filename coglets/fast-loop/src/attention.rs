@@ -645,10 +645,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
         }
     }
     // Installed opt-in only; this is a message, never a provider call or grant.
-    if ctx
-        .read_file_range("/code/attention-face.json", 0, 32)?
-        .is_some_and(|b| b == b"{\"enabled\":true}")
-    {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ProjectionConfig { enabled: bool }
+    let projection = ctx.read_file_range("/code/attention-face.json", 0, 257)?
+        .map(|b| bounded_decode::<ProjectionConfig>(&b, 256)).transpose()?;
+    if projection.is_some_and(|c| c.enabled) {
         let summary = cp.attention.heard_summary();
         if cp.projected.as_ref() != Some(&summary) {
             let id = ctx.next_id()?;
