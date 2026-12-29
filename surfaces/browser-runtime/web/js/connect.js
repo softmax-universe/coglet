@@ -33,13 +33,14 @@
       if (png.length <= 10924) return png;
     }
   }
-  let icon, since, last, timer;
+  let icon, since, last, timer, session;
   function report() {
+    if (!session) return;
     // `hasFocus` is true also while a frame in the page has the focus.
     const focused = !document.hidden && document.hasFocus();
     since = focused ? since ?? Date.now() : undefined;
     const state = {
-      cogent: "page", visible: !document.hidden, focused, icon,
+      cogent: "page", session, visible: !document.hidden, focused, icon,
       name: meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]') || undefined,
     };
     const next = JSON.stringify([state, since]);
@@ -55,13 +56,19 @@
       document.addEventListener("visibilitychange", report);
       // Nothing tells a page that its window lost the focus while a frame in it had it.
       timer = setInterval(report, 1000);
-      picture().then((png) => { icon = png; report(); }, () => {});
+      const mine = session;
+      picture().then((png) => { if (session === mine) { icon = png; report(); } }, () => {});
     }
     report();
   }
   addEventListener("message", ({ source, origin, data }) => {
     if (source !== frame.contentWindow || origin !== page.origin) return;
-    if (data?.cogent === "page?") reports();
+    if (data?.cogent === "page?") {
+      session = typeof data.session === "string" && data.session ? data.session : undefined;
+      icon = since = last = undefined;
+      if (session) reports();
+      else { clearInterval(timer); timer = undefined; }
+    }
     if (data?.cogent === "hidden") {
       clearInterval(timer);
       frame.remove();

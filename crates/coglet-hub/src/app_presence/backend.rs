@@ -61,6 +61,7 @@ struct Domain {
 }
 struct Local {
     face_present: bool,
+    web_epoch: u64,
     session: u64,
     foreground: String,
     foreground_name: String,
@@ -86,7 +87,7 @@ pub struct AppPresenceBackend {
     local: Arc<Mutex<Local>>,
     pub(super) writer: tokio::sync::Mutex<()>,
     /// Whether a browser is in front, for `web::watch`.
-    browsing: watch::Sender<bool>,
+    browsing: watch::Sender<Option<u64>>,
     tx: watch::Sender<FacePresenceSnapshot>,
     app_tx: watch::Sender<(FacePresenceSnapshot, String)>,
     sample: Arc<dyn Fn() -> Option<MonotonicSample> + Send + Sync>,
@@ -116,6 +117,7 @@ impl AppPresenceBackend {
             host,
             local: Arc::new(Mutex::new(Local {
                 face_present: false,
+                web_epoch: 0,
                 session: 0,
                 foreground: String::new(),
                 foreground_name: String::new(),
@@ -129,7 +131,7 @@ impl AppPresenceBackend {
                 handle: None,
             })),
             writer: tokio::sync::Mutex::new(()),
-            browsing: watch::channel(false).0,
+            browsing: watch::channel(None).0,
             app_tx: watch::channel((snap.clone(), "computer".into())).0,
             tx: watch::channel(snap).0,
             sample,
@@ -227,6 +229,7 @@ impl AppPresenceBackend {
         let _writer = self.writer.lock().await;
         {
             let mut l = self.local.lock().unwrap();
+            if !l.face_present { return Ok(()); }
             if l.ring.back().is_some_and(|(old, _, _)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
@@ -238,8 +241,11 @@ impl AppPresenceBackend {
                 if !browsing {
                     l.pages.0.clear();
                 }
-                self.browsing
-                    .send_if_modified(|old| std::mem::replace(old, browsing) != browsing);
+                if l.foreground != bundle || self.browsing.borrow().is_none() {
+                    l.web_epoch = l.web_epoch.wrapping_add(1);
+                    l.pages.0.clear();
+                    self.browsing.send_replace(browsing.then_some(l.web_epoch));
+                }
                 l.foreground = bundle;
                 l.foreground_name = coglet_llm::computer::bounded_history_text(&app_name);
             }
@@ -253,20 +259,29 @@ impl AppPresenceBackend {
         self.transition("foreground changed").await?;
         Ok(())
     }
-    pub(super) fn browsing(&self) -> watch::Receiver<bool> {
+    pub(super) fn browsing(&self) -> watch::Receiver<Option<u64>> {
         self.browsing.subscribe()
     }
     /// Takes the person's pages as they are now. An empty list forgets them.
     pub async fn set_pages(&self, pages: Vec<web::Page>) -> Result<()> {
+        let epoch = *self.browsing.borrow();
+        self.set_pages_for(epoch, pages).await
+    }
+    pub(super) async fn set_pages_for(&self, epoch: Option<u64>, pages: Vec<web::Page>) -> Result<()> {
         let _writer = self.writer.lock().await;
         let changed = {
             let mut l = self.local.lock().unwrap();
+            if !l.face_present || epoch.is_none() || *self.browsing.borrow() != epoch { return Ok(()); }
             let before = focus(&l).site;
             l.pages = (pages, Instant::now());
             focus(&l).site != before
         };
         if changed {
-            self.transition("web page changed").await?;
+            // Web facts are display-only and never enter a durable presence transition.
+            let revision = self.tx.borrow().revision;
+            let cogent = self.cogent.clone();
+            let pending = self.store(move |s| unread::pending(s, &cogent)).await?;
+            self.publish_presence_update(revision, pending).await?;
         }
         Ok(())
     }
@@ -340,23 +355,18 @@ impl AppPresenceBackend {
         // Replay retained notifications before producing more, including recovery.
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
             .await?;
-        let (desired, site) = {
+        let desired = {
             let l = self.local.lock().unwrap();
             let f = focus(&l);
             let mut desired = vec![];
-            let mut site = None;
             if l.face_present {
-                let shown = f.site.as_ref();
-                site = shown.map(|s| Self::domain_id(&format!("web:{}", s.origin)));
-                desired.extend(site.clone());
                 desired.push(self.face.clone());
                 if let Some(domain) = l.domains.get(&f.active_app) {
                     desired.push(domain.id.clone());
                 }
             }
-            (desired, site)
+            desired
         };
-        let host = self.host.to_string();
         let (cogent, face, reason, sample) = (
             self.cogent.clone(),
             self.face.clone(),
@@ -365,9 +375,6 @@ impl AppPresenceBackend {
         );
         let status = Some(domain_status());
         let (snap, pending) = self.store(move |s| {
-            if let Some(site) = &site {
-                s.presence_upsert_member(&cogent, site, &host)?;
-            }
             let old = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
             let present: Vec<String> = serde_json::from_value(old["present"].clone())?;
             let add: Vec<_> = desired.iter().filter(|x| !present.contains(x)).cloned().collect();
@@ -951,6 +958,12 @@ impl PresenceBackend for AppPresenceBackend {
                 l.recent_domain_updates.clear();
                 l.session = l.session.wrapping_add(1);
                 l.face_present = present;
+                l.foreground.clear();
+                l.foreground_name.clear();
+                l.pages.0.clear();
+                l.ring.clear();
+                l.web_epoch = l.web_epoch.wrapping_add(1);
+                self.browsing.send_replace(None);
             }
             self.transition(&reason).await
         })

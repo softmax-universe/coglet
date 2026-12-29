@@ -26,7 +26,7 @@ const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
-let around; // The page around this frame, as last reported.
+let pageSession; // Only a live server instruction permits reports.
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
@@ -34,10 +34,9 @@ function run() {
   const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
   for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
   const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
-  if (around) mine.postMessage({ type: "page", page: around });
   mine.onmessage = ({ data }) => {
     wait = 1000;
-    handlers[data.type]?.(data);
+    if (mine === worker) handlers[data.type]?.(data);
   };
   mine.onerror = (event) => {
     // An ErrorEvent is an error that a running Worker did not catch. A Worker
@@ -65,6 +64,7 @@ function restart(detail) {
   clearTimeout(overrun);
   clearTimeout(retry);
   wait = 1000;
+  pageReporting();
   worker.terminate();
   forget("the runtime restarted");
   notify({ event: "terminated", ...detail });
@@ -85,7 +85,12 @@ function render({ target, text }) {
   return { status: "succeeded", result: {} };
 }
 
+function pageReporting(session) {
+  pageSession = session;
+  parent.postMessage({ cogent: "page?", session }, "*");
+}
 const handlers = {
+  "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
     const done = action.capability === "page.render"
       ? render(action.args)
@@ -141,19 +146,20 @@ export function reportPage() {
   const platform = agent.includes("Macintosh") && !(navigator.maxTouchPoints > 1) ? "mac" : "other";
   let said, site;
   const tell = () => {
-    if (!said) return;
+    if (!pageSession || !said || said.session !== pageSession) return;
     const { visible, focused, focused_at, name, icon } = said;
-    around = {
+    const around = {
       site, name, icon, focused, focused_at, browser, platform,
       // The browser hides a frame with its tab, whatever the page says.
       visible: visible && !document.hidden,
     };
-    worker.postMessage({ type: "page", page: around });
+    worker.postMessage({ type: "page", page: around, session: pageSession });
   };
   addEventListener("message", ({ source, origin, data }) => {
-    if (source !== parent || data?.cogent !== "page" || origin === "null") return;
+    if (source !== parent || data?.cogent !== "page" || !pageSession || data.session !== pageSession || origin === "null") return;
     site = origin; // From the browser, not from the message.
     said = {
+      session: pageSession,
       visible: data.visible === true,
       focused: data.focused === true,
       focused_at: Date.now() - (Number(data.focused_ms) || 0),
@@ -163,7 +169,7 @@ export function reportPage() {
     tell();
   });
   document.addEventListener("visibilitychange", tell);
-  parent.postMessage({ cogent: "page?" }, "*"); // It says nothing secret.
+  // Wait for the server to authorize a live listening interval.
 }
 
 /** Send one page event to every coglet subscribed to it. */

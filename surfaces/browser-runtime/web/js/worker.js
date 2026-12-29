@@ -21,7 +21,7 @@ let core, send;
 let runtime; // The id here, while Cogora knows it.
 let checked = -Infinity; // When that was last looked up.
 let journals; // The core's folder for them.
-let around, takesPages; // The page around the frame, and whether Cogora wants to know.
+let around, takesPages, pageSession; // The page around the frame, and whether Cogora wants to know.
 
 const now = () => Math.floor((performance.timeOrigin + performance.now()) * 1000);
 const post = (message) => self.postMessage(message);
@@ -93,10 +93,10 @@ function run(id) {
 }
 
 function tellPage() {
-  if (!runtime || !takesPages || !around) return;
+  if (!runtime || !takesPages || !pageSession || !around) return;
   const { focused_at, ...page } = around;
   const focused_ms = page.focused ? Math.max(0, Date.now() - focused_at) : 0;
-  send({ type: "page", ...page, focused_ms });
+  send({ type: "page", ...page, focused_ms, session: pageSession });
 }
 
 /** What Cogora can ask for. A throw becomes the call's error. */
@@ -118,8 +118,14 @@ const fromCogora = {
   registered({ runtime_id, path, owner, features }) {
     runtime = runtime_id;
     takesPages = features?.includes("page") ?? false; // An older one ends the connection.
-    tellPage();
+    pageSession = around = undefined;
     status("connected", { runtime, path, owner });
+  },
+  page_reporting({ session }) {
+    // Feature advertisement is not consent. Only the server's live-listener command is.
+    pageSession = takesPages && typeof session === "string" && session.length <= 128 && session ? session : undefined;
+    around = undefined;
+    post({ type: "page-reporting", session: pageSession });
   },
   error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
@@ -136,7 +142,8 @@ const fromCogora = {
 };
 
 const fromPage = {
-  page({ page }) {
+  page({ page, session }) {
+    if (!pageSession || session !== pageSession) return;
     around = page;
     tellPage();
   },
@@ -192,6 +199,8 @@ function connection() {
       },
       closed(reason) {
         runtime = undefined;
+        pageSession = around = undefined;
+        post({ type: "page-reporting" });
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.
         for (const id of [...coglets.keys()]) stop(id);

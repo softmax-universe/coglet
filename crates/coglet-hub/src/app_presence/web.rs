@@ -144,18 +144,19 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
     let mut not_before = Instant::now();
     let mut pause = Duration::from_secs(1);
     loop {
-        if browsing.wait_for(|b| *b).await.is_err() {
+        if browsing.wait_for(|b| b.is_some()).await.is_err() {
             return;
         }
         tokio::select! {
-            _ = browsing.wait_for(|b| !*b) => continue,
+            _ = browsing.wait_for(|b| b.is_none()) => continue,
             () = tokio::time::sleep_until(not_before) => {}
         }
-        match follow(&backend, &mut source, &mut browsing).await {
+        let epoch = *browsing.borrow();
+        match follow(&backend, &mut source, &mut browsing, epoch).await {
             Ok(()) => {
                 pause = Duration::from_secs(1);
                 // A stream that ended by itself is not asked for again at once.
-                if *browsing.borrow() {
+                if browsing.borrow().is_some() {
                     not_before = Instant::now() + pause;
                 }
             }
@@ -168,7 +169,7 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
                 not_before = Instant::now() + pause;
             }
         }
-        let _ = backend.set_pages(vec![]).await;
+        let _ = backend.set_pages_for(epoch, vec![]).await;
     }
 }
 
@@ -176,7 +177,8 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
 async fn follow(
     backend: &AppPresenceBackend,
     source: &mut Source,
-    browsing: &mut watch::Receiver<bool>,
+    browsing: &mut watch::Receiver<Option<u64>>,
+    epoch: Option<u64>,
 ) -> Result<(), bool> {
     #[derive(Deserialize)]
     struct Listed {
@@ -186,7 +188,11 @@ async fn follow(
         Some(token) => token,
         None => {
             let cogent = source.cogent.clone();
-            let token = tokio::task::spawn_blocking(move || cogent.token()).await;
+            let token = tokio::select! {
+                biased;
+                _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
+                token = tokio::task::spawn_blocking(move || cogent.token()) => token,
+            };
             let token = token.map_err(|_| false)?.map_err(|_| false)?;
             source.token.insert(token).clone()
         }
@@ -194,7 +200,7 @@ async fn follow(
     let request = source.client.get(&source.url);
     let request = request.header("cf-access-token", token).send();
     let mut response = tokio::select! {
-        _ = browsing.wait_for(|b| !*b) => return Ok(()),
+        _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
         answer = tokio::time::timeout(SILENCE, request) => answer.map_err(|_| false)?.map_err(|_| false)?,
     };
     match response.status().as_u16() {
@@ -210,7 +216,7 @@ async fn follow(
     loop {
         // Only the read is given up, never a change of presence half way.
         let chunk = tokio::select! {
-            _ = browsing.wait_for(|b| !*b) => return Ok(()),
+            _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
             chunk = tokio::time::timeout(SILENCE, response.chunk()) => chunk,
         };
         let Ok(Ok(Some(chunk))) = chunk else {
@@ -222,7 +228,7 @@ async fn follow(
             let line: Vec<u8> = text.drain(..=end).collect();
             if let Some(data) = line.strip_prefix(b"data:") {
                 let listed: Listed = serde_json::from_slice(data).map_err(|_| false)?;
-                backend.set_pages(listed.pages).await.map_err(|_| false)?;
+                backend.set_pages_for(epoch, listed.pages).await.map_err(|_| false)?;
                 heard = true;
             }
         }
