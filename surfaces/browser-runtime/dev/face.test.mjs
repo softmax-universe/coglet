@@ -179,6 +179,8 @@ for (const [name, interrupt] of [
   ["a new question", (it) => it.element.ask("something else")],
   ["Escape", escape],
   ["a lost connection", () => globalThis.runtime({ event: "disconnected" })],
+  ["signing out", () => globalThis.runtime({ event: "signed-out" })],
+  ["a terminal connection failure", () => globalThis.runtime({ event: "failed" })],
   ["a failed step of the coglet", () => globalThis.runtime({ event: "fault", coglet: "c1" })],
   ["another face", (it) => { it.element.setAttribute("words", ""); it.element.attributeChangedCallback(); }],
 ]) {
