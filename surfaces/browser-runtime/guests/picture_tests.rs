@@ -166,10 +166,14 @@ fn pictured_words_cannot_ask_a_helper() {
     fake.files.insert(
         "/code/settings.json".into(),
         json!({"helpers": {"/user/a/helper": "An invented helper."}})
-            .to_string().into_bytes(),
+            .to_string()
+            .into_bytes(),
     );
-    let asked = ask(&mut fake, json!({"text": "Read this", "news": true,
-        "image": {"type": "image/jpeg", "data": jpeg()}}));
+    let asked = ask(
+        &mut fake,
+        json!({"text": "Read this", "news": true,
+        "image": {"type": "image/jpeg", "data": jpeg()}}),
+    );
     let (id, capability, args) = &asked[0];
     assert_eq!(capability, "chat.step");
     assert!(!args.to_string().contains("ASK_HELPER"));
