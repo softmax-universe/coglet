@@ -29,7 +29,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 /// Owns the display-surface windows. At most `maxSurfaces` are open; the oldest is closed first.
 /// `open` is refused while the plugin is disabled and disabling closes every surface.
 @MainActor public final class DisplaySurfaceManager: ObservableObject {
-    public static let pluginID = "display-surfaces"
+    public nonisolated static let pluginID = "display-surfaces"
     public static let maxSurfaces = 8
 
     @Published public private(set) var surfaces: [DisplaySurfaceInfo] = []

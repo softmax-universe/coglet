@@ -51,8 +51,13 @@ in the catalog but cannot be invoked through the guest `ControlRegistry`.
 ## Settings
 
 Settings → Plugins (`SettingsTab.plugins`, route `plugins`, symbol
-`puzzlepiece.extension`) lists built-in plugins and external adapters, each with
-a switch. The External Adapters block that previously lived under Connections &
+`puzzlepiece.extension`) lists built-in plugins on one line each, in two groups.
+**Accounts** have one button each (connecting also switches the plugin on).
+**On this Mac** plugins and external adapters have a switch. Errors and setup steps
+show in the row. Google's permission shows next to the button that can open its
+sign-in page, and a connected account says beside **Disconnect** that it also
+signs out your other Macs. The full descriptions, and the switches that stop using an account on
+this Mac only, are under **Privacy and access**. The External Adapters block that previously lived under Connections &
 Advanced moved here, including the refresh button.
 
 ## Voice commands and the App Launcher
@@ -413,8 +418,8 @@ Calendar app. It only reads.
 
 Built-in plugins, **off by default**, that answer questions from the person's own accounts. They only read.
 
-- **Two steps.** Switching one on offers its tool. It reads nothing until the person has also pressed Connect in
-  Settings and signed in, in their browser. The app opens only `https://connect.composio.dev/` pages, and only
+- **Two conditions.** The switch offers its tool, and it reads nothing until the person has also signed in, in
+  their browser. Connect in Settings does both: it switches the plugin on and starts the sign-in. The app opens only `https://connect.composio.dev/` pages, and only
   after that press.
 - **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
   but the hub never passes the call on. It checks the switch again before each read.

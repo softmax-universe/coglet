@@ -177,7 +177,7 @@ struct SpotifyAccountRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SettingsRow(title: "Spotify account", subtitle: Self.subtitle(signedIn: account.signedIn, flow: flow.state, signOutFailed: signOutFailed, clientID: account.clientID)) {
+            PluginRow(symbol: "music.note", title: "Spotify", summary: "Find music by name.", notes: notes) {
                 if account.signedIn {
                     Button("Sign out") {
                         do { try account.signOut(); signOutFailed = false } catch { signOutFailed = true }
@@ -192,13 +192,14 @@ struct SpotifyAccountRow: View {
                     Button("Cancel") { flow.cancel() }
                         .localOnlySetting(id: Self.id + "cancel", registry: registry, route: "plugins", label: "Cancel the Spotify sign-in", failure: failure)
                 } else if hasID {
-                    HStack(spacing: 8) {
-                        Button("Change ID") { flow.cancel(); account.clientID = "" }
-                            .localOnlySetting(id: Self.id + "change-id", registry: registry, route: "plugins", label: "Change the Spotify client ID", failure: failure)
-                        Button("Connect Spotify") { flow.start() }
-                            .localOnlySetting(id: Self.id + "sign-in", registry: registry, route: "plugins", label: "Connect Spotify", failure: failure)
-                    }
+                    Button("Connect Spotify") { flow.start() }
+                        .localOnlySetting(id: Self.id + "sign-in", registry: registry, route: "plugins", label: "Connect Spotify", failure: failure)
                 }
+            }
+            if !account.signedIn, flow.state != .waiting, hasID {
+                Button("Change ID") { flow.cancel(); account.clientID = "" }
+                    .localOnlySetting(id: Self.id + "change-id", registry: registry, route: "plugins", label: "Change the Spotify client ID", failure: failure)
+                    .padding(.leading, 42)
             }
             if !account.signedIn, flow.state != .waiting, !hasID {
                 // A form draws a plain field with no edge, so an empty one can't be seen.
@@ -210,6 +211,18 @@ struct SpotifyAccountRow: View {
             }
         }
         .task { if !account.signedIn { await flow.lookForID() } }
+    }
+
+    /// Setup, progress and errors show in the row. What signing in gives is under Privacy and access.
+    private var notes: [PluginNote] {
+        let text = Self.subtitle(signedIn: account.signedIn, flow: flow.state, signOutFailed: signOutFailed, clientID: account.clientID)
+        if signOutFailed { return [PluginNote(text: text, isError: true)] }
+        if account.signedIn { return [] }
+        switch flow.state {
+        case .waiting: return [PluginNote(text: text)]
+        case .failed: return [PluginNote(text: text, isError: true)]
+        case .idle: return hasID ? [] : [PluginNote(text: text, isError: !account.clientID.isEmpty)]
+        }
     }
 
     /// The ID is needed once. After that, connecting is one button.
