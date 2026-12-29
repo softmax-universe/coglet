@@ -262,6 +262,51 @@ fn submit(fake: &mut Fake, what: Value) -> Vec<(String, String, Value)> {
 
 #[cfg(feature = "babybear")]
 #[test]
+fn babybear_refuses_pictured_details_before_truncation_even_after_form_closure() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    for phase in ["pending", "closed", "expired"] {
+        for marker in ["\"values\":{}", "\"keep\":false"] {
+            let mut face = Fake::new(&["router.send", "page.render"]);
+            // Establish the real face guest's form bookkeeping via its wire protocol.
+            submit(&mut face, json!({"text": "Fill this form", "cogent": "/user/a/cogent",
+                "chrome": {"tasks": true, "form": {"origin": "https://forms.example"}}}));
+            let notice = |waiting| json!({"sender_path": "/user/a/cogent",
+                "payload_json": json!({"number": 1, "say": "Form status",
+                    "form_details_waiting": waiting,
+                    "form_details_delivery": format!("status-{waiting}")}).to_string()});
+            face.step(wake, "router.message", notice(true));
+            if phase == "closed" {
+                face.step(wake, "router.message", notice(false));
+            } else if phase == "expired" {
+                // Fake::step uses logical time 1: expire the existing wait at that time.
+                let bytes = face.files.get_mut("/data/talk.json").unwrap();
+                let mut talk: Value = serde_json::from_slice(bytes).unwrap();
+                talk["details_from"][1] = 1.into();
+                *bytes = serde_json::to_vec(&talk).unwrap();
+            }
+            let text = format!("PRIVATE birthday 2000-01-02 {}{{{marker}}}", "ordinary words ".repeat(350));
+            assert!(text.find(marker).unwrap() > 4096);
+            assert!(text.len() < crate::talk::MAX_DETAILS);
+            assert!(submit(&mut face, json!({"image_part": {"at": 0, "data": jpeg()}})).is_empty());
+            let shown = submit(&mut face, json!({"text": text, "cogent": "/user/a/cogent",
+                "image": {"type": "image/jpeg"}}));
+            // Refuse at the face before any router or model action can disclose the prefix.
+            assert_eq!(shown.len(), 1, "{phase}: {marker}");
+            assert_eq!(shown[0].1, "page.render");
+            assert!(inner(&shown[0].2, "text")["trouble"].as_str().unwrap().contains("without a picture"));
+            assert!(!face.kept().contains("PRIVATE"));
+            assert!(!face.kept().contains("SECRET"));
+            // The refused question consumes its pieces, not the next question's picture.
+            let next = submit(&mut face, json!({"text": "Next question", "cogent": "/user/a/cogent",
+                "image": {"type": "image/jpeg"}}));
+            assert_eq!(next.len(), 1);
+            assert_eq!(inner(&next[0].2, "text")["trouble"], NOT_A_PICTURE);
+        }
+    }
+}
+
+#[cfg(feature = "babybear")]
+#[test]
 fn babybear_puts_the_pieces_of_a_picture_to_its_question() {
     let mut fake = Fake::new(&["router.send", "page.render"]);
     let data = jpeg();
