@@ -81,7 +81,8 @@ fn disposable_bootstrap_matches_durable_and_refuses_torn_forged_or_wrong_setup()
     // Abort an attempt and retain/export it just like a durable runtime.
     observe(&mut memory, 0);
     let mut script = setup["guest_script"].clone();
-    script["trap"] = json!("unreachable");
+    script["termination"] = json!("aborted");
+    script["failure"] = json!({"kind":"guest_return","error":{"code":"invalid_argument","message":"nonzero handle","retryable":false}});
     let result = memory.run_next(&setup["inputs"], &mut MockEngine::new(script));
     assert!(result.is_ok());
     let exported = bytes(&memory);
