@@ -4,8 +4,8 @@ The required `rust` check runs on the PR head or merge-group SHA. It checks
 workspace metadata and formatting and runs the wire type and filesystem tests.
 Run affected crates locally as described in [AGENTS.md](../AGENTS.md).
 
-Request `rust-deep` by adding `full-ci` to a ready PR or dispatch it for the
-revision that needs full qualification. The daily `rust-deep-daily` schedule
+Dispatch `rust-deep.yml` for the revision that needs full qualification;
+`full-ci` no longer starts it from a PR label. The daily `rust-deep-daily` schedule
 also calls it on `main`; that run is not a required check and files no card when
 it fails. It selects the immutable event PR head for pull requests and the event
 SHA for dispatch, schedule and reusable workflow runs.
