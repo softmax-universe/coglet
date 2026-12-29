@@ -303,7 +303,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V7)
         .await
         .unwrap();
-    assert_eq!(old.version, conversation::VERSION_V6);
+    assert_eq!(old.version, conversation::VERSION_V7);
     tokio::time::timeout(Duration::from_secs(10), async {
         while !backend.get_snapshot().face_present || backend.computer_session() == session {
             tokio::time::sleep(Duration::from_millis(10)).await;
