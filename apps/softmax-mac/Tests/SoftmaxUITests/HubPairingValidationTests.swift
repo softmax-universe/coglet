@@ -67,8 +67,7 @@ final class HubPairingValidationTests: XCTestCase {
         let identified = sheet.disclosureTriangles[manualID]
         let triangle = identified.exists ? identified
             : sheet.descendants(matching: .any).matching(identifier: manualID).firstMatch.disclosureTriangles.firstMatch
-        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5)).click()
-        XCTAssertTrue(sheet.textFields["settings.hub.pairing.router_name"].waitForExistence(timeout: 5))
+        try expandManual(triangle, in: sheet)
         revealFeedback(in: sheet)
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
         assertFeedback("Router name:", in: sheet)
