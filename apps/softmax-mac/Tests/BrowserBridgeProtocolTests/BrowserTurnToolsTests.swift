@@ -722,6 +722,34 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertNil(code(next))
     }
 
+    func testCancellingHeldPictureKeepsTheBrowserTaskAlive() async throws {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        chrome.silent.mutate { $0 = ["task.look"] }
+        let capture = Task { () -> String? in
+            let answer = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+            XCTAssertNil(answer["data"])
+            return self.code(answer)
+        }
+        defer { capture.cancel() }
+        try await wait(for: chrome) { $0.contains("task.look") }
+        let picture = try XCTUnwrap(chrome.sent.value.last)
+        capture.cancel()
+        let error = await capture.value
+        XCTAssertEqual(error, "cancelled")
+        let next = await tools.perform("browser.snapshot", ["tab_id": 3], turn: "a")
+        XCTAssertNil(code(next))
+        XCTAssertEqual(next["tab_id"] as? Int64, 7)
+        let snapshot = try XCTUnwrap(chrome.sent.value.last)
+        XCTAssertEqual(snapshot["operation"]?.stringValue, "browser.snapshot")
+        let taskID = try XCTUnwrap(picture["context"]?["task_id"]?.stringValue)
+        XCTAssertEqual(snapshot["context"]?["task_id"]?.stringValue, taskID)
+        XCTAssertFalse(chrome.log.value.contains("kill"))
+        XCTAssertEqual(chrome.log.value.filter { $0 == "task.begin" }.count, 1)
+        XCTAssertFalse(chrome.log.value.contains("task.end"))
+    }
+
     func testPictureRevocationDuringFinalPolicyLookup() async {
         for revoke in ["stop", "replace", "off", "none"] {
             let armed = LockedBox(false), timedOut = LockedBox(false)
