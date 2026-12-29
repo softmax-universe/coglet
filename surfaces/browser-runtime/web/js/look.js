@@ -70,15 +70,16 @@
   }
 
   /** The words that show in `element`, without fields, frames and private parts. */
-  function inside(element, depth = 0) {
-    const style = depth <= DEPTH && shown(element);
+  function inside(element, budget, depth = 0) {
+    const style = depth <= DEPTH && budget.take() && shown(element);
     if (!style) return "";
     if (element.tagName === "IMG") return element.alt;
     let text = "";
     for (const node of children(element)) {
+      if (!budget.take()) break;
       if (node.nodeType === Node.TEXT_NODE) text += words(node, style)?.text ?? "";
       else if (node.nodeType === Node.ELEMENT_NODE && !FIELDS.includes(role(node)) && role(node) !== "" && role(node) !== "frame") {
-        text += ` ${inside(node, depth + 1)} `;
+        text += ` ${inside(node, budget, depth + 1)} `;
       }
       if (text.length > TEXT) break;
     }
@@ -87,21 +88,30 @@
 
   /** Whether words may be read from `element` for the name of another one: not from a
    *  private or hidden part, and not from what somebody typed into or chose in a field. */
-  function open(element) {
+  function open(element, budget) {
     for (let e = element; e; e = e.parentElement) {
+      if (!budget.take()) return false;
       const kind = role(e);
       if (kind === "" || FIELDS.includes(kind)) return false;
     }
     return !element.closest(NEVER) && element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   }
 
-  function name(element, kind) {
-    const by = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 4)
-      .map((id) => element.getRootNode().getElementById?.(id)).filter((e) => e && open(e)).map((e) => inside(e)).join(" ");
-    const labels = () => [...element.labels ?? []].filter(open).map((e) => inside(e)).join(" ");
+  function name(element, kind, budget) {
+    const by = element.getAttribute("aria-labelledby")?.split(/\s+/, 4)
+      .map((id) => element.getRootNode().getElementById?.(id)).filter((e) => e && open(e, budget)).map((e) => inside(e, budget)).join(" ");
+    const labels = () => {
+      let text = "";
+      for (const label of element.labels ?? []) {
+        if (!budget.take()) break;
+        if (open(label, budget)) text += ` ${inside(label, budget)}`;
+        if (text.length > TEXT) break;
+      }
+      return text;
+    };
     // A button's value is what is written on it. No other value is read.
     const written = element.tagName === "INPUT" && kind === "button" && element.type !== "file" ? element.type === "image" ? element.alt : element.value : "";
-    const own = () => FIELDS.includes(kind) || kind === "frame" ? "" : inside(element);
+    const own = () => FIELDS.includes(kind) || kind === "frame" ? "" : inside(element, budget);
     return clean(by?.trim() || element.getAttribute("aria-label") || labels().trim() || written || element.getAttribute("alt")
       || own().trim() || element.getAttribute("title") || element.getAttribute("placeholder"), NAME);
   }
@@ -125,6 +135,8 @@
   function look(root, skip) {
     const found = [];
     let visited = 0, run = "", at, cut = false;
+    // One work budget for the page walk, names and referenced labels, including empty nodes.
+    const budget = { take() { if (visited >= NODES) { cut = true; return false; } visited++; return true; } };
     // Each has its own limit, so that what is above the window cannot crowd out what is in it.
     const room = { true: ENTRIES, false: ENTRIES };
     const add = (kind, label, more, box) => {
@@ -140,7 +152,7 @@
       at = undefined;
     };
     const walk = (element, depth) => {
-      if (element === skip || depth > DEPTH || ++visited > NODES) return void (cut ||= element !== skip);
+      if (element === skip || depth > DEPTH || !budget.take()) return void (cut ||= element !== skip);
       const kind = role(element);
       if (kind === "") return; // A password or what a form keeps out of sight.
       const style = shown(element);
@@ -149,13 +161,14 @@
       if (block || kind) flush();
       const whole = WHOLE.includes(kind) || kind?.startsWith("heading");
       if (whole) {
-        const box = element.getBoundingClientRect(), label = name(element, kind);
+        const box = element.getBoundingClientRect(), label = name(element, kind, budget);
         const nameless = kind === "image" && !label;
         if (legible(style) && box.width > 1 && box.height > 1 && reachable(box) && !nameless) add(kind, label, states(element), box);
         // A heading can hold links and buttons, which are read as such.
         if (!kind.startsWith("heading") || !element.querySelector("a[href],button,input,select,[role]")) return;
       }
       for (const node of children(element)) {
+        if (!budget.take()) break;
         if (node.nodeType === Node.ELEMENT_NODE) walk(node, depth + 1);
         else if (node.nodeType === Node.TEXT_NODE) {
           const piece = words(node, style);
