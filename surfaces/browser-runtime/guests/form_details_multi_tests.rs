@@ -188,3 +188,17 @@ fn settings_and_old_pending_state_remain_readable() {
         f.run(|ctx| assert!(crate::attached_stores::configured(ctx).unwrap().is_empty()));
     }
 }
+
+#[test]
+fn deadline_and_sender_are_checked_without_waiting_for_timer_delivery() {
+    let (mut f, qs) = attached(&["birthday"]);
+    result(&mut f, B, &qs[0]["id"], json!({"birthday":"1991-04-05"}));
+    assert!(f.messages().is_empty());
+    result(&mut f, A, &qs[0]["id"], json!({"birthday":"1990-02-03"}));
+    f.run(|ctx| {
+        ctx.logical_time = STORE_WAIT + 1;
+        heard(ctx, &manifest(), B, "store.result", &json!({"id":qs[1]["id"],"values":{"birthday":"1991-04-05"}}), &event()).unwrap();
+    });
+    has_values(&f.task(), json!({"birthday":"1990-02-03"}));
+    f.no_model();
+}
