@@ -16,7 +16,8 @@
 //! `{"image_part": {"at": N, "data": TEXT}}`, where `at` counts from 0. The question then
 //! holds `"image": {"type": MIME}`. Only a cogent looks at pictures, see `cogent.rs`, and
 //! the answer to such a question has `"saw": true`. A page takes an answer without it to be
-//! from a coglet that did not see the picture. The pieces are dropped with the question.
+//! from a coglet that did not see the picture, unless it has `"late": true`: that one is to
+//! an earlier question, as a form's can be. The pieces are dropped with the question.
 //!
 //! `cogent.rs` says what it exchanges with a cogent.
 use crate::talk::{
