@@ -46,12 +46,17 @@ enum NativeScrollbarCensus {
     }
 
     @MainActor
-    static func censusNode(_ element: XCUIElement) -> CensusNode {
-        let frame = element.frame
-        return CensusNode(type: element.elementType, rawID: element.identifier,
-            enabled: element.isEnabled, hittable: element.isHittable,
+    static func censusNode(_ element: XCUIElement) throws -> CensusNode {
+        // Each XCUIElement attribute read can resolve the remote AX tree again.
+        // Fetch the immutable attributes together, but keep the real hittability
+        // query: XCUIElementSnapshot does not expose isHittable. A failed snapshot
+        // throws; it must never silently remove a node from the census.
+        let snapshot = try element.snapshot()
+        let frame = snapshot.frame
+        return CensusNode(type: snapshot.elementType, rawID: snapshot.identifier,
+            enabled: snapshot.isEnabled, hittable: element.isHittable,
             frame: [Double(frame.origin.x), Double(frame.origin.y), Double(frame.width), Double(frame.height)],
-            label: element.label)
+            label: snapshot.label)
     }
 
     @MainActor
