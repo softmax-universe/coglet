@@ -539,7 +539,8 @@ struct BabybearComposerView: View {
                 }
                 .modifier(ComposerFrameReport(id: "chat.image", report: frameChanged))
             }
-            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss, pasteImage: state.pasteImage)
+            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss, pasteImage: state.pasteImage,
+                                    allowsDraftFocus: { model.state != .onboarding })
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                     label: "Message draft", verbs: ["type_text"], value: {
