@@ -60,7 +60,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues route speech on-device mac openai realtime gemini live google text only"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation supervised drive finder window counts display surfaces mcp servers tools developer device identity restart signed browser work session cogent cogora share sharing conversation memory"
-        case .plugins: "plugins extensions adapters external signed voice app launching launcher screen sharing media music spotify web enable disable system volume applescript calendar reminders timer clipboard notes finder mail gmail google slack github"
+        case .plugins: "plugins extensions adapters external signed voice app launching launcher screen sharing media music spotify web enable disable system volume applescript calendar reminders timer clipboard notes finder mail gmail google slack github windows window arrange"
         }
     }
 }
