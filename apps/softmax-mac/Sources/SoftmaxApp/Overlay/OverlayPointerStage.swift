@@ -671,8 +671,9 @@ public final class OverlayPointerStage {
         pill.borderColor = NSColor.white.withAlphaComponent(highContrast ? 0.95 : 0.35).cgColor
 
         let textLayer = CATextLayer()
-        textLayer.string = text
-        textLayer.fontSize = 12
+        textLayer.string = label
+        textLayer.font = font
+        textLayer.fontSize = font.pointSize
         textLayer.foregroundColor = NSColor.white.cgColor
         textLayer.alignmentMode = .center
         textLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
