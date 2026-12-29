@@ -182,3 +182,36 @@ fn invalid_tool_arguments_are_logged_before_returning() {
         );
     }
 }
+
+#[test]
+fn a_cut_off_edit_and_a_script_call_refusal_are_logged() {
+    let (planner, _, server) = provider(3, |turn, _| match turn {
+        0 => {
+            let mut tool = call("chrome_edit", json!({}));
+            tool["function"]["arguments"] = json!("{\"tab_id\":7,");
+            calls(vec![tool])
+        }
+        1 => calls(vec![call("chrome_code", json!({"code":"snapshot(7);"}))]),
+        _ => say("Done."),
+    });
+    let traces = Arc::new(Mutex::new(Vec::new()));
+    let saved = traces.clone();
+    planner.with_trace(move |kind, value| saved.lock().unwrap().push((kind.to_owned(),value.clone())))
+        .run("k", "remove the ads", &catalog(), |_, _| panic!("refused before Chrome")).unwrap();
+    server.join().unwrap();
+    let traces = traces.lock().unwrap();
+    for tool in ["chrome_edit", "browser.snapshot"] {
+        assert!(traces.iter().any(|(kind, value)| kind == "tool_refused" && value["tool"] == tool), "missing {tool}: {traces:?}");
+    }
+}
+
+#[test]
+fn unrelated_requests_and_unavailable_skills_do_not_gain_an_inline_body() {
+    for capabilities in [vec!["browser.open"], coglet_llm::computer::browser::OPERATIONS.to_vec()] {
+        let mut library = skills::Skills::offered(capabilities.iter().copied());
+        assert!(!library.index("what time is it", None).contains("Skill supplied"));
+        if !capabilities.contains(&"browser.edit") {
+            assert!(!library.index("make this page dark", None).contains("Skill supplied"));
+        }
+    }
+}

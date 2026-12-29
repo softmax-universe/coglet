@@ -758,6 +758,7 @@ impl Planner {
                 } else if read_private && !private::allowed_after(cap) {
                     json!({"error":"refused","note":private::REFUSED})
                 } else if code {
+                    dispatched = true; // Inner calls report their own pre-dispatch refusals.
                     let stop = || {
                         if !active() {
                             return Some(browser::code::Stop::Cancelled);
@@ -807,7 +808,6 @@ impl Planner {
                     pages.push(messages.len());
                 }
                 if !dispatched
-                    && !code
                     && let Some(error) = result["error"].as_str()
                 {
                     refused(result["note"].as_str().unwrap_or(error));
