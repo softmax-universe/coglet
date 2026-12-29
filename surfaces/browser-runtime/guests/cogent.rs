@@ -191,7 +191,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
                 let mut cancelled = false;
+                // One with a picture is for the model, never for a form.
+                let pictured = !body["ask"]["image"].is_null();
                 if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
+                    && !pictured
                     && form_details::cancelled(&body)
                 {
                     let mut talk: Talk = read(ctx)?;
