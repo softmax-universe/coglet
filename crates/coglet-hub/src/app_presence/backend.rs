@@ -824,61 +824,8 @@ impl AppPresenceBackend {
 }
 // Domain adapters have no Wasm tree/generation. Use the bounded hub-status
 // wire shape, not Kernel::status() (an aggregate operator report).
-pub fn domain_badge(domain: &str) -> PresenceBadge {
-    let segments: Vec<String> = domain
-        .split('-')
-        .map(|seg| {
-            seg.chars()
-                .filter(char::is_ascii_alphanumeric)
-                .collect::<String>()
-        })
-        .filter(|seg| !seg.is_empty())
-        .collect();
-    if segments.is_empty() {
-        return PresenceBadge {
-            symbol: "U".into(),
-            label: "Update".into(),
-        };
-    }
-    let symbol: String = segments
-        .iter()
-        .take(2)
-        .filter_map(|seg| seg.chars().next())
-        .map(|c| c.to_ascii_uppercase())
-        .collect();
-    let joined: String = segments
-        .iter()
-        .map(|seg| {
-            let mut chars = seg.chars();
-            match chars.next() {
-                Some(first) => {
-                    let mut out = String::with_capacity(seg.len());
-                    out.push(first.to_ascii_uppercase());
-                    for c in chars {
-                        out.push(c.to_ascii_lowercase());
-                    }
-                    out
-                }
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let label: String = joined.chars().take(64).collect();
-    let label = label.trim_end().to_owned();
-    PresenceBadge {
-        symbol: if symbol.is_empty() {
-            "U".into()
-        } else {
-            symbol
-        },
-        label: if label.is_empty() {
-            "Update".into()
-        } else {
-            label
-        },
-    }
-}
+pub use super::place::domain_badge;
+
 fn sanitize_proactive_speech(payload: &serde_json::Value) -> Option<(String, String)> {
     let kind = payload.get("kind").and_then(serde_json::Value::as_str);
     let is_speech = kind == Some("speech")
