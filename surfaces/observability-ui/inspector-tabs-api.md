@@ -11,6 +11,7 @@ const ui = createObservabilityUI(container, {
     key: 'details',
     label: 'Host details',
     available: ({ nodes }) => nodes.length === 1,
+    revision: ({ nodes }) => nodes[0].address, // details are independent of live telemetry
     async render({ nodes, scope, signal, onCleanup }) {
       const subscription = subscribeToDetails(nodes[0].address);
       onCleanup(() => subscription.close());
@@ -52,9 +53,22 @@ disabled because they have no single target.
 
 ## Lifetime, failure and focus
 
-Content is kept across redraws of the same model object and selection. Switching
-away, losing availability, replacing the model object (even with equivalent data),
-changing selection or scope, clearing/resetting the UI, calling `dropAnswers`, or
+Content (including a pending render) is kept across equivalent public `ui.update()`
+readings, not tied to normalized model object identity. By default its dependencies
+are the selected nodes' normalized data, excluding layout coordinates/dimensions.
+Changes to that data retire the run. Other nodes, edges and model metadata do not
+invalidate it by default. A tab depending on those or host-owned data must supply
+an optional synchronous `revision(context)` returning a primitive (string, number,
+boolean, null or undefined), compared with `Object.is`. Return a stable value for
+unchanged dependencies; change it when the render's inputs change. For example,
+a details subscription keyed only by address can ignore live counters as above.
+A thrown or nonprimitive revision is uncomparable and retires the run. Availability
+still runs on every update. Render receives the read-only context captured when
+its run began; it does not receive later models. Hosts must not retain mutable
+references as revision tokens. An equivalent model never cancels pending work.
+
+Switching away, losing availability, changing dependencies, selection or scope,
+clearing/resetting the UI, calling `dropAnswers`, or
 destroying it aborts the signal and invokes registered cleanup functions once.
 Register each resource's cleanup as soon as it is created. Late registrations run
 immediately after retirement. Cleanup errors are isolated. Hosts should honor the

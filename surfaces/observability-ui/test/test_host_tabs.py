@@ -17,11 +17,12 @@ def main():
               const {createDemoSnapshot} = await import('./demo-fixture.mjs');
               window.__obsUI.destroy();
               window.snapshot = createDemoSnapshot();
-              window.visible = true; window.clean = 0; window.requests = [];
+              window.visible = true; window.clean = 0; window.requests = []; window.revision = 0;
               window.ui = createObservabilityUI(document.getElementById('app'), {
                 onViewAction() {},
                 inspectorTabs: [{key:'host', label:'<img src=x>',
                   available: ({nodes}) => visible && nodes.length === 1,
+                  revision: () => revision,
                   render: ({signal, onCleanup}) => {
                     onCleanup(() => { clean++; });
                     return new Promise(resolve => requests.push({resolve, signal}));
@@ -33,11 +34,30 @@ def main():
             }""")
             overview = page.get_by_role('tab', name='Overview', exact=True)
             host = page.get_by_role('tab', name='<img src=x>', exact=True)
+            # Even a configured unavailable tab must not rebuild selected built-in text.
+            page.evaluate('visible = false; ui.update(snapshot)')
+            page.evaluate('''() => {
+              const body = document.querySelector('.sp-body');
+              window.kept = [...body.children];
+              const text = [...body.querySelectorAll('*')].find(e => e.firstChild?.nodeType === 3);
+              const range = document.createRange(); range.selectNodeContents(text);
+              getSelection().removeAllRanges(); getSelection().addRange(range);
+              window.selectedText = getSelection().toString();
+              window.anchor = getSelection().anchorNode;
+              ui.update(structuredClone(snapshot)); ui.update(snapshot);
+            }''')
+            assert page.evaluate('selectedText.length > 0 && getSelection().toString() === selectedText && getSelection().anchorNode === anchor')
+            assert page.evaluate('kept.every((e, i) => e === document.querySelector(".sp-body").children[i])')
+            page.evaluate('visible = true; ui.update(snapshot)')
             overview.focus()
             overview.press('End')
             expect(host).to_be_focused()
             expect(host).to_have_attribute('aria-selected', 'true')
             expect(page.locator('.host-inspector-tab')).to_have_text('Loading…')
+            # The slow first render survives repeated public normalization/model replacements.
+            page.evaluate('for (let i = 0; i < 4; i++) ui.update(structuredClone(snapshot))')
+            assert page.evaluate('requests.length') == 1
+            assert not page.evaluate('requests[0].signal.aborted')
             page.evaluate("answer(0, '<script>literal</script>')")
             expect(page.locator('.host-inspector-tab')).to_have_text('<script>literal</script>')
             expect(page.locator('.host-inspector-tab script, .inspector-tabs img')).to_have_count(0)
@@ -60,11 +80,19 @@ def main():
             page.evaluate("answer(1, 'STALE'); visible = true; ui.update(snapshot)")
             expect(page.locator('.sp-body')).not_to_contain_text('STALE')
             host.click()
-            # Public model replacement with the same scope/selection retires the old run.
-            page.evaluate('ui.update(structuredClone(snapshot))')
+            page.evaluate('ui.update(structuredClone(snapshot)); ui.update(snapshot)')
+            assert not page.evaluate('requests[3].signal.aborted')
+            assert page.evaluate('requests.length') == 4
+            # Explicit dependencies outside the selected nodes invalidate pending results.
+            page.evaluate('revision++; ui.update(snapshot)')
             assert page.evaluate('requests[3].signal.aborted')
             page.evaluate("answer(3, 'STALE MODEL'); answer(4, 'New model')")
             expect(page.locator('.host-inspector-tab')).to_have_text('New model')
+            current = page.locator('.host-inspector-tab').get_by_role('button', name='New model', exact=True)
+            current.focus()
+            page.evaluate('ui.update(structuredClone(snapshot)); ui.update(snapshot)')
+            expect(current).to_be_focused()
+            assert page.evaluate('requests.length') == 5
             page.evaluate("document.querySelector('[data-node-id=\"alpha.run\"]').dispatchEvent(new MouseEvent('click', {bubbles:true, shiftKey:true}))")
             multi = page.get_by_role('tab', name='Multiple', exact=True)
             expect(multi).to_be_visible()
