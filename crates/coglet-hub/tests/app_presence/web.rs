@@ -252,11 +252,23 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
 
     // An older app gets no frame that it could not read.
     app.connection.close(0u32.into(), b"done");
-    let old = Conversation::connect_offering(&device, host.addr(), &OFFER_V6)
+    watching.abort();
+    let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V6)
         .await
         .unwrap();
     assert_eq!(old.version, conversation::VERSION_V6);
-    watching.abort();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !backend.get_snapshot().face_present {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(set(&backend, &[page("https://a.example")]).await.is_some());
+    while let Ok(message) = tokio::time::timeout(Duration::from_millis(500), old.next()).await {
+        let message = message.expect("a connection");
+        assert!(!matches!(message, Message::SitePresence { .. }), "{message:?}");
+    }
 }
 
 #[tokio::test]
