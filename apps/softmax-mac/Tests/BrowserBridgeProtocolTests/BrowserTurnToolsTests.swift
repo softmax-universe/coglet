@@ -700,7 +700,7 @@ final class BrowserTurnToolsTests: XCTestCase {
             XCTAssertEqual(code(refused), "permission_denied", url)
             XCTAssertNil(refused["data"], url)
         }
-        // The extension is told which sites those are, so that it captures none of them.
+        // The extension still hears which sites are sensitive, for its rules about actions.
         XCTAssertEqual(chrome.sent.value.last?["context"]?["sensitive_origins"], .array([.string("https://bank.example")]))
         checks = false
         let before = chrome.log.value
