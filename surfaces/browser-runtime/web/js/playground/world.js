@@ -219,6 +219,21 @@ export class World extends EventTarget {
     return clientX > left && clientX < right && clientY > top - 40 && clientY < bottom;
   }
 
+  // A changed support no longer verifies contact, even for a stack of things.
+  // Clear relations too, so resize/load cannot later snap dependents back onto it.
+  #unrest(id) {
+    const changed = new Set([id]);
+    for (const target of changed) {
+      for (const [thing, p] of Object.entries(this.state.placements)) {
+        if (p.target === target) changed.add(thing);
+      }
+    }
+    for (const thing of changed) {
+      delete this.state.resting[thing]; delete this.state.placements[thing];
+      this.#things[thing].classList.remove("resting");
+    }
+  }
+
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
