@@ -501,7 +501,8 @@ class Babybear extends HTMLElement {
     if (!page?.then) return send(page);
     // The page around a frame takes a moment. Another coglet asks again, with a new look.
     const { id } = this.#coglet;
-    page.then((there) => { if (this.#coglet?.id === id && (seen || asked === this.#asked)) send(there); });
+    const ready = (there) => { if (this.#coglet?.id === id && (seen || asked === this.#asked)) send(there); };
+    Promise.resolve(page).then(ready, () => ready(undefined));
   }
 
   /** With the attribute `look`, a page that has no words of its own is read when somebody
