@@ -372,6 +372,8 @@ verification/correction happens locally inside the offered placement action.
 
 For the page's own bear, completion words wait for actions and their checks; streamed
 speech is held on this page. Other pages keep their existing streaming behavior.
+A new question, Escape, a lost connection or another face drops an answer that still waits
+for its actions: they finish, but its words are neither shown nor said.
 External bears still receive `did` and `missed` through the existing exchange and
 can request the page again. A new host/extension tool protocol is not required.
 
