@@ -29,6 +29,8 @@ try {
       window.room = w;
       const { PICTURES } = await import('/runtime/js/playground/art.js');
       const ids = Object.keys(PICTURES);
+      let saved;
+      w.addEventListener('change', () => { saved = w.copy(1); });
       const missed = await w.act(['place star on player', ...ids.map(id => `place ${id} on string`), 'inspect']);
       const rect = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
       const star = rect(document.querySelector('[data-thing=star]')), player = rect(document.getElementById('player'));
