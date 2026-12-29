@@ -251,7 +251,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // A form's answer comes once, also after later questions, which stay open.
                     let chrome = match open {
                         Some(open) => open.chrome,
-                        None if waits.is_some()
+                        None if said.get("form_details_waiting").is_some()
                             && delivery.is_some()
                             && from.is_some()
                             && talk.form_from.as_deref() == from =>
