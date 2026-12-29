@@ -365,7 +365,9 @@ The room's placement skill prefers `place star on player` and `place PHOTO on st
 to guessed coordinates. `on` aligns the bottom to a target's top; `beside` puts the
 thing just right of its target. Photos have separate string slots, with their tape
 aligned to the live SVG curve. Each placement measures again after acting and can
-correct once; a failure is returned in `missed`. `inspect` remeasures the fixed room
+correct once; a failure is returned in `missed`. Verified contact is saved in the optional
+`resting` map, restored without floating, and cleared by movement, resizing or wearing.
+Older saved worlds without that map still load. `inspect` remeasures the fixed room
 snapshot; the next page request contains fresh boxes. It does not execute code or
 return arbitrary DOM content. This is not a general-purpose model tool-call loop:
 verification/correction happens locally inside the offered placement action.
