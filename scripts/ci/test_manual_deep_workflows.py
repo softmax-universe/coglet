@@ -5,7 +5,7 @@ from test_ci_budget import budgeted_jobs, triggers
 
 
 class ManualDeepWorkflowTests(unittest.TestCase):
-    def test_expensive_workflows_have_only_explicit_entry_points(self):
+    def test_deep_workflows_preserve_main_mac_but_not_pr_entry_points(self):
         expected = {
             "docs-browser.yml": {"workflow_dispatch"},
             "softmax-mac-deep.yml": {"workflow_dispatch"},
