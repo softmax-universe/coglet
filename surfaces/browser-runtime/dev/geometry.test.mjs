@@ -44,6 +44,7 @@ try {
         const target = new DOMPoint(q.x, q.y).matrixTransform(path.getScreenCTM());
         return { rect: rect(p), error: Math.hypot(tape[0] - target.x, tape[1] - target.y) };
       });
+      window.savedRoom = saved;
       // Privacy: both DOM and state contain the secret; only safe originals may leave.
       w.state.own = 'PRIVATE_SENTINEL'; w.state.text = 'own'; w.state.words['home sign'] = 'PRIVATE_SENTINEL'; w.state.secret = ['home sign']; w.load(w.state);
       const safe = w.describe('', false), full = w.describe('', true);
