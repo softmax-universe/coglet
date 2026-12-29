@@ -118,11 +118,16 @@ try {
       const old = JSON.parse(window.savedRoom); delete old.resting; delete old.placements; w.load(old);
       const legacy = !star.classList.contains('resting') && getComputedStyle(star.querySelector('svg')).animationName === 'bob';
       w.load({ ...old, resting: { star: 'true', unknown: true } });
-      return { moved, sized, legacy, filtered: Object.keys(w.state.resting).length === 0 };
+      const filtered = Object.keys(w.state.resting).length === 0;
+      w.load({ ...old, resting: { star: true } });
+      const unverified = !star.classList.contains('resting');
+      w.load({ ...old, placements: { star: { relation: 'on', target: 'honey', place: 'den' }, honey: { relation: 'on', target: 'star', place: 'den' } } });
+      const cycle = !w.state.resting.star && !w.state.resting.honey;
+      return { moved, sized, legacy, filtered, unverified, cycle };
     });
     await page.evaluate(() => room.load({ place: 'field' }));
     assert.ok(!await page.evaluate(() => room.snapshot().includes('window landmark')));
-    assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true });
+    assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true, unverified: true, cycle: true });
     console.log(`ok room placement + restore with motion + snapshot + privacy (${width}px)`);
     await page.close();
   }

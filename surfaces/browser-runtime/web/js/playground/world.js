@@ -268,7 +268,11 @@ export class World extends EventTarget {
       if (done.has(id)) return;
       const p = placements[id];
       const clear = () => { delete placements[id]; delete resting[id]; this.#lay(id, true); };
-      if (!p || p.place !== this.state.place || visiting.has(id)) { clear(); return; }
+      if (visiting.has(id)) {
+        for (const each of visiting) { delete placements[each]; delete resting[each]; this.#lay(each, true); }
+        return;
+      }
+      if (!p || p.place !== this.state.place) { clear(); return; }
       visiting.add(id);
       if (placements[p.target]) restore(p.target);
       if (!placements[id]) return;
