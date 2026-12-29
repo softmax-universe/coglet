@@ -99,8 +99,19 @@ struct ConversationDraftEditor: NSViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.focusDraftIfRequested() }
         }
 
+        // AppKit also selects an initial responder while ordering a window;
+        // guarding only our explicit request does not cover that path.
+        override var acceptsFirstResponder: Bool { allowsDraftFocus() && super.acceptsFirstResponder }
+        override func becomeFirstResponder() -> Bool {
+            allowsDraftFocus() && super.becomeFirstResponder()
+        }
+
         func focusDraftIfRequested() {
-            guard wantsDraftFocus, allowsDraftFocus(), let window, window.isVisible,
+            guard allowsDraftFocus() else {
+                if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
+                return
+            }
+            guard wantsDraftFocus, let window, window.isVisible,
                   window.firstResponder !== self else { return }
             // Transfer focus only once the editor has a real window. A nil
             // window must not clear the responder in some unrelated window.
