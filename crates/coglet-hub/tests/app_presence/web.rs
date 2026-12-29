@@ -230,10 +230,33 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
         "nothing is asked without a browser"
     );
 
-    backend
-        .foreground(1, "com.google.Chrome".into())
-        .await
-        .unwrap();
+    // Queue an observation from the old attachment before replacing it. Do not
+    // consume until attach has reset the backend, exercising the runtime queue boundary.
+    let observe = Message::ForegroundChanged { seq: 1, app_bundle_id: "com.google.Chrome".into(),
+        app_name: "Chrome".into(), executable_name: "Chrome".into(), process_tag: None };
+    conversation::write(&mut app.send, &observe).await.unwrap();
+    let queued = tokio::time::timeout(Duration::from_secs(5), inbound.recv()).await.unwrap().unwrap();
+    let old_generation = face.handle().generation();
+    let replacement = Conversation::connect_offering(&device, host.addr(), &OFFER_V7).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while face.handle().generation() == old_generation { tokio::task::yield_now().await; }
+    }).await.unwrap();
+    let handle = face.handle();
+    // Both stale and current events take exactly the production consumer path.
+    async fn apply(handle: &coglet_hub::face_presence::FaceHandle, backend: &AppPresenceBackend,
+        event: coglet_hub::face_presence::FaceInbound) {
+        let coglet_hub::face_presence::FaceInbound::ForegroundChanged {
+            generation, seq, app_bundle_id, app_name, .. } = event else { panic!("foreground event") };
+        handle.foreground_changed(backend, generation, seq, app_bundle_id, app_name).await.unwrap();
+    }
+    apply(&handle, &backend, queued).await;
+    assert!(tokio::time::timeout(Duration::from_millis(200), requests.recv()).await.is_err(),
+        "old queued observation must not open the stream");
+    assert_eq!(origin(&backend), None);
+    app = replacement;
+    conversation::write(&mut app.send, &observe).await.unwrap();
+    let current = tokio::time::timeout(Duration::from_secs(5), inbound.recv()).await.unwrap().unwrap();
+    apply(&handle, &backend, current).await;
     let request = requests.recv().await.unwrap();
     assert!(request.starts_with("GET /v1/runtimes/pages "), "{request}");
     assert!(request.contains("cf-access-token: aa.bb.cc"), "{request}");
