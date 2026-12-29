@@ -48,9 +48,10 @@ test('a mark on a folder is a mark on every coglet below it', () => {
   const marks = new Set();
   assert.deepEqual(cogletsAt(rows, 'dir'), ['a', 'b']);
   toggleMarks(marks, ['a']);
-  assert.equal(markOf(rows, marks, 'dir'), 'some');
+  assert.equal(markOf(marks, cogletsAt(rows, 'dir')), 'some');
   toggleMarks(marks, cogletsAt(rows, 'dir'));
-  assert.equal(markOf(rows, marks, 'dir'), 'all');
+  assert.equal(markOf(marks, cogletsAt(rows, 'dir')), 'all');
+  assert.deepEqual(cogletsAt(rows, 'c'), ['c'], "a coglet's row stands for that coglet alone");
   toggleMarks(marks, cogletsAt(rows, 'dir'));
   assert.equal(marks.size, 0);
 });

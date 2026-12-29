@@ -2,7 +2,7 @@
  * The bars a fleet host adds above the table: saved filters, facets, the commands for marked rows and what
  * came of the last one. The facets open in the table's own menu.
  */
-import { FACETS, SAVED, chosenIn, cogletsAt, countMatches, facetCounts, toggleToken, tokenOf } from './fleet.mjs';
+import { FACETS, SAVED, chosenIn, countMatches, facetCounts, toggleToken, tokenOf } from './fleet.mjs';
 
 const el = (tag, className, text) => {
   const n = document.createElement(tag);
@@ -31,7 +31,7 @@ export function createFleetBar({ view, actions = [], onAction, setQuery, keepSav
   report.setAttribute('role', 'status');
   marked.hidden = report.hidden = true;
   top.append(saved, marked, report);
-  let rows = new Map(), shown = [];
+  let rows = new Map(), matched = new Set();
 
   for (const [key, label] of FACETS) {
     const b = button('btn-outline', `${label} ▾`, () => openMenu(menu => {
@@ -55,7 +55,7 @@ export function createFleetBar({ view, actions = [], onAction, setQuery, keepSav
     const list = [...SAVED.map(([name, q]) => [name, q, false]), ...view.saved.map(q => [q, q, true])]
       .map(([name, q, mine]) => [name, q, mine, countMatches(rows, q, textOf)]);
     const canSave = !!current && !list.some(([, q]) => q === current);
-    const key = JSON.stringify([list, current, canSave, shown.length]);
+    const key = JSON.stringify([list, current, canSave, matched.size]);
     if (key === savedKey) return;
     savedKey = key;
     saved.replaceChildren(...list.flatMap(([name, q, mine, n]) => {
@@ -67,15 +67,14 @@ export function createFleetBar({ view, actions = [], onAction, setQuery, keepSav
       drop.setAttribute('aria-label', `Forget the saved filter ${q}`);
       return [b, drop];
     }), ...(canSave ? [button('btn-outline tp-save', 'Save filter', () => { view.saved = [...view.saved, current]; keepSaved(); redraw(); })] : []),
-    el('span', 'tp-count', `${shown.filter(r => r.coglet).length} rows`));
+    el('span', 'tp-count', `${matched.size} coglets`));
   }
 
   function drawMarked() {
     const n = view.marks.size;
     marked.hidden = !n;
     saved.hidden = n > 0;
-    const visible = new Set(shown.flatMap(r => (view.tree ? cogletsAt(rows, r.id) : [r.id])));
-    const outside = [...view.marks].filter(id => !visible.has(id)).length;
+    const outside = [...view.marks].filter(id => !matched.has(id)).length;
     const waiting = [...view.marks].reduce((sum, id) => sum + (rows.get(id)?.own.waiting ?? 0), 0);
     const key = `${n} ${outside} ${waiting}`;
     if (key === markedKey) return;
@@ -93,8 +92,9 @@ export function createFleetBar({ view, actions = [], onAction, setQuery, keepSav
   return {
     element: top,
     facets,
-    draw(nextRows, nextShown) {
-      rows = nextRows; shown = nextShown;
+    /** `matching`: the ids of the coglets that the filter lets through. */
+    draw(nextRows, matching) {
+      rows = nextRows; matched = matching;
       drawSaved(); drawMarked();
     },
     /** What came of a command: `title`, and `lines` of `{ id, ok, text }`; null takes it away. */

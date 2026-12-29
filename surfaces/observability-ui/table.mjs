@@ -147,6 +147,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   const asked = new Map(); // window -> when, and whether the answer is still open
   const known = new Set(); // the branches that were folded or opened once
   let model = null, rows = new Map(), shown = [], columns = [], selected = new Set();
+  let matched = new Set(); // with `fleet`: the coglets that the filter lets through
   let cursor = null, paused = false, waiting = null, raf = 0, rowSeq = 0, movedAt = -Infinity, layout = '', widths = '';
   const drawn = new Map(); // id -> { row, cells }
 
@@ -269,6 +270,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     if (pane.hidden || !model) return;
     view.held = hold ? new Map(shown.map((r, i) => [r.id, i])) : null;
     shown = shownRows(rows, view);
+    if (fleet) matched = new Set(shownRows(rows, { ...view, tree: false, held: null }).filter(r => r.coglet).map(r => r.id));
     fitColumns();
     body.style.height = `${shown.length * rowPx}px`;
     grid.setAttribute('role', view.tree ? 'treegrid' : 'grid');
@@ -291,21 +293,14 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     box.addEventListener('click', (e) => { e.stopPropagation(); act(); grid.focus({ preventScroll: true }); });
     return box;
   }
-  /** Every coglet that a shown row stands for. */
-  const shownCoglets = () => [...new Set(shown.flatMap(r => (view.tree && !isNarrowed(view) ? cogletsAt(rows, r.id) : r.coglet ? [r.id] : [])))];
-  function markShown() { toggleMarks(view.marks, shownCoglets()); drawRows(); drawFleet(); }
-  /** What a row stands for: with a filter on, only what of it is shown. */
-  function standsFor(id) {
-    const all = cogletsAt(rows, id);
-    if (!isNarrowed(view)) return all;
-    const visible = new Set(shown.map(r => r.id));
-    return all.filter(x => visible.has(x));
-  }
+  /** What a row stands for: a folder for what of it the filter lets through. */
+  const standsFor = id => cogletsAt(rows, id).filter(x => matched.has(x));
+  function markShown() { toggleMarks(view.marks, [...matched]); drawRows(); drawFleet(); }
   function mark(id) { toggleMarks(view.marks, standsFor(id)); drawRows(); drawFleet(); }
   function drawFleet() {
     if (!bar) return;
-    bar.draw(rows, shown);
-    const box = head.querySelector?.('.tp-mark'), all = shownCoglets(), n = all.filter(id => view.marks.has(id)).length;
+    bar.draw(rows, matched);
+    const box = head.querySelector?.('.tp-mark'), all = [...matched], n = all.filter(id => view.marks.has(id)).length;
     if (box) { box.checked = n > 0 && n === all.length; box.indeterminate = n > 0 && n < all.length; }
   }
   function act(action) {
@@ -519,9 +514,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     columns.forEach((c, i) => {
       const cell = cells[i];
       if (c.key === 'mark') {
-        const box = cell.children[0], is = markOf(rows, view.marks, r.id);
+        const box = cell.children[0], stands = standsFor(r.id), is = markOf(view.marks, stands);
         cell.className = 'tp-cell mark';
-        box.hidden = !r.coglet && !r.kids.length;
+        box.hidden = !stands.length;
         box.checked = is === 'all'; box.indeterminate = is === 'some';
         box.setAttribute('aria-label', `Select ${r.prefix}${r.name}`);
         row.classList.toggle('marked', is === 'all');
@@ -542,7 +537,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
         let text = value === null && r.silent && !r.container ? '' : c.show(value, v);
         if (fleet) {
           if (c.key === 'word') text = fleet.words?.[whole ? group : r.status] ?? text;
-          const lacks = c.number && whole && (r.partial.has(c.key) || (c.key === 'cost' && r.partial.has('cost')));
+          const lacks = c.number && whole && r.partial.has(c.key);
           if (lacks && value !== null) text = `≥${text}`;
           if (c.number) cell.title = value === null ? 'Not known' : lacks ? 'At least: not all below report this' : '';
         }

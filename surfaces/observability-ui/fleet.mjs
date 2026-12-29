@@ -96,8 +96,9 @@ export function savedFrom(text) {
   return Array.isArray(list) ? [...new Set(list.filter(q => typeof q === 'string' && q.trim()))].slice(0, 20) : [];
 }
 
-/** The coglets at and below a row: what a mark on it stands for. */
+/** What a mark on a row stands for: the coglet of a coglet's row, or all below a folder. */
 export function cogletsAt(rows, id) {
+  if (rows.get(id).coglet) return [id];
   const out = [];
   for (let todo = [rows.get(id)], r; (r = todo.pop());) {
     if (r.coglet) out.push(r.id);
@@ -106,9 +107,9 @@ export function cogletsAt(rows, id) {
   return out;
 }
 
-/** 'all', 'some' or 'none' of the coglets at and below a row are marked. */
-export function markOf(rows, marks, id) {
-  const ids = cogletsAt(rows, id), n = ids.filter(i => marks.has(i)).length;
+/** 'all', 'some' or 'none' of what a row stands for, which is `ids`, are marked. */
+export function markOf(marks, ids) {
+  const n = ids.filter(i => marks.has(i)).length;
   return !n ? 'none' : n === ids.length ? 'all' : 'some';
 }
 
