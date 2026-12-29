@@ -11,7 +11,7 @@ final class FileFolderAccessTests: XCTestCase {
         let next = expectation(description: "must not probe another folder")
         next.isInverted = true
         let release = DispatchSemaphore(value: 0)
-        let folders = FileFindCore.folders.map { URL(fileURLWithPath: "/test/\($0)") }
+        let folders = folderNames.map { URL(fileURLWithPath: "/test/\($0)") }
         let call = Task {
             do {
                 _ = try await FileFolderAccess.closed(folders) { folder in
@@ -42,7 +42,7 @@ final class FileFolderAccessTests: XCTestCase {
     }
 
     func testRefusedFoldersAreReportedInScopeOrder() async throws {
-        let folders = FileFindCore.folders.map { URL(fileURLWithPath: "/test/\($0)") }
+        let folders = folderNames.map { URL(fileURLWithPath: "/test/\($0)") }
         let closed = try await FileFolderAccess.closed(folders) { folder in
             ["Desktop", "Downloads"].contains(folder.lastPathComponent)
         }
