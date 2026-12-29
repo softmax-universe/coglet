@@ -504,6 +504,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         .filter(|event| event.kind == "action.outcome" && valid_source(&event.source))
     {
         if let Some(action) = event.payload.get("id").and_then(Value::as_text) {
+            if !state.sessions.get(action).is_some_and(|s| attention::owns(s, event)) {
+                continue;
+            }
+            for capture in state.sources.values_mut() {
+                if capture.open_action.as_deref() == Some(action) {
+                    capture.provider =
+                        event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
+                    capture.open_action = None;
+                }
+            }
             match event.payload.get("status").and_then(Value::as_text) {
                 Some("succeeded") => {
                     if let Some(session) = state.sessions.get_mut(action)
