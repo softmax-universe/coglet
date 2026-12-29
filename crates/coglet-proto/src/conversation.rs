@@ -317,7 +317,16 @@ impl Message {
                         .iter()
                         .all(|u| u.valid() && seen.insert(u.domain.as_str()))
             }
-            Self::PlacePresence { places, pending_updates, .. } => places.len() <= 33 && places.iter().all(PresencePlace::valid) && pending_updates.len() <= 32 && pending_updates.iter().all(PendingDomainUpdate::valid),
+            Self::PlacePresence {
+                places,
+                pending_updates,
+                ..
+            } => {
+                places.len() <= 33
+                    && places.iter().all(PresencePlace::valid)
+                    && pending_updates.len() <= 32
+                    && pending_updates.iter().all(PendingDomainUpdate::valid)
+            }
             Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
                 valid_companion_domain(domain) && id(turn_id)

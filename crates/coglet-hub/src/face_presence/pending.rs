@@ -8,28 +8,49 @@ use coglet_proto::conversation::{
 impl FaceHandle {
     /// v9 replaces both legacy display frames. Keep pending bubbles in the same snapshot.
     pub async fn send_place_presence(
-        &self, revision: u64, mut places: Vec<coglet_proto::conversation::PresencePlace>,
+        &self,
+        revision: u64,
+        mut places: Vec<coglet_proto::conversation::PresencePlace>,
         pending_updates: Vec<PendingDomainUpdate>,
     ) -> Result<bool> {
         // Inline icons are optional. Bound their aggregate, not just each icon.
         let mut budget = 4096usize;
         for place in &mut places {
             if let Some(icon) = &place.icon {
-                if icon.len() > budget { place.icon = None; }
-                else { budget -= icon.len(); }
+                if icon.len() > budget {
+                    place.icon = None;
+                } else {
+                    budget -= icon.len();
+                }
             }
         }
-        let mut update = Message::PlacePresence { revision, places, pending_updates };
+        let mut update = Message::PlacePresence {
+            revision,
+            places,
+            pending_updates,
+        };
         // Existing pending entries can be large. Drop optional old item text to fit
         // the ordinary conversation frame, retaining counts and identities.
-        if serde_json::to_vec(&update).map_or(true, |v| v.len() > coglet_proto::conversation::MAX_FRAME)
-            && let Message::PlacePresence { pending_updates, .. } = &mut update {
-                for entry in pending_updates { entry.items.clear(); }
+        if serde_json::to_vec(&update)
+            .map_or(true, |v| v.len() > coglet_proto::conversation::MAX_FRAME)
+            && let Message::PlacePresence {
+                pending_updates, ..
+            } = &mut update
+        {
+            for entry in pending_updates {
+                entry.items.clear();
             }
-        if !update.valid() { return Err(FacePresenceError::Speech("invalid place presence".into())); }
+        }
+        if !update.valid() {
+            return Err(FacePresenceError::Speech("invalid place presence".into()));
+        }
         *self.shared.places.lock().unwrap() = Some(update.clone());
-        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else { return Ok(false); };
-        if version < coglet_proto::conversation::VERSION_V9 { return Ok(false); }
+        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
+            return Ok(false);
+        };
+        if version < coglet_proto::conversation::VERSION_V9 {
+            return Ok(false);
+        }
         send(&writer, update).await?;
         Ok(true)
     }

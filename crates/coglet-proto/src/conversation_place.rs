@@ -29,12 +29,26 @@ impl PresencePlace {
         !self.id.is_empty()
             && self.id.len() <= 512
             && !self.id.chars().any(char::is_control)
-            && self.device.as_ref().is_none_or(|d| d.parse::<iroh::EndpointId>().is_ok())
+            && self
+                .device
+                .as_ref()
+                .is_none_or(|d| d.parse::<iroh::EndpointId>().is_ok())
             && (self.attribution == DeviceAttribution::Unknown || self.device.is_some())
-            && PresenceBadge { symbol: "P".into(), label: self.name.clone() }.valid()
+            && PresenceBadge {
+                symbol: "P".into(),
+                label: self.name.clone(),
+            }
+            .valid()
             && self.coglets.len() <= 16
-            && self.coglets.iter().all(|id| id.strip_prefix("coglet:").is_some_and(|v|
-                v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())))
-            && PresenceSite { origin: "https://example.com".into(), name: None, icon: self.icon.clone() }.valid()
+            && self.coglets.iter().all(|id| {
+                id.strip_prefix("coglet:")
+                    .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+            })
+            && PresenceSite {
+                origin: "https://example.com".into(),
+                name: None,
+                icon: self.icon.clone(),
+            }
+            .valid()
     }
 }

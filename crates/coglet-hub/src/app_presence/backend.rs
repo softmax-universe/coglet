@@ -195,19 +195,30 @@ impl AppPresenceBackend {
         use coglet_proto::conversation::{DeviceAttribution, PresencePlace};
         let l = self.local.lock().unwrap();
         let f = focus(&l);
-        let mut places: Vec<_> = l.domains.iter().map(|(name, d)| PresencePlace {
-            id: format!("app:{name}"), device: Some(d.device.to_string()),
-            attribution: DeviceAttribution::Reported,
-            name: d.description.name.clone(), icon: d.description.icon.clone(),
-            coglets: vec![d.id.clone()],
-            in_front: l.face_present && f.site.is_none() && *name == f.active_app,
-        }).collect();
-        if l.face_present && let Some(site) = f.site {
+        let mut places: Vec<_> = l
+            .domains
+            .iter()
+            .map(|(name, d)| PresencePlace {
+                id: format!("app:{name}"),
+                device: Some(d.device.to_string()),
+                attribution: DeviceAttribution::Reported,
+                name: d.description.name.clone(),
+                icon: d.description.icon.clone(),
+                coglets: vec![d.id.clone()],
+                in_front: l.face_present && f.site.is_none() && *name == f.active_app,
+            })
+            .collect();
+        if l.face_present
+            && let Some(site) = f.site
+        {
             places.push(PresencePlace {
-                id: site.origin.clone(), device: Some(self.host.to_string()),
+                id: site.origin.clone(),
+                device: Some(self.host.to_string()),
                 attribution: DeviceAttribution::Inferred,
-                name: site.name.unwrap_or(site.origin), icon: site.icon,
-                coglets: vec![], in_front: true,
+                name: site.name.unwrap_or(site.origin),
+                icon: site.icon,
+                coglets: vec![],
+                in_front: true,
             });
         }
         places
@@ -332,7 +343,9 @@ impl AppPresenceBackend {
             name: domain_badge(&name).label,
             icon: None,
         });
-        if !description.valid() { return Err(Error::Invalid.into()); }
+        if !description.valid() {
+            return Err(Error::Invalid.into());
+        }
         if name.is_empty()
             || name.len() > 64
             || !name
@@ -346,7 +359,9 @@ impl AppPresenceBackend {
             return Err(Error::Invalid.into());
         }
         let _writer = self.writer.lock().await;
-        if self.local.lock().unwrap().domains.len() >= 32 { return Err(Error::Invalid.into()); }
+        if self.local.lock().unwrap().domains.len() >= 32 {
+            return Err(Error::Invalid.into());
+        }
         if self.local.lock().unwrap().domains.contains_key(&name) {
             return Err(Error::Conflict(0).into());
         }
@@ -355,11 +370,15 @@ impl AppPresenceBackend {
         let (cogent, id2) = (self.cogent.clone(), id.clone());
         self.store(move |s| s.presence_upsert_member(&cogent, &id2, &device.to_string()))
             .await?;
-        self.local
-            .lock()
-            .unwrap()
-            .domains
-            .insert(name.clone(), Domain { id, device, rules, description });
+        self.local.lock().unwrap().domains.insert(
+            name.clone(),
+            Domain {
+                id,
+                device,
+                rules,
+                description,
+            },
+        );
         if let Err(e) = self.transition("domain connected").await {
             self.local.lock().unwrap().domains.remove(&name);
             return Err(e);
@@ -631,7 +650,12 @@ impl AppPresenceBackend {
     ) -> Result<()> {
         if let Some(handle) = self.handle() {
             let f = self.focus();
-            if handle.send_place_presence(revision, self.places(), pending.clone()).await? { return Ok(()); }
+            if handle
+                .send_place_presence(revision, self.places(), pending.clone())
+                .await?
+            {
+                return Ok(());
+            }
             match handle
                 .send_presence_update_with_pending(revision, &f.active_app, f.badge, pending)
                 .await
@@ -922,7 +946,9 @@ fn focus(l: &Local) -> Focus {
         active_app: name.into(),
         badge: (name != "computer").then(|| {
             let mut badge = domain_badge(name);
-            if let Some(domain) = l.domains.get(name) { badge.label = domain.description.name.clone(); }
+            if let Some(domain) = l.domains.get(name) {
+                badge.label = domain.description.name.clone();
+            }
             badge
         }),
     }

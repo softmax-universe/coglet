@@ -11,10 +11,15 @@ pub struct PlaceDescription {
 impl PlaceDescription {
     pub fn valid(&self) -> bool {
         PresencePlace {
-            id: "app:validation".into(), device: None,
+            id: "app:validation".into(),
+            device: None,
             attribution: DeviceAttribution::Unknown,
-            name: self.name.clone(), icon: self.icon.clone(),
-            coglets: vec![], in_front: false,
-        }.valid() && self.icon.as_deref().is_none_or(super::web::is_small_png)
+            name: self.name.clone(),
+            icon: self.icon.clone(),
+            coglets: vec![],
+            in_front: false,
+        }
+        .valid()
+            && self.icon.as_deref().is_none_or(super::web::is_small_png)
     }
 }
