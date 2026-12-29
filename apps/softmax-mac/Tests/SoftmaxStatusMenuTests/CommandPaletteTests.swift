@@ -12,6 +12,21 @@ final class CommandPaletteTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     }
 
+    func testScaledSizeGrowsAndIsBoundedByVisibleScreen() {
+        let available = CGSize(width: 984, height: 665)
+        var previous = CGSize.zero
+        for scale in [1.0, 1.3, 1.6] {
+            let size = CommandPaletteMetrics.size(textScale: scale, available: available)
+            XCTAssertGreaterThan(size.width, previous.width)
+            XCTAssertGreaterThan(size.height, previous.height)
+            XCTAssertLessThanOrEqual(size.width, available.width)
+            XCTAssertLessThanOrEqual(size.height, available.height)
+            previous = size
+        }
+        XCTAssertEqual(CommandPaletteMetrics.size(textScale: 1.6, available: CGSize(width: 400, height: 300)),
+                       CGSize(width: 400, height: 300))
+    }
+
     func testDeactivateThenShowHasOnlyOnePalette() throws {
         let controller = CommandPaletteController()
         let model = ShellModel(testing: true)
