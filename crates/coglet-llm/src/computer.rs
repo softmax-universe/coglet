@@ -746,6 +746,7 @@ impl Planner {
                 // What is copied stays out of every trace, also when the tool was not offered.
                 let given = self.trace.is_some().then(|| match name {
                     CLIPBOARD_TOOL => json!({"bytes": raw.len()}),
+                    _ if skill => json!({"path":args.get("path"),"query":args.get("query")}),
                     _ => args.clone(),
                 });
                 let called = Instant::now();
