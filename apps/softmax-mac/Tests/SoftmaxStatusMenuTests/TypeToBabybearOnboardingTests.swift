@@ -14,6 +14,8 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
                 let before = app.windows
                 let model = ShellModel(testing: true)
                 let delegate = AppDelegate(model: model)
+                // Exercise the same activation policy as the real onboarding window.
+                delegate.activatesWindowsDuringTesting = true
                 XCTAssertEqual(model.state, .onboarding)
                 model.orbEnabled = orb
                 if orb { delegate.orbOverlay.setVisible(true) }
