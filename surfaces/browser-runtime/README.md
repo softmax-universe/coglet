@@ -230,6 +230,10 @@ Everywhere else the element is hidden and its coglet is stopped.
   did and its own notes, and writes changes to the book, when the Primer's server asks it.
   `guests/primer/mod.rs` lists the messages. It then uses `chat.step`, with an adapter
   registered with `--steps`. A cogent without a Primer has nothing of this.
+  Optional mounted form-details stores and the bounded Chrome facts/continuation
+  interface are described in [form-details.md](guests/form-details.md). Leave this
+  unconfigured until the matching browser interface is available.
+
   `guests/cogent.sites.json` lists the sites whose messages the cogent takes. Cogora is to refuse
   the others, and a site still needs the key that Cogora gives it when the owner signs in there.
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.

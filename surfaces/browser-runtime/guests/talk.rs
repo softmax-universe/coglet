@@ -51,6 +51,19 @@ pub fn keep<H: Host, T: Serialize>(ctx: &mut Context<'_, H>, talk: &T) -> Result
     ctx.write_file(TALK, &bytes)
 }
 
+/// Recognize structured detail-answer attempts before parsing or truncation. Malformed
+/// or fenced objects must not turn private values into an ordinary model question.
+#[cfg(any(feature = "babybear", feature = "cogent"))]
+pub fn detail_answer(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with('{')
+        || text.starts_with("```")
+        || text.contains("\"values\"")
+        || text.contains("\"keep\"")
+}
+#[cfg(feature = "babybear")]
+pub const MAX_DETAILS: usize = 8 * 1024;
+
 /// The start of `text` that the conversation has room for.
 pub fn cut(text: &str) -> &str {
     start(text, MAX_TEXT)
