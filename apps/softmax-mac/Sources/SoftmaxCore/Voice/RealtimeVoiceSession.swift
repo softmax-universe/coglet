@@ -376,8 +376,7 @@ import FoundationNetworking
         let interrupted = utteranceID.flatMap {
             openai?.bargeIn(utterance: $0, stream: stream) ?? gemini?.bargeIn(utterance: $0, stream: stream)
         }
-        // A fresh connection fences old responses and background work, including
-        // provider callbacks for previously unseen call IDs after a new PTT press.
+        // Keep live session custody; discard the cancelled response until its terminal frame.
         cancelTurn()
         stoppingForBarge = false; pendingBarge = interrupted
     }
@@ -434,8 +433,8 @@ import FoundationNetworking
             close(); onSocketClosed?()
         } else if !manager.tokenStillUsable(margin: 0) { failed(reason: "token_expired") }
     }
-    /// Abandons the current transcription turn. A warm socket survives short taps that
-    /// never uploaded audio; anything dirty (submitted, Gemini activity open) is retired.
+    /// Abandons input without retiring an admitted speech-to-speech socket.
+    /// Text-only/transcription dirty turns retain the conservative close path.
     public func cancelTurn() {
         if turn == nil && pending == nil && committed == nil && !began && !submitted && !responseActive && gemini?.activityOpen != true { return }
         let hadSubmitted = submitted
@@ -447,7 +446,7 @@ import FoundationNetworking
         resetLive()
         if !transcriptionOnly && nativeFactory == nil && ready && manager.tokenStillUsable(margin: 5) {
             onStopAudio?()
-            _ = openai?.bargeIn(utterance: utteranceID ?? stream, stream: stream)
+            if !stoppingForBarge { _ = openai?.bargeIn(utterance: utteranceID ?? stream, stream: stream) }
             if geminiDirty { gemini?.commitTurn() }
             discardingResponse = responseActive || hadSubmitted || geminiDirty
             rendering = false; outputItem = nil; injectionPlayback = false
