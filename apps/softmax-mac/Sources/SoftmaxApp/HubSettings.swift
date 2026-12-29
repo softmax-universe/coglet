@@ -170,9 +170,29 @@ private struct HubPairingSheet: View {
     }
     private var validation: String? {
         guard inputEdited, configuration == nil else { return nil }
-        return manual
-            ? "Check the manual router fields: enter a name (up to 128 characters), a pinned node ID in 64 lowercase hexadecimal characters, and at most 16 IP:port addresses separated by commas. IPv6 addresses need brackets. The optional relay must be an HTTPS URL without credentials or a fragment; the optional invitation must be 64 lowercase hexadecimal characters."
-            : "Paste the complete router pairing envelope in JSON format, or import its QR image. The envelope must include a router name, pinned node ID and valid IP:port addresses. Ask your router administrator for a new code if it is incomplete."
+        guard manual else {
+            return "Paste the complete router pairing envelope in JSON format, or import its QR image. The envelope must include a router name, pinned node ID and valid IP:port addresses. Ask your router administrator for a new code if it is incomplete."
+        }
+        // Diagnose fields through the same parser, never by rendering its errors
+        // or loosening its rules. Synthetic defaults are local validation only;
+        // configuration above remains the sole source for enrollment.
+        let baseline: [String: Any] = ["name": "Router", "hub": String(repeating: "a", count: 64), "addresses": [String]()]
+        let candidates: [(String, Any, String)] = [
+            ("name", name, "Router name: enter 1–128 characters without control characters."),
+            ("hub", node, "Pinned router node ID: enter exactly 64 lowercase hexadecimal characters."),
+            ("addresses", address.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
+             "Router addresses: use at most 16 IP:port addresses separated by commas, with ports from 1 to 65535. Use brackets around IPv6 addresses; hostnames are not supported."),
+            ("relay", relay, "Relay URL: use HTTPS with a host, no credentials or fragment, and at most 2048 UTF-8 bytes."),
+            ("invite", invite, "Invitation: enter exactly 64 lowercase hexadecimal characters, or leave it empty for an enrolled device.")
+        ]
+        for (key, value, message) in candidates {
+            if (key == "relay" && relay.isEmpty) || (key == "invite" && invite.isEmpty) { continue }
+            var fields = baseline
+            fields[key] = value
+            guard let data = try? JSONSerialization.data(withJSONObject: fields),
+                  (try? HubPairing.parse(String(decoding: data, as: UTF8.self))) != nil else { return message }
+        }
+        return "Manual router configuration is too large. Shorten the fields or use a complete pairing envelope from your router."
     }
     private func edited(_ binding: Binding<String>) -> Binding<String> {
         Binding(get: { binding.wrappedValue }, set: {
