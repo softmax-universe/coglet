@@ -196,6 +196,9 @@ private struct HubPairingSheet: View {
     }
     private func edited(_ binding: Binding<String>) -> Binding<String> {
         Binding(get: { binding.wrappedValue }, set: {
+            // Native fields can write their initial value while mounting. That
+            // is not an edit and must not reveal errors on an untouched sheet.
+            guard binding.wrappedValue != $0 else { return }
             binding.wrappedValue = $0
             inputEdited = true
             error = nil
