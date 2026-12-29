@@ -210,17 +210,24 @@ fn pictured_details_are_recognized_before_truncation_for_pending_and_closed_form
             let event: Event = serde_json::from_value(json!({
                 "source": format!("coglet:{}", "1".repeat(64)), "kind": "router.message",
                 "seq": 1, "logical_time": 1, "payload": {}, "correlation_id": "2".repeat(32)
-            })).unwrap();
+            }))
+            .unwrap();
             let form = Form {
                 origin: "https://forms.example".into(),
                 fields: vec!["birthday".into()],
                 allowed_fields: vec!["birthday".into()],
             };
             let mut ctx = Context::new(&mut fake, 1, 1, 7);
-            start(&mut ctx, &json!({"id": format!("coglet:{}", "1".repeat(64))}),
-                "/user/a/face", json!(1),
+            start(
+                &mut ctx,
+                &json!({"id": format!("coglet:{}", "1".repeat(64))}),
+                "/user/a/face",
+                json!(1),
                 &json!({"id":"task-1", "task":"Fill the form; do not submit."}),
-                form, &event).unwrap();
+                form,
+                &event,
+            )
+            .unwrap();
             if closed {
                 close_face(&mut ctx, "/user/a/face").unwrap();
             }
@@ -228,12 +235,20 @@ fn pictured_details_are_recognized_before_truncation_for_pending_and_closed_form
             // Ordinary words survive cut(), but the private-detail marker would not.
             let text = format!("{}{{{marker}}}", "ordinary words ".repeat(350));
             assert!(text.find(marker).unwrap() > 4096);
-            let asked = ask(&mut fake, json!({"text": text,
-                "image": {"type": "image/jpeg", "data": jpeg()}}));
+            let asked = ask(
+                &mut fake,
+                json!({"text": text,
+                "image": {"type": "image/jpeg", "data": jpeg()}}),
+            );
             assert_eq!(asked.len(), 1, "closed={closed}, marker={marker}");
             assert_eq!(asked[0].1, "router.send", "no model action is allowed");
             let answer = inner(&asked[0].2, "payload_json");
-            assert!(answer["trouble"].as_str().unwrap().contains("without a picture"));
+            assert!(
+                answer["trouble"]
+                    .as_str()
+                    .unwrap()
+                    .contains("without a picture")
+            );
             assert!(!fake.kept().contains("SECRET"));
         }
     }
