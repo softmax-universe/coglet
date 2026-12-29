@@ -84,14 +84,9 @@ function render({ target, text }) {
   return { status: "succeeded", result: {} };
 }
 
-function pageReporting(session) {
-  if (!session && !pageSession) return;
-  forgetPage();
-  // The Worker may receive authorization before Connect calls reportPage().
-  // Keep the live interval, but collect nothing until reporting is initialized.
-  pageSession = session;
-  if (reportingEnabled) parent.postMessage({ cogent: "page?", session }, "*");
-}
+// Fail closed: never forward private listener state to an embedding site.
+// Reporting stays disabled until ADR-0079 has a privacy-safe metadata handshake.
+function pageReporting() {}
 const handlers = {
   "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
