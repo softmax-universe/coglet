@@ -16,7 +16,7 @@ import WebKit
     /// A failed load left the previous page under the notice, so Back only has to uncover it.
     private var pageBehindFailure = false
     private var contentLost = false
-    private var historyObservation: NSKeyValueObservation?
+    private var historyObservations: [NSKeyValueObservation] = []
     private let openPage: @MainActor (URL) -> Void
     private var requestedURL: URL?
     private var activeNavigation: WKNavigation?
@@ -26,9 +26,10 @@ import WebKit
     weak var webView: WKWebView? {
         didSet {
             // Same-document history (pushState, fragments) reaches no delegate method.
-            historyObservation = webView?.observe(\.canGoBack) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.refreshBack() }
-            }
+            let refresh: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.refreshBack() } }
+            historyObservations = webView.map { view in
+                [view.observe(\.canGoBack) { _, _ in refresh() }, view.observe(\.url) { _, _ in refresh() }]
+            } ?? []
         }
     }
 
@@ -42,8 +43,8 @@ import WebKit
         guard failure == nil, let committedURL else { return requestedURL }
         // The history entry follows pushState, unlike `committedURL`, and unlike `webView.url` never
         // names a navigation that is still loading.
-        if let live = webView?.backForwardList.currentItem?.url, live.scheme == committedURL.scheme, live.host == committedURL.host,
-           live.port == committedURL.port { return live }
+        if let live = webView?.backForwardList.currentItem?.url, live.scheme == committedURL.scheme,
+           live.host == committedURL.host, live.port == committedURL.port { return live }
         return committedURL
     }
 

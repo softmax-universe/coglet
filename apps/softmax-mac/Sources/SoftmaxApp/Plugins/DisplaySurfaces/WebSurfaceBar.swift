@@ -55,6 +55,7 @@ struct WebSurfaceBarControls: NSViewRepresentable {
             openButton.font = font
             backButton.isEnabled = canGoBack
             openButton.isHidden = !canOpen
+            invalidateIntrinsicContentSize() // The height follows the font and the address.
             needsLayout = true
         }
 

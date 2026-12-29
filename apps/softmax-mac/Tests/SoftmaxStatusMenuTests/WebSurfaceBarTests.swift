@@ -84,6 +84,7 @@ final class WebSurfaceBarTests: XCTestCase {
         try await waitUntil { web.title == "file" && !web.isLoading }
         owner.openInBrowser()
         XCTAssertTrue(opened.isEmpty)
+        XCTAssertNil(WebSurfaceCoordinator.browserURL(for: file, policy: owner.policy), "no button for a file")
         try await load(server.url("/web"), owner, web)
         try await waitUntil { web.canGoBack }
         XCTAssertFalse(owner.canGoBack, "a web page never leads back to a file")
@@ -143,20 +144,27 @@ final class WebSurfaceBarTests: XCTestCase {
                 try assertFits(bar, label: label)
                 try assertContrast(bar, buttons: [bar.backButton, bar.openButton], dark: appearance == "Dark",
                                    label: label)
+
+                // A file page has no Open in Browser.
+                bar.show(address: "page.html", canGoBack: true, canOpen: false, textScale: scale, appearance: appearance)
+                bar.setFrameSize(NSSize(width: 320, height: bar.height(width: 320)))
+                bar.layoutSubtreeIfNeeded()
+                XCTAssertTrue(bar.openButton.isHidden, label)
+                try assertFits(bar, label: label)
             }
             XCTAssertGreaterThan(heights[1], heights[0], appearance)
         }
     }
 
     private func assertFits(_ bar: Bar, label: String) throws {
-        let controls: [NSView] = [bar.backButton, bar.addressLabel, bar.openButton]
+        let controls = [bar.backButton, bar.addressLabel, bar.openButton].filter { !$0.isHidden }
         for (index, control) in controls.enumerated() {
             XCTAssertTrue(bar.bounds.insetBy(dx: 7.5, dy: 7.5).contains(control.frame), "\(label): \(control.frame)")
             for other in controls.dropFirst(index + 1) {
                 XCTAssertFalse(control.frame.intersects(other.frame), "\(label): \(control.frame) \(other.frame)")
             }
         }
-        for button in [bar.backButton, bar.openButton] {
+        for button in [bar.backButton, bar.openButton] where !button.isHidden {
             let title = try XCTUnwrap(button.cell).cellSize
             XCTAssertGreaterThanOrEqual(button.frame.width + 0.5, title.width, label)
             XCTAssertGreaterThanOrEqual(button.frame.height + 0.5, title.height, label)
@@ -198,7 +206,7 @@ final class WebSurfaceBarTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try contrast(bar.addressLabel.frame, against: background), 4.5, label)
         for button in buttons {
             // Inside the bezel, left of the title.
-            let bezel = try luminance(button.frame.minX + 7, button.frame.midY)
+            let bezel = try luminance(button.frame.minX + 9, button.frame.midY)
             XCTAssertGreaterThanOrEqual(
                 try contrast(button.frame.insetBy(dx: 10, dy: 6), against: bezel), 4.5, "\(label) \(button.title)")
         }
