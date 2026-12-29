@@ -157,6 +157,7 @@ public final class BrowserTurnTools {
     public func personStopped() -> Bool {
         if let active {
             active.fence.close()
+            active.startup?.cancel()
             stoppedRequest = request?.turn == active.turn ? request?.text : nil
             return false
         }
