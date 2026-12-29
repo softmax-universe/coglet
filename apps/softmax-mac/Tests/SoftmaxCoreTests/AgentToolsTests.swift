@@ -76,7 +76,8 @@ import XCTest
     /// Name, argument names and required ones, in the offered order.
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
-        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID] {
+        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID,
+                   WindowArrangeCore.pluginID] {
             rig.registry.setEnabled(true, id: id)
         }
         rig.registry.setAppQuittingEnabled(true)
