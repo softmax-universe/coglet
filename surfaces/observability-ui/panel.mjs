@@ -872,7 +872,8 @@ function createHostTabs(definitions = []) {
   const entries = definitions.map(def => {
     if (!def || typeof def.key !== 'string' || !/^[a-z][a-z0-9_-]*$/.test(def.key)
       || keys.has(def.key) || typeof def.label !== 'string' || !def.label.trim()
-      || typeof def.render !== 'function' || (def.available !== undefined && typeof def.available !== 'function')) {
+      || typeof def.render !== 'function' || (def.available !== undefined && typeof def.available !== 'function')
+      || (def.revision !== undefined && typeof def.revision !== 'function')) {
       throw new TypeError('Invalid or duplicate inspector tab');
     }
     keys.add(def.key);
