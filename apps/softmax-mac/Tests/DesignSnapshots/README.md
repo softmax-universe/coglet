@@ -42,21 +42,20 @@ source commit `dce368a69a9fe41b06fcad59607da7d3c96f061f`. Each old and new pair 
 side by side, and only that title and the menu width it sets changed. That run matched every
 other reference.
 
-The two `settings-plugins` references show the **Accounts** and **On this Mac** groups with one
-row per plugin, including Windows, followed by the Screen Sharing computers. They are copied
-byte-for-byte from the native design artifact in Actions run
-[52588859353](https://github.com/softmax-universe/coglet/actions/runs/52588859353),
-source commit `1238cdb93c4bb900629e5680aafc950e351b3dc1`, artifact `18178068561`.
-That run matched all 133 other references and passed UI smoke. Against the previous references,
-text recognition identifies the Windows row and updated volume/battery/disk summary. Pixel
-inspection establishes identical sidebars and content above y=911; the lower content from
-(200,980) to (745,1645) is byte-identical after a 75px downward shift for the new row.
-The scrolling page consequently shows less of its bottom in the fixed-height capture.
-These captures were inspected programmatically, not opened visually in this worker; independent
-visual review remains required. Copying native output and passing the comparator alone are not
-visual approval.
+The two `settings-plugins` references show the **Accounts** and **On this Mac** groups,
+including both Find files and Windows. They are copied byte-for-byte, not synthesized or
+spliced, from `DesignSnapshots/{light,dark}-settings-plugins.png` in the
+`Softmax-native-design-and-comparisons` artifact `18198689957` from Actions run
+[52644285488](https://github.com/softmax-universe/coglet/actions/runs/52644285488),
+source commit `ca78aa85471db3a849455b35ce34b35b302873ee`.
+That run matched all 133 other references. Its strict comparison correctly failed against
+the previous Windows-only references; it was not full qualification.
 
-During the Find files / Windows merge conflict resolution, these two references were retained
-from main, not synthesized or spliced. They do not yet qualify the combined plugin list with
-Find files and Windows. A fresh native capture and independent visual review are required
-before updating these references; the strict comparator remains unchanged.
+An independent image-capable coordinator review opened both fresh captures and found no
+clipping or overlap in the Find files title, subtitle, icon, toggle or spacing in either
+appearance. See the [review and scope limits](https://github.com/softmax-universe/coglet/pull/1958#issuecomment-8205884535).
+Nonblocking observations include centered wrapped sidebar labels, Spotify URI wrapping, and
+toggle states distinguished mainly by knob position. Content below the capture boundary,
+other sizes, focused-window behavior, runtime behavior and quantitative contrast were not
+verified by that static review. It is not merge approval. The strict comparator remains
+unchanged; latest-head native CI must compare fresh captures against these references.
