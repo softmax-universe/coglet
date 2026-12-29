@@ -621,7 +621,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     // Kept elements are put back into new sections, which takes the focus from them.
     const active = body.getRootNode?.().activeElement;
     const focusKey = within(active, aside) ? active.getAttribute?.('data-focus') : null; // names a control that is made anew
-    const held = [body.querySelector('.host-inspector-tab'), logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
+    const hostHeld = within(active, body.querySelector('.host-inspector-tab'));
+    const held = hostHeld || [logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
     const range = held && typeof active.selectionStart === 'number'
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const scrolled = held ? active.scrollTop : 0;
@@ -635,7 +636,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const again = focusKey ? [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey) : null;
     again?.focus({ preventScroll: true });
     // What had the focus may have gone with the tab: it must not fall to the page.
-    if (gone && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
+    if ((gone || hostHeld) && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
     if (held && shown(active)) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
@@ -915,7 +916,9 @@ function createHostTabs(definitions = []) {
         .then(sections => {
           if (!current()) return;
           if (!Array.isArray(sections)) throw new TypeError('Host tab must return descriptors');
-          run.box.replaceChildren(renderDescriptors(sections, context.nodes.length === 1 ? context.nodes[0] : { address: '', id: '' }, context.nodes.length === 1 ? options : { ...options, onViewAction: undefined }));
+          const single = context.nodes.length === 1;
+          run.box.replaceChildren(renderDescriptors(sections, single ? context.nodes[0] : { address: '', id: '' },
+            single ? options : { ...options, onViewAction: undefined }));
         }).catch(fail);
     } catch { fail(); }
     return run.box;
