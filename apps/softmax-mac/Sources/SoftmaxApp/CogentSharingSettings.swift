@@ -26,7 +26,7 @@ struct CogentSharingRow: View {
                         verbs: ["toggle"], failure: failure)
             }
             if let notice = connection.notice {
-                Text(notice).foregroundStyle(SoftmaxTheme.ink).fixedSize(horizontal: false, vertical: true)
+                Text(notice).fixedSize(horizontal: false, vertical: true)
                 if connection.offersSignIn {
                     Button("Sign in to my cogent", action: connection.signIn)
                         .localOnlySetting(id: "settings.connections.cogent_sign_in", registry: registry,
