@@ -296,7 +296,8 @@ private struct HubPairingSheet: View {
     }
     @MainActor fileprivate func registerField(_ view: some View, _ id: String, _ label: String, _ text: Binding<String>, secure: Bool) -> some View {
         let anchor = fieldAnchors[id]!
-        return view.focused($focusedField, equals: id)
+        // An empty field's placeholder is not a native accessibility label.
+        return view.accessibilityLabel(label).focused($focusedField, equals: id)
             .background(NativeFieldProbe(anchor: anchor).accessibilityHidden(true))
             .coglet(id: "\(idPrefix).\(id)", registry: model.appControls, window: window, route: route,
             role: secure ? "secure_field" : "text_field", label: label, sensitive: true, secure: secure,
