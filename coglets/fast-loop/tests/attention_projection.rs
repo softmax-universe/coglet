@@ -41,6 +41,7 @@ struct Rig {
     refuse: bool,
     requests: Vec<LlmRequest>,
     trace: Vec<(u64, String, String, Value, String)>,
+    actions: Vec<String>,
 }
 impl Host for Rig {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
@@ -118,6 +119,7 @@ impl Rig {
         let step = self.step;
         let e: Event = serde_json::from_value(event).unwrap();
         wake(&mut Context::new(self, step, now, 42), &[e]).unwrap();
+        self.actions.push(format!("{:?}", self.effects));
         self.outputs()
     }
     fn outputs(&self) -> Vec<Output> {
@@ -242,7 +244,7 @@ fn heard_only_notes_presence_bounds_and_frozen_actions() {
     let a = trace();
     let b = trace();
     assert_eq!(a.files, b.files);
-    assert_eq!(format!("{:?}", a.effects), format!("{:?}", b.effects));
+    assert_eq!(format!("{:?}", a.actions), format!("{:?}", b.actions));
     let mut disabled = Rig::new(false);
     disabled.event(1, "heard");
     assert!(disabled.effects.is_empty());

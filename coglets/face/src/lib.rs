@@ -515,7 +515,6 @@ fn project_attention<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     state: &mut State,
-    events: &[Event],
 ) -> Result<(), HostError> {
     let Some(summary) = state
         .attention
@@ -903,7 +902,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             apps::reply(ctx, &own, cfg, &mut state.asks, row)?;
         }
     }
-    project_attention(ctx, &own, &mut state, events)?;
+    project_attention(ctx, &own, &mut state)?;
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
     let live_session = state
         .sessions
