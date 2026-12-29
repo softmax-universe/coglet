@@ -352,6 +352,41 @@ That test has a stand-in for the model. To try the Cogent's character with the r
 `dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
 shows the answers on the page.
 
+### Live room geometry
+
+`World.describe()` starts with a bounded live DOM snapshot in world X Y (left,
+top, right, bottom). It reads only named room landmarks, toys, photos and signs,
+not arbitrary selectors, descendant text or input values. Sign text uses the same
+privacy-filtered source as the rest of `describe(more, own=false)`; the extension's
+existing page/action exchange is unchanged. The geometry and action guide precede
+reading material within the existing 12 KiB page allowance.
+
+The room's placement skill prefers `place star on player` and `place PHOTO on string`
+to guessed coordinates. `on` aligns the bottom to a target's top; `beside` puts the
+thing just right of its target. Photos have separate string slots, with their tape
+aligned to the live SVG curve. Each placement measures again after acting and can
+correct once; a failure is returned in `missed`. `inspect` remeasures the fixed room
+snapshot; the next page request contains fresh boxes. It does not execute code or
+return arbitrary DOM content. This is not a general-purpose model tool-call loop:
+verification/correction happens locally inside the offered placement action.
+
+For the page's own bear, completion words wait for actions and their checks; streamed
+speech is held on this page. Other pages keep their existing streaming behavior.
+External bears still receive `did` and `missed` through the existing exchange and
+can request the page again. A new host/extension tool protocol is not required.
+
+Offline deterministic acceptance (real markup, no router or model):
+
+```sh
+npm install --prefix /tmp/room-test playwright@1.65.2
+NODE_PATH=/tmp/room-test/node_modules node surfaces/browser-runtime/dev/geometry.test.mjs
+node --test surfaces/browser-runtime/dev/face.test.mjs
+```
+
+Run these from the repository root. Geometry tests cover desktop and narrow den
+layouts, resting contact, tape contact, separation, privacy and invalid commands.
+They do not qualify real-model instruction following or a deployed page.
+
 ## Run it
 
 This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
