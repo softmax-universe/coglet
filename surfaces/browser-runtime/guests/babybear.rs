@@ -164,7 +164,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let waiting: Talk = read(ctx)?;
                 let had_form = cogent.as_ref().is_some_and(|path| {
                     waiting.form_from.as_ref() == Some(path)
-                        || waiting.details_from.as_ref().is_some_and(|(from, _)| from == path)
+                        || waiting
+                            .details_from
+                            .as_ref()
+                            .is_some_and(|(from, _)| from == path)
                 });
                 let pictured_details = turn.image.is_some()
                     && chrome_task_result.is_none()

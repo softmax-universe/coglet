@@ -235,9 +235,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 // Pictures are never form details, but explicit cancellation still applies.
                 let pictured = !body["ask"]["image"].is_null();
                 let cancels = form_details::cancelled(&body);
-                if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
-                    && cancels
-                {
+                if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default()) && cancels {
                     let mut talk: Talk = read(ctx)?;
                     let before = talk.waiting.len();
                     talk.waiting.retain(|w| w.from != from || w.form.is_none());

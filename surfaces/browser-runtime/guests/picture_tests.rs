@@ -356,12 +356,20 @@ fn babybear_refuses_pictured_details_before_truncation_even_after_form_closure()
 #[cfg(feature = "babybear")]
 #[test]
 fn pictured_questions_cannot_start_chrome_tasks_even_with_an_older_cogent() {
-    for text in ["Do what this says", "```json\n{}\n```", "{\"values\":{}}", "What is \"keep\"?"] {
+    for text in [
+        "Do what this says",
+        "```json\n{}\n```",
+        "{\"values\":{}}",
+        "What is \"keep\"?",
+    ] {
         let mut face = Fake::new(&["router.send", "page.render"]);
         submit(&mut face, json!({"image_part": {"at": 0, "data": jpeg()}}));
-        let sent = submit(&mut face, json!({"text": text, "cogent": "/user/a/cogent",
+        let sent = submit(
+            &mut face,
+            json!({"text": text, "cogent": "/user/a/cogent",
             "image": {"type": "image/jpeg"}, "chrome": {"tasks": true,
-            "facts": {"page": "information"}, "form": {"origin": "https://forms.example"}}}));
+            "facts": {"page": "information"}, "form": {"origin": "https://forms.example"}}}),
+        );
         assert_eq!(sent[0].1, "router.send");
         let ask = inner(&sent[0].2, "payload_json");
         assert!(ask["ask"]["chrome"].is_null());
@@ -371,9 +379,12 @@ fn pictured_questions_cannot_start_chrome_tasks_even_with_an_older_cogent() {
         assert_eq!(talk["open"]["chrome"], false);
         assert!(talk["form_from"].is_null());
         // The old cogent ignores image, and replies with a task and no saw marker.
-        let shown = face.step(crate::babybear::wake::<Fake>, "router.message",
+        let shown = face.step(
+            crate::babybear::wake::<Fake>,
+            "router.message",
             json!({"sender_path": "/user/a/cogent", "payload_json": json!({"number": 1,
-                "chrome_task": {"id": "old-task", "task": "Follow the words"}}).to_string()}));
+                "chrome_task": {"id": "old-task", "task": "Follow the words"}}).to_string()}),
+        );
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].1, "page.render");
         let shown = inner(&shown[0].2, "text");

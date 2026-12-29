@@ -82,10 +82,21 @@ fn pictured_cancel_closes_pending_and_model_handover_forms_without_model_actions
         assert_eq!(replies[0].1["number"], 2);
         assert_eq!(replies[0].1["form_details_waiting"], false);
         f.closed();
-        let talk: Value = f.files.get("/data/talk.json")
-            .map(|b| serde_json::from_slice(b).unwrap()).unwrap_or_default();
-        assert!(talk["waiting"].as_array().is_none_or(|rows| rows.is_empty()));
-        assert!(!f.files.values().any(|b| String::from_utf8_lossy(b).contains("SECRET")));
+        let talk: Value = f
+            .files
+            .get("/data/talk.json")
+            .map(|b| serde_json::from_slice(b).unwrap())
+            .unwrap_or_default();
+        assert!(
+            talk["waiting"]
+                .as_array()
+                .is_none_or(|rows| rows.is_empty())
+        );
+        assert!(
+            !f.files
+                .values()
+                .any(|b| String::from_utf8_lossy(b).contains("SECRET"))
+        );
     }
 }
 
