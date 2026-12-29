@@ -501,7 +501,7 @@ setting, and reads the resulting state from the same captured output device. Rea
 or absent controls are refused even when the device reports ordinary numeric settings.
 It asks no other app and captures no audio, so it needs no new macOS
 permission or entitlement. A turn that has read a web page, the calendar or an account
-cannot use it.
+can use neither tool.
 
 The hub side is `coglet_hub::face_presence`: `FacePresenceService` serves the one
 paired device on any caller-owned iroh endpoint, and `FacePresenceHost` is the
