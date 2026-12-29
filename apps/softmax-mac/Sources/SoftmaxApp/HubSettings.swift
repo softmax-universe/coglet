@@ -168,6 +168,19 @@ private struct HubPairingSheet: View {
         guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
         return try? HubPairing.parse(String(decoding: data, as: UTF8.self))
     }
+    private var validation: String? {
+        guard inputEdited, configuration == nil else { return nil }
+        return manual
+            ? "Check the manual router fields: enter a name (up to 128 characters), a pinned node ID in 64 lowercase hexadecimal characters, and at most 16 IP:port addresses separated by commas. IPv6 addresses need brackets. The optional relay must be an HTTPS URL without credentials or a fragment; the optional invitation must be 64 lowercase hexadecimal characters."
+            : "Paste the complete router pairing envelope in JSON format, or import its QR image. The envelope must include a router name, pinned node ID and valid IP:port addresses. Ask your router administrator for a new code if it is incomplete."
+    }
+    private func edited(_ binding: Binding<String>) -> Binding<String> {
+        Binding(get: { binding.wrappedValue }, set: {
+            binding.wrappedValue = $0
+            inputEdited = true
+            error = nil
+        })
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
             Text("Pair router").softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
