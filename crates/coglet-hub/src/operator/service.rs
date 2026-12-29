@@ -189,18 +189,8 @@ impl Provisioning {
             Some("enrollment.window") => p["duration_ms"]
                 .as_u64()
                 .is_some_and(|n| n <= self.max_window_ms),
-            // As for an invite, even an empty list needs a peer the policy names.
-            Some(op @ ("enrollment.invite" | "peer.allow")) => {
-                let peer_field = if op == "enrollment.invite" {
-                    "expected_device"
-                } else {
-                    "peer"
-                };
-                self.grants.iter().any(|g| p[peer_field] == g.peer)
-                    && p["grants"]
-                        .as_array()
-                        .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
-            }
+            Some("enrollment.invite") => self.permits_grants(&p["expected_device"], &p["grants"]),
+            Some("peer.allow") => self.permits_grants(&p["peer"], &p["grants"]),
             Some(
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
                 | "private_row.put" | "peer.revoke",
