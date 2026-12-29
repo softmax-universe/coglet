@@ -179,6 +179,9 @@ pub enum Message {
 #[path = "conversation_site.rs"]
 mod site;
 pub use site::PresenceSite;
+#[path = "conversation_place.rs"]
+mod place;
+pub use place::{DeviceAttribution, PresencePlace};
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
