@@ -983,3 +983,21 @@ fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership()
         assert_eq!(args(last(&actions, cap))["text"], "I'll use the outline.");
     }
 }
+
+#[test]
+fn live_reports_inject_and_not_found_retires_session() {
+    let mut m = setup("full_duplex");
+    m.files.insert("/code/face/realtime.json".into(), br#"{"route":"openai_realtime"}"#.to_vec());
+    let start = |seq, utterance| event(SPEECH, "speech.start", seq, json!({"utterance":format!("{utterance:032x}"),"position_ms":0}));
+    let actions = run(&mut m, 1, &[start(1, 1)]).unwrap();
+    let open = last(&actions, "speech.session_open");
+    let session = args(open)["session"].clone();
+    run(&mut m, 2, &[event(SPEECH, "action.outcome", 2, json!({"id":open.id,"status":"succeeded"})), focus(1, "castle")]).unwrap();
+    let actions = run(&mut m, 3, &[report(1, "castle", "working", 1, 10), feature(2, "bridge", "shipped", "Ready")]).unwrap();
+    let injection = last(&actions, "interaction.inject_context");
+    assert_eq!(args(injection)["session"], session);
+    assert!(actions.iter().all(|a| a.capability != "speech.speak_chunk"));
+    run(&mut m, 4, &[event(SPEECH, "action.outcome", 3, json!({"id":injection.id,"status":"failed","error":{"code":"not_found"}}))]).unwrap();
+    let actions = run(&mut m, 5, &[start(4, 2)]).unwrap();
+    assert_ne!(args(last(&actions, "speech.session_open"))["session"], session);
+}
