@@ -1,0 +1,76 @@
+//! Fileless custody exercises the same busy history as checkpoint recovery.
+use super::checkpoint_tests::*;
+use super::*;
+use std::sync::Arc;
+
+fn open_memory(bytes: Option<Arc<[u8]>>, setup: &Value) -> RuntimeService {
+    RuntimeService::open_disposable(bytes, setup, 128, catalog()).unwrap()
+}
+fn bytes(s: &RuntimeService) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    s.export_store_frames(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let mut durable = busy(&path);
+    let original = std::fs::read(&path).unwrap();
+    let mut memory = open_memory(Some(original.clone().into()), &fixture());
+    assert_eq!(bytes(&memory), original, "adoption must not bootstrap again");
+    assert_eq!(memory.records(), durable.records());
+    assert_eq!(memory.queued(), durable.queued());
+    assert!(memory.take_dispatches(3000).unwrap().is_empty());
+    assert_eq!(finish(&mut memory, "1"), finish(&mut durable, "1"));
+    assert_eq!(bytes(&memory), std::fs::read(&path).unwrap());
+    let checkpoint = memory.checkpoint(Default::default()).unwrap();
+    let mut compact = open_memory(None, &checkpoint);
+    let cp_bytes = bytes(&compact);
+    let reopened = open_memory(Some(cp_bytes.clone().into()), &checkpoint);
+    assert_eq!(bytes(&reopened), cp_bytes);
+    assert!(reopened.records().is_empty());
+    observe(&mut compact, 9);
+    step(&mut compact, "3", 9500, json!([])).unwrap();
+    // Rewind discards the whole volatile attempt, using the host's last prefix.
+    let mut rewind = open_memory(Some(original.into()), &fixture());
+    assert_eq!(finish(&mut rewind, "1"), finish(&mut open_memory(Some(bytes(&busy(&dir.path().join("other"))).into()), &fixture()), "1"));
+    let retained = memory.store.state().unwrap().clone();
+    let frames = memory.take_store_frames().unwrap();
+    assert!(!frames.is_empty());
+    assert!(bytes(&memory).is_empty());
+    assert_eq!(memory.store.state(), Some(&retained));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn disposable_bootstrap_matches_durable_and_refuses_torn_forged_or_wrong_setup() {
+    let setup = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let durable = open(&path, &setup).unwrap();
+    let mut memory = open_memory(None, &setup);
+    let bootstrap = bytes(&memory);
+    assert_eq!(bootstrap, std::fs::read(&path).unwrap());
+    assert_eq!(memory.store.state(), durable.store.state());
+    for n in [0, 1, bootstrap.len() - 1] {
+        assert!(DurableStore::adopt_disposable(bootstrap[..n].to_vec().into()).is_err());
+    }
+    let mut forged = bootstrap.clone();
+    *forged.last_mut().unwrap() ^= 1;
+    assert!(DurableStore::adopt_disposable(forged.into()).is_err());
+    let mut wrong = setup.clone();
+    wrong["initial_files"]["/data/wrong"] = json!("ab");
+    assert!(RuntimeService::open_disposable(Some(bootstrap.into()), &wrong, 128, catalog()).is_err());
+    // Abort an attempt and retain/export it just like a durable runtime.
+    observe(&mut memory, 0);
+    let mut script = setup["guest_script"].clone();
+    script["trap"] = json!(true);
+    let result = memory.run_next(&setup["inputs"], &mut MockEngine::new(script));
+    assert!(result.is_ok());
+    let exported = bytes(&memory);
+    let restored = open_memory(Some(exported.clone().into()), &setup);
+    assert_eq!(bytes(&restored), exported);
+    assert_eq!(restored.records(), memory.records());
+}
