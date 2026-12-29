@@ -178,6 +178,7 @@ public final class BrowserTurnTools {
         guard let task = active, task.turn != currentTurn() else { return }
         active = nil
         task.fence.close()
+        task.startup?.cancel()
         if task.generation != nil { earlier = Array((earlier + [task.id]).suffix(Self.maxEarlier)) }
         let adapter = adapter(), interrupted = task.callsInFlight > 0 || task.isCancelled && task.prints, previous = closing
         closing = Task {
