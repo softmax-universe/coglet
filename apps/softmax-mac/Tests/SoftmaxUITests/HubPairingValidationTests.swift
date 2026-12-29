@@ -109,8 +109,7 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertFalse(connect.isEnabled)
         // Run the native audit last: macOS auditing can leave AX ancestors
         // disabled. It must not change the subsequent editing/disclosure proof.
-        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5)).click()
-        XCTAssertTrue(sheet.textFields["settings.hub.pairing.router_name"].waitForExistence(timeout: 5))
+        try expandManual(triangle, in: sheet)
         XCTAssertFalse(feedback.exists, "Mounting untouched manual fields is not an edit")
         replace(sheet.textFields["settings.hub.pairing.router_name"], with: "Test router")
         replace(sheet.textFields["settings.hub.pairing.router_node"], with: String(repeating: "a", count: 64))
