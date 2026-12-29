@@ -336,6 +336,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         // Nor after a page's words, which could ask for what the person did not.
                         may_ask = !turn.seen
                             && turn.page.is_empty()
+                            && (!chrome.tasks || chrome.facts.is_null())
                             && chrome.form.is_none()
                             && !detail_answer(&turn.text)
                             && !form_details::pending(ctx, from)?
