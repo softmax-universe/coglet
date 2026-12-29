@@ -228,7 +228,10 @@ async fn follow(
             let line: Vec<u8> = text.drain(..=end).collect();
             if let Some(data) = line.strip_prefix(b"data:") {
                 let listed: Listed = serde_json::from_slice(data).map_err(|_| false)?;
-                backend.set_pages_for(epoch, listed.pages).await.map_err(|_| false)?;
+                backend
+                    .set_pages_for(epoch, listed.pages)
+                    .await
+                    .map_err(|_| false)?;
                 heard = true;
             }
         }

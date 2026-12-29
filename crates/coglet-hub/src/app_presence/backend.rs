@@ -229,7 +229,9 @@ impl AppPresenceBackend {
         let _writer = self.writer.lock().await;
         {
             let mut l = self.local.lock().unwrap();
-            if !l.face_present { return Ok(()); }
+            if !l.face_present {
+                return Ok(());
+            }
             if l.ring.back().is_some_and(|(old, _, _)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
@@ -267,11 +269,17 @@ impl AppPresenceBackend {
         let epoch = *self.browsing.borrow();
         self.set_pages_for(epoch, pages).await
     }
-    pub(super) async fn set_pages_for(&self, epoch: Option<u64>, pages: Vec<web::Page>) -> Result<()> {
+    pub(super) async fn set_pages_for(
+        &self,
+        epoch: Option<u64>,
+        pages: Vec<web::Page>,
+    ) -> Result<()> {
         let _writer = self.writer.lock().await;
         let changed = {
             let mut l = self.local.lock().unwrap();
-            if !l.face_present || epoch.is_none() || *self.browsing.borrow() != epoch { return Ok(()); }
+            if !l.face_present || epoch.is_none() || *self.browsing.borrow() != epoch {
+                return Ok(());
+            }
             let before = focus(&l).site;
             l.pages = (pages, Instant::now());
             focus(&l).site != before

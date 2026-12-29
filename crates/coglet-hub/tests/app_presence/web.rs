@@ -264,7 +264,10 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     })
     .await
     .unwrap();
-    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
+    backend
+        .foreground(1, "com.google.Chrome".into())
+        .await
+        .unwrap();
     assert!(set(&backend, &[page("https://a.example")]).await.is_some());
     while let Ok(message) = tokio::time::timeout(Duration::from_millis(500), old.next()).await {
         let message = message.expect("a connection");
@@ -299,21 +302,40 @@ async fn detach_forgets_sites_and_never_resumes_without_new_foreground() {
     let root = tempfile::tempdir().unwrap();
     let (backend, _) = backend(root.path()).await;
     backend.set_face_present(true, "test").await.unwrap();
-    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
-    assert!(set(&backend, &[page("https://ephemeral.example")]).await.is_some());
+    backend
+        .foreground(1, "com.google.Chrome".into())
+        .await
+        .unwrap();
+    assert!(
+        set(&backend, &[page("https://ephemeral.example")])
+            .await
+            .is_some()
+    );
     backend.set_face_present(false, "detach").await.unwrap();
     assert_eq!(set(&backend, &[page("https://late.example")]).await, None);
-    backend.foreground(2, "com.google.Chrome".into()).await.unwrap();
+    backend
+        .foreground(2, "com.google.Chrome".into())
+        .await
+        .unwrap();
     backend.set_face_present(true, "reattach").await.unwrap();
     assert_eq!(origin(&backend), None);
     assert_eq!(set(&backend, &[page("https://late.example")]).await, None);
-    backend.foreground(1, "com.google.Chrome".into()).await.unwrap();
-    assert!(set(&backend, &[page("https://fresh.example")]).await.is_some());
+    backend
+        .foreground(1, "com.google.Chrome".into())
+        .await
+        .unwrap();
+    assert!(
+        set(&backend, &[page("https://fresh.example")])
+            .await
+            .is_some()
+    );
     backend.set_face_present(false, "done").await.unwrap();
     // Including SQLite WAL and CAS: neither the site nor its would-be member hash is saved.
     fn inspect(path: &std::path::Path) {
         if path.is_dir() {
-            for entry in std::fs::read_dir(path).unwrap() { inspect(&entry.unwrap().path()); }
+            for entry in std::fs::read_dir(path).unwrap() {
+                inspect(&entry.unwrap().path());
+            }
         } else {
             let bytes = std::fs::read(path).unwrap();
             let text = String::from_utf8_lossy(&bytes);
@@ -321,7 +343,11 @@ async fn detach_forgets_sites_and_never_resumes_without_new_foreground() {
                 let origin = format!("https://{host}.example");
                 let hash = AppPresenceBackend::domain_id(&format!("web:{origin}"));
                 assert!(!text.contains(&origin), "{}", path.display());
-                assert!(!text.contains(hash.trim_start_matches("coglet:")), "{}", path.display());
+                assert!(
+                    !text.contains(hash.trim_start_matches("coglet:")),
+                    "{}",
+                    path.display()
+                );
             }
         }
     }
