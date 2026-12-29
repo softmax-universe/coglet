@@ -383,6 +383,14 @@ pub fn cancelled(b: &Value) -> bool {
                 .eq_ignore_ascii_case("cancel")
         })
 }
+/// Whether what looks like details from `from` must not reach the model: a form of theirs
+/// waits for details, or closed a moment ago.
+pub fn guards<H: Host>(ctx: &mut Context<'_, H>, from: &str) -> Result<bool, HostError> {
+    let state: State = json_file(ctx, STATE)?;
+    let closed = state.closed_at.get(from);
+    Ok(state.pending.iter().any(|p| p.to == from)
+        || closed.is_some_and(|at| ctx.logical_time < at.saturating_add(CLOSED_WAIT)))
+}
 /// Cancellation before model handover has no Pending yet, but needs the same late-answer guard.
 pub fn close_face<H: Host>(ctx: &mut Context<'_, H>, from: &str) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;

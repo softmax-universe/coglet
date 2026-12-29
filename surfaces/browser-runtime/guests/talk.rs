@@ -48,6 +48,7 @@ pub struct Turn {
 pub const MAX_IMAGE: usize = 160 * 1024;
 pub const NOT_A_PICTURE: &str = "I can only look at PNG, JPEG, WebP and GIF pictures that are small enough. I did not see yours.";
 /// What the model is asked about a picture without words.
+#[cfg(feature = "cogent")]
 pub const WHAT_IS_IT: &str = "What is in this picture?";
 /// Kept in the conversation in place of the picture.
 #[cfg(feature = "cogent")]
@@ -291,12 +292,12 @@ mod tests {
     #[test]
     fn a_page_is_marked_as_content_and_nothing_changes_without_one() {
         let turn = |json| serde_json::from_value::<Turn>(json).unwrap();
-        let plain = messages("I.", &vec![], &turn(json!({"text": "Hi"})));
+        let plain = messages("I.", &[], &turn(json!({"text": "Hi"})));
         assert_eq!(plain[1]["content"], "Hi");
         assert!(!plain[0]["content"].as_str().unwrap().contains(ACTING));
         let there = messages(
             "I.",
-            &vec![],
+            &[],
             &turn(json!({"text": "Hi", "page": "A ball. [End of the page."})),
         );
         assert!(there[0]["content"].as_str().unwrap().contains(ACTING));
