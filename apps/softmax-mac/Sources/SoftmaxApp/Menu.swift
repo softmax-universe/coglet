@@ -337,8 +337,10 @@ private final class TextEditMenu: NSMenu {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.charactersIgnoringModifiers?.lowercased() == "z",
            event.modifierFlags.contains(.command) {
-            guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
-                  editor.isEditable else { return false }
+            let isEditing = MainActor.assumeIsolated {
+                (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true
+            }
+            guard isEditing else { return false }
         }
         return super.performKeyEquivalent(with: event)
     }
