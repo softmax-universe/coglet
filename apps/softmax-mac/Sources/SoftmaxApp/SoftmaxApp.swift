@@ -51,7 +51,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         super.init()
         observeDisplayWindows()
     }
-
     init(model: ShellModel) {
         self.model = model
         super.init()
