@@ -671,9 +671,9 @@ final class BrowserTurnToolsTests: XCTestCase {
 
     /// ADR-0080.
     func testPasswordPaymentAndSensitivePagesArePicturedAndBlockedSitesAreNot() async {
-        let sensitive = LockedBox<[String]>([])
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allSites: true, sensitiveOrigins: sensitive.value) }, consent: Person(false))
+            policy: { BrowserPolicySnapshot(allSites: true, blockedOrigins: ["https://blocked.example"],
+                                            sensitiveOrigins: ["https://bank.example"]) }, consent: Person(false))
         let chrome = Extension()
         await chrome.inbox.set(adapter, await adapter.attach(chrome))
         var checks = true
