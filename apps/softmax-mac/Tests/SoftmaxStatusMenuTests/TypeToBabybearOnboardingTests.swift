@@ -89,7 +89,9 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         XCTAssertFalse(panel.canBecomeKey)
         XCTAssertFalse(editor.acceptsFirstResponder)
         XCTAssertFalse(editor.becomeFirstResponder())
-        XCTAssertFalse(panel.makeFirstResponder(editor))
+        // AppKit reports success when the new responder refuses: the window takes over.
+        XCTAssertTrue(panel.makeFirstResponder(editor))
+        XCTAssertTrue(panel.firstResponder === panel)
         XCTAssertFalse(panel.firstResponder === editor)
         // The same persistent panel/editor must work after setup completes.
         model.finishOnboarding()
