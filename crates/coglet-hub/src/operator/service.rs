@@ -249,23 +249,8 @@ impl Service {
     pub fn new(kernel: Kernel, service_uid: u32, provisioning: Provisioning) -> Result<Self> {
         provisioning.validate(service_uid)?;
         Ok(Self {
-            kernel,
-            sender_policy: tokio::sync::Mutex::new(None),
             provisioning: Some(provisioning),
-            dynamic_spawns: None,
-            executor: None,
-            sessions: Arc::new(Mutex::new(BTreeMap::new())),
-            session_lifetimes: Mutex::default(),
-            observers: Arc::new(Mutex::new(BTreeMap::new())),
-            observation_observers: Arc::default(),
-            observation: None,
-            slots: Arc::default(),
-            observation_admission: tokio::sync::Mutex::new(()),
-            revocation: Default::default(),
-            wake: tokio::sync::Notify::new(),
-            execution: tokio::sync::Mutex::new(()),
-            private_rows: None,
-            dynamic: DynamicEnrollment::default(),
+            ..Self::unprovisioned(kernel)
         })
     }
     /// Listen but refuse admission until explicit local mapping is supplied.
