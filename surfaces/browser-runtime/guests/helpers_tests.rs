@@ -190,9 +190,63 @@ fn a_late_answer_reaches_the_owner() {
     f.owner_asks(2, "Hello");
     let (model, _) = f.model();
     f.model_says(&model, "Hi.");
+    let news = "From my helper cards: The card is done.\n\nFrom my helper cards: It was reopened.";
+    let sent = f.sent();
+    assert_eq!(sent[0].3["say"], format!("Hi.\n\n{news}"));
+    // That answer does not arrive either, so the next one has the news again.
+    f.came_back(json!({"id": sent[0].0, "status": "failed"}));
+    f.owner_asks(3, "Hello?");
+    let (model, _) = f.model();
+    f.model_says(&model, "Here.");
+    let sent = f.sent();
+    assert_eq!(sent[0].3["say"], format!("Here.\n\n{news}"));
+    f.came_back(json!({"id": sent[0].0, "status": "ok"}));
+    f.owner_asks(4, "Thanks");
+    let (model, _) = f.model();
+    f.model_says(&model, "Gladly.");
+    assert_eq!(f.sent()[0].3["say"], "Gladly.");
+}
+
+#[test]
+fn an_older_question_that_finishes_last_holds_no_answer() {
+    let mut f = Fake::configured();
+    f.owner_asks(1, "Which lanes are there?");
+    let (first, _) = f.model();
+    f.owner_asks(2, "And the weather?");
+    let (second, _) = f.model();
+    f.model_says(&second, "Sunny.");
+    assert_eq!(f.sent()[0].3["number"], 2);
+    f.model_says(&first, "ASK_HELPER: /user/alex/cards List the lanes.");
+    let asked = f.sent();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].2, "helper.ask");
+    f.came_back(json!({"id": asked[0].0, "status": "ok"}));
+    let answer = json!({"id": asked[0].3["id"], "text": "Lanes: garden."});
+    f.hears(HELPER, ANSWER, answer);
+    // As news, because the face no longer shows an answer to the first question.
+    let news = f.sent();
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].3["number"], 0);
+    assert_eq!(news[0].3["news"], "From my helper cards: Lanes: garden.");
+}
+
+#[test]
+fn an_older_answer_takes_no_news() {
+    let mut f = Fake::configured();
+    let (id, send) = f.errand();
+    f.came_back(json!({"id": send, "status": "ok"}));
+    f.owner_asks(2, "One");
+    let (first, _) = f.model();
+    f.owner_asks(3, "Two");
+    let (second, _) = f.model();
+    f.hears(HELPER, ANSWER, json!({"id": id, "text": "Lanes: garden."}));
+    assert!(f.actions.is_empty());
+    f.model_says(&first, "First.");
+    assert_eq!(f.sent()[0].3["say"], "First.");
+    f.model_says(&second, "Second.");
     assert_eq!(
         f.sent()[0].3["say"],
-        "Hi.\n\nFrom my helper cards: The card is done.\n\nFrom my helper cards: It was reopened."
+        "Second.\n\nFrom my helper cards: Lanes: garden."
     );
 }
 
