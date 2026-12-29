@@ -329,6 +329,21 @@ extension NSTextView {
     @objc fileprivate func softmaxUndoText(_ sender: Any?) { undoManager?.undo() }
 }
 
+/// Menu validation can disable Undo without making AppKit pass its shortcut
+/// through. Gate key matching itself: menuNeedsUpdate is not called reliably
+/// when AppKit searches a submenu for a key equivalent.
+@MainActor
+private final class TextEditMenu: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.charactersIgnoringModifiers?.lowercased() == "z",
+           event.modifierFlags.contains(.command) {
+            guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+                  editor.isEditable else { return false }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 @MainActor enum EditMenu {
     static func action(_ key: String) -> Selector? {
         switch key {
