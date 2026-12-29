@@ -194,7 +194,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
         device: device.id().to_string(),
         addresses: host.addr().ip_addrs().map(|a| a.to_string()).collect(),
     };
-    let (face, _inbound) = FacePresenceService::start_with_versions(
+    let (face, mut inbound) = FacePresenceService::start_with_versions(
         backend.clone(),
         device.id(),
         pairing,
