@@ -575,7 +575,7 @@ struct BabybearComposerView: View {
         .onAppear { if state.focusRequest > 0 { draftFocused = true } }
         .onChange(of: state.focusRequest) {
             draftFocused = false
-            DispatchQueue.main.async { draftFocused = true }
+            DispatchQueue.main.async { draftFocused = state.focusRequest > 0 && model.state != .onboarding }
         }
         .fixedSize(horizontal: true, vertical: true)
     }
