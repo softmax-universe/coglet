@@ -22,6 +22,40 @@ impl RuntimeService {
         )
     }
 
+    /// Explicit host opt-in to volatile working storage. The host must commit
+    /// exported frames in its own durable store before effects or input ACKs.
+    /// `frames` is a complete WAL stream (None bootstraps); adoption follows the
+    /// same setup, historical record and state validation as ordinary recovery.
+    /// No path, filesystem WAL, lock, repair or spill file is used.
+    pub fn open_disposable(
+        frames: Option<std::sync::Arc<[u8]>>,
+        setup: &Value,
+        queue_capacity: usize,
+        catalog: crate::TrustedExtensionCatalog,
+    ) -> Result<Self> {
+        let store = match frames {
+            Some(frames) => DurableStore::adopt_disposable(frames)?,
+            None => DurableStore::disposable(),
+        };
+        Self::open_configured_store(
+            Path::new(""), setup, queue_capacity, catalog, None, None,
+            &|| Ok(0), Some(store), false,
+        )
+    }
+
+    /// Exact WAL bytes retained since opening or the last `take_store_frames`.
+    pub fn export_store_frames(&self, output: impl std::io::Write) -> Result<()> {
+        self.store.export_frames(output)
+    }
+
+    /// Move exact frames to the host's commit protocol, without another copy.
+    /// This is not a durable commit. The host must retain/persist these before
+    /// releasing effects and restore its last durable prefix on publication
+    /// failure. The complete committed state remains in the runtime.
+    pub fn take_store_frames(&mut self) -> Result<Vec<std::sync::Arc<[u8]>>> {
+        self.store.take_frames()
+    }
+
     /// Open at `path`, first admitting the state held by any `StateStore`.
     ///
     /// The coordinator's own journal is still the file-backed `DurableStore`
