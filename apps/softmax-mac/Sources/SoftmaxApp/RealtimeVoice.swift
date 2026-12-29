@@ -132,7 +132,8 @@ import SoftmaxCore
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self else { return }; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
+                    guard let self else { return }
+                    self.sleeping = true; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
                 }
             }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
