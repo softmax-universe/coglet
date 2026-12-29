@@ -489,6 +489,7 @@ class Babybear extends HTMLElement {
         const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
         emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
       }
+      if (!seen && asked) asked.sent = true;
       this.#submit({ text, voice, time, seen, page, news: true, ...(image && { image: { type: image.type } }) });
       if (seen) return;
       check(); // Else nobody would know that it went nowhere.
