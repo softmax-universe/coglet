@@ -1,4 +1,4 @@
-"""Keep expensive qualification off routine PR/main events, not out of reach."""
+"""Keep deep suites off PR events while preserving newest-main Mac qualification."""
 import unittest
 
 from test_ci_budget import budgeted_jobs, triggers
