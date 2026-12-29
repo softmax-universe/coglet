@@ -73,7 +73,7 @@ test("the script on a site tells its frame what it is and whether the person is 
   assert.equal(last().focused_ms, 80_000, "runtime reconnect preserves focus age");
   assert.ok(!JSON.stringify(told).includes("secret"), "the site only");
   const count = told.length;
-  now = 5000;
+  now = 85_000;
   ticks[0]();
   assert.equal(told.length, count, "nothing changed");
   focused = false;
