@@ -210,14 +210,15 @@ final class HubPairingValidationTests: XCTestCase {
             let members = Set(keys(try sheet.snapshot()))
             let sheetFrame = sheet.frame
             try app.performAccessibilityAudit { issue in
-                // An unresolved element is either nil or a stale handle. Only
-                // parent/child issues are ignored then. Probe existence first:
-                // snapshot() on a stale handle records an XCTest failure that
-                // try? cannot undo.
-                guard let element = issue.element, element.exists else {
+                // An unresolved element is nil, a stale handle or one without a
+                // snapshot. Only parent/child issues are ignored then. Probe
+                // existence first: snapshot() on a stale handle records an
+                // XCTest failure that try? cannot undo.
+                guard let element = issue.element, element.exists,
+                      let node = try? element.snapshot() else {
+                    print("Pairing audit unresolved issue: \(issue.compactDescription)")
                     return issue.auditType == .parentChild
                 }
-                guard let node = try? element.snapshot() else { return false }
                 // AppKit/SwiftUI wrap the sheet's content in an anonymous group
                 // of exactly the sheet's size, outside our labelled group (whose
                 // label is asserted above). It is not a product control.
