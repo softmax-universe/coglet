@@ -14,9 +14,14 @@ import Foundation
     func activate(bundleID: String) -> Bool
     /// Launches the resolved installed bundle with activation. Returns false on failure.
     func launch(_ app: InstalledApp) async -> Bool
+    func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome
 }
 
 public extension AppLaunching {
+    func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome {
+        await launch(app) ? .launched : .failed
+    }
+
     /// Default: no system lookup (only the scanned inventory is searched).
     func lookUpApp(bundleID: String) -> InstalledApp? { nil }
 }
@@ -78,8 +83,9 @@ public enum AppLaunchDispatch {
         if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
             return .init(reply: "Switching to \(app.name)", succeeded: true)
         }
-        if await launcher.launch(app) { return .init(reply: "Opening \(app.name)", succeeded: true) }
-        return .init(reply: "I couldn't open \(app.name).", succeeded: false)
+        let outcome = await launcher.launchOutcome(app)
+        if outcome == .launched { return .init(reply: "Opening \(app.name)", succeeded: true) }
+        return .init(reply: outcome.explanation, succeeded: false)
     }
 }
 
@@ -99,15 +105,19 @@ extension AppLauncherCore {
 
     private static func launch(_ name: String, with launcher: AppLaunching, resolver: AppNameResolver) async -> [String: Any] {
         let spoken = VoiceCommandPrefilter.words(name)
-        switch resolver.resolve(spoken, in: launcher.installedApps(), lookup: { launcher.lookUpApp(bundleID: $0) }) {
-        case .notFound: return ["error": "Unknown"]
+        let inventory = launcher.installedApps()
+        switch resolver.resolve(spoken, in: inventory, lookup: { launcher.lookUpApp(bundleID: $0) }) {
+        case .notFound:
+            return ["error": "NotFound", "message": AppLaunchOutcome.notFound.explanation,
+                    "candidates": resolver.suggestions(for: name, in: inventory)]
         case .ambiguous(let apps):
-            return ["error": "Ambiguous", "candidates": Array(apps.prefix(maxCandidates).map(\.name))]
+            return ["error": "Ambiguous", "message": "More than one installed app matches. Ask which one to open; nothing was launched.", "candidates": Array(apps.prefix(maxCandidates).map(\.name))]
         case .app(let app):
             if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
                 return ["launched": app.name, "activated": true]
             }
-            return await launcher.launch(app) ? ["launched": app.name] : ["error": "Unavailable"]
+            let outcome = await launcher.launchOutcome(app)
+            return outcome == .launched ? ["launched": app.name] : ["error": outcome.error, "message": outcome.explanation]
         }
     }
 }

@@ -80,14 +80,30 @@ import SoftmaxCore
     }
 
     func launch(_ app: InstalledApp) async -> Bool {
+        await launchOutcome(app) == .launched
+    }
+
+    func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome {
         let url = URL(fileURLWithPath: app.path, isDirectory: true)
-        guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return false }
+        guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return .notFound }
+        if let id = app.steamAppID {
+            // Re-read Steam metadata before using a stored ID. Never form a URL from a name,
+            // arbitrary path, or unvalidated caller-supplied Steam identifier.
+            guard SteamAppInventory.scan().contains(app),
+                  let steamURL = URL(string: "steam://rungameid/\(id)") else { return .notFound }
+            AppLaunchDispatch.observer?()
+            if let opener { return await opener(steamURL) ? .launched : .failed }
+            do {
+                _ = try await workspace.open(steamURL, configuration: NSWorkspace.OpenConfiguration())
+                return .launched
+            } catch { return AppLaunchOutcome.failure(error as NSError) }
+        }
         AppLaunchDispatch.observer?()
-        if let opener { return await opener(url) }
+        if let opener { return await opener(url) ? .launched : .failed }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
-        do { _ = try await workspace.openApplication(at: url, configuration: configuration); return true }
-        catch { return false }
+        do { _ = try await workspace.openApplication(at: url, configuration: configuration); return .launched }
+        catch { return AppLaunchOutcome.failure(error as NSError) }
     }
 
     private func runningApp(_ bundleID: String) -> NSRunningApplication? {
@@ -113,6 +129,7 @@ import SoftmaxCore
                 found[id] = InstalledApp(name: String(name.prefix(128)), bundleID: id, path: url.path)
             }
         }
+        for app in SteamAppInventory.scan() { found[app.bundleID] = app }
         return found.values.sorted { ($0.name.lowercased(), $0.bundleID) < ($1.name.lowercased(), $1.bundleID) }
     }
 }

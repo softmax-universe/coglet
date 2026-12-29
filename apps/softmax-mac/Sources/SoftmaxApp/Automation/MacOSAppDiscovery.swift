@@ -1,5 +1,6 @@
 import AppKit
 import CogletTypes
+import SoftmaxCore
 
 @MainActor
 final class MacOSAppDiscovery {
@@ -16,19 +17,9 @@ final class MacOSAppDiscovery {
     func snapshot() -> CBORValue {
         let now = ContinuousClock.now
         if nextScan.map({ now >= $0 }) ?? true {
-            let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
-                         URL(fileURLWithPath: "/System/Library/CoreServices"),
-                         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
-            var found: [String: URL] = [:]
-            for root in roots {
-                guard let contents = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isPackageKey],
-                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
-                for case let url as URL in contents.prefix(4096) where url.pathExtension.lowercased() == "app" {
-                    if let id = Bundle(url: url)?.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256 {
-                        found[id] = workspace.urlForApplication(withBundleIdentifier: id) ?? url
-                    }
-                }
-            }
+            let found = Dictionary(uniqueKeysWithValues: WorkspaceAppLauncher.scan().map {
+                ($0.bundleID, URL(fileURLWithPath: $0.path))
+            })
             installed = found
             nextScan = now.advanced(by: .seconds(30))
         }
