@@ -152,7 +152,9 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
             () = tokio::time::sleep_until(not_before) => {}
         }
         let epoch = *browsing.borrow();
-        if epoch.is_none() { continue; }
+        if epoch.is_none() {
+            continue;
+        }
         match follow(&backend, &mut source, &mut browsing, epoch).await {
             Ok(()) => {
                 pause = Duration::from_secs(1);
