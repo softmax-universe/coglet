@@ -15,6 +15,13 @@ final class HubPairingValidationTests: XCTestCase {
     @MainActor
     private func replace(_ field: XCUIElement, with value: String) {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        // The expanded form scrolls; native AX can retain offscreen fields.
+        let scroll = XCUIApplication().sheets.firstMatch.scrollViews.firstMatch
+        for _ in 0..<12 {
+            if field.isHittable && scroll.frame.contains(field.frame) { break }
+            let delta: CGFloat = field.frame.minY < scroll.frame.minY ? 80 : -80
+            scroll.scroll(byDeltaX: 0, deltaY: delta)
+        }
         field.click()
         field.typeKey("a", modifierFlags: .command)
         field.typeKey(.delete, modifierFlags: [])
@@ -49,7 +56,7 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(feedback.label.contains("JSON"))
         XCTAssertFalse(feedback.label.contains("invalid-envelope"))
         XCTAssertFalse(connect.isEnabled)
-        try audit(sheet, feedback: feedback, tag: appearance + scale + "-code")
+        try audit(app, sheet: sheet, feedback: feedback, tag: appearance + scale + "-code")
         let envelope = "{\"name\":\"Test router\",\"hub\":\"" + String(repeating: "a", count: 64)
             + "\",\"addresses\":[\"127.0.0.1:443\"]}"
         replace(code, with: envelope)
@@ -63,19 +70,19 @@ final class HubPairingValidationTests: XCTestCase {
         triangle.click()
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
         XCTAssertTrue(feedback.label.hasPrefix("Router name:"))
-        replace(sheet.textFields["settings.pairing.router_name"], with: "Test router")
+        replace(sheet.textFields["settings.hub.pairing.router_name"], with: "Test router")
         XCTAssertTrue(feedback.label.hasPrefix("Pinned router node ID:"))
-        replace(sheet.textFields["settings.pairing.router_node"], with: String(repeating: "a", count: 64))
-        let addresses = sheet.textFields["settings.pairing.router_addresses"]
+        replace(sheet.textFields["settings.hub.pairing.router_node"], with: String(repeating: "a", count: 64))
+        let addresses = sheet.textFields["settings.hub.pairing.router_addresses"]
         replace(addresses, with: "invalid-address")
         XCTAssertTrue(feedback.label.hasPrefix("Router addresses:"))
         XCTAssertFalse(feedback.label.contains("invalid-address"))
         XCTAssertFalse(connect.isEnabled)
-        try audit(sheet, feedback: feedback, tag: appearance + scale + "-manual")
+        try audit(app, sheet: sheet, feedback: feedback, tag: appearance + scale + "-manual")
         replace(addresses, with: "127.0.0.1:443")
         XCTAssertTrue(feedback.waitForNonExistence(timeout: 5))
         XCTAssertTrue(connect.isEnabled)
-        let relay = sheet.textFields["settings.pairing.relay_url"]
+        let relay = sheet.textFields["settings.hub.pairing.relay_url"]
         replace(relay, with: "http://invalid.example")
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
         XCTAssertTrue(feedback.label.hasPrefix("Relay URL:"))
@@ -94,7 +101,7 @@ final class HubPairingValidationTests: XCTestCase {
     }
 
     @MainActor
-    private func audit(_ sheet: XCUIElement, feedback: XCUIElement, tag: String) throws {
+    private func audit(_ app: XCUIApplication, sheet: XCUIElement, feedback: XCUIElement, tag: String) throws {
         let scroll = sheet.scrollViews.firstMatch
         // Long copy lives in the scrolling body, never over the fixed actions.
         for _ in 0..<12 {
@@ -110,7 +117,7 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(sheet.frame.contains(connect.frame))
         XCTAssertLessThanOrEqual(feedback.frame.maxY, connect.frame.minY)
         // Native contrast / text-clipping audits use the actual rendered sheet.
-        try sheet.performAccessibilityAudit(for: [.contrast, .textClipped])
+        try app.performAccessibilityAudit(for: [.contrast, .textClipped])
         let attachment = XCTAttachment(screenshot: sheet.screenshot())
         attachment.name = "pairing-validation-" + tag
         attachment.lifetime = .keepAlways
