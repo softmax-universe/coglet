@@ -306,7 +306,9 @@ extension ShellModel {
 @MainActor enum EditMenu {
     static func action(_ key: String) -> Selector? {
         switch key {
-        case "z": NSSelectorFromString("undo:")
+        // The draft already owns its key equivalents; let its editor see them.
+        case "z" where NSApp.keyWindow?.firstResponder is ConversationDraftEditor.DraftTextView: nil
+        case "z": #selector(TextUndoActions.undo(_:))
         case "x": #selector(NSText.cut(_:))
         case "c": #selector(NSText.copy(_:))
         case "v": #selector(NSText.paste(_:))
