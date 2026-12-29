@@ -746,7 +746,8 @@ final class BrowserTurnToolsTests: XCTestCase {
                 return (self.code(answer), answer["data"] as? String)
             }
             // Hold the real policy closure on the adapter actor, not a delay before capture.
-            await fulfillment(of: [entered], timeout: 3)
+            let reachedPolicy = await XCTWaiter.fulfillment(of: [entered], timeout: 3)
+            XCTAssertEqual(reachedPolicy, .completed)
             switch revoke {
             case "stop": tools.turnCancelled()
             case "replace": turn = "b"; tools.turnChanged()
