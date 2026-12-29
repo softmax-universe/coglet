@@ -204,6 +204,14 @@ public final class BrowserBridgeService: ObservableObject {
         }
     }
 
+    var checksEdits: Bool {
+        get { store.checksEdits }
+        set {
+            objectWillChange.send()
+            store.checksEdits = newValue
+        }
+    }
+
     public let adapter: BrowserBridgeAdapter
     public let store: BrowserPolicyStore
     public let trust: BrowserTrust
