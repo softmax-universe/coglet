@@ -200,8 +200,9 @@ fn browser_error(v: &Value) -> Value {
     }
     redacted
 }
-/// The admitted realtime session of the speech source: the committed Face
-/// state, corrected by this wake's lifecycle events. Room mode has none.
+/// The admitted realtime session after this wake's lifecycle and route changes.
+/// A replacement opened later in `wake` is not admitted yet: drop the note.
+/// Room mode has no realtime session.
 fn live_session<H: Host>(
     ctx: &mut Context<'_, H>,
     source: &str,
