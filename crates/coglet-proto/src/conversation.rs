@@ -37,6 +37,9 @@ pub const VERSION_V7: u32 = 7;
 pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 /// v8 adds `SitePresence`: the web page the person is on (ADR-0079).
 pub const VERSION_V8: u32 = 8;
+/// v9 unifies application, game and page display records.
+pub const VERSION_V9: u32 = 9;
+pub const OFFER_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
