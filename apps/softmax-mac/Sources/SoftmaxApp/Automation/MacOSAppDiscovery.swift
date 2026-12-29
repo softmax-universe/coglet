@@ -56,6 +56,7 @@ final class MacOSAppDiscovery {
             nextScan = now.advanced(by: .seconds(30))
         }
         var apps = installed
+        for app in steamApps { apps[app.bundleID] = URL(fileURLWithPath: app.path) }
         var running: [String: String] = [:]
         for app in workspace.runningApplications where !app.isTerminated {
             guard let id = app.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256, let url = app.bundleURL else { continue }
