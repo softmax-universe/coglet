@@ -61,7 +61,7 @@ enum NativeScrollbarCensus {
 
     @MainActor
     static func account(scope: XCUIElement, census: [CensusNode], actual: [String],
-                        records: [[String: Any]]) -> (actual: [String], records: [[String: Any]], evidence: [String: Any]) {
+                        records: [[String: Any]]) throws -> (actual: [String], records: [[String: Any]], evidence: [String: Any]) {
         // Finite evidence bounds; a truncated/changing query never authorizes a
         // partial exclusion. The complete original census above is NOT capped.
         let parentLimit = 8, descendantLimit = 32
@@ -77,7 +77,7 @@ enum NativeScrollbarCensus {
             accountingTruncated = accountingTruncated || count > descendantLimit
             for descendantIndex in 0..<min(count, descendantLimit) {
                 parts.append(ScrollbarPart(parentIndex: parentIndex, descendantIndex: descendantIndex,
-                    node: censusNode(descendants.element(boundBy: descendantIndex))))
+                    node: try censusNode(descendants.element(boundBy: descendantIndex))))
             }
             accountingTruncated = accountingTruncated || descendants.count != count
             let frame = parent.frame

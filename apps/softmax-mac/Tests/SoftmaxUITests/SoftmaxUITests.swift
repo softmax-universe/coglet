@@ -433,19 +433,18 @@ final class SoftmaxUITests: XCTestCase {
             var census: [NativeScrollbarCensus.CensusNode] = []
             for type in types {
                 for element in window.descendants(matching: type).allElementsBoundByIndex {
-                    let node = NativeScrollbarCensus.censusNode(element)
-                    let nativeID = element.identifier
+                    let node = try NativeScrollbarCensus.censusNode(element)
+                    let nativeID = node.rawID ?? ""
                     let id = chrome[nativeID] ?? nativeID
-                    let frame = element.frame
                     actual.append(id); census.append(node)
-                    nativeNodes.append(.init(id: id, role: type == .button ? "button" : "non-button", enabled: element.isEnabled))
+                    nativeNodes.append(.init(id: id, role: type == .button ? "button" : "non-button", enabled: node.enabled ?? false))
                     records.append(["type": String(describing: type), "raw_id": nativeID, "id": id,
-                        "enabled": element.isEnabled, "hittable": element.isHittable,
-                        "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
+                        "enabled": node.enabled ?? false, "hittable": node.hittable ?? false,
+                        "frame": node.frame,
                         "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
                 }
             }
-            let accounting = NativeScrollbarCensus.account(scope: window, census: census, actual: actual, records: records)
+            let accounting = try NativeScrollbarCensus.account(scope: window, census: census, actual: actual, records: records)
             actual = accounting.actual; records = accounting.records
             let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
             let native = MCPNativeControlCensus.expectedDefault(owner: owner, route: route)
