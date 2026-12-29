@@ -152,6 +152,7 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
             () = tokio::time::sleep_until(not_before) => {}
         }
         let epoch = *browsing.borrow();
+        if epoch.is_none() { continue; }
         match follow(&backend, &mut source, &mut browsing, epoch).await {
             Ok(()) => {
                 pause = Duration::from_secs(1);
@@ -200,6 +201,7 @@ async fn follow(
     let request = source.client.get(&source.url);
     let request = request.header("cf-access-token", token).send();
     let mut response = tokio::select! {
+        biased;
         _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
         answer = tokio::time::timeout(SILENCE, request) => answer.map_err(|_| false)?.map_err(|_| false)?,
     };
@@ -216,6 +218,7 @@ async fn follow(
     loop {
         // Only the read is given up, never a change of presence half way.
         let chunk = tokio::select! {
+            biased;
             _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
             chunk = tokio::time::timeout(SILENCE, response.chunk()) => chunk,
         };
