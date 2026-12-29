@@ -421,6 +421,29 @@ fn pictured_questions_cannot_start_chrome_tasks_even_with_an_older_cogent() {
 
 #[cfg(feature = "babybear")]
 #[test]
+fn a_late_form_trouble_says_that_it_is_late() {
+    let mut face = Fake::new(&["router.send", "page.render"]);
+    submit(
+        &mut face,
+        json!({"text": "Fill this form", "cogent": "/user/a/cogent",
+        "chrome": {"tasks": true, "form": {"origin": "https://forms.example"}}}),
+    );
+    submit(
+        &mut face,
+        json!({"text": "Another question", "cogent": "/user/a/cogent"}),
+    );
+    let shown = face.step(
+        crate::babybear::wake::<Fake>,
+        "router.message",
+        json!({"sender_path": "/user/a/cogent", "payload_json": json!({"number": 1,
+            "trouble": "The form could not be filled.", "form_details_waiting": false,
+            "form_details_delivery": "failed"}).to_string()}),
+    );
+    assert_eq!(inner(&shown[0].2, "text")["late"], true);
+}
+
+#[cfg(feature = "babybear")]
+#[test]
 fn babybear_puts_the_pieces_of_a_picture_to_its_question() {
     let mut fake = Fake::new(&["router.send", "page.render"]);
     let data = jpeg();
