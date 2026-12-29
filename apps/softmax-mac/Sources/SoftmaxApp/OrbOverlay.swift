@@ -256,7 +256,12 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         }
         syncPanelAppearance()
         bubble.presentation = typing ? .composer : .halo
-        if typing { bubble.focusRequest += 1 }
+        if typing {
+            // A nonactivating composer must not leave a delayed draft-focus request
+            // that can steal the first responder from unfinished onboarding.
+            if activate { bubble.focusRequest += 1 }
+            else { bubble.focusRequest = 0 }
+        }
         positionChat()
         chat?.level = .floating
         if activate { NSApp.activate(ignoringOtherApps: true) }
