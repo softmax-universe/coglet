@@ -710,6 +710,8 @@ fn babybear_keeps_its_wait_past_a_duplicate_answer() {
     submit(&mut face, &answer, Some("/cogent"));
     f.owner(json!({"number":3,"ask":{"text":answer}}));
     let notice = f.messages().remove(0).1;
+    // Shown also when a later question is already open.
+    submit(&mut face, "What's the weather?", Some("/cogent"));
     assert_eq!(answered(&mut face, 3, notice).len(), 1);
     // Still waiting: a long structured answer is not cut like ordinary chat.
     let long = format!("{{\"values\":\"{}\"}}", "x".repeat(5000));
