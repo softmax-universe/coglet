@@ -211,8 +211,49 @@ fn live_session<H: Host>(
     if ctx.read_file(room::CONFIG)?.is_some() {
         return Ok(None);
     }
+    let mut state = load(ctx)?;
+    let default = ctx
+        .read_file("/code/face/realtime.json")?
+        .map(|raw| serde_json::from_slice::<BTreeMap<String, String>>(&raw))
+        .transpose()
+        .map_err(|_| HostError::InvalidArgument)?;
+    // route_tools runs before the speech handler. Project its source sequence
+    // and utterance fences in event order, not just the last start in the batch.
+    // Once replaced, an old session must never be resurrected by another start.
+    let capture = state.sources.entry(source.into()).or_default();
+    for e in events.iter().filter(|e| {
+        e.source == source
+            && matches!(
+                e.kind.as_str(),
+                "speech.start" | "speech.partial" | "speech.end" | "speech.barge_in"
+            )
+    }) {
+        if capture.seq.is_some_and(|seq| e.seq <= seq) {
+            continue;
+        }
+        capture.seq = Some(e.seq);
+        if e.kind != "speech.start" {
+            continue;
+        }
+        let utterance = text(&e.payload, "utterance")?;
+        if capture.utterance.as_deref() == Some(utterance) {
+            continue;
+        }
+        capture.utterance = Some(utterance.into());
+        let requested = text(&e.payload, "route").ok();
+        if let Some(route) = default
+            .as_ref()
+            .and_then(|c| c.get("route"))
+            .map(|route| requested.unwrap_or(route))
+        {
+            state.sessions.retain(|_, live| {
+                live.source.as_deref() != Some(source)
+                    || (!live.closing && live.route.as_deref() == Some(route))
+            });
+        }
+    }
     let lifecycle = || events.iter().filter(|e| e.source == source);
-    Ok(load(ctx)?
+    Ok(state
         .sessions
         .into_iter()
         .find(|(id, live)| {
