@@ -225,24 +225,43 @@ struct CommandPaletteView: View {
         panel.center(); NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
         onChange?()
     }
-    func close() { panel?.close(); onChange?() }
+    /// Escape/cancel returns to the Softmax window that opened the palette.
+    /// Command actions run after this synchronous close and can focus their target.
+    func close() { dismiss(restoringPrevious: true) }
+
+    private func dismiss(restoringPrevious: Bool) {
+        guard let closing = panel else { return }
+        let returnTo = restoringPrevious ? previous : nil
+        previous = nil
+        // Clear ownership before close: resign-key and will-close can reenter.
+        panel = nil
+        hosting = nil
+        closing.delegate = nil
+        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
+        closing.close()
+        closing.contentView = nil
+        returnTo?.makeKeyAndOrderFront(nil)
+        onChange?()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === panel else { return }
+        // Click-away must not steal key status back from the clicked window.
+        dismiss(restoringPrevious: false)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSPanel, closing === panel else { return }
-        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
-        previous?.makeKeyAndOrderFront(nil)
+        let returnTo = previous
         previous = nil
-        // willClose precedes committed visibility. Capture the ending instance,
-        // never let a deferred callback close or mutate a successor panel.
-        let retiring = hosting
-        Task { @MainActor [weak self, weak closing] in
-            // Unmount only the ending hosting view (retires the search registration);
-            // a successor panel has a different hosting view and is never touched.
-            if let closing, let retiring, closing.contentView === retiring, !closing.isVisible {
-                closing.contentView = nil
-            }
-            guard let self, self.panel === closing else { return }
-            if self.hosting === retiring { self.hosting = nil }
-            self.onChange?()
-        }
+        panel = nil
+        hosting = nil
+        closing.delegate = nil
+        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
+        // Native close is already in progress. Unmount after AppKit commits it;
+        // never let this callback affect a successor host with the same IDs.
+        Task { @MainActor in closing.contentView = nil }
+        returnTo?.makeKeyAndOrderFront(nil)
+        onChange?()
     }
 }
