@@ -42,8 +42,9 @@ source commit `dce368a69a9fe41b06fcad59607da7d3c96f061f`. Each old and new pair 
 side by side, and only that title and the menu width it sets changed. That run matched every
 other reference.
 
-The two `settings-plugins` references, with the **Clipboard** plugin row, come from Actions run
-[52425450056](https://github.com/softmax-universe/coglet/actions/runs/52425450056),
-source commit `be72a9563c09a16d252642b15e337d934fbabc21`. Above the new row each pair is
-unchanged, and below it the list is the same, moved down by the row's height. That run matched
-every other reference.
+The two `settings-plugins` references, with the **Clipboard** plugin row and the **System** row's
+app quitting summary, come from Actions run
+[52447979881](https://github.com/softmax-universe/coglet/actions/runs/52447979881),
+source commit `136195602d1d7dfd336fa5cb53b566a5168e8ab4`. Against the references on `main`, the
+list is the same, moved down by the Clipboard row's height below that row. That run matched every
+other reference.
