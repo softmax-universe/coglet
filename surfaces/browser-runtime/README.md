@@ -366,8 +366,12 @@ to guessed coordinates. `on` aligns the bottom to a target's top; `beside` puts 
 thing just right of its target. Photos have separate string slots, with their tape
 aligned to the live SVG curve. Each placement measures again after acting and can
 correct once; a failure is returned in `missed`. Verified contact is saved in the optional
-`resting` map, restored without floating, and cleared by movement, resizing or wearing.
-Older saved worlds without that map still load. `inspect` remeasures the fixed room
+`resting` map with a bounded `placements` relation map. Load and world layout changes
+remeasure targets before restoring contact without floating; invalid, cyclic or unfit
+relations lose contact. Moving, changing a thing's size or wearing it clears its relation.
+Older saved worlds still load; a bare resting flag without a relation is not trusted.
+The den window is described using its visible sky frame, but is not a placement target
+(it has no usable shelf above it). The field sky is not described as a window. `inspect` remeasures the fixed room
 snapshot; the next page request contains fresh boxes. It does not execute code or
 return arbitrary DOM content. This is not a general-purpose model tool-call loop:
 verification/correction happens locally inside the offered placement action.
@@ -388,7 +392,8 @@ node --test surfaces/browser-runtime/dev/face.test.mjs
 ```
 
 Run these from the repository root. Geometry tests cover desktop and narrow den
-layouts, resting contact, tape contact, separation, privacy and invalid commands.
+layouts, live width/height changes, cross-viewport saved contact, tape contact,
+separation, window boxes, privacy and invalid commands.
 They do not qualify real-model instruction following or a deployed page.
 
 ## Run it
