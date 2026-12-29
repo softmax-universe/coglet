@@ -418,6 +418,29 @@ test("an answer that did not see the picture is not taken for one that did", asy
   assert.deepEqual(answers[0].do, []);
 });
 
+test("a late form answer leaves the picture question and its timeout pending", async (t) => {
+  const it = await pasting(t);
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  const answers = [];
+  it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
+  const pending = [...timers];
+  it.told({ say: "The earlier form was saved.", late: true });
+  it.says("The earlier form was saved.");
+  for (const timer of pending) assert.ok(timers.includes(timer), "pending timers remain");
+  it.told({ say: "I guess.", do: ["hop"] });
+  it.says("I cannot look at pictures yet, so I did not see yours.");
+  assert.deepEqual(answers.at(-1).do, []);
+  assert.equal(answers.at(-1).say, undefined);
+
+  await paste(it, [file()]);
+  await it.send("And this?");
+  pass(30_000);
+  it.told({ say: "Another earlier form was saved.", late: true });
+  pass(30_000);
+  it.says("I got no answer. Please ask me again.");
+});
+
 test("text is pasted as ever", async (t) => {
   const it = await pasting(t);
   assert.ok(!await paste(it, [], { "text/plain": "words" }));
