@@ -4,6 +4,9 @@ import Foundation
 @MainActor public protocol AppLaunching: AnyObject {
     /// Installed `.app` bundles (display name, bundle id, path).
     func installedApps() -> [InstalledApp]
+    /// Gives an inventory that is still being read a short time to finish, without blocking.
+    /// False when `installedApps()` may still be missing apps.
+    func completeInventory() async -> Bool
     /// Asks the system (LaunchServices) for the app with this bundle id, for apps installed
     /// outside the scanned folders. Must only return a `.app` bundle whose own bundle id equals
     /// `bundleID`; nil when unknown. Used for alias bundle ids only, never for fuzzy matches.
@@ -18,6 +21,9 @@ import Foundation
 }
 
 public extension AppLaunching {
+    /// Default: the inventory is complete as soon as it is asked for.
+    func completeInventory() async -> Bool { true }
+
     func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome {
         await launch(app) ? .launched : .failed
     }
@@ -105,10 +111,19 @@ extension AppLauncherCore {
 
     private static func launch(_ name: String, with launcher: AppLaunching, resolver: AppNameResolver) async -> [String: Any] {
         let spoken = VoiceCommandPrefilter.words(name)
-        let inventory = launcher.installedApps()
-        switch resolver.resolve(spoken, in: inventory, lookup: { launcher.lookUpApp(bundleID: $0) }) {
+        var inventory = launcher.installedApps()
+        var resolution = resolver.resolve(spoken, in: inventory, lookup: { launcher.lookUpApp(bundleID: $0) })
+        var complete = true
+        if case .notFound = resolution {
+            complete = await launcher.completeInventory()
+            inventory = launcher.installedApps()
+            resolution = resolver.resolve(spoken, in: inventory, lookup: { launcher.lookUpApp(bundleID: $0) })
+        }
+        switch resolution {
         case .notFound:
-            return ["error": "NotFound", "message": AppLaunchOutcome.notFound.explanation,
+            return ["error": "NotFound",
+                    "message": complete ? AppLaunchOutcome.notFound.explanation
+                        : "I haven't found that app, but I'm still reading your Steam libraries. Try again in a moment.",
                     "candidates": resolver.suggestions(for: name, in: inventory)]
         case .ambiguous(let apps):
             return ["error": "Ambiguous", "message": "More than one installed app matches. Ask which one to open; nothing was launched.", "candidates": Array(apps.prefix(maxCandidates).map(\.name))]

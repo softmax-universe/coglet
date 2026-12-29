@@ -56,7 +56,11 @@ final class MacOSAppDiscovery {
             nextScan = now.advanced(by: .seconds(30))
         }
         var apps = installed
-        for app in steamApps { apps[app.bundleID] = URL(fileURLWithPath: app.path) }
+        var steamNames: [String: String] = [:]
+        for app in steamApps {
+            apps[app.bundleID] = URL(fileURLWithPath: app.path)
+            steamNames[app.bundleID] = app.name
+        }
         var running: [String: String] = [:]
         for app in workspace.runningApplications where !app.isTerminated {
             guard let id = app.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256, let url = app.bundleURL else { continue }
@@ -69,8 +73,9 @@ final class MacOSAppDiscovery {
         }
         return .map([.init("apps", .array(ids.prefix(512).compactMap { id -> CBORValue? in
             guard let url = apps[id] else { return nil }
-            let bundle = Bundle(url: url)
-            let name = running[id] ?? bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            // A Steam bundle may sit on a slow disk: unless it runs, do not read it here.
+            let bundle = steamNames[id] == nil || running[id] != nil ? Bundle(url: url) : nil
+            let name = running[id] ?? steamNames[id] ?? bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                 ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
                 ?? url.deletingPathExtension().lastPathComponent
             let scriptable = bundle?.object(forInfoDictionaryKey: "NSAppleScriptEnabled") as? Bool == true
