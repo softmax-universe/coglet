@@ -207,6 +207,21 @@ fn a_plain_edit_and_a_miss_are_not_looked_at() {
 }
 
 #[test]
+fn a_later_edit_that_leaves_the_page_drops_the_pending_picture() {
+    let edits = json!([{"kind":"remove","xpath":"//aside"}]);
+    let done = json!({"tab_id":7,"changed":1,"stop":"done"});
+    for later in [
+        json!({"tab_id":7,"changed":1,"stop":"navigated"}),
+        json!({"error":"conflict"}),
+    ] {
+        let mut check = look::Check::default();
+        check.after("browser.edit", &edits, &done);
+        check.after("browser.edit", &edits, &later);
+        assert_eq!(check.take(), None, "{later}");
+    }
+}
+
+#[test]
 fn a_password_page_and_a_payment_page_are_looked_at() {
     for field in [
         json!({"ref":"e1","role":"password","name":"Password","interactive":true}),
