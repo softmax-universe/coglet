@@ -27,7 +27,7 @@ export class Geometry {
     for (const name of ["player", "string", "lamp", "window"]) {
       if (name === "window" && this.world.dataset.place !== "den") continue;
       const e = this.target(name);
-      add(name, e, name === "player" || name === "lamp" ? "button" : "landmark", "", e?.getAttribute("aria-checked") ?? "");
+      add(name, e, name === "player" || name === "lamp" ? "button" : "landmark", "", name === "lamp" ? (this.world.classList.contains("lit") ? "on" : "off") : name === "player" ? (this.world.classList.contains("music") ? "playing" : "off") : "");
     }
     for (const [name, e] of Object.entries(this.things)) add(name, e, "button", "", e.classList.contains("worn") ? "worn" : e.getAttribute("aria-description") ?? "");
     // Caller supplies privacy-filtered text, not textContent from the live sign.
