@@ -48,8 +48,6 @@ import SwiftUI
         }
         SoftmaxWindowExclusionRegistry.shared.register(win)
         window = win
-        NSApp.activate(ignoringOtherApps: true)
-        win.makeKeyAndOrderFront(nil)
     }
 
     func close() {
