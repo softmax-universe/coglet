@@ -1829,4 +1829,13 @@ fn browser_prompt_prefix_survives_different_requests_and_clocks() {
     assert!(dynamic.contains("Skills:"));
     assert!(dynamic.contains("browser/read-page"));
     assert_eq!(first.last().unwrap()["content"], "make this dark");
+    // Byte-prefix measurement, not a provider token count or latency claim.
+    let other = second[3]["content"].as_str().unwrap();
+    let common = |a: &str, b: &str| a.bytes().zip(b.bytes()).take_while(|(a,b)| a == b).count();
+    let before_a = format!("{fixed}{dynamic}");
+    let before_b = format!("{fixed}{other}");
+    let history_bytes: usize = first[1..3].iter().map(|m| m.to_string().len()).sum();
+    println!("reusable content prefix: before <= {} bytes (clock before history), after >= {} bytes (fixed rules + history); fixed rules {} bytes",
+        common(&before_a, &before_b), fixed.len() + history_bytes, fixed.len());
+
 }
