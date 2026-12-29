@@ -688,8 +688,13 @@ final class BrowserTurnToolsTests: XCTestCase {
         let seen = await tools.look(["tab_id": 3], turn: "a")
         XCTAssertEqual(seen["data"] as? String, "cGljdHVyZQ")
         XCTAssertEqual(Set(seen.keys), ["tab_id", "data"], "no address and no frame to keep")
-        sensitive.mutate { $0 = ["https://bank.example"] }
-        for url in ["https://bank.example/a", "https://login.bank.example/", "chrome://settings/"] {
+        for url in ["https://shop.example/login", "https://shop.example/checkout/payment", "https://bank.example/a"] {
+            chrome.seenURL.mutate { $0 = url }
+            let pictured = await tools.look(["tab_id": 3], turn: "a")
+            XCTAssertEqual(pictured["data"] as? String, "cGljdHVyZQ", url)
+        }
+        // Softmax may not use these at all, so the tab has left the task's reach.
+        for url in ["https://blocked.example/", "chrome://settings/"] {
             chrome.seenURL.mutate { $0 = url }
             let refused = await tools.look(["tab_id": 3], turn: "a")
             XCTAssertEqual(code(refused), "permission_denied", url)
