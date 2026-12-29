@@ -271,7 +271,6 @@ export function rowsOf(model, rates) {
       }
       if (loudest.group === 'failing' || (row.container && !AMISS.includes(group))) row.branch = loudest;
       if (row.container) for (const key of SUMMED) sum[key] ??= own[key];
-      for (const key of row.partial) if (sum[key] === null) row.partial.delete(key);
       row.sum = { ...sum, ms: stepMs(sum) };
     }
     return row;
