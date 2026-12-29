@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 struct DisplaySurfacesSettings: View {
     @ObservedObject var model: ShellModel
     @ObservedObject private var manager: DisplaySurfaceManager
-    @Environment(\.softmaxTextScale) private var textScale
     @State private var failure: String?
     private let errorFrameChanged: ((CGRect) -> Void)?
 
