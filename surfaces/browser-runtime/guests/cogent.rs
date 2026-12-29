@@ -403,6 +403,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let busy = busy(&talk);
                         helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;
                     }
+                    let older = talk
+                        .waiting
+                        .iter()
+                        .any(|w| w.older && outcome["id"] == *w.id);
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
                         && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
                     {
