@@ -145,11 +145,22 @@ impl Fake {
 
 #[test]
 fn request_stays_on_its_command_line() {
-    for ending in ["", "\n", "\n\nI will report back.", "\r\n\r\nI will report back."] {
-        let answer = format!("I ask my helper.\nASK_HELPER: /user/fixture/notes List the blue notes.{ending}");
+    for ending in [
+        "",
+        "\n",
+        "\n\nI will report back.",
+        "\r\n\r\nI will report back.",
+    ] {
+        let answer = format!(
+            "I ask my helper.\nASK_HELPER: /user/fixture/notes List the blue notes.{ending}"
+        );
         assert_eq!(
             request(&answer),
-            Some(("I ask my helper.".into(), "/user/fixture/notes".into(), "List the blue notes.".into()))
+            Some((
+                "I ask my helper.".into(),
+                "/user/fixture/notes".into(),
+                "List the blue notes.".into()
+            ))
         );
     }
 }
@@ -157,24 +168,48 @@ fn request_stays_on_its_command_line() {
 #[test]
 fn request_takes_only_the_first_helper_line() {
     assert_eq!(
-        request("ASK_HELPER: /user/fixture/notes List blue notes.\nASK_HELPER: /user/fixture/labels List labels."),
-        Some(("".into(), "/user/fixture/notes".into(), "List blue notes.".into()))
+        request(
+            "ASK_HELPER: /user/fixture/notes List blue notes.\nASK_HELPER: /user/fixture/labels List labels."
+        ),
+        Some((
+            "".into(),
+            "/user/fixture/notes".into(),
+            "List blue notes.".into()
+        ))
     );
     // A missing request must not borrow text from the next line.
-    assert_eq!(request("ASK_HELPER: /user/fixture/notes\nList blue notes."), None);
-    assert_eq!(request("ASK_HELPER: /user/fixture/notes \nASK_HELPER: /user/fixture/labels List labels."), None);
+    assert_eq!(
+        request("ASK_HELPER: /user/fixture/notes\nList blue notes."),
+        None
+    );
+    assert_eq!(
+        request("ASK_HELPER: /user/fixture/notes \nASK_HELPER: /user/fixture/labels List labels."),
+        None
+    );
 }
 
 #[test]
 fn request_keeps_existing_syntax_and_limits() {
     assert_eq!(
         request("I ask my helper.\n \tASK_HELPER:  /user/fixture/notes: \tList blue notes.  "),
-        Some(("I ask my helper.".into(), "/user/fixture/notes".into(), "List blue notes.".into()))
+        Some((
+            "I ask my helper.".into(),
+            "/user/fixture/notes".into(),
+            "List blue notes.".into()
+        ))
     );
-    assert_eq!(request("I mentioned ASK_HELPER: /user/fixture/notes List notes."), None);
+    assert_eq!(
+        request("I mentioned ASK_HELPER: /user/fixture/notes List notes."),
+        None
+    );
     assert_eq!(request("ASK_HELPER:"), None);
     let long = "x".repeat(MAX_REQUEST + 1);
-    assert_eq!(request(&format!("ASK_HELPER: /user/fixture/notes {long}")).unwrap().2, "x".repeat(MAX_REQUEST));
+    assert_eq!(
+        request(&format!("ASK_HELPER: /user/fixture/notes {long}"))
+            .unwrap()
+            .2,
+        "x".repeat(MAX_REQUEST)
+    );
 }
 
 #[test]
