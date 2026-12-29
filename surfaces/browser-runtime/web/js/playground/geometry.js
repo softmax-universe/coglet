@@ -9,6 +9,7 @@ const visible = (element) => {
 export class Geometry {
   constructor(world, things, pictures) { Object.assign(this, { world, things, pictures }); }
   target(name) {
+    if (name === "window" && this.world.dataset.place !== "den") return;
     const landmarks = { player: "player", string: "line", lamp: "lamp", window: "sky" };
     const id = Object.hasOwn(landmarks, name ?? "") ? landmarks[name] : undefined;
     const element = id ? document.getElementById(id) : Object.hasOwn(this.things, name ?? "") ? this.things[name] : undefined;
@@ -46,6 +47,8 @@ export class Geometry {
     return new DOMPoint(p.x, p.y).matrixTransform(path.getScreenCTM());
   }
   goal(thing, relation, target) {
+    // The window is descriptive, not a shelf: do not offer impossible contact above it.
+    if (target === "window") return;
     const e = this.things[thing], dest = this.target(target);
     if (!e || !dest || e === dest) return;
     const r = box(e), t = box(dest);

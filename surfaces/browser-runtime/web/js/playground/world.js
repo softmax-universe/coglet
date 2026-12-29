@@ -29,7 +29,7 @@ const START = {
   place: "field", hour: 18.7, weather: "clear", lamp: false, tune: "off", hat: null,
   things: Object.fromEntries(Object.entries(THINGS).map(([id, { at }]) => [id, at])),
   sizes: {}, // of things that are not of their normal size
-  resting: {}, // verified contact; optional in older saved worlds
+  resting: {}, placements: {}, // contact and its relation; optional in older saved worlds
   text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
   secret: [], // notes and spots of `words` that may hold what the person pasted
 };
@@ -78,7 +78,10 @@ function sound(saved) {
   }
   for (const id of Object.keys(THINGS)) {
     if (["small", "big"].includes(s.sizes?.[id])) state.sizes[id] = s.sizes[id];
-    if (s.resting?.[id] === true && state.hat !== id) state.resting[id] = true;
+    const p = s.placements?.[id];
+    if (state.hat !== id && ["on", "beside"].includes(p?.relation) &&
+      (["player", "string", "lamp"].includes(p.target) || Object.hasOwn(THINGS, p.target ?? "")) && p.target !== id &&
+      ["den", "field"].includes(p.place)) state.placements[id] = { relation: p.relation, target: p.target, place: p.place };
   }
   state.own = text(s.own, MOST.own) ?? "";
   if (Object.hasOwn(TEXTS, s.text ?? "") || (s.text === "own" && state.own)) state.text = s.text;
@@ -117,6 +120,7 @@ export class World extends EventTarget {
     this.#controls();
     this.#reading();
     this.load();
+    new ResizeObserver(() => this.#reflow()).observe(this.#world);
   }
 
   /** Show `saved`, or the world as it is in the beginning. */
@@ -218,7 +222,7 @@ export class World extends EventTarget {
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
-    if (!restore) delete this.state.resting[id];
+    if (!restore) { delete this.state.resting[id]; delete this.state.placements[id]; }
     element.classList.toggle("resting", this.state.resting[id] === true);
     element.style.left = `${x}%`;
     element.style.top = `${y}%`;
@@ -239,7 +243,7 @@ export class World extends EventTarget {
       if (!each) continue;
       const element = this.#things[each], worn = each === id;
       element.classList.toggle("worn", worn);
-      if (worn) { delete this.state.resting[each]; element.classList.remove("resting"); $("hat").append(element); }
+      if (worn) { delete this.state.resting[each]; delete this.state.placements[each]; element.classList.remove("resting"); $("hat").append(element); }
       else { $("things").append(element); this.#lay(each); }
     }
   }
@@ -254,7 +258,34 @@ export class World extends EventTarget {
     this.#wear(state.hat);
     this.#sky(); this.#air(); this.#light();
     this.#read(); this.#say(); this.#notes(); this.papers();
+    this.#reflow();
   }
+  // Restore relations against this layout, not coordinates from a different screen.
+  // Visit targets first; corrupt/cyclic saves or relations that no longer fit lose contact.
+  #reflow() {
+    const { placements, resting } = this.state, visiting = new Set(), done = new Set();
+    const restore = (id) => {
+      if (done.has(id)) return;
+      const p = placements[id];
+      const clear = () => { delete placements[id]; delete resting[id]; this.#lay(id, true); };
+      if (!p || p.place !== this.state.place || visiting.has(id)) { clear(); return; }
+      visiting.add(id);
+      if (placements[p.target]) restore(p.target);
+      if (!placements[id]) return;
+      resting[id] = true; this.#lay(id, true);
+      for (let i = 0; i < 3; i++) {
+        const to = this.#geometry.goal(id, p.relation, p.target);
+        if (!this.#fits(to)) { clear(); break; }
+        this.state.things[id] = to; this.#lay(id, true);
+        const checked = this.#geometry.goal(id, p.relation, p.target);
+        if (checked && Math.hypot(...checked.map((n, j) => n - to[j])) < 0.15) break;
+        if (i === 2) clear();
+      }
+      visiting.delete(id); done.add(id);
+    };
+    for (const id of Object.keys(placements)) restore(id);
+  }
+  #fits(to) { return to && to.every((n, i) => Number.isFinite(n) && n >= (i ? 6 : 2) && n <= (i ? 96 : 98)); }
   #sky() {
     const { hour } = this.state;
     paint(this.#world, hour);
@@ -530,7 +561,7 @@ export class World extends EventTarget {
    *  words, or nothing if they make no sense. `at` is where its paw goes. */
   #offers = {
     inspect: { how: "inspect (read the live room again)", step: (args) => !args.length && { what: "inspect" } },
-    place: { how: "place THING on|beside TARGET (player|string|lamp|window or a THING)", step: ([thing, relation, target, extra]) => !extra && this.#isThing(thing) && ["on", "beside"].includes(relation) && this.#geometry.goal(thing, relation, target) && { what: "place", thing, relation, target } },
+    place: { how: "place THING on|beside TARGET (player|string|lamp or a THING)", step: ([thing, relation, target, extra]) => !extra && this.#isThing(thing) && ["on", "beside"].includes(relation) && this.#geometry.goal(thing, relation, target) && { what: "place", thing, relation, target } },
     move: { how: "move THING X Y", step: ([thing, x, y]) => this.#isThing(thing) && x !== undefined && Number.isFinite(+x) && Number.isFinite(+(y ?? NaN))
       && { what: "move", thing, to: [within(+x, 2, 98), within(+y, 6, 96)] } },
     hop: { how: "hop THING", step: ([thing]) => this.#isThing(thing) && { what: "hop", thing } },
@@ -610,11 +641,12 @@ export class World extends EventTarget {
       const { thing, relation, target } = step;
       for (let attempt = 0; attempt < 2; attempt++) {
         const to = this.#geometry.goal(thing, relation, target);
-        if (!to || to.some((n, i) => !Number.isFinite(n) || n < (i ? 6 : 2) || n > (i ? 96 : 98))) throw new Error("placement does not fit");
+        if (!this.#fits(to)) throw new Error("placement does not fit");
         await this.#perform({ what: "move", thing, to }, pace);
         await new Promise(requestAnimationFrame);
         const checked = this.#geometry.goal(thing, relation, target);
         if (checked && Math.hypot(...checked.map((n, i) => n - this.state.things[thing][i])) < 0.15) {
+          this.state.placements[thing] = { relation, target, place: this.state.place };
           this.state.resting[thing] = true;
           this.#things[thing].classList.add("resting");
           this.dispatchEvent(new Event("change")); // Save contact as well as coordinates.
