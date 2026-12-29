@@ -17,11 +17,7 @@ final class HubPairingValidationTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         // The expanded form scrolls; native AX can retain offscreen fields.
         let scroll = XCUIApplication().sheets.firstMatch.scrollViews.firstMatch
-        for _ in 0..<12 {
-            if field.isHittable && scroll.frame.contains(field.frame) { break }
-            let delta: CGFloat = field.frame.minY < scroll.frame.minY ? 80 : -80
-            scroll.scroll(byDeltaX: 0, deltaY: delta)
-        }
+        reveal(field, in: scroll)
         field.click()
         field.typeKey("a", modifierFlags: .command)
         field.typeKey(.delete, modifierFlags: [])
