@@ -431,6 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showCommands() {
+        unhideForRequest()
         let hideFace: () -> Void = { [weak self] in self?.face.hide() }
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
