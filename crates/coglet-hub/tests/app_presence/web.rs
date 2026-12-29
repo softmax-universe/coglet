@@ -267,7 +267,10 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     assert!(set(&backend, &[page("https://a.example")]).await.is_some());
     while let Ok(message) = tokio::time::timeout(Duration::from_millis(500), old.next()).await {
         let message = message.expect("a connection");
-        assert!(!matches!(message, Message::SitePresence { .. }), "{message:?}");
+        assert!(
+            !matches!(message, Message::SitePresence { .. }),
+            "{message:?}"
+        );
     }
 }
 
