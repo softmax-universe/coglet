@@ -89,6 +89,21 @@ final class WindowMenuActivationTests: XCTestCase {
         }
     }
 
+    func testUnhidingSettlesAWindowClosedWhileHidden() async throws {
+        try await withWindowApp { delegate in
+            let about = try newWindow { delegate.showAbout() }
+            NSApp.hide(nil)
+            try await waitUntil("hidden") { NSApp.isHidden }
+            try await close(about)
+            XCTAssertEqual(NSApp.activationPolicy(), .regular)
+            NSApp.unhideWithoutActivation()
+            try await waitUntil("unhidden") { !NSApp.isHidden }
+            // The test's delegate is not NSApp.delegate, so AppKit does not call it itself.
+            delegate.applicationDidUnhide(Notification(name: NSApplication.didUnhideNotification))
+            XCTAssertEqual(NSApp.activationPolicy(), .accessory)
+        }
+    }
+
     private func newWindow(_ open: () -> Void) throws -> NSWindow {
         let earlier = Set(NSApp.windows.map(ObjectIdentifier.init))
         open()
