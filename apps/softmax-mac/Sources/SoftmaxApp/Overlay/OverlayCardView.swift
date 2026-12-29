@@ -75,7 +75,6 @@ public final class OverlayCardStore {
     public static let defaultCardSize = CGSize(width: 340, height: 220)
 
     private var cardsByID: [String: OverlayCardState] = [:]
-    private var cardOrder: [String] = []
     private var hostedViews: [String: NSView] = [:]
     private weak var canvasByCardIDLookup: OverlayWindowManager?
 
@@ -180,9 +179,6 @@ public final class OverlayCardStore {
         let state = makeState(frame: CGRect(origin: origin, size: cardSize))
         layouts[id] = (cardStyle, layout.scrollsActions)
 
-        if existing == nil {
-            cardOrder.append(id)
-        }
         cardsByID[id] = state
         images[id] = nil
         canvasByCardIDLookup = windowManager
@@ -262,7 +258,6 @@ public final class OverlayCardStore {
     @discardableResult
     public func removeCard(id: String) -> Bool {
         guard let removed = cardsByID.removeValue(forKey: id) else { return false }
-        cardOrder.removeAll { $0 == id }
         layouts[id] = nil
         images[id] = nil
         unmountCardView(id: id, displayID: removed.displayID)
@@ -282,7 +277,6 @@ public final class OverlayCardStore {
         cardsByID.removeAll()
         images.removeAll()
         layouts.removeAll()
-        cardOrder.removeAll()
         for displayID in affectedDisplays {
             canvasByCardIDLookup?.setInteractiveCardCount(0, for: displayID)
         }
