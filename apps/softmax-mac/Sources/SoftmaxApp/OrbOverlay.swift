@@ -218,6 +218,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         }
         syncPanelAppearance()
         bubble.presentation = typing ? .composer : .halo
+        if typing { bubble.focusRequest += 1 }
         positionChat()
         chat?.level = .floating
         if activate { NSApp.activate(ignoringOtherApps: true) }
@@ -275,6 +276,7 @@ enum BubblePresentation: Equatable { case halo, composer }
 final class BubbleState: ObservableObject {
     @Published var presentation: BubblePresentation?
     /// The typed, unsent message. It outlives the composer view and is never written to disk.
+    @Published var focusRequest = 0
     @Published var draft = ""
     @Published var attachment: ConversationImagePaste?
     @Published var imageError: String?
@@ -525,6 +527,8 @@ struct BabybearComposerView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .modifier(ComposerFrameReport(id: "bubble", report: frameChanged))
         .coordinateSpace(.named("babybear.composer"))
+        .onAppear { if state.focusRequest > 0 { draftFocused = true } }
+        .onChange(of: state.focusRequest) { draftFocused = true }
         .fixedSize(horizontal: true, vertical: true)
     }
 

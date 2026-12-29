@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private lazy var face = makeFace()
     private let talkHUD = TalkHUD()
     private var wasListening = false
-    private lazy var orbOverlay = OrbOverlay(model: model)
+    lazy var orbOverlay = OrbOverlay(model: model)
     private lazy var updateBubbles = DomainUpdateBubblesOverlay(model: model)
     private lazy var replyBubble = ReplyBubbleOverlay(presenter: model.replies.presenter,
         isSpeaking: { [weak model] in model?.faceHost.speech.active == true })
@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
             dismissOverlay: { [weak self] in self?.dismissOverlay() },
-            openConsole: { [weak self] in self?.showConsole() }, hideFace: { [weak self] in self?.face.hide() })
+            openConsole: { [weak self] in self?.showConsole() }, hideFace: { [weak self] in self?.face.hide() }, typeToBabybear: { [weak self] in self?.typeToBabybear() })
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !self.model.menuBarOpen else { return event }
             #if SOFTMAX_TEST_HOST
@@ -367,7 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         try model.appControls.refreshNativeState(windows: Self.appWindows, snapshot: appSnapshot())
     }
 
-    private func invalidateAppControlSnapshots() {
+    func invalidateAppControlSnapshots() {
         do {
             try synchronizeNativeWindowControls()
             try model.appControls.nativeStateChanged()
@@ -429,7 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             summonCoglet: { [weak self] in self?.showConversation() },
             about: { [weak self] in self?.showAbout() },
             openConsole: { [weak self] in self?.showConsole() },
-            hideFace: model.faceHost.visible ? hideFace : nil), model: model)
+            hideFace: model.faceHost.visible ? hideFace : nil, typeToBabybear: { [weak self] in self?.typeToBabybear() }), model: model)
         invalidateAppControlSnapshots()
     }
 

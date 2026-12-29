@@ -84,7 +84,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
          settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
          searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void,
          openConsole: @escaping () -> Void = {}, hideFace: @escaping () -> Void = {},
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, typeToBabybear: @escaping () -> Void = {}) {
         self.model = model
         self.dismissOverlay = dismissOverlay
         // Seed before AppKit creates the item, but preserve subsequent Command-drag placement.
@@ -114,6 +114,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") { [weak self] in
             if self?.titleHidesBabybear == true { hideFace() } else { summonCoglet() }
         }
+        add("Type to Babybear", id: "menu.type_to_babybear", action: typeToBabybear)
         add("Cogent signed out — Sign In…", id: "menu.cogent_sign_in", sensitive: true,
             adapterSynchronous: false) { model.cogentConnection.signIn() }
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)

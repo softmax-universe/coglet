@@ -99,7 +99,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
             owner.menuNeedsUpdate(menu)
             XCTAssertEqual(menu.items.map { $0.identifier?.rawValue }, [
-                "menu.summon_coglet", "menu.separator.menu.commands",
+                "menu.summon_coglet", "menu.type_to_babybear", "menu.separator.menu.commands",
                 "menu.commands", "menu.console", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
@@ -546,7 +546,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testPaletteHasOneSummonActionForChatVoiceAndPresence() {
+    func testPaletteHasSeparateTypingAndPresenceActions() {
         var calls = 0
         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})
         let summon = commands.filter { $0.id == "summon-coglet" }
@@ -554,7 +554,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(summon.first?.title, "Show Babybear")
         XCTAssertFalse(commands.contains { $0.title.localizedCaseInsensitiveContains("face") })
         XCTAssertFalse(commands.contains { ["chat", "voice", "face"].contains($0.id) })
-        for keyword in ["cogent", "coglet", "chat", "voice", "companion"] {
+        for keyword in ["cogent", "coglet", "voice", "companion"] {
             XCTAssertTrue(summon.first?.keywords.contains(keyword) == true)
         }
         summon.first?.action()
