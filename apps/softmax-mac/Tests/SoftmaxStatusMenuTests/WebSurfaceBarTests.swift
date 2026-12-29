@@ -161,7 +161,8 @@ final class WebSurfaceBarTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(button.frame.width + 0.5, title.width, label)
             XCTAssertGreaterThanOrEqual(button.frame.height + 0.5, title.height, label)
         }
-        let line = NSLayoutManager().defaultLineHeight(for: try XCTUnwrap(bar.addressLabel.font))
+        let font = try XCTUnwrap(bar.addressLabel.font)
+        let line = NSLayoutManager().defaultLineHeight(for: font)
         XCTAssertGreaterThanOrEqual(bar.addressLabel.frame.height + 0.5, line, label)
     }
 
