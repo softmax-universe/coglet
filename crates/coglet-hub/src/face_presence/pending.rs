@@ -24,21 +24,11 @@ impl FaceHandle {
                 }
             }
         }
-        let mut update = Message::PlacePresence {
+        let update = Message::PlacePresence {
             revision,
             places,
             pending_updates,
         };
-        if serde_json::to_vec(&update).map_or(true, |v| {
-            v.len() > coglet_proto::conversation::MAX_IMAGE_FRAME
-        }) && let Message::PlacePresence {
-            pending_updates, ..
-        } = &mut update
-        {
-            for entry in pending_updates {
-                entry.items.clear();
-            }
-        }
         if !update.valid() {
             return Err(FacePresenceError::Speech("invalid place presence".into()));
         }
@@ -117,7 +107,7 @@ impl FaceHandle {
         let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
             return Ok(false);
         };
-        if version < VERSION_V3 {
+        if !(VERSION_V3..coglet_proto::conversation::VERSION_V9).contains(&version) {
             return Ok(false);
         }
         send(&writer, presence_for_version(update, version)).await?;
@@ -150,7 +140,7 @@ impl FaceHandle {
         let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
             return Ok(false);
         };
-        if version < VERSION_V8 {
+        if version != VERSION_V8 {
             return Ok(false);
         }
         send(&writer, update).await?;

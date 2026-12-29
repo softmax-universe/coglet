@@ -334,7 +334,7 @@ impl Message {
                 places.len() <= 33
                     && places.iter().filter(|p| p.in_front).count() <= 1
                     && places.iter().all(|p| p.valid() && ids.insert(&p.id))
-                    && pending_updates.len() <= 32
+                    && pending_updates.len() <= 8
                     && pending_updates
                         .iter()
                         .all(|p| p.valid() && domains.insert(&p.domain))

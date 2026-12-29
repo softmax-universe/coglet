@@ -26,12 +26,11 @@ records have exactly the same shape. A page uses its origin as ID, no invented
 coglet identity, and inferred attribution. Web facts are memory-only and never
 logged, persisted or hashed into durable identifiers.
 
-`pending_updates` retains v6 meanings, bounds and item IDs, at most 32 domains.
+`pending_updates` retains v6 meanings, bounds and item IDs, at most 8 domains.
 The router bounds aggregate inline icons to 64 KiB encoded, omitting optional
 icons that do not fit. This snapshot uses the existing high-bit framing with
 at most 192 KiB JSON (as image turns do in v7); the parser accepts this marker
-only for image turns and place snapshots. If optional unread item text would
-exceed that bound, the router omits items but retains counts/domain badges.
+only for image turns and place snapshots.
 Ordinary legacy frames retain 16 KiB; their bytes/meanings are unchanged.
 
 On attach and change the router sends the current snapshot to v9. It sends

@@ -215,7 +215,7 @@ impl AppPresenceBackend {
                 id: site.origin.clone(),
                 device: Some(self.host.to_string()),
                 attribution: DeviceAttribution::Inferred,
-                name: site.name.unwrap_or(site.origin).chars().take(64).collect(),
+                name: super::place::page_name(site.name, &site.origin),
                 icon: site.icon,
                 coglets: vec![],
                 in_front: true,
@@ -650,11 +650,13 @@ impl AppPresenceBackend {
     ) -> Result<()> {
         if let Some(handle) = self.handle() {
             let f = self.focus();
-            if handle
+            // Each sender serves its own versions and keeps its replay current.
+            match handle
                 .send_place_presence(revision, self.places(), pending.clone())
-                .await?
+                .await
             {
-                return Ok(());
+                Ok(_) | Err(FacePresenceError::Closed) => (),
+                Err(e) => return Err(e),
             }
             match handle
                 .send_presence_update_with_pending(revision, &f.active_app, f.badge, pending)

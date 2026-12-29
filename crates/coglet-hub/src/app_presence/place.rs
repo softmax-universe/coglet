@@ -24,6 +24,16 @@ impl PlaceDescription {
     }
 }
 
+/// A page's own name may hold whitespace that a label refuses. It must not
+/// invalidate the whole snapshot.
+pub(super) fn page_name(name: Option<String>, origin: &str) -> String {
+    let name = name.unwrap_or_default();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = if name.is_empty() { origin } else { &name };
+    let name: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+    name.trim().to_owned()
+}
+
 /// Generic fallback for peers without display metadata.
 pub fn domain_badge(domain: &str) -> coglet_proto::conversation::PresenceBadge {
     use coglet_proto::conversation::PresenceBadge;
