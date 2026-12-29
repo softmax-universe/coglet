@@ -85,7 +85,7 @@ export function createFleetBar({ view, actions = [], onAction, setQuery, keepSav
     marked.replaceChildren(el('b', '', `${n} selected`),
       el('span', 'tp-note', [waiting && `${waiting} waiting`, outside && `${outside} outside the filter`].filter(Boolean).join(', ')),
       ...actions.map((a) => {
-        const b = button(`btn-outline${a.danger ? ' tp-danger' : ''}`, a.label, () => onAction?.(a.id, [...view.marks]));
+        const b = button(`btn-outline${a.danger ? ' tp-danger' : ''}`, a.label, () => { const ids = [...view.marks]; if (ids.length && (!a.enabled || a.enabled(ids))) onAction?.(a.id, ids); });
         b.disabled = !!a.enabled && !a.enabled([...view.marks]);
         if (a.key) b.append(' ', el('kbd', '', a.key));
         return b;

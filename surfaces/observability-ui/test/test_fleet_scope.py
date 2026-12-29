@@ -18,7 +18,7 @@ def main():
                 const table = createTable(host, { fleet: { state, actions: [{ id: 'stop', label: 'Stop', key: 't' }],
                     onAction: (id, paths) => sent.push(paths) }, loadTrends: async w => { asked.push(w); return null; },
                     onWindow: w => windows.push(w) });
-                document.body.append(table.toolbar);
+                document.body.append(table.toolbar); table.show(true);
                 const model = scope => normalizeSnapshot({ scope, root: { id: 'same', label: 'same', kind: 'coglet',
                     cogletType: 'coglet', status: 'running', stats: { at: 1000, waiting: 0 } } });
                 table.render(model('one'), true);
