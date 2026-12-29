@@ -42,6 +42,7 @@ fn tell<H: Host>(
 }
 pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
+    let now = ctx.logical_time;
     for p in state
         .pending
         .iter()
