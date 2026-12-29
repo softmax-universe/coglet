@@ -29,6 +29,7 @@ const START = {
   place: "field", hour: 18.7, weather: "clear", lamp: false, tune: "off", hat: null,
   things: Object.fromEntries(Object.entries(THINGS).map(([id, { at }]) => [id, at])),
   sizes: {}, // of things that are not of their normal size
+  resting: {}, // verified contact; optional in older saved worlds
   text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
   secret: [], // notes and spots of `words` that may hold what the person pasted
 };
