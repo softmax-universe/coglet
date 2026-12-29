@@ -503,9 +503,7 @@ pub fn heard<H: Host>(
     // Cancellation must retire this face before expiry can dispatch partial results.
     if matches!(kind, "cogent.ask" | "babybear.ask") && cancelled(b) {
         let mut state: State = json_file(ctx, STATE)?;
-        if cancelled(b)
-            && let Some(at) = state.pending.iter().position(|p| p.to == from)
-        {
+        if let Some(at) = state.pending.iter().position(|p| p.to == from) {
             let mut p = state.close(at, ctx.logical_time);
             p.number = b["number"].clone();
             let text = "The form was cancelled. No more details will be shared.";
