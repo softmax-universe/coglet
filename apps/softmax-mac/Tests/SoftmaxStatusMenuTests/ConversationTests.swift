@@ -199,6 +199,32 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testPlainPageCommandsNeverReachRouterButQualifiedRequestsDo() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, _ in true }
+        model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
+        model.pttFocusSeq = 42
+        for text in ["dark mode", "turn off dark mode", "undo the last change", "larger text", "smaller text"] {
+            for source in [ConversationSource.text, .voice] {
+                try await model.deliverConversation(text, source: source, generation: model.runtime.generation)
+                await model.localBrowserScroll?.task?.value
+                XCTAssertEqual(link.turns, 0, "even a disconnected adapter must not fall back to a model")
+            }
+        }
+        for text in ["make only the sidebar dark", "dark mode always", "dark mode and send it", "remove ads"] {
+            try await model.deliverConversation(text, source: .text, generation: model.runtime.generation)
+        }
+        XCTAssertEqual(link.turns, 4)
+    }
+
+    @MainActor
     func testLocalScrollReplacementRetiresBeforeOldCallback() async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)

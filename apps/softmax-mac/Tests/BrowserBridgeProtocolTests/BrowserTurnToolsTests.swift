@@ -38,6 +38,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         /// Joins without returning a page, as extensions did before ADR-0061.
         let oldJoin = LockedBox(false)
         let badBatch = LockedBox(false)
+        let editChanged = LockedBox<Int64>(1)
         /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
@@ -92,6 +93,10 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "task.join_active", "task.join_earlier":
                 return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"),
                                               "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
+            case "browser.edit":
+                return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1),
+                    "stop": .string("done"), "completed": .int(1), "changed": .int(editChanged.value),
+                    "undoable": .int(1)]
             case "browser.batch":
                 return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1)]
             case "browser.history": return ["visits": .array([]), "truncated": .bool(false)]
@@ -863,6 +868,40 @@ final class BrowserTurnToolsTests: XCTestCase {
         let ended = await waiting.value
         XCTAssertEqual(ended, "cancelled")
         try await wait(for: chrome) { $0.contains("kill") }
+    }
+
+    func testLocalPageEditUsesJoinedTabAndRealResult() async {
+        for changed: Int64 in [0, 1] {
+            let (tools, _, chrome) = await rig()
+            chrome.editChanged.mutate { $0 = changed }
+            turn = "local"
+            let edit: [String: Any] = ["kind": "look", "look": "dark"]
+            let result = await tools.pageEdit(edit, turn: "local", eligible: { true })
+            XCTAssertEqual(result, changed == 1 ? "changed" : "unchanged")
+            XCTAssertEqual(chrome.log.value, ["task.begin", "task.join_active", "browser.edit"])
+            XCTAssertEqual(chrome.sent.value.last?["args"], .object([
+                "tab_id": .int(3), "nav_seq": .int(1),
+                "edits": .array([.object(["kind": .string("look"), "look": .string("dark")])])]))
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    func testLocalPageEditRefusalLostContextAndMalformedResultNeverRetry() async {
+        for variant in 0..<4 {
+            let (tools, _, chrome) = await rig()
+            turn = "local"
+            if variant == 0 { chrome.oldJoin.mutate { $0 = true } }
+            if variant == 1 { chrome.refused.mutate { $0 = ["task.join_active": "origin is blocked"] } }
+            if variant == 3 { chrome.badBatch.mutate { $0 = true } }
+            var checks = 0
+            let result = await tools.pageEdit(["kind": "undo", "steps": 1], turn: "local", eligible: {
+                checks += 1
+                return variant != 2 || checks == 1
+            })
+            XCTAssertNotEqual(result, "changed")
+            XCTAssertEqual(chrome.log.value.filter { $0 == "browser.edit" }.count, variant == 3 ? 1 : 0)
+            turn = nil; tools.turnChanged()
+        }
     }
 
     func testLocalScrollUsesJoinedTabAndNavigationExactlyOnce() async {

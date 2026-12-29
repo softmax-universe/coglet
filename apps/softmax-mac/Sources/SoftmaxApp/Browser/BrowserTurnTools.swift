@@ -337,6 +337,30 @@ public final class BrowserTurnTools {
         return "returned"
     }
 
+    /// One app-owned temporary edit, using the same join, policy, navigation and Stop
+    /// checks as model-driven edits. Every dispatched result is terminal: never retry.
+    public func pageEdit(_ edit: [String: Any], turn: String,
+                         eligible: @MainActor () -> Bool,
+                         milestone: @MainActor (String, String) -> Void = { _, _ in }) async -> String {
+        guard eligible(), turn == currentTurn() else { return "cancelled" }
+        let page = await perform("browser.use_open_tab", [:], turn: turn,
+                                 taskBegan: { milestone("task_begin_ack", "returned") }, eligible: eligible)
+        if let error = page["error"] as? String { return error }
+        milestone("join_ack", "returned")
+        guard eligible(), turn == currentTurn(),
+              let tab = page["tab_id"] as? Int, tab >= 0,
+              let nav = page["nav_seq"] as? Int, nav >= 0 else { return "uncertain" }
+        milestone("edit_invoked", "pending")
+        let result = await perform("browser.edit", ["tab_id": tab, "nav_seq": nav, "edits": [edit]],
+                                   turn: turn, eligible: eligible)
+        milestone("edit_returned", result["error"] == nil ? "returned" : "failed")
+        if let error = result["error"] as? String { return error }
+        guard result["tab_id"] as? Int == tab, result["nav_seq"] as? Int == nav,
+              result["stop"] as? String == "done", result["completed"] as? Int == 1,
+              let changed = result["changed"] as? Int, (0...65536).contains(changed) else { return "uncertain" }
+        return changed > 0 ? "changed" : "unchanged"
+    }
+
     /// The adapter still checks every argument. The step's kind never comes from the router.
     private static func adapterCall(_ operation: String, _ args: BrowserJSON) throws -> (operation: String, args: BrowserJSON) {
         guard let commit = commitSteps[operation] else { return (operation, args) }
