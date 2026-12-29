@@ -338,7 +338,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             && turn.page.is_empty()
                             && chrome.form.is_none()
                             && !detail_answer(&turn.text)
-                            && !form_details::pending(ctx, from)?;
+                            && !form_details::pending(ctx, from)?
+                            && !talk.waiting.iter().any(|w| w.from == from && w.form.is_some());
                         if may_ask {
                             rules += "\n\n";
                             rules += &helpers::rules(&helpers);
