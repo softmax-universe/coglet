@@ -68,6 +68,7 @@ final class PluginSettingsTextTests: XCTestCase {
                             XCTAssertTrue(host.bounds.insetBy(dx: 19, dy: 19).contains(frame))
                             XCTAssertGreaterThan(frame.width, 450, "Each field needs the detail width, not a squeezed third")
                             XCTAssertGreaterThan(frame.height, 16 * scale)
+                            XCTAssertGreaterThanOrEqual(frame.height, ceil(25 * scale), prefix + field)
                             if let previous { XCTAssertGreaterThanOrEqual(frame.minY, previous.maxY) }
                             previous = frame
                         }
