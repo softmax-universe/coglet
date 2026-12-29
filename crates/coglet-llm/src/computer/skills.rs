@@ -168,7 +168,7 @@ impl Skills {
         if let Some(record) = ready {
             index += &format!(
                 "\n\nSkill supplied for this request (no read_skill needed): {}\n{}",
-                record.path, record.inline_payload
+                record.path, record.inline_payload.as_deref().unwrap_or("")
             );
         }
         index
