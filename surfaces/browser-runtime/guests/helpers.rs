@@ -216,7 +216,7 @@ pub fn reply_with_news<H: Host>(
     cause: &Event,
 ) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
-    let mut joins = Vec::new();
+    let mut joins: Vec<usize> = Vec::new();
     if let Some(say) = body["say"].as_str() {
         let mut all = say.to_owned();
         let mut joined = 0;
