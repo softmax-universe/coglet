@@ -173,14 +173,22 @@ private struct ComputerTextField: View {
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
+        if scale == 1 {
+            // Preserve the Form's inherited font and intrinsic field geometry.
+            // Even .font(nil) clears the inherited font; a 25 pt minimum also
+            // moves subsequent rows when the Form's native control is shorter.
+            nativeField.frame(minWidth: 60, maxWidth: .infinity)
+        } else {
+            nativeField
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale))
+                .frame(minWidth: 60, maxWidth: .infinity, minHeight: ceil(25 * scale))
+        }
+    }
+
+    private var nativeField: some View {
         TextField(title, text: $text, prompt: Text(title)).labelsHidden()
-            // Keep the native Form font at standard size (the reviewed snapshots).
-            // Only override it for larger text: rounded fields otherwise retain
-            // their standard font and 25 pt intrinsic height despite theme scaling.
-            .font(scale == 1 ? nil : .system(size: SoftmaxDesignTokens.fontBody * scale))
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel(label)
-            .frame(minWidth: 60, maxWidth: .infinity, minHeight: ceil(25 * scale))
     }
 }
 
