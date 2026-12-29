@@ -57,7 +57,7 @@ final class SteamAppInventoryTests: XCTestCase {
         }
         let entries = SteamAppInventory.children(in: root, limit: 256)
         XCTAssertEqual(entries.count, 256)
-        XCTAssertTrue(entries.allSatisfy { $0.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL })
+        XCTAssertTrue(entries.allSatisfy { $0.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path })
     }
 
     func testVDFEscapesAndLegacyLibraries() {
