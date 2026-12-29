@@ -73,7 +73,7 @@
   .thing.held { cursor: grabbing; z-index: 130 !important; }
   .thing.held > * { transform: scale(1.1) rotate(-3deg); }
   .thing.carried { transition: left var(--slide) ease-in-out, top var(--slide) ease-in-out; z-index: 130 !important; }
-  .floats:not(.picture, .held, .carried) > svg { animation: bob 3.4s ease-in-out infinite alternate; }
+  .floats:not(.picture, .held, .carried, .resting) > svg { animation: bob 3.4s ease-in-out infinite alternate; }
   @keyframes bob { from { transform: translateY(-5%) rotate(-3deg); } to { transform: translateY(5%) rotate(3deg); } }
   .hops { animation: hop .7s; }
   @keyframes hop { 0%, 100% { translate: 0 0; scale: 1 1; } 12% { scale: 1.15 .82; } 42% { translate: 0 -5vw; scale: .94 1.08; } 78% { translate: 0 0; scale: 1.12 .86; } }
