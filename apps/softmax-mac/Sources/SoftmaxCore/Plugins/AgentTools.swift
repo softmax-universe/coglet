@@ -47,6 +47,9 @@ public enum AgentToolName {
         if let appleScript {
             do { try register(AppleScriptTools(controller: appleScript).toolSet) } catch { assertionFailure("\(error)") }
         }
+        if let windows {
+            do { try register(WindowArrangeCore(controller: windows).toolSet) } catch { assertionFailure("\(error)") }
+        }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }
 
