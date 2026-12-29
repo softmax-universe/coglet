@@ -474,7 +474,7 @@ impl FaceHandle {
             .ok()
             .is_some_and(|s| s.as_ref().is_some_and(|s| s.generation == generation));
         if current {
-            backend.foreground_with_name(seq, bundle, name).await?;
+            backend.foreground_with_name(seq, app_bundle_id, app_name).await?;
         }
         Ok(())
     }
