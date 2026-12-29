@@ -137,7 +137,9 @@ import SoftmaxCore
                 }
             }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
-            object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.activity() } }
+            object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.sleeping = false; self?.activity() }
+            }
         let monitor = NWPathMonitor(); pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
             let report = VoiceNetworkPath(satisfied: path.status == .satisfied,
