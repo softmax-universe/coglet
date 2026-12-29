@@ -119,13 +119,12 @@ final class HubPairingValidationTests: XCTestCase {
         // Clearing long code feedback changes the scroll document height. At
         // Largest the header can still exist in AX below the visible viewport;
         // coordinate clicks do not perform XCTest's automatic scroll-to-visible.
-        for _ in 0..<12 {
-            if triangle.isHittable && scroll.frame.contains(triangle.frame) { break }
-            let delta: CGFloat = triangle.frame.minY < scroll.frame.minY ? 80 : -80
-            scroll.scroll(byDeltaX: 0, deltaY: delta)
-        }
-        XCTAssertTrue(scroll.frame.contains(triangle.frame), "Manual header must be fully visible before clicking")
-        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5)).click()
+        reveal(triangle, in: scroll)
+        XCTAssertTrue(isVerticallyVisible(triangle, in: scroll), "Manual header must be visible before clicking")
+        // The AX frame starts left of the scroll view and widens with the label.
+        // A fixed 26-point offset hits the chevron at both text sizes.
+        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 26, dy: 0)).click()
         let name = sheet.textFields["settings.hub.pairing.router_name"]
         guard name.waitForExistence(timeout: 5) else {
             XCTFail("Native manual disclosure must expand")
