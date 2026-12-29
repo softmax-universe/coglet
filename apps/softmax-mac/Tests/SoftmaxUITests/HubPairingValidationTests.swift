@@ -173,6 +173,7 @@ final class HubPairingValidationTests: XCTestCase {
     }
 
     /// Identity of an element without its value, so entered text is never read.
+    @MainActor
     private func key(_ node: any XCUIElementSnapshot) -> String {
         "\(node.elementType.rawValue)|\(node.identifier)|\(node.label)|\(NSStringFromRect(node.frame))"
     }
