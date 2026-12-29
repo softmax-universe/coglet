@@ -345,10 +345,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let closing, closing === settingsWindow, model.state == .onboarding { onboardingWindow?.makeKeyAndOrderFront(nil) }
         Task { @MainActor [weak self, weak closing] in
             guard let self, let closing, !closing.isVisible else { return }
-            self.updateActivationPolicy()
+            self.updateActivationPolicy(activating: !NSApp.isHidden) // a close must not unhide Softmax
             self.invalidateAppControlSnapshots()
         }
     }
+
+    /// Windows closed while Softmax was hidden are settled here.
+    func applicationDidUnhide(_ notification: Notification) { updateActivationPolicy(activating: false) }
 
     func windowDidMiniaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
     func windowDidDeminiaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
