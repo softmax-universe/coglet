@@ -94,6 +94,7 @@ class SwiftPackageLayoutTests(unittest.TestCase):
         for product in ("SoftmaxRuntime", "SoftmaxAppSurface", "MCPHostCore"):
             self.assertIn("package: SoftmaxCore\n        product: " + product, project)
 
+<<<<<<< 6348d5c627effc0cf4c8a0940eff741e3c5ce8a9
     def test_browser_tests_support_the_xcode_source_compiled_target(self):
         # Xcode compiles these sources into the test bundle, whereas SwiftPM
         # supplies separate modules. Guard imports, never the test classes.
@@ -104,6 +105,23 @@ class SwiftPackageLayoutTests(unittest.TestCase):
                 if match:
                     self.assertEqual(lines[index - 1], f"#if canImport({match[1]})", str(path))
                     self.assertEqual(lines[index + 1], "#endif", str(path))
+=======
+    def test_browser_tests_support_xcode_same_module_sources(self):
+        # SwiftPM supplies these as modules; Xcode compiles their sources into
+        # BrowserBridgeProtocolTests itself, so those imports must be optional.
+        project = (APP / "project.yml").read_text()
+        target = project.split("  BrowserBridgeProtocolTests:\n", 1)[1].split("  SoftmaxCoreTests:\n", 1)[0]
+        self.assertIn("path: BrowserHost/Sources/SoftmaxBrowserKit", target)
+        self.assertIn("path: Sources/SoftmaxApp/Browser", target)
+        for path in sorted((APP / "Tests/BrowserBridgeProtocolTests").glob("*.swift")):
+            source = path.read_text()
+            for module in ("SoftmaxBrowserKit", "SoftmaxBrowser"):
+                if re.search(r"^import " + module + r"$", source, re.M):
+                    self.assertIn(
+                        f"#if canImport({module})\nimport {module}\n#endif",
+                        source, str(path),
+                    )
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
 
     def test_ci_and_helper_do_not_resolve_removed_packages(self):
         workflow = "\n".join(

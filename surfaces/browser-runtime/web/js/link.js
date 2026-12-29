@@ -67,7 +67,7 @@ const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
 // not wire limits: exhausting one gives up the whole connection, never a result.
 const QUEUED_FRAMES = 1024;
 const QUEUED_BYTES = 4 * 1024 * 1024; // UTF-8 serialized frames.
-const OVERLOAD = 15_000; // Pings must not keep a busy writer alive forever.
+const WRITE = 15_000; // One batch, including 503 retries; independent of inbound pings.
 // Local per-event budget, including `data: ` and the terminating empty line.
 const EVENT_BYTES = 4 * 1024 * 1024;
 
@@ -121,12 +121,13 @@ export function openStream(cogora, register, { frame, closed }) {
       const count = list.length;
       list.length = 0; // Only the bounded Blob is retained during the write.
       let taken;
+      overload = setTimeout(end, WRITE, "lost");
       // Cogora answers 503 when it is busy, before it looks at the list.
+      // Keep the original deadline across retries, including a held response.
       while (true) {
         taken = await post(`/v1/runtimes/${id}/frames`, body);
         if (gone.signal.aborted) return;
         if (taken.status !== 503) break;
-        overload ??= setTimeout(end, OVERLOAD, "lost");
         await new Promise((resolve) => {
           wakeRetry = resolve;
           retry = setTimeout(resolve, 1000);

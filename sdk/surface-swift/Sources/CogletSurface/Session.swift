@@ -114,6 +114,7 @@ public final class SurfaceSession {
     private var helloSent = false
     private var helloCorrelation: String?
     private var revision: UInt64 = 1
+    private let captureMode: SurfaceCaptureMode?
     private var grants: [EffectiveSurfaceGrant] = []
     private var output: [(bytes: [UInt8], observationOwner: String?, extensionOperation: String?)] = []
     private var observationTokens: [String: NativeObservationToken] = [:]
@@ -183,10 +184,19 @@ public final class SurfaceSession {
     /// This is not a native-thread lock or permission to emit after native stop.
     public private(set) var egressCustody = UUID()
 
-    public init(identity: String, boundCoglets: Set<String>, operations: [SurfaceOperation],
+    public convenience init(identity: String, boundCoglets: Set<String>, operations: [SurfaceOperation],
                 store: any SurfaceLedgerStore, backend: any SurfaceNativeBackend,
                 contractProfile: SurfaceContractProfile = .surface01, trustedCatalog: TrustedExtensionCatalog? = nil,
                 initialGrants: [EffectiveSurfaceGrant] = [],
+                clock: @escaping () -> UInt64, correlation: @escaping () -> String = { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }) throws {
+        try self.init(identity: identity, boundCoglets: boundCoglets, operations: operations, store: store,
+            backend: backend, contractProfile: contractProfile, trustedCatalog: trustedCatalog,
+            initialGrants: initialGrants, captureMode: nil, clock: clock, correlation: correlation)
+    }
+    public init(identity: String, boundCoglets: Set<String>, operations: [SurfaceOperation],
+                store: any SurfaceLedgerStore, backend: any SurfaceNativeBackend,
+                contractProfile: SurfaceContractProfile = .surface01, trustedCatalog: TrustedExtensionCatalog? = nil,
+                initialGrants: [EffectiveSurfaceGrant] = [], captureMode: SurfaceCaptureMode?,
                 clock: @escaping () -> UInt64, correlation: @escaping () -> String = { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }) throws {
         try CBORCodec.validate("common::surface-id", .text(identity))
         for owner in boundCoglets { try CBORCodec.validate("common::coglet-id", .text(owner)) }
@@ -204,6 +214,7 @@ public final class SurfaceSession {
                   operation.inputRule == canonical.inputRule, operation.outputRule == canonical.outputRule,
                   operation.resources == canonical.resources else { throw SurfaceFailure.protocolViolation("unknown or altered binding") }
         }
+        self.captureMode = captureMode
         self.operations = Dictionary(uniqueKeysWithValues: operations.map { ($0.name, $0) })
         self.contractProfile = contractProfile; self.trustedCatalog = trustedCatalog
         self.boundCoglets = boundCoglets; self.backend = backend; self.clock = clock; self.correlation = correlation
@@ -828,31 +839,7 @@ public final class SurfaceSession {
         output.append((try SurfaceWire.encode(value, from: .surface, contractProfile: wireProfile), observationOwner, extensionOperation))
     }
     private func publishCapabilities(now: UInt64) throws {
-        let activeEntries = Set(sessionOperations.values.map(\.entry))
-        var entries = activeEntries.sorted().map { entry in
-            let selected = sessionOperations.values.filter { $0.entry == entry }.sorted { $0.name < $1.name }
-            // History/work (and speech.session alongside speech.control) depend on leases
-            // advertised by speech.control; avoid a duplicate exclusive claim on the same wire.
-            let reuseSpeechLease = entry == "speech.history" || entry == "speech.work"
-                || (entry == "speech.session" && activeEntries.contains("speech.control"))
-            return CBORValue.record([("name", .text(entry)),
-                ("events", .array(selected.filter { $0.direction == .event }.map { .text($0.name) })),
-                ("reads", .array(selected.filter { $0.direction == .read }.map { .text($0.name) })),
-                ("actions", .array(selected.filter { $0.direction == .action }.map { .text($0.name) })),
-                ("exclusive", .array((reuseSpeechLease ? [] : Set(selected.flatMap(\.resources)).sorted()).map(CBORValue.text))),
-                ("schemas", .map(selected.map { operation in
-                    if trustedCatalog?.operations.contains(where: { $0.name == operation.name }) == true {
-                        return CBORMapEntry(operation.name, .text(trustedCatalog!.schemaURI(operation: operation.name)))
-                    }
-                    let rule = operation.direction == .read ? operation.outputRule! : operation.inputRule
-                    let parts = rule.components(separatedBy: "::")
-                    return CBORMapEntry(operation.name, .text("https://coglet.dev/spec/messages/" + parts[0] + ".schema.json#/$defs/" + parts[1]))
-                }))])
-        }
-        if let marker = captureModeMarker {
-            entries.append(.record([("name", .text(marker)), ("events", .array([])), ("reads", .array([])),
-                ("actions", .array([])), ("exclusive", .array([])), ("schemas", .map([]))]))
-        }
+        let entries = captureCapabilityEntries(operations: sessionOperations, trustedCatalog: trustedCatalog, captureMode: captureModeMarker.flatMap(SurfaceCaptureMode.init(rawValue:)) ?? captureMode)
         try emit(.message("capabilities", .record([("revision", .unsigned(revision)), ("clock", .unsigned(now)),
             ("entries", .array(entries)), ("correlation_id", .text(correlation()))])))
     }

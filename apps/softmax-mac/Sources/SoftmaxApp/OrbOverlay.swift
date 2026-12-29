@@ -85,7 +85,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.cancelHubConversation(); model.ptt.cancel()
+            model.handsFree = false; model.cancelHubConversation(); model.ptt.cancel()
             onGeometryChange?()
             onChange?()
             return
