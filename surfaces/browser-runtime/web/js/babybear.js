@@ -103,6 +103,7 @@ class Babybear extends HTMLElement {
   #zipped = false; // whether it cannot speak, and says so
   #listening; // {finish, cancel}
   #meanwhile; // the answer that came while somebody had the word
+  #untold = []; // news that nothing has shown for good
   #lost; // what to say once there is a connection again
   #waiting; // {text, voice, since, timer} of the last #ask, while no coglet runs
   #asked; // the same of the question whose answer may still come
@@ -316,8 +317,9 @@ class Babybear extends HTMLElement {
     };
     const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
-      if (!text) this.#bubble.textContent = this.#meanwhile ?? trouble ?? before;
       this.#listening = undefined;
+      if (!text && !this.#untold.length) this.#bubble.textContent = this.#meanwhile ?? trouble ?? before;
+      else if (!text) this.#bubble.textContent = this.#meanwhile = this.#with(this.#meanwhile ?? trouble);
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
       this.#ask(text, true);
@@ -386,7 +388,10 @@ class Babybear extends HTMLElement {
       this.#show("thinking");
       return void this.dispatchEvent(new CustomEvent("cogent-wanted"));
     }
+    // Ending the listening may show the news, which the answer would at once replace.
+    const untold = [...this.#untold];
     this.#quiet();
+    this.#untold = untold;
     this.#settled();
     const time = new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "long" });
     this.#awaits = performance.now() + PATIENCE;
@@ -434,7 +439,7 @@ class Babybear extends HTMLElement {
     this.#settled();
     if (this.#listening) return; // Then they ask again already.
     this.#quiet();
-    this.#bubble.textContent = why;
+    this.#bubble.textContent = this.#with(why);
     this.#show("oops");
   }
 
@@ -474,25 +479,35 @@ class Babybear extends HTMLElement {
     this.#retry = RETRY;
     const actions = Array.isArray(told.do) ? told.do.filter((action) => typeof action === "string") : [];
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
-    this.#bubble.textContent = text;
     if (this.#listening) { // The person has the word.
-      this.#meanwhile = text;
+      if (told.news_tail) this.#untold.push(text.slice(-told.news_tail));
+      this.#bubble.textContent = this.#meanwhile = text;
       return;
     }
-    if (told.say !== undefined && speech?.write(text, true)) return; // It goes on, unless somebody stopped it.
+    const all = this.#with(text);
+    this.#bubble.textContent = all;
+    if (told.say !== undefined && speech?.write(all, true)) return; // It goes on, unless somebody stopped it.
     hush();
     this.#show(told.say === undefined ? "oops" : "idle");
-    if (told.say && this.#aloud) this.#speak()?.write(text, true);
+    if (told.say !== undefined && all && this.#aloud) this.#speak()?.write(all, true);
   }
 
-  /** What the cogent tells without a question. A question under way stays one. */
+  /** `text` and the news that it does not hold. That is then told, unless an answer is
+   *  still to come, which would replace it. */
+  #with(text) {
+    const all = [text, ...this.#untold.filter((news) => !text?.includes(news))].filter(Boolean).join("\n\n");
+    if (performance.now() >= this.#awaits) this.#untold = [];
+    return all;
+  }
+
+  /** What the cogent tells without a question. A question under way stays one, and what
+   *  it says at its end repeats the news. */
   #news(text) {
-    if (this.#listening) { // The person has the word.
-      this.#meanwhile = text;
-      return;
-    }
+    const under = performance.now() < this.#awaits;
+    if (under || this.#listening) this.#untold.push(text);
+    if (this.#listening) return; // The person has the word.
     this.#bubble.textContent = text;
-    if (this.#asked || !this.#aloud) return;
+    if (under || !this.#aloud) return;
     hush();
     this.#speak()?.write(text, true);
   }

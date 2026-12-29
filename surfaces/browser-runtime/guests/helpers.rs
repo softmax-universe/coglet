@@ -229,16 +229,17 @@ pub fn reply_with_news<H: Host>(
             } else {
                 format!("{all}\n\n{}", news.text)
             };
-            // Babybear renders only these fields, including a null `do`. Budget their
-            // serialized bytes: control characters can take six bytes each. Never mark
-            // news as delivered if the face would truncate it off the end of `say`.
-            let shown = json!({"say": candidate, "do": body["do"]});
             let news_only = joins
                 .iter()
                 .map(|&at| state.news[at].text.as_str())
                 .chain(std::iter::once(news.text.as_str()))
                 .collect::<Vec<_>>()
                 .join("\n\n");
+            // Babybear renders only these fields, including a null `do`. Budget their
+            // serialized bytes: control characters can take six bytes each. Never mark
+            // news as delivered if the face would truncate it off the end of `say`.
+            let tail = news_only.encode_utf16().count();
+            let shown = json!({"say": candidate, "do": body["do"], "news_tail": tail});
             let stale = json!({"news": news_only});
             if shown.to_string().len() <= crate::talk::MAX_SHOWN
                 && stale.to_string().len() <= crate::talk::MAX_SHOWN
