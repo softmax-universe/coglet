@@ -357,6 +357,23 @@ fn pages_and_form_details_give_no_way_to_a_helper() {
     }
 }
 
+#[test]
+fn a_form_waiting_for_the_model_blocks_helpers_from_the_same_face() {
+    let mut f = Fake::configured();
+    let form = json!({"origin": "https://forms.example", "fields": ["birthday"], "allowed_fields": ["birthday"]});
+    f.hears(FACE, "cogent.ask", json!({"number": 1, "ask": {
+        "text": "Fill this form", "chrome": {"tasks": true, "form": form}
+    }}));
+    f.model(); // The form's model turn is still outstanding.
+    let talk: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert!(talk["waiting"][0]["form"].is_object());
+    f.owner_asks(2, "Which lanes are there?");
+    let (model, request) = f.model();
+    assert!(!request.contains("ASK_HELPER"));
+    f.model_says(&model, "ASK_HELPER: /user/alex/cards List lanes.");
+    assert!(f.sent().iter().all(|sent| sent.1 == FACE));
+}
+
 #[cfg(feature = "babybear")]
 #[test]
 fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
