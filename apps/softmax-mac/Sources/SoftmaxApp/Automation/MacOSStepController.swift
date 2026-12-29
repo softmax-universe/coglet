@@ -90,6 +90,7 @@ private final class MacOSNativeConsent: NSObject, NSWindowDelegate {
                 card.isFloatingPanel = true
                 card.becomesKeyOnlyIfNeeded = true
                 card.hidesOnDeactivate = false
+                card.canHide = false // a request for consent stays in sight while Softmax is hidden
                 card.isReleasedWhenClosed = false
                 card.delegate = self
                 let confirmView = MacOSConsentCard(
