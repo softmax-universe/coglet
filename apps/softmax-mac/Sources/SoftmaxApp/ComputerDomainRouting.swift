@@ -91,7 +91,7 @@ extension ShellModel {
         if BrowserTurnTools.operations[name] != nil {
             return await browserTurnTools.perform(name, args, turn: call["turn_id"] as? String)
         }
-        if name == BrowserTurnTools.look {
+        if name == BrowserTurnTools.lookCapability {
             return await browserTurnTools.look(args, turn: call["turn_id"] as? String)
         }
         do {
