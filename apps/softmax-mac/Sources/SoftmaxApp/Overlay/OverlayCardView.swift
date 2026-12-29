@@ -277,7 +277,6 @@ public final class OverlayCardStore {
         cardsByID.removeAll()
         images.removeAll()
         layouts.removeAll()
-        cardOrder.removeAll()
         for displayID in affectedDisplays {
             canvasByCardIDLookup?.setInteractiveCardCount(0, for: displayID)
         }
