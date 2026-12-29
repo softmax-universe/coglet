@@ -441,6 +441,13 @@ class Babybear extends HTMLElement {
     addEventListener("blur", () => drop("something else took the keyboard"));
   }
 
+  /** Like typed submission, keep the words back until their picture is ready. */
+  #spoken(text) {
+    if (!text?.trim()) return;
+    if (this.#pasting) return void this.#pasting.then((ready) => ready && this.#spoken(text));
+    this.#ask(text, true, false, undefined, this.#take());
+  }
+
   #ask(text, voice, seen = false, since = performance.now(), image = undefined) {
     if (!text.trim()) return;
     if (!seen) this.dispatchEvent(new CustomEvent("cogent-asked"));
