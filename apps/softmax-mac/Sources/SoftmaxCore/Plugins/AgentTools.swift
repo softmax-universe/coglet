@@ -35,7 +35,7 @@ public enum AgentToolName {
             AppLauncherCore.toolSet(launcher: launcher, resolver: resolver),
             ScreenSharingCore.toolSet(opener: opener, computers: computers),
             MusicControlCore(controller: music, spotify: spotify).toolSet,
-            SystemVolumeCore(controller: volume).toolSet,
+            SystemVolumeCore(controller: volume, batteryDisk: batteryDisk).toolSet,
             reminders.toolSet,
             calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
