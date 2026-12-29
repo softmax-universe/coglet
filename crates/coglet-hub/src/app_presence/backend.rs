@@ -346,6 +346,7 @@ impl AppPresenceBackend {
             return Err(Error::Invalid.into());
         }
         let _writer = self.writer.lock().await;
+        if self.local.lock().unwrap().domains.len() >= 32 { return Err(Error::Invalid.into()); }
         if self.local.lock().unwrap().domains.contains_key(&name) {
             return Err(Error::Conflict(0).into());
         }
@@ -630,7 +631,7 @@ impl AppPresenceBackend {
     ) -> Result<()> {
         if let Some(handle) = self.handle() {
             let f = self.focus();
-            if handle.send_place_presence(revision, self.places()).await? { return Ok(()); }
+            if handle.send_place_presence(revision, self.places(), pending.clone()).await? { return Ok(()); }
             match handle
                 .send_presence_update_with_pending(revision, &f.active_app, f.badge, pending)
                 .await
