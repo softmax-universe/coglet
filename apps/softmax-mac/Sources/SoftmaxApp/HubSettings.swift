@@ -152,6 +152,7 @@ private struct HubPairingSheet: View {
     @State private var relay = ""
     @State private var invite = ""
     @State private var error: String?
+    @State private var inputEdited = false
     @State private var enrollmentLifetime = HubEnrollmentLifetime()
     @FocusState private var focusedField: String?
     @State private var fieldAnchors: [String: NativeFieldAnchor] = Dictionary(uniqueKeysWithValues: [
