@@ -394,7 +394,7 @@ class Babybear extends HTMLElement {
       const timer = setTimeout(() => this.#sorry("I got no answer. Please ask me again."), PATIENCE);
       this.#asked = { text, voice, since, timer };
     }
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice) });
+    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), news: true });
     if (seen) return;
     check(); // Else nobody would know that it went nowhere.
     if (this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });

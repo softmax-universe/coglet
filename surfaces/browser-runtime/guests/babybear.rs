@@ -82,6 +82,9 @@ struct Submitted {
     keep: Option<String>,
     #[serde(default)]
     recall: bool,
+    /// Whether the page shows `news`. Not every page that runs this coglet does.
+    #[serde(default)]
+    news: bool,
 }
 
 #[coglet]
@@ -112,6 +115,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome_task_result,
                     keep: kept,
                     recall,
+                    news,
                 } = submitted;
                 if let (Some(path), true) = (&cogent, recall || kept.is_some()) {
                     let place = match kept {
@@ -173,7 +177,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             ask["chrome_task_result"] = done;
                         } else {
                             ask["ask"] = json!(turn);
-                            ask["ask"]["news"] = json!(true);
+                            if news {
+                                ask["ask"]["news"] = json!(true);
+                            }
                             if let Some(chrome) = chrome {
                                 ask["ask"]["chrome"] = chrome;
                             }

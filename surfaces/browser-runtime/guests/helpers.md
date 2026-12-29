@@ -36,6 +36,6 @@ for example when the work changes.
 ## When the owner hears of it
 
 The answer to the owner's question waits 15 seconds for the helper. What comes later goes to
-the face that asked last, if it put `"news": true` into its question, as `guests/babybear.rs`
-does. Without such a face it comes with the next answer. It is also part of the conversation
+the face that asked last, if it put `"news": true` into its question, as the bear of
+`web/js/babybear.js` does. Without such a face it comes with the next answer. It is also part of the conversation
 that the model and `catch_up` see.

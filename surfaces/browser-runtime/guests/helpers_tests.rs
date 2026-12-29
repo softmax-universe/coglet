@@ -295,7 +295,7 @@ fn pages_and_form_details_give_no_way_to_a_helper() {
 #[test]
 fn babybear_shows_news_only_from_the_cogent_that_it_asked() {
     let mut f = Fake::new(None);
-    let submit = json!({"text": "Hi", "cogent": "/user/alex/cogent/babybear"});
+    let submit = json!({"text": "Hi", "news": true, "cogent": "/user/alex/cogent/babybear"});
     let wake = |f: &mut Fake, kind: &str, payload: Value| {
         f.step += 1;
         let event: Event = serde_json::from_value(json!({
