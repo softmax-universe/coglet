@@ -215,3 +215,15 @@ fn unrelated_requests_and_unavailable_skills_do_not_gain_an_inline_body() {
         }
     }
 }
+
+#[test]
+fn measure_inline_prompt_preparation() {
+    let mut library = skills::Skills::offered(OPERATIONS.iter().copied());
+    for request in ["remove the ads", "make this page dark", "highlight this paragraph"] {
+        let started = Instant::now();
+        for _ in 0..100 {
+            std::hint::black_box(library.index(request, None));
+        }
+        eprintln!("prompt preparation for {request:?}: {:?} mean over 100 runs", started.elapsed()/100);
+    }
+}
