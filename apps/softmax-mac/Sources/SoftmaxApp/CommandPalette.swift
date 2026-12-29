@@ -160,7 +160,9 @@ struct CommandPaletteView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(matches.enumerated()), id: \.element.id) { index, command in
                             PaletteRow(command: command, model: model, action: { open(command) }) {
-                                highlightedMatch(command.title, query: query).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                                highlightedMatch(command.title, query: query)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                                     .background(index == selected ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
                                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(index == selected ? accent : .clear, lineWidth: 2))
                             }
