@@ -6,7 +6,8 @@
                                  commit and its HEAD; fails when they differ
     chromelet.py sync SOURCE     take them from the checkout's HEAD
 
-Never edit a copy here. Change chromelet, then sync.
+Never edit a copy here. Change chromelet, then sync. The workflow
+.github/workflows/chromelet-refresh.yml does that for chromelet's main.
 """
 
 import argparse

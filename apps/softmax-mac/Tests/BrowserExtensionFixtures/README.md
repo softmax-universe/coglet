@@ -9,4 +9,4 @@ The Mac app's tests use these copies of its files:
 - `unicode-snapshots.json` is `extension/tests/fixtures/unicode-snapshots.json`,
   unchanged.
 
-If either one changes in chromelet, update the copy here too.
+`scripts/chromelet.py` updates them. Don't edit them here.

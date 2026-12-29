@@ -6,7 +6,7 @@
 name: chromelet refresh
 on:
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,7 +61,9 @@ jobs:
           if git fetch -q --depth=1 origin "$BRANCH"; then
             if git diff --quiet FETCH_HEAD HEAD -- scripts/chromelet.lock.json; then
               pushed=true
-              if [[ "$(gh pr list --head "$BRANCH" --state all --json number --jq length)" != 0 ]]; then exit 0; fi
+              # A closed pull request for this very commit stays closed.
+              seen="$(gh pr list --head "$BRANCH" --state all --json headRefOid --jq '.[].headRefOid')"
+              if grep -qx "$(git rev-parse FETCH_HEAD)" <<<"$seen"; then exit 0; fi
             elif [[ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT" ]]; then
               echo "::error::$BRANCH has a commit by hand. Merge or delete that branch first."
               exit 1
