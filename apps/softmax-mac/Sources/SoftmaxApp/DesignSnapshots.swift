@@ -86,7 +86,9 @@ import SoftmaxCore
                 for query in ["", "microphone", "no-such-command"] {
                     let name = query.isEmpty ? "commands" : query == "microphone" ? "commands-filtered" : "commands-empty"
                     try capture(name, NSSize(width: 460, height: 480), CommandPaletteView(commands: commands, dismiss: {}, query: query))
-                    try capture(name + "-large", NSSize(width: 460, height: 480), CommandPaletteView(commands: commands, dismiss: {}, query: query).environment(\.softmaxTextScale, 1.6))
+                    let largeSize = CommandPaletteMetrics.size(textScale: 1.6,
+                        available: CommandPaletteMetrics.availableSize())
+                    try capture(name + "-large", largeSize, CommandPaletteView(commands: commands, dismiss: {}, query: query).environment(\.softmaxTextScale, 1.6))
                 }
                 for step in 0..<3 {
                     model.onboardingStep = step
