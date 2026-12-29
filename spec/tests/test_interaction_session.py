@@ -20,7 +20,6 @@ class InteractionSessionTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(raw).hexdigest(), pin)
         catalog = TrustedExtensionCatalog.from_pinned_bytes(raw, pin)
         schema = json.loads((ROOT / f'spec/messages/{FAMILY}.schema.json').read_text())
-        text = (ROOT / f'spec/messages/{FAMILY}.cddl').read_text()
         cases = json.loads((ROOT / f'spec/fixtures/{FAMILY}/cases.json').read_text())
         for case in cases:
             with self.subTest(case=case['name']):
