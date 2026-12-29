@@ -264,6 +264,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             if activate { bubble.focusRequest += 1 }
             else { bubble.focusRequest = 0 }
         }
+        chatTakesKeyboard = activate
         positionChat()
         chat?.level = .floating
         if activate { NSApp.activate(ignoringOtherApps: true) }
