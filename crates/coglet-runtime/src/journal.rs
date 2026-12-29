@@ -33,7 +33,9 @@ mod staged_tests;
 pub(crate) mod state_delta;
 use state_delta::Basis;
 
-/// Internal WAL, NOT the exported ABI journal. One fsynced frame atomically
+/// Internal WAL, NOT the exported ABI journal. Defaults are file-backed;
+/// `disposable` / `adopt_disposable` explicitly select volatile host custody
+/// (see `docs/disposable-working-store.md`). One fsynced file frame atomically
 /// holds all runtime host state and an optional ABI record. The ABI stream is
 /// exported separately. Large unchanged state uses checksum-covered deltas (see
 /// `durable-state-deltas.md`); the bootstrap trust basis stays full-state.
