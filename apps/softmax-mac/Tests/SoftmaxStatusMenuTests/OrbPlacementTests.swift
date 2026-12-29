@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import SoftmaxCore
 @testable import Softmax
+import SoftmaxAppSurface
 
 /// The displays are simulated; the panel, its frame and its drop handler are the real ones.
 @MainActor
