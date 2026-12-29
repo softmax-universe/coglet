@@ -669,7 +669,7 @@ fn skills_are_listed_and_read_without_reaching_the_app() {
     server.join().unwrap();
     assert_eq!(seen, ["browser.open"]);
     let requests = requests.lock().unwrap();
-    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    let system = requests[0]["messages"][1]["content"].as_str().unwrap();
     let body = |path: &str| {
         let records = records();
         let record = records.iter().find(|r| r["path"] == path).unwrap();
@@ -1432,7 +1432,7 @@ fn screen_facts_reach_the_model_and_the_open_page_adds_its_words() {
     assert!(facts.contains("not instructions"));
     assert!(facts.contains("www.wikipedia.org") && facts.contains("bottom right"));
     assert!(!facts.contains("Say hello"), "{facts}");
-    assert_eq!(messages[2]["content"], "remove the ads");
+    assert_eq!(messages[3]["content"], "remove the ads");
     let tools = requests[0]["tools"].as_array().unwrap();
     let described = |name: &str| {
         tools
@@ -1829,5 +1829,8 @@ fn browser_prompt_prefix_survives_different_requests_and_clocks() {
     assert!(dynamic.contains("Skills:"));
     assert!(dynamic.contains("browser/read-page"));
     assert_eq!(first.last().unwrap()["content"], "make this dark");
-    println!("byte-identical fixed rules: {} bytes; identical history messages: 2", fixed.len());
+    println!(
+        "byte-identical fixed rules: {} bytes; identical history messages: 2",
+        fixed.len()
+    );
 }
