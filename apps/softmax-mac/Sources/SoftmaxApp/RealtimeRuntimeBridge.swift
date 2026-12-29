@@ -41,6 +41,15 @@ import SoftmaxRuntime
         default: break
         }
     }
+    func deliverRealtimeSessionClosed(_ id: String, incarnation: UUID) {
+        let generation = runtime.generation, previous = realtimeEventDelivery
+        realtimeEventDelivery = Task { [weak self] in
+            await previous?.value
+            guard let self, runtime.generation == generation else { return }
+            _ = await runtime.submitSpeechObservation(kind: "interaction.session_closed",
+                payload: .record([("session", .text(id))]), providerGeneration: incarnation.uuidString, generation: generation)
+        }
+    }
     func fenceRealtimeGeneration(_ incarnation: UUID) {
         let generation = runtime.generation, previous = realtimeEventDelivery
         realtimeEventDelivery = Task { [weak self] in
@@ -57,6 +66,18 @@ import SoftmaxRuntime
                 self?.runtime.complete(action, error: accepted ? nil : "unavailable")
             }
             return true
+        }
+        if action.capability == "interaction.inject_context" {
+            guard let voice = realtimeVoice, case .text(let id)? = action.arguments["session"],
+                  voice.session.admittedSession == id else { runtime.complete(action, error: "not_found"); return true }
+            guard case .text(let event)? = action.arguments["event_id"],
+                  case .text(let text)? = action.arguments["summary"],
+                  case .text(let urgency)? = action.arguments["urgency"],
+                  let mode = RealtimeInjectionMode(rawValue: urgency) else {
+                runtime.complete(action, error: "invalid_argument"); return true
+            }
+            let accepted = voice.session.injectContext(session: id, eventID: event, text: text, mode: mode)
+            runtime.complete(action, error: accepted ? nil : "unavailable"); return true
         }
         if action.capability == "speech.session_close" {
             let accepted: Bool

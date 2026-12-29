@@ -62,6 +62,10 @@ struct State {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProviderSession {
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    route: Option<String>,
     session: String,
     pending: bool,
     closing: bool,
@@ -480,6 +484,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     {
         return Err(HostError::InvalidArgument);
     }
+    for dead in state.projection.dead_sessions(events) {
+        state.sessions.retain(|_, live| live.session != dead);
+    }
     for event in events
         .iter()
         .filter(|event| event.kind == "action.outcome" && valid_source(&event.source))
@@ -497,6 +504,20 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 _ => {}
             }
+        }
+    }
+    for event in events
+        .iter()
+        .filter(|e| e.kind == "interaction.session_closed" && valid_source(&e.source))
+    {
+        if let Some(dead) = event.payload.get("session").and_then(Value::as_text) {
+            state.sessions.retain(|_, live| {
+                live.session != dead
+                    || live
+                        .source
+                        .as_deref()
+                        .is_some_and(|source| source != event.source)
+            });
         }
     }
     for event in events
@@ -617,12 +638,26 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     .map(|default| requested.unwrap_or(default))
                     .filter(|_| state.room_cfg.is_none())
                 {
+                    if let Some((id, live)) = state.sessions.iter().find(|(_, live)| {
+                        !live.closing
+                            && live.source.as_deref() == Some(&event.source)
+                            && live.route.as_deref() == Some(route)
+                    }) {
+                        capture.provider = !live.pending;
+                        capture.open_action = live.pending.then(|| id.clone());
+                        continue;
+                    }
+                    state
+                        .sessions
+                        .retain(|_, live| live.source.as_deref() != Some(&event.source));
                     let id = ctx.next_id()?;
                     let session = ctx.next_id()?;
                     capture.open_action = Some(id.clone());
                     state.sessions.insert(
                         id.clone(),
                         ProviderSession {
+                            source: Some(event.source.clone()),
+                            route: Some(route.clone()),
                             session: session.clone(),
                             pending: true,
                             closing: false,
@@ -722,14 +757,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
     }
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
+    let live_session = state
+        .sessions
+        .values()
+        .find(|s| !s.pending && !s.closing)
+        .map(|s| s.session.clone());
     projection::route(
         ctx,
         &own,
         &mut state.projection,
         &mut state.words,
         &projection_events,
-        conversational,
-        state.room_cfg.is_some(),
+        (
+            conversational,
+            state.room_cfg.is_some(),
+            live_session.as_deref(),
+        ),
     )?;
     if !projecting && conversational {
         for event in projection_events

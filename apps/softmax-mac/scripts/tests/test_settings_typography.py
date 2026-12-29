@@ -64,6 +64,22 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('performAccessibilityAudit(for: .contrast)', calibration_test)
         self.assertIn('return false', calibration_test)
 
+    def test_browser_picture_disclosure_uses_shared_semibold_calibration(self):
+        notice = (APP / 'BrowserPictureNotice.swift').read_text()
+        self.assertIn('password pages, payment pages and sensitive sites.', notice)
+        self.assertIn('.modifier(SettingsBodyText(weight: .semibold))', notice)
+        self.assertIn('.fixedSize(horizontal: false, vertical: true)', notice)
+        body = (APP / 'SettingsRowText.swift').read_text().split('struct SettingsBodyText:', 1)[1]
+        self.assertIn('var weight: Font.Weight = .medium', body)
+        self.assertIn('weight: weight', body)
+        self.assertIn('SettingsTextPixelAlignment()', body)
+        self.assertIn('BrowserPictureNotice()', (APP / 'BrowserSettingsView.swift').read_text())
+        calibration = (APP / 'ContrastCalibration.swift').read_text()
+        self.assertIn('BrowserPictureNotice()', calibration)
+        self.assertIn('calibration-browser-picture', calibration)
+        ui = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        self.assertIn('window.scrollViews.firstMatch.frame.contains(picture.frame)', ui)
+
     def test_permission_labels_use_pixel_aligned_body_text(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
         # Titles flow through SettingsRow (pixel-aligned body text) from the guided plan.

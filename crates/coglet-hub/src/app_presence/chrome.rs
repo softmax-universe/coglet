@@ -466,7 +466,7 @@ mod graph {
             );
         }
 
-        /// ADR-0080: the coglet that edited gets the picture with its next model request.
+        /// ADR-0081: the coglet that edited gets the picture with its next model request.
         #[test]
         fn an_edit_by_the_coglets_is_looked_at() {
             let edit = json!({"tab_id": 1, "edits": [{"kind": "remove", "xpath": "//aside"}]});

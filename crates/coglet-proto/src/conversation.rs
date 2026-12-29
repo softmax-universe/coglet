@@ -37,6 +37,13 @@ pub const VERSION_V7: u32 = 7;
 pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 /// v8 adds `SitePresence`: the web page the person is on (ADR-0079).
 pub const VERSION_V8: u32 = 8;
+/// v9 unifies application, game and page display records.
+pub const VERSION_V9: u32 = 9;
+/// Server support is not constrained by the Hello array bound.
+pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+// Keep Hello within the eight-entry bound understood by older routers.
+// v2-only routers negotiate text v1; v3+ retain their highest supported version.
+pub const OFFER_V9: [u32; 8] = [1, 3, 4, 5, 6, 7, 8, 9];
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -165,8 +172,13 @@ pub enum Message {
         domain: String,
         ids: Vec<String>,
     },
-    /// v7, hub -> device: the web page with a runtime that the person is on. Without `site`
-    /// there is none.
+    /// v9, router -> device: one ephemeral display snapshot for every kind of place.
+    PlacePresence {
+        revision: u64,
+        places: Vec<PresencePlace>,
+        pending_updates: Vec<PendingDomainUpdate>,
+    },
+    /// v8, router -> device: the current page, absent when none.
     SitePresence {
         revision: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +188,12 @@ pub enum Message {
 #[path = "conversation_site.rs"]
 mod site;
 pub use site::PresenceSite;
+#[path = "conversation_place.rs"]
+mod place;
+pub use place::{DeviceAttribution, PresencePlace};
+#[cfg(test)]
+#[path = "conversation_place_tests.rs"]
+mod place_tests;
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -273,7 +291,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V8).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V9).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -305,6 +323,21 @@ impl Message {
                     && pending_updates
                         .iter()
                         .all(|u| u.valid() && seen.insert(u.domain.as_str()))
+            }
+            Self::PlacePresence {
+                places,
+                pending_updates,
+                ..
+            } => {
+                let mut ids = std::collections::BTreeSet::new();
+                let mut domains = std::collections::BTreeSet::new();
+                places.len() <= 33
+                    && places.iter().filter(|p| p.in_front).count() <= 1
+                    && places.iter().all(|p| p.valid() && ids.insert(&p.id))
+                    && pending_updates.len() <= 8
+                    && pending_updates
+                        .iter()
+                        .all(|p| p.valid() && domains.insert(&p.domain))
             }
             Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
@@ -380,85 +413,9 @@ impl Message {
     }
 }
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// RFC 4648 section 4 Base64 with padding.
-pub fn encode_base64(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16)
-            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
-            | u32::from(*chunk.get(2).unwrap_or(&0));
-        out.push(B64[(n >> 18) as usize & 63] as char);
-        out.push(B64[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            B64[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            B64[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
-/// Strict RFC 4648 decode: canonical padding only, no whitespace, zero trailing bits.
-pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
-    let b = text.as_bytes();
-    if !b.len().is_multiple_of(4) {
-        return None;
-    }
-    let val = |c: u8| -> Option<u32> {
-        match c {
-            b'A'..=b'Z' => Some(u32::from(c - b'A')),
-            b'a'..=b'z' => Some(u32::from(c - b'a') + 26),
-            b'0'..=b'9' => Some(u32::from(c - b'0') + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let mut out = Vec::with_capacity(b.len() / 4 * 3);
-    let quads = b.len() / 4;
-    for (i, q) in b.chunks(4).enumerate() {
-        let last = i + 1 == quads;
-        let pad = q.iter().rev().take_while(|c| **c == b'=').count();
-        if pad > 2 || (pad > 0 && !last) {
-            return None;
-        }
-        let mut n = 0u32;
-        for (j, c) in q.iter().enumerate() {
-            n <<= 6;
-            if j < 4 - pad {
-                n |= val(*c)?;
-            }
-        }
-        match pad {
-            0 => out.extend([(n >> 16) as u8, (n >> 8) as u8, n as u8]),
-            1 => {
-                if n & 0xff != 0 {
-                    return None;
-                }
-                out.extend([(n >> 16) as u8, (n >> 8) as u8]);
-            }
-            _ => {
-                if n & 0xffff != 0 {
-                    return None;
-                }
-                out.push((n >> 16) as u8);
-            }
-        }
-    }
-    Some(out)
-}
-
-/// Decoded length of a valid canonical Base64 string, or `None` when malformed.
-pub fn decode_base64_pcm_len(text: &str) -> Option<usize> {
-    decode_base64(text).map(|v| v.len())
-}
+#[path = "conversation_base64.rs"]
+mod base64;
+pub use base64::{decode_base64, decode_base64_pcm_len, encode_base64};
 
 pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message> {
     // High bit marks the v7 image frame. Ordinary frames keep their original
@@ -473,7 +430,13 @@ pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message>
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid() || (picture != matches!(message, Message::ConversationImageTurn { .. })) {
+    if !message.valid()
+        || (picture
+            != matches!(
+                message,
+                Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }
+            ))
+    {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -483,7 +446,10 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation message".into());
     }
     let bytes = serde_json::to_vec(message)?;
-    let cap = if matches!(message, Message::ConversationImageTurn { .. }) {
+    let cap = if matches!(
+        message,
+        Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }
+    ) {
         MAX_IMAGE_FRAME
     } else {
         MAX_FRAME
@@ -492,7 +458,10 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());
-    let marker = if matches!(message, Message::ConversationImageTurn { .. }) {
+    let marker = if matches!(
+        message,
+        Message::ConversationImageTurn { .. } | Message::PlacePresence { .. }
+    ) {
         0x8000_0000
     } else {
         0
@@ -516,7 +485,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=8).
+    /// Negotiated version (1..=9).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -684,7 +653,8 @@ mod tests {
         assert!(Message::Selected { version: 6 }.valid());
         assert!(Message::Selected { version: 7 }.valid());
         assert!(Message::Selected { version: 8 }.valid());
-        assert!(!Message::Selected { version: 9 }.valid());
+        assert!(Message::Selected { version: 9 }.valid());
+        assert!(!Message::Selected { version: 10 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);

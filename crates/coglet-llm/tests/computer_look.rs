@@ -1,4 +1,4 @@
-//! After an edit the model sees one picture of the page, unless the app refuses it (ADR-0080).
+//! After an edit the model sees one picture of the page, unless the app refuses it (ADR-0081).
 use coglet_llm::computer::{Planner, browser::look};
 use serde_json::{Value, json};
 use std::{
@@ -203,6 +203,21 @@ fn a_plain_edit_and_a_miss_are_not_looked_at() {
             picture.clone(),
         );
         assert_eq!(done.looks(), 0);
+    }
+}
+
+#[test]
+fn a_later_edit_that_leaves_the_page_drops_the_pending_picture() {
+    let edits = json!([{"kind":"remove","xpath":"//aside"}]);
+    let done = json!({"tab_id":7,"changed":1,"stop":"done"});
+    for later in [
+        json!({"tab_id":7,"changed":1,"stop":"navigated"}),
+        json!({"error":"conflict"}),
+    ] {
+        let mut check = look::Check::default();
+        check.after("browser.edit", &edits, &done);
+        check.after("browser.edit", &edits, &later);
+        assert_eq!(check.take(), None, "{later}");
     }
 }
 

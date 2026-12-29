@@ -1,4 +1,4 @@
-# ADR-0080: One picture of the tab after a page edit
+# ADR-0081: One picture of the tab after a page edit
 
 - Status: Proposed; needs the owner's review of the exact pull request head
 - Date: 2026-12-29
@@ -14,8 +14,9 @@ shows how the page looks as a whole.
 
 ## Decision
 
-The owner decided on 2026-12-29, about this check: "do not skip password pages, payment pages,
-etc., and I do want the picture sent".
+This proposal includes password, payment and sensitive pages in the same check. Acceptance
+of this privacy-boundary change requires the owner's review of the exact pull request head;
+this ADR does not itself record that approval.
 
 **The private-frame rule changes in one case.** After a `browser.edit` that can change the layout,
 the router may get one small picture of the visible part of that tab, and it goes to the model
@@ -73,7 +74,7 @@ stores nothing.
 
 ## Alternatives
 
-- Skip private pages: rejected by the owner.
+- Skip private pages: would leave layout changes on those pages unchecked.
 - `browser.screenshot`: it stores a frame and refuses many pages.
 - A second model that judges the picture: one more call for every checked edit.
 - Text checks only, as before: they can't see the layout.

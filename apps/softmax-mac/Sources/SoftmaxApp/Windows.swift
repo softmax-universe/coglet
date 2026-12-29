@@ -50,13 +50,17 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
+    static func matching(_ query: String) -> [Self] {
+        allCases.filter { SearchMatch.matches(query, title: $0.rawValue, keywords: $0.keywords) }
+    }
+
     var keywords: String {
         switch self {
-        case .general: "login startup appearance theme dock orb face text size updates version download install release"
-        case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
-        case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
-        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp cogent cogora share sharing conversation memory"
-        case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media music spotify web enable disable"
+        case .general: "launch at login startup appearance theme system dark light mode dock orb face text size updates version download install release"
+        case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues route speech on-device mac openai realtime gemini live google text only"
+        case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites"
+        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation supervised drive finder window counts display surfaces mcp servers tools developer device identity restart signed browser work session cogent cogora share sharing conversation memory"
+        case .plugins: "plugins extensions adapters external signed voice app launching launcher screen sharing media music spotify web enable disable system volume applescript calendar reminders timer clipboard notes finder mail gmail google slack github"
         }
     }
 }
@@ -74,7 +78,7 @@ struct SettingsView: View {
     @Environment(\.softmaxTextScale) private var layoutTextScale
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var tabs: [SettingsTab] {
-        SettingsTab.allCases.filter { query.isEmpty || ($0.rawValue + " " + $0.keywords).localizedCaseInsensitiveContains(query) }
+        SettingsTab.matching(query)
     }
     #if SOFTMAX_TEST_HOST
     private func capture(_ phase: SettingsArrowCapture.Phase) {
@@ -353,6 +357,9 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
+            SpeechRecognitionSettings(readStatus: {
+                model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
+            }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
             if let notice = model.voiceRouteNotice {
                 Text(notice)
             }

@@ -56,7 +56,7 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
         get { lock.withLock { defaults.object(forKey: "browser.wholeTasks") as? Bool ?? true } }
         set { lock.withLock { defaults.set(newValue, forKey: "browser.wholeTasks") } }
     }
-    /// On by default: after an edit the router may get one small picture of the tab (ADR-0080).
+    /// On by default: after an edit the router may get one small picture of the tab (ADR-0081).
     public var checksEdits: Bool {
         get { lock.withLock { defaults.object(forKey: "browser.checksEdits") as? Bool ?? true } }
         set { lock.withLock { defaults.set(newValue, forKey: "browser.checksEdits") } }

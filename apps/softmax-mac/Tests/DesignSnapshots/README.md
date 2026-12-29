@@ -42,10 +42,11 @@ source commit `dce368a69a9fe41b06fcad59607da7d3c96f061f`. Each old and new pair 
 side by side, and only that title and the menu width it sets changed. That run matched every
 other reference.
 
-The two `settings-plugins` references include the **Clipboard** plugin row, the **System**
-row's app quitting summary, scaled Screen Sharing / External adapters help, and stacked
-computer editors. They are copied byte-for-byte from the native design artifact in Actions run
-[52480495990](https://github.com/softmax-universe/coglet/actions/runs/52480495990),
-source commit `52dda405721b55178e3bd898f048b44e80242073`, artifact `18131131181`.
-That run matched every other reference. These two refreshed captures still require independent
-visual review; copying native output and passing the pixel comparator alone are not visual approval.
+The two `settings-plugins` references show the **Accounts** and **On this Mac** groups with one
+row per plugin, followed by the Screen Sharing computers. They are copied byte-for-byte from the
+native design artifact in Actions run
+[52529003122](https://github.com/softmax-universe/coglet/actions/runs/52529003122),
+source commit `10655db5dd73d898fb37d0f44fd4d6394d454052`, artifact `18153180179`.
+That run matched every other reference. These two captures were checked only by text recognition
+and pixel inspection and still require independent visual review; copying native output and
+passing the pixel comparator alone are not visual approval.

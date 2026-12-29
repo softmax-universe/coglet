@@ -6,6 +6,46 @@ use coglet_proto::conversation::{
 };
 
 impl FaceHandle {
+    /// v9 replaces both legacy display frames. Keep pending bubbles in the same snapshot.
+    pub async fn send_place_presence(
+        &self,
+        revision: u64,
+        mut places: Vec<coglet_proto::conversation::PresencePlace>,
+        pending_updates: Vec<PendingDomainUpdate>,
+    ) -> Result<bool> {
+        // Inline icons are optional. Bound their aggregate, not just each icon.
+        let mut budget = 64 * 1024usize;
+        // The place in front is the one drawn, so it claims the budget first.
+        let mut ordered: Vec<_> = places.iter_mut().collect();
+        ordered.sort_by_key(|place| !place.in_front);
+        for place in ordered {
+            if let Some(icon) = &place.icon {
+                if icon.len() > budget {
+                    place.icon = None;
+                } else {
+                    budget -= icon.len();
+                }
+            }
+        }
+        let update = Message::PlacePresence {
+            revision,
+            places,
+            pending_updates,
+        };
+        if !update.valid() {
+            return Err(FacePresenceError::Speech("invalid place presence".into()));
+        }
+        *self.shared.places.lock().unwrap() = Some(update.clone());
+        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
+            return Ok(false);
+        };
+        if version < coglet_proto::conversation::VERSION_V9 {
+            return Ok(false);
+        }
+        send(&writer, update).await?;
+        Ok(true)
+    }
+
     /// Apply a queued foreground observation only to its originating attachment.
     /// Hold the same lock as attach/detach through the backend mutation: a
     /// generation check alone would race a replacement while awaiting its writer.
@@ -70,7 +110,7 @@ impl FaceHandle {
         let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
             return Ok(false);
         };
-        if version < VERSION_V3 {
+        if !(VERSION_V3..coglet_proto::conversation::VERSION_V9).contains(&version) {
             return Ok(false);
         }
         send(&writer, presence_for_version(update, version)).await?;
@@ -103,7 +143,7 @@ impl FaceHandle {
         let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
             return Ok(false);
         };
-        if version < VERSION_V8 {
+        if version != VERSION_V8 {
             return Ok(false);
         }
         send(&writer, update).await?;

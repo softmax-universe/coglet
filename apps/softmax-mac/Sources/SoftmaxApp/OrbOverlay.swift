@@ -3,6 +3,7 @@ import SwiftUI
 import SoftmaxCore
 import SoftmaxAppSurface
 import FaceMac
+import ColorSync
 
 /// Owns both panels. Hiding the optional orb also hides its attached conversation.
 @MainActor
@@ -34,8 +35,31 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         } catch { model.appControlFailure(.exhausted) }
     }
 
-    init(model: ShellModel) {
+    struct Screens {
+        var all: [OrbScreen]
+        var main: OrbScreen?
+
+        @MainActor static var current: Screens {
+            Screens(all: NSScreen.screens.map(orbScreen), main: NSScreen.main.map(orbScreen))
+        }
+
+        @MainActor private static func orbScreen(_ screen: NSScreen) -> OrbScreen {
+            // The display number can change across restarts; its UUID does not.
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            let uuid = number.flatMap { CGDisplayCreateUUIDFromDisplayID($0.uint32Value)?.takeRetainedValue() }
+            let display = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? number?.stringValue ?? ""
+            return OrbScreen(display: display, frame: screen.frame, visibleFrame: screen.visibleFrame)
+        }
+    }
+    private let screens: @MainActor () -> Screens
+    /// Nil in a testing shell, which must not touch the person's saved spot.
+    private let preferences: OrbPreferences?
+
+    init(model: ShellModel, preferences: OrbPreferences? = nil,
+         screens: @escaping @MainActor () -> Screens = { .current }) {
         self.model = model
+        self.preferences = preferences ?? (model.testing ? nil : OrbPreferences())
+        self.screens = screens
         super.init()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -79,7 +103,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             button.setAccessibilityHelp("Click for chat. Right-click for voice. Drag to a screen edge.")
             button.onClick = { [weak self] in self?.toggleChat() }
             button.onVoice = { [weak self] in self?.showChat(voice: true) }
-            button.onDrop = { [weak self] in self?.snap() }
+            button.onDrop = { [weak self] in self?.drop() }
             let canvas = BabybearCanvas(rootView: BabybearPresence(host: model.faceHost, visible: true))
             // The native button owns geometry; artwork must not resize its window
             // from windowDidLayout (a constraint-update cycle on macOS 26).
@@ -90,9 +114,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             button.image = nil
             button.addSubview(canvas)
             panel.contentView = button
-            if let screen = NSScreen.main {
-                panel.setFrameOrigin(CGPoint(x: screen.visibleFrame.maxX - 168, y: screen.visibleFrame.minY + 100))
-            }
+            if let origin = initialOrigin() { panel.setFrameOrigin(origin) }
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             orb = panel
         }
@@ -114,6 +136,21 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         onChange?()
     }
 
+    private func initialOrigin() -> CGPoint? {
+        let screens = screens()
+        if let saved = preferences?.placement, let origin = OrbGeometry.restored(saved, on: screens.all) {
+            return origin
+        }
+        return screens.main.map { CGPoint(x: $0.visibleFrame.maxX - 168, y: $0.visibleFrame.minY + 100) }
+    }
+
+    /// Only a drag is saved: a display change moves the orb without forgetting where it was put.
+    private func drop() {
+        snap()
+        guard let orb, let screen = screen(for: orb) else { return }
+        preferences?.placement = OrbGeometry.placement(of: orb.frame.origin, on: screen)
+    }
+
     private func snap() {
         guard let orb, let screen = screen(for: orb) else { return }
         orb.setFrameOrigin(OrbGeometry.snapped(orb.frame.origin, in: screen.visibleFrame))
@@ -121,9 +158,10 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         positionChat()
     }
 
-    private func screen(for panel: NSPanel) -> NSScreen? {
+    private func screen(for panel: NSPanel) -> OrbScreen? {
         let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
-        return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+        let screens = screens()
+        return screens.all.first { $0.frame.contains(center) } ?? screens.main
     }
 
     func positionChat() {

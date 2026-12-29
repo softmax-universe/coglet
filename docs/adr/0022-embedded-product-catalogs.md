@@ -242,3 +242,28 @@ is bound to `daa29cd804283d1bcb30e30cef66a1b1f0c89cbf`. This records design
 acceptance only, not implementation or native execution. Approval authorizes
 neither product cutover nor claiming simulator/device qualification. The original
 product and release gates above remain unchanged.
+
+## Interaction session extension
+
+The opt-in `interaction_session.catalog.v1.json` catalog adds two closed
+operations without changing frozen speech bindings. `interaction.inject_context`
+accepts a socket-incarnation session, deduplicated event ID, bounded summary,
+source kind, and passive/when_idle/interrupt urgency. It supplies context, not
+execution authority. Only the exact SDK-admitted session can receive it.
+`interaction.session_closed` retires that session on physical close, including
+idle retirement, token expiry and socket failure. Turns do not retire sessions.
+
+Passive notes append without requesting speech. When-idle notes wait in a
+16-entry queue; overflow refuses the action. Interrupt stops local playback and
+cancels/truncates OpenAI output. Gemini drains and discards its current response
+until turnComplete/interrupted, then delivers the queued note. Closing clears
+all pending notes and the bounded 128-event duplicate window. Background
+projections retain the existing pinned-source/focus and unsolicited-chat limits;
+when a live session exists, they use injection instead of a second TTS stream.
+Text-turn routers remain transcription-only unless their link explicitly
+delegates live voice to Face. Neither catalog selection nor delegation grants
+Work, microphone capture, or provider-disclosure authority.
+
+Artifacts are built with `spec/tests/build_interaction_session.py`; independent
+CDDL, JSON Schema and catalog fixture parity lives in
+`spec/tests/test_interaction_session.py`.

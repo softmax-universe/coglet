@@ -103,6 +103,61 @@ struct SettingsSectionFooter: View {
     }
 }
 
+/// A line under a plugin's description that must be seen without opening anything.
+struct PluginNote: Hashable {
+    let text: String
+    var isError = false
+}
+
+/// One plugin: icon, name, a short description and its control. Text wraps at large sizes.
+struct PluginRow<Control: View>: View {
+    let symbol: String
+    let title: String
+    let summary: String
+    var notes: [PluginNote] = []
+    @ViewBuilder var control: () -> Control
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.softmaxTextScale) private var scale
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(ink)
+                .frame(width: 30, height: 30)
+                .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background,
+                            in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                line(title, size: SettingsTypography.labelSize, weight: .semibold, color: ink)
+                line(summary, size: SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight,
+                     color: SettingsTypography.secondaryInk(scheme))
+                ForEach(notes, id: \.self) { note in
+                    line(note.text, size: SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight,
+                         color: note.isError ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
+                            : SettingsTypography.secondaryInk(scheme))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
+            control()
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(minHeight: 46)
+        .padding(.vertical, 4)
+    }
+
+    private var ink: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink }
+
+    private func line(_ text: String, size: CGFloat, weight: Font.Weight, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: size * scale, weight: weight))
+            .foregroundStyle(color)
+            .modifier(SettingsTextPixelAlignment())
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct StatusPill: View {
     /// Tone is a leading dot only; label ink stays the audited secondary ink.
     enum Tone { case neutral, good, attention }
@@ -158,13 +213,14 @@ struct SettingsRowText: ViewModifier {
 
 /// Policy statements remain separate native Form rows.
 struct SettingsBodyText: ViewModifier {
+    var weight: Font.Weight = .medium
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
     @Environment(\.groupedSettingsText) private var grouped
     func body(content: Content) -> some View {
         if grouped {
             content
-                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: weight))
                 .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
                 .modifier(SettingsTextPixelAlignment())
         } else {

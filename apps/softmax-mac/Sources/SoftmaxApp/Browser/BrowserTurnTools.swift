@@ -114,7 +114,7 @@ public final class BrowserTurnTools {
         init(turn: String) { self.turn = turn }
     }
 
-    /// The router's picture of an edited tab (ADR-0080). In no catalog, so no model can call it.
+    /// The router's picture of an edited tab (ADR-0081). In no catalog, so no model can call it.
     public nonisolated static let lookCapability = "browser.look"
 
     private let adapter: @MainActor () -> BrowserBridgeAdapter
@@ -320,7 +320,7 @@ public final class BrowserTurnTools {
         }
     }
 
-    /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0080).
+    /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0081).
     /// It starts no task, stores nothing, and a failure ends nothing. Password, payment and
     /// sensitive pages are pictured like any other: the person decided that.
     public func look(_ arguments: [String: Any], turn: String?) async -> [String: Any] {
@@ -337,10 +337,12 @@ public final class BrowserTurnTools {
             let result = try await adapter.hostOnly("task.look", args: .object(["tab_id": .int(Int64(tab))]),
                                                     cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                     unlessStoppedSince: generation, authorized: { fence.isOpen })
-            // The turn, the setting or the site rules may have changed meanwhile.
-            guard fence.isOpen, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
-            guard let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
+            guard result["tab_id"] == .int(Int64(tab)),
+                  let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
                   let data = result["data"]?.stringValue else { return Self.failure("permission_denied") }
+            // The policy actor hop can overlap Stop, turn replacement or the off-switch.
+            // Recheck on MainActor after the final suspension, immediately before release.
+            guard fence.isOpen, !task.isCancelled, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
             task.hasRead = true
             task.hasReadPage = true
             return ["tab_id": tab, "data": data]

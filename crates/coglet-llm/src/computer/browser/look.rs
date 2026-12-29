@@ -1,4 +1,4 @@
-//! One picture of the page after an edit, so that the model can see a broken page (ADR-0080).
+//! One picture of the page after an edit, so that the model can see a broken page (ADR-0081).
 //! The app decides whether there is one: its setting, the site rules and the extension may
 //! all refuse. The picture goes into one model request and is not held after that.
 use serde_json::{Value, json};
@@ -36,7 +36,10 @@ impl Check {
                 let changed = result["changed"]
                     .as_u64()
                     .is_some_and(|changed| changed > 0);
-                if !plain && changed && result["stop"] != "navigated" {
+                // A picture of another page would be taken for the outcome of an earlier edit.
+                if result["stop"] == "navigated" || result["error"] == "conflict" {
+                    self.tab = None;
+                } else if !plain && changed {
                     self.tab = result["tab_id"].as_u64();
                 }
             }

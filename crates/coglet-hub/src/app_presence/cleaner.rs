@@ -100,15 +100,12 @@ impl Drop for CleanerPool {
 pub(super) fn voice_context(target: &str, name: &str, recent_turns: Vec<String>) -> VoiceContext {
     let mut context = VoiceContext {
         app_name: if !name.trim().is_empty() {
-            name
+            name.to_owned()
+        } else if target == "computer" {
+            target.to_owned()
         } else {
-            match target {
-                "minecraft" => "Minecraft",
-                "mindustry" => "Mindustry",
-                _ => target,
-            }
-        }
-        .to_owned(),
+            super::domain_badge(target).label
+        },
         recent_turns,
         ..Default::default()
     };

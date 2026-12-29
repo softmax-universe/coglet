@@ -147,6 +147,26 @@
     $("wake").hidden = true;
   }
 
+  // The site around turned on that the Cogent reads it (js/connect.js, `data-look`). While
+  // another bear is on this computer, that one reads pages, with tools of its own.
+  const site = new URLSearchParams(location.hash.slice(1)).get("look");
+  /** A look at the site's page, or nothing if it gives none in time. */
+  const look = () => new Promise((resolve) => {
+    const id = crypto.randomUUID();
+    const done = (text) => {
+      clearTimeout(timer);
+      removeEventListener("message", hear);
+      resolve(text);
+    };
+    const hear = ({ source, origin, data }) => {
+      if (source !== parent || origin !== site || data?.cogent !== "look" || data.id !== id) return;
+      done(typeof data.page === "string" ? data.page : undefined);
+    };
+    const timer = setTimeout(done, 3000);
+    addEventListener("message", hear);
+    parent.postMessage({ cogent: "look", id }, site);
+  });
+
   async function talk(open = false) {
     const before = sessionStorage.getItem("before");
     sessionStorage.removeItem("before");
@@ -160,6 +180,8 @@
     $("adopt").hidden = $("have").hidden = mine;
     $("leave").hidden = !mine;
     await import("./js/babybear.js");
+    // Only after the import: an element takes no property before it is defined.
+    if (site) bear.page = (unasked) => unasked || bear.hasAttribute("words") ? undefined : look();
     const { watch, reportPage } = await import("./js/coglet-runtime.js");
     // Only an account's Cogent can be somebody's presence. Cogora's own page is not a site.
     if (mine && !page && parent === top && parent !== window) reportPage?.();

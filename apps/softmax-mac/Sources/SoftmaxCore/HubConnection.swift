@@ -59,6 +59,7 @@ public final class HubConnection {
     public var canSignOut: Bool { deviceID != nil || pairing != nil || errorMessage != nil }
     public var changed: (() -> Void)?
     public var onConversation: ((HubConversationEvent) -> Void)?
+    public var delegatesLiveVoiceToFace: Bool { state == .connected && (link as? any ConversationHubLink)?.delegatesLiveVoiceToFace == true }
     public var conversationSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.conversationSupported == true }
     public var domainUpdatesSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.domainUpdatesSupported == true }
     /// Where a typed/fallback transcript goes. Enrollment alone makes the

@@ -1223,6 +1223,10 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(footer.exists, "Calibrate the complete production footer, not a short substitute")
             XCTAssertTrue(window.scrollViews.firstMatch.frame.contains(footer.frame),
                 "Calibration must render every footer line inside the actual Form viewport")
+            let picture = window.staticTexts["calibration-browser-picture"]
+            XCTAssertTrue(picture.exists, "Calibrate the complete browser provider disclosure")
+            XCTAssertTrue(window.scrollViews.firstMatch.frame.contains(picture.frame),
+                "Calibration must render every disclosure line inside the Form viewport")
             let image = XCTAttachment(screenshot: window.screenshot())
             image.name = "\(appearance)-contrast-calibration"; image.lifetime = .keepAlways; add(image)
             try app.performAccessibilityAudit(for: .contrast) { issue in
@@ -1376,6 +1380,9 @@ final class SoftmaxUITests: XCTestCase {
         let automatic = settings.descendants(matching: .any)["settings.updates.automatic_checks"]
         XCTAssertTrue(automatic.exists)
         XCTAssertFalse(automatic.isEnabled)
+        let installs = settings.descendants(matching: .any)["settings.updates.automatic_installs"]
+        XCTAssertTrue(installs.exists)
+        XCTAssertFalse(installs.isEnabled)
         app.terminate()
     }
 }

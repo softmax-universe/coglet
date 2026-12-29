@@ -66,8 +66,17 @@ import FoundationNetworking
     private var committed: Utterance?
     private var commitDeadline: Task<Void, Never>?
     private var isIdleWarmSocket: Bool { ready && turn == nil && pending == nil && committed == nil && !submitted }
+    public static func usesTextTurns(remote: Bool, delegatesLiveVoiceToFace: Bool) -> Bool {
+        remote && !delegatesLiveVoiceToFace
+    }
     public var requiresSessionAdmission = false
-    private var admittedSession: String?
+    public private(set) var admittedSession: String?
+    public var onSessionClosed: ((String) -> Void)?
+    private var responseActive = false
+    private var injectionPlayback = false
+    private var discardingResponse = false
+    private var injections: [(String, RealtimeInjectionMode)] = []
+    private var injectionIDs: [String] = []
     private var openCompletion: ((Bool) -> Void)?
     private var admissionDeadline: Task<Void, Never>?
     private var settingUp = false
@@ -180,11 +189,11 @@ import FoundationNetworking
         // Expired grants/tokens are not reused simply because a socket is warm.
         if ready && !manager.tokenStillUsable(margin: 15) { close() }
         commitDeadline?.cancel(); commitDeadline = nil; committed = nil; submitted = false
-        turn = operation; pending = nil; began = false; submitted = false; answered = false; admittedSession = nil
+        turn = operation; pending = nil; began = false; submitted = false; answered = false
         resetLive()
         utteranceID = NativeIDs().next()
         admissionDeadline?.cancel()
-        if requiresSessionAdmission && (manager.preferred == .openaiRealtime || manager.preferred == .geminiLive) {
+        if requiresSessionAdmission && admittedSession == nil && (manager.preferred == .openaiRealtime || manager.preferred == .geminiLive) {
             let current = generation
             admissionDeadline = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
@@ -210,7 +219,7 @@ import FoundationNetworking
         else if route == .localMac || route == .text, connecting == nil { finishPendingLocally() }
     }
     private func beginProviderTurn() {
-        guard !began, turn != nil else { return }
+        guard !began, turn != nil, !discardingResponse else { return }
         began = true
         nativeMedia?.enqueue(.begin)
         _ = openai?.beginTurn(positionMs: 0, utterance: utteranceID) ?? gemini?.beginTurn(positionMs: 0, utterance: utteranceID)
@@ -220,7 +229,7 @@ import FoundationNetworking
         liveBuffer = []; liveStopped = false
     }
     private var mayUpload: Bool {
-        ready && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+        ready && !discardingResponse && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
@@ -260,7 +269,7 @@ import FoundationNetworking
         }
     }
     private func sendPending() {
-        guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
+        guard let pending, ready, !discardingResponse, !requiresSessionAdmission || admittedSession != nil else { return }
         // Live frames and the authoritative capture must share one origin, or the
         // already-uploaded prefix is misaligned. Fail closed to the local path.
         if let origin = liveOrigin, uploadedSamples > 0,
@@ -268,7 +277,7 @@ import FoundationNetworking
             failed(reason: "live_audio_misaligned"); return
         }
         if transcriptionOnly { committed = pending }
-        self.pending = nil; submitted = true; liveBuffer = []; beginProviderTurn()
+        self.pending = nil; submitted = true; responseActive = !transcriptionOnly; liveBuffer = []; beginProviderTurn()
         // Release uploads only the not-yet-uploaded remainder: no duplicate audio.
         var skip = uploadedSamples
         for frame in pending.frames {
@@ -292,6 +301,16 @@ import FoundationNetworking
         }
     }
     private func receive(_ text: String) {
+        // Cancelled response fragments are drained before any item-overlap checks.
+        if discardingResponse {
+            let output = openai?.receive(text) ?? gemini?.receive(text) ?? ProviderOutput()
+            if output.failed { failed(reason: "provider_error"); return }
+            if output.outputFinished || output.providerInterrupted {
+                discardingResponse = false; responseActive = false
+                beginProviderTurn(); flushLive(); sendPending(); flushInjections()
+            }
+            return
+        }
         // Do not attribute a previous item's queued audio to a new item.
         // This bounded S1 renderer supports one provider item at a time.
         if rendering, let event = jsonObject(text),
@@ -307,7 +326,7 @@ import FoundationNetworking
             let completion = openCompletion; openCompletion = nil; completion?(true)
             beginProviderTurn(); flushLive(); sendPending()
         }
-        guard turn != nil else { return } // No unsolicited output while prewarming.
+        guard turn != nil || (admittedSession != nil && (injectionPlayback || responseActive)) else { return } // No unsolicited prewarm output.
         if transcriptionOnly {
             for event in output.events { onEvent?(event) }
             if let transcript = output.completedTranscript, submitted, let activeOp = turn {
@@ -329,7 +348,10 @@ import FoundationNetworking
             do { try onAudio?(RealtimePCMEncoder.decode(audio)) }
             catch { failed(reason: "playback_unavailable"); return }
         }
-        if output.outputFinished { answered = true; onAudioEnd?(); onTurnFinished?() }
+        if output.outputFinished {
+            answered = true; submitted = false; responseActive = false; onAudioEnd?(); onTurnFinished?()
+            if !rendering { injectionPlayback = false; flushInjections() }
+        }
     }
     /// Absolute source-frame position from the existing native renderer.
     public func renderedFrames(_ frames: Int64) {
@@ -346,6 +368,7 @@ import FoundationNetworking
         if !cancelled, rendering { mark(.playbackEnd) }
         if !cancelled { openai?.playbackFinished(); gemini?.playbackFinished() }
         rendering = false; outputItem = nil
+        if !cancelled && !responseActive { injectionPlayback = false; flushInjections() }
     }
     private func position(state: String) {
         guard let ledger = openai?.ledger ?? gemini?.ledger, let item = ledger.nativeItem else { return }
@@ -360,16 +383,44 @@ import FoundationNetworking
         let interrupted = utteranceID.flatMap {
             openai?.bargeIn(utterance: $0, stream: stream) ?? gemini?.bargeIn(utterance: $0, stream: stream)
         }
-        // A fresh connection fences old responses and background work, including
-        // provider callbacks for previously unseen call IDs after a new PTT press.
-        close()
+        // Keep live session custody; discard the cancelled response until its terminal frame.
+        cancelTurn()
         stoppingForBarge = false; pendingBarge = interrupted
     }
     public func openSpeechSession(id: String, route requested: String, completion: @escaping (Bool) -> Void) {
-        guard requested == manager.preferred.rawValue, turn != nil, admittedSession == nil || admittedSession == id else { completion(false); return }
+        guard requested == manager.preferred.rawValue, !transcriptionOnly, admittedSession == nil || admittedSession == id else { completion(false); return }
         admittedSession = id; admissionDeadline?.cancel(); admissionDeadline = nil
         if ready { completion(true); flushLive(); sendPending() }
         else { openCompletion = completion; warm() }
+    }
+    /// Called only after SDK admission. Queue overflow fails without dropping an accepted note.
+    public func injectContext(session: String, eventID: String, text: String, mode: RealtimeInjectionMode) -> Bool {
+        guard admittedSession == session, ready, !transcriptionOnly, nativeFactory == nil,
+              manager.tokenStillUsable(margin: 5), (1...2048).contains(text.utf8.count) else { return false }
+        if injectionIDs.contains(eventID) { return true }
+        if mode != .passive && (responseActive || rendering || discardingResponse || (turn != nil && !submitted)) {
+            guard injections.count < 16 else { return false }
+            injections.append((text, .whenIdle))
+            if mode == .interrupt {
+                // Gemini has no response.cancel: drain/discard its old turn before injecting.
+                cancelTurn()
+            }
+        } else {
+            sendInjection(text, mode: mode)
+        }
+        injectionIDs.append(eventID)
+        if injectionIDs.count > 128 { injectionIDs.removeFirst() }
+        return true
+    }
+    private func sendInjection(_ text: String, mode: RealtimeInjectionMode) {
+        if mode != .passive { injectionPlayback = true; responseActive = true }
+        openai?.inject(text: text, mode: mode); gemini?.inject(text: text, mode: mode)
+    }
+    private func flushInjections() {
+        guard ready, admittedSession != nil, !responseActive, !rendering, !discardingResponse,
+              turn == nil || submitted || answered,
+              !injections.isEmpty else { return }
+        let next = injections.removeFirst(); sendInjection(next.0, mode: next.1)
     }
     public func closeSpeechSession(id: String) -> Bool {
         guard admittedSession == id else { return false }; close(); return true
@@ -390,10 +441,10 @@ import FoundationNetworking
             close(); onSocketClosed?()
         } else if !manager.tokenStillUsable(margin: 0) { failed(reason: "token_expired") }
     }
-    /// Abandons the current transcription turn. A warm socket survives short taps that
-    /// never uploaded audio; anything dirty (submitted, Gemini activity open) is retired.
+    /// Abandons input without retiring an admitted speech-to-speech socket.
+    /// Text-only/transcription dirty turns retain the conservative close path.
     public func cancelTurn() {
-        if turn == nil && pending == nil && committed == nil && !began && !submitted && gemini?.activityOpen != true { return }
+        if turn == nil && pending == nil && committed == nil && !began && !submitted && !responseActive && !rendering && gemini?.activityOpen != true { return }
         let hadSubmitted = submitted
         let geminiDirty = gemini?.activityOpen == true
         admissionDeadline?.cancel(); admissionDeadline = nil
@@ -401,7 +452,15 @@ import FoundationNetworking
         if began && !hadSubmitted { openai?.clearInput() }
         turn = nil; pending = nil; committed = nil; began = false; submitted = false
         resetLive()
-        if hadSubmitted || geminiDirty || !ready || !manager.tokenStillUsable(margin: 5) {
+        if !transcriptionOnly && nativeFactory == nil && ready && manager.tokenStillUsable(margin: 5) {
+            onStopAudio?()
+            let hasActiveResponse = (responseActive || hadSubmitted) && !discardingResponse
+            if !stoppingForBarge && hasActiveResponse { _ = openai?.bargeIn(utterance: utteranceID ?? stream, stream: stream) }
+            if geminiDirty { gemini?.commitTurn() }
+            discardingResponse = discardingResponse || responseActive || hadSubmitted || geminiDirty
+            rendering = false; outputItem = nil; injectionPlayback = false
+            if !discardingResponse { flushInjections() }
+        } else if hadSubmitted || geminiDirty || !ready || !manager.tokenStillUsable(margin: 5) {
             close(); onSocketClosed?()
         }
     }
@@ -409,10 +468,14 @@ import FoundationNetworking
         // Fence physical publication before asynchronous SDK cleanup.
         // Selection retains the pending owner BEFORE startup can suspend.
         nativeRetire?(); nativeMedia?.retire(); nativeMedia = nil
-        onFence?(generation)
         admissionDeadline?.cancel(); admissionDeadline = nil
         commitDeadline?.cancel(); commitDeadline = nil; committed = nil; submitted = false
+        let closed = admittedSession
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
+        if let closed { onSessionClosed?(closed) }
+        onFence?(generation)
+        responseActive = false; injectionPlayback = false; discardingResponse = false
+        injections = []; injectionIDs = []
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil
         ready = false; settingUp = false; turn = nil; pending = nil; began = false; calls.removeAll(); bridge = nil
         resetLive()
