@@ -273,7 +273,15 @@ mod graph {
             if self.lost.borrow().is_some() {
                 return reply.send(Err(refusal("cancelled")));
             }
+            let edits = (operation == "browser.edit").then(|| args["edits"].clone());
             let result = (self.browser)(operation, args);
+            if let Ok(result) = &result {
+                if edits.is_some() {
+                    self.editor = from.to_owned();
+                }
+                let edits = edits.as_ref().unwrap_or(&Value::Null);
+                self.check.after(operation, edits, result);
+            }
             if operation == PRESS || CARD_EACH_TIME.contains(&operation) {
                 *self.may_have_acted |= unsure(operation, &result);
             }
