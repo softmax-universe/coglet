@@ -38,28 +38,47 @@ enum HubAccounts {
     }
 }
 
-/// Under an account's switch: whether the person has signed in, and the button for it.
+/// An account on one line with its one button. The button also switches the plugin on; the switch
+/// that turns it off on this Mac only is under Privacy and access.
 struct AccountRow: View {
     @ObservedObject var accounts: ConnectedAccounts
+    @ObservedObject var plugins: PluginRegistry
     let service: AccountService
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
 
     var body: some View {
-        let state = accounts.state(service)
-        SettingsRow(title: Self.title(service, state), subtitle: Self.subtitle(service, state)) {
-            Button(Self.button(state)) {
-                switch state {
-                case .connected: accounts.disconnect(service)
-                case .failed, .noKey, .unknown: accounts.look(service)
-                case .notConnected, .forgotten, .signingIn, .asking: accounts.connect(service)
-                }
-            }
-            .disabled(state == .asking)
-            .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
-                route: "plugins", label: "\(service.name) account", failure: failure)
+        let enabled = plugins.isEnabled(service.pluginID)
+        let state = Self.shown(accounts.state(service), enabled: enabled)
+        let text = PluginPresentation(service.descriptor)
+        PluginRow(symbol: text.symbol, title: text.title, summary: text.line, notes: Self.notes(service, state)) {
+            Button(Self.button(state)) { press(state, enabled: enabled) }
+                .disabled(state == .asking)
+                .accessibilityLabel("\(Self.button(state)) \(service.name)")
+                .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
+                    route: "plugins", label: "\(service.name) account", failure: failure)
         }
-        .onAppear { accounts.look(service) }
+        // Nothing is asked about a plugin that is off.
+        .onAppear { if enabled { accounts.look(service) } }
+        .onChange(of: enabled) { _, on in if on { accounts.look(service) } }
+    }
+
+    private func press(_ state: ConnectedAccounts.State, enabled: Bool) {
+        guard enabled else {
+            plugins.setEnabled(true, id: service.pluginID)
+            accounts.connect(service)
+            return
+        }
+        switch state {
+        case .connected: accounts.disconnect(service)
+        case .failed, .noKey, .unknown: accounts.look(service)
+        case .notConnected, .forgotten, .signingIn, .asking: accounts.connect(service)
+        }
+    }
+
+    /// A plugin that is off offers to connect. `forgotten` stays on show.
+    static func shown(_ state: ConnectedAccounts.State, enabled: Bool) -> ConnectedAccounts.State {
+        enabled || state == .forgotten ? state : .notConnected
     }
 
     static func button(_ state: ConnectedAccounts.State) -> String {
@@ -70,26 +89,26 @@ struct AccountRow: View {
         case .notConnected, .forgotten, .asking: return "Connect\u{2026}"
         }
     }
-    static func title(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
+    static let googlePermission = "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
+    static let disconnectReach = "Disconnect also signs out your other Macs that have the same login name."
+
+    /// What the row says without being opened. Google's permission is on show whenever the
+    /// button can open its sign-in page.
+    static func notes(_ service: AccountService, _ state: ConnectedAccounts.State) -> [PluginNote] {
+        let permission = service == .gmail ? [PluginNote(text: googlePermission)] : []
         switch state {
-        case .connected: return "\(service.name) is connected"
-        case .notConnected, .forgotten: return "\(service.name) is not connected"
-        case .signingIn: return "Finish signing in to \(service.name) in your browser"
-        case .unknown, .asking: return "Asking \(service.name)\u{2026}"
-        case .noKey: return "Softmax can't reach Composio"
-        case .failed: return "Couldn't check \(service.name)"
-        }
-    }
-    static func subtitle(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
-        switch state {
-        case .noKey: return "The Composio key is missing or was refused on this Mac."
-        case .failed: return "Check that Softmax's runtime is running and that you are online."
-        case .connected: return "Your other Macs use this sign-in too if you have the same login name there. Disconnect ends it for all of them."
+        // Said beside the button, before it is pressed: it reaches beyond this Mac.
+        case .connected: return [PluginNote(text: disconnectReach)]
+        case .notConnected: return permission
+        case .signingIn: return [PluginNote(text: "Finish signing in to \(service.name) in your browser.")] + permission
+        case .unknown, .asking: return [PluginNote(text: "Asking \(service.name)\u{2026}")] + permission
+        case .noKey:
+            return [PluginNote(text: "Softmax can't reach Composio. The Composio key is missing or was refused on this Mac.", isError: true)]
+        case .failed:
+            return [PluginNote(text: "Couldn't check \(service.name). Check that Softmax's runtime is running and that you are online.", isError: true)]
         case .forgotten:
-            return "\(service == .gmail ? "Google" : service.name) did not confirm this. To be sure, look for Composio among the apps you have allowed there, and remove it."
-        case .notConnected where service == .gmail, .signingIn where service == .gmail:
-            return "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
-        default: return "You sign in on \(service.name)'s own page. Softmax never sees your password."
+            let name = service == .gmail ? "Google" : service.name
+            return [PluginNote(text: "\(name) did not confirm the disconnect. To be sure, look for Composio among the apps you have allowed there, and remove it.", isError: true)] + permission
         }
     }
 }

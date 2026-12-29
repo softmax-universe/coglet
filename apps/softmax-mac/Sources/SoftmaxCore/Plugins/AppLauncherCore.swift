@@ -4,6 +4,9 @@ import Foundation
 @MainActor public protocol AppLaunching: AnyObject {
     /// Installed `.app` bundles (display name, bundle id, path).
     func installedApps() -> [InstalledApp]
+    /// Gives an inventory that is still being read a short time to finish, without blocking.
+    /// False when `installedApps()` may still be missing apps.
+    func completeInventory() async -> Bool
     /// Asks the system (LaunchServices) for the app with this bundle id, for apps installed
     /// outside the scanned folders. Must only return a `.app` bundle whose own bundle id equals
     /// `bundleID`; nil when unknown. Used for alias bundle ids only, never for fuzzy matches.
@@ -14,9 +17,17 @@ import Foundation
     func activate(bundleID: String) -> Bool
     /// Launches the resolved installed bundle with activation. Returns false on failure.
     func launch(_ app: InstalledApp) async -> Bool
+    func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome
 }
 
 public extension AppLaunching {
+    /// Default: the inventory is complete as soon as it is asked for.
+    func completeInventory() async -> Bool { true }
+
+    func launchOutcome(_ app: InstalledApp) async -> AppLaunchOutcome {
+        await launch(app) ? .launched : .failed
+    }
+
     /// Default: no system lookup (only the scanned inventory is searched).
     func lookUpApp(bundleID: String) -> InstalledApp? { nil }
 }
@@ -78,8 +89,9 @@ public enum AppLaunchDispatch {
         if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
             return .init(reply: "Switching to \(app.name)", succeeded: true)
         }
-        if await launcher.launch(app) { return .init(reply: "Opening \(app.name)", succeeded: true) }
-        return .init(reply: "I couldn't open \(app.name).", succeeded: false)
+        let outcome = await launcher.launchOutcome(app)
+        if outcome == .launched { return .init(reply: "Opening \(app.name)", succeeded: true) }
+        return .init(reply: outcome.explanation, succeeded: false)
     }
 }
 
@@ -99,15 +111,28 @@ extension AppLauncherCore {
 
     private static func launch(_ name: String, with launcher: AppLaunching, resolver: AppNameResolver) async -> [String: Any] {
         let spoken = VoiceCommandPrefilter.words(name)
-        switch resolver.resolve(spoken, in: launcher.installedApps(), lookup: { launcher.lookUpApp(bundleID: $0) }) {
-        case .notFound: return ["error": "Unknown"]
+        var inventory = launcher.installedApps()
+        var resolution = resolver.resolve(spoken, in: inventory, lookup: { launcher.lookUpApp(bundleID: $0) })
+        var complete = true
+        if case .notFound = resolution {
+            complete = await launcher.completeInventory()
+            inventory = launcher.installedApps()
+            resolution = resolver.resolve(spoken, in: inventory, lookup: { launcher.lookUpApp(bundleID: $0) })
+        }
+        switch resolution {
+        case .notFound:
+            return ["error": "NotFound",
+                    "message": complete ? AppLaunchOutcome.notFound.explanation
+                        : "I haven't found that app, but I'm still reading your Steam libraries. Try again in a moment.",
+                    "candidates": resolver.suggestions(for: name, in: inventory)]
         case .ambiguous(let apps):
-            return ["error": "Ambiguous", "candidates": Array(apps.prefix(maxCandidates).map(\.name))]
+            return ["error": "Ambiguous", "message": "More than one installed app matches. Ask which one to open; nothing was launched.", "candidates": Array(apps.prefix(maxCandidates).map(\.name))]
         case .app(let app):
             if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
                 return ["launched": app.name, "activated": true]
             }
-            return await launcher.launch(app) ? ["launched": app.name] : ["error": "Unavailable"]
+            let outcome = await launcher.launchOutcome(app)
+            return outcome == .launched ? ["launched": app.name] : ["error": outcome.error, "message": outcome.explanation]
         }
     }
 }

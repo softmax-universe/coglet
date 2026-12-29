@@ -124,6 +124,7 @@ private final class BrowserConsentWindow: NSObject, NSWindowDelegate {
         // Consent must remain reachable while the person uses another app,
         // including a full-screen browser in a different Space.
         alert.window.level = .floating
+        alert.window.canHide = false // also while Softmax is hidden
         alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         alert.window.delegate = self
         alert.window.isReleasedWhenClosed = false

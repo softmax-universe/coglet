@@ -24,10 +24,28 @@ struct PluginsSettings: View {
     private var builtIn: [PluginDescriptor] { model.plugins.descriptors.filter { $0.source == .builtIn } }
     private var external: [PluginDescriptor] { model.plugins.descriptors.filter { $0.source != .builtIn } }
 
+    @State private var showsPrivacy = false
+    private static let accounts: [AccountService] = [.gmail, .slack, .github]
+    private var onThisMac: [PluginDescriptor] {
+        builtIn.filter { AccountService(rawValue: $0.id) == nil }
+            .sorted { PluginPresentation.order($0.id) < PluginPresentation.order($1.id) }
+    }
+
     var body: some View {
-        Section("Built-in") {
-            ForEach(builtIn) { descriptor in
-                row(descriptor, subtitle: descriptor.summary)
+        Section {
+            ForEach(Self.accounts, id: \.self) { service in
+                AccountRow(accounts: model.accounts, plugins: model.plugins, service: service,
+                           registry: model.appControls, failure: model.appControlFailure)
+            }
+            if model.plugins.isEnabled(MusicControlCore.pluginID) {
+                SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
+                                  registry: model.appControls, failure: model.appControlFailure)
+            }
+        } header: { heading("Accounts") }
+        Section {
+            ForEach(onThisMac) { descriptor in
+                let text = PluginPresentation(descriptor)
+                PluginRow(symbol: text.symbol, title: text.title, summary: text.line) { toggle(descriptor) }
                 if descriptor.id == SystemVolumeCore.pluginID, model.plugins.isEnabled(descriptor.id) {
                     AppQuitConsentRow(plugins: model.plugins, registry: model.appControls, failure: model.appControlFailure)
                 }
@@ -35,20 +53,14 @@ struct PluginsSettings: View {
                     MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
                         model.openPrivacy("Privacy_Automation")
                     }
-                    SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
-                                      registry: model.appControls, failure: model.appControlFailure)
                 }
                 if descriptor.id == AppleScriptTools.pluginID, model.plugins.isEnabled(descriptor.id) {
                     AppleScriptAccessRow(scripts: model.appleScript, registry: model.appControls, failure: model.appControlFailure) {
                         model.openPrivacy("Privacy_Automation")
                     }
                 }
-                if let service = AccountService(rawValue: descriptor.id), model.plugins.isEnabled(descriptor.id) {
-                    AccountRow(accounts: model.accounts, service: service, registry: model.appControls,
-                               failure: model.appControlFailure)
-                }
             }
-        }
+        } header: { heading("On this Mac") }
         if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
             ExternalAdapterNotices(discoveryFailed: model.adapterHostSupervisor?.discoveryFailed == true,
@@ -61,6 +73,7 @@ struct PluginsSettings: View {
             .localOnlySetting(id: "settings.adapters.refresh", registry: model.appControls,
                 route: "plugins", role: "button", label: "Refresh adapters", failure: model.appControlFailure)
         }
+        Section { privacy }
     }
 
     private func status(_ descriptor: PluginDescriptor) -> String {
@@ -70,14 +83,53 @@ struct PluginsSettings: View {
     }
 
     private func row(_ descriptor: PluginDescriptor, subtitle: String) -> some View {
-        SettingsRow(title: descriptor.name, subtitle: subtitle) {
-            LocalSettingsSwitch(descriptor.name, isOn: Binding(
-                get: { model.plugins.isEnabled(descriptor.id) },
-                set: { model.plugins.setEnabled($0, id: descriptor.id) }))
-                .labelsHidden().toggleStyle(.switch)
-                .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
-                    route: "plugins", role: "toggle", label: descriptor.name,
-                    verbs: ["toggle"], failure: model.appControlFailure)
+        SettingsRow(title: descriptor.name, subtitle: subtitle) { toggle(descriptor) }
+    }
+
+    private func toggle(_ descriptor: PluginDescriptor) -> some View {
+        // VoiceOver says the name that the row shows.
+        let name = PluginPresentation(descriptor).title
+        return LocalSettingsSwitch(name, isOn: Binding(
+            get: { model.plugins.isEnabled(descriptor.id) },
+            set: { model.plugins.setEnabled($0, id: descriptor.id) }))
+            .labelsHidden().toggleStyle(.switch)
+            .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
+                route: "plugins", role: "toggle", label: name,
+                verbs: ["toggle"], failure: model.appControlFailure)
+    }
+
+    private func heading(_ title: String) -> some View {
+        SettingsSectionFooter(title).accessibilityAddTraits(.isHeader)
+    }
+
+    /// Every fact that the one-line rows leave out, closed until asked for.
+    @ViewBuilder private var privacy: some View {
+        Button {
+            showsPrivacy.toggle()
+        } label: {
+            Label("Privacy and access", systemImage: showsPrivacy ? "chevron.down" : "chevron.right")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityValue(showsPrivacy ? "Expanded" : "Collapsed")
+        .coglet(id: "settings.plugins.privacy", registry: model.appControls, window: "settings", route: "plugins",
+            role: "disclosure", label: "Privacy and access", verbs: ["toggle"], value: {
+                .map([.init("kind", .text("boolean")), .init("value", .boolean(showsPrivacy))])
+            }, failure: model.appControlFailure, invoke: { args in
+                guard case .map(let fields) = args,
+                      let field = fields.first(where: { $0.key == "value" }),
+                      case .boolean(let value) = field.value else { throw ControlRegistryFailure.unsupported }
+                showsPrivacy = value
+            })
+        if showsPrivacy {
+            SettingsSectionFooter("You sign in on each service’s own page. Softmax never sees your password. For Gmail, Slack and GitHub, Composio keeps your sign-in. Your other Macs use it too if you have the same login name there, and Disconnect ends it for all of them. Switching an account off here stops its use on this Mac only, without signing out.")
+            ForEach(Self.accounts, id: \.self) { service in
+                row(service.descriptor, subtitle: service.descriptor.summary)
+            }
+            SettingsRow(title: "Spotify", subtitle: "Lets you ask for a song, album, artist or playlist by name. Connect opens Spotify in your browser, where you approve it. Signed in, Softmax can find music by name and see your playlists.") { EmptyView() }
+            ForEach(onThisMac) { descriptor in
+                SettingsRow(title: PluginPresentation(descriptor).title, subtitle: descriptor.summary) { EmptyView() }
+            }
         }
     }
 }

@@ -213,6 +213,7 @@ struct Shared {
     presence: Mutex<Option<Message>>,
     /// Latest `SitePresence`, replayed to every v8 session that attaches.
     site: Mutex<Option<Message>>,
+    places: Mutex<Option<Message>>,
     generation: AtomicU64,
     transition: tokio::sync::Mutex<()>,
     turns: Mutex<HashMap<String, Turn>>,
@@ -262,6 +263,7 @@ impl FacePresenceService {
                 versions,
                 presence: Mutex::new(None),
                 site: Mutex::new(None),
+                places: Mutex::new(None),
                 generation: AtomicU64::new(0),
                 transition: tokio::sync::Mutex::new(()),
                 turns: Mutex::new(HashMap::new()),
@@ -325,12 +327,17 @@ impl FacePresenceService {
             }
         }
         // Replay while still holding no lock: the channel is fresh, so this cannot block.
-        if version >= VERSION_V3
+        if (VERSION_V3..conversation::VERSION_V9).contains(&version)
             && let Some(update) = sh.presence.lock().ok().and_then(|p| p.clone())
         {
             let _ = replay.try_send(presence_for_version(update, version));
         }
-        if version >= VERSION_V8
+        if version >= conversation::VERSION_V9
+            && let Some(update) = sh.places.lock().ok().and_then(|p| p.clone())
+        {
+            let _ = replay.try_send(update);
+        }
+        if version == VERSION_V8
             && let Some(update) = sh.site.lock().ok().and_then(|p| p.clone())
         {
             let _ = replay.try_send(update);

@@ -3,8 +3,8 @@ use coglet_proto::{authority::Grant, transport::Session};
 use serde_json::{Value, json};
 use std::io;
 
-/// `hub.rpc` sits outside the `hub-method` schema. Only `peer.allow` requests
-/// accept it; the other grant operations still refuse it at validation.
+/// `hub.rpc` sits outside the `hub-method` schema. Operator grant requests
+/// accept it too, with a null target only.
 pub(super) fn grantable_method(method: &Value) -> bool {
     method == coglet_proto::rpc::METHOD || crate::operator::valid_current("hub-method", method)
 }
@@ -129,7 +129,10 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operator::{PeerIdentity, service::Provisioning};
+    use crate::operator::{
+        PeerIdentity,
+        service::{Provisioning, dynamic::DynamicEnrollment},
+    };
 
     #[test]
     fn peer_revoke_is_closed_and_requires_explicit_uid_operation() {
@@ -259,21 +262,26 @@ mod tests {
             request(&other, json!([grant(&other, "hub.rpc")])),
             request(&other, json!([])),
         ];
-        for dynamic in [false, true] {
-            assert!(policy.permits_with_dynamic(identity, &within, dynamic));
-            assert!(policy.permits_with_dynamic(identity, &empty, dynamic));
+        let mode = |allowed| DynamicEnrollment {
+            allowed,
+            grants: None,
+        };
+        for allowed in [false, true] {
+            let dynamic = mode(allowed);
+            assert!(policy.permits_with_dynamic(identity, &within, &dynamic));
+            assert!(policy.permits_with_dynamic(identity, &empty, &dynamic));
             for r in &outside {
-                assert_eq!(policy.permits_with_dynamic(identity, r, dynamic), dynamic);
+                assert_eq!(policy.permits_with_dynamic(identity, r, &dynamic), allowed);
             }
             let stranger = PeerIdentity {
                 uid: 43,
                 ..identity
             };
-            assert!(!policy.permits_with_dynamic(stranger, &within, dynamic));
+            assert!(!policy.permits_with_dynamic(stranger, &within, &dynamic));
         }
         policy.operations = vec!["peer.revoke".into()];
-        for dynamic in [false, true] {
-            assert!(!policy.permits_with_dynamic(identity, &within, dynamic));
+        for allowed in [false, true] {
+            assert!(!policy.permits_with_dynamic(identity, &within, &mode(allowed)));
         }
     }
 

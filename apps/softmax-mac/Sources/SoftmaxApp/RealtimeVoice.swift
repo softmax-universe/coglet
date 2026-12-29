@@ -100,7 +100,7 @@ import SoftmaxCore
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
-            if session.transcriptionOnly { session.cancelTurn() } else if session.isTurnActive { session.close() }
+            session.cancelTurn()
             finishWarmTurn()
         }
         session.onTurnFinished = { [weak self, weak shell] in
@@ -116,6 +116,10 @@ import SoftmaxCore
         session.onEvent = { [weak self, weak shell] event in
             if let owner = self?.browserWork, owner.selected { owner.observe(event) }
             else { shell?.deliverRealtimeEvent(event) }
+        }
+        session.onSessionClosed = { [weak shell, weak session = session] id in
+            guard let session else { return }
+            shell?.deliverRealtimeSessionClosed(id, incarnation: session.incarnation)
         }
         session.onFence = { [weak shell] incarnation in
             shell?.faceHost.retireRealtime()
@@ -179,7 +183,9 @@ import SoftmaxCore
     /// A paired router owns the conversation, so the provider only transcribes (no spoken
     /// reply, no session admission). Switching modes retires any socket of the other mode.
     func syncConversationMode() {
-        let remote = shell?.hubConnection?.conversationDestination == .remote
+        let remote = RealtimeVoiceSession.usesTextTurns(
+            remote: shell?.hubConnection?.conversationDestination == .remote,
+            delegatesLiveVoiceToFace: shell?.hubConnection?.delegatesLiveVoiceToFace == true)
         let needsAdmission = !remote
         if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
             shell?.ptt.cancel(); session.close(); warm.close()
@@ -245,7 +251,7 @@ import SoftmaxCore
             warm.turnBegan(); session.begin(operation: shell.ptt.operationID)
         }
         if previous == .listening && (state == .idle || state == .error) {
-            if session.transcriptionOnly { session.cancelTurn() } else { session.close() }
+            session.cancelTurn()
             finishWarmTurn()
         }
     }
@@ -322,7 +328,8 @@ import SoftmaxCore
                     // Do not diagnose a delivery failure before delivery has been attempted.
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = "local_speech_unavailable"
-                    shell.recordVoiceTurnFailed(VoiceNotices.speech)
+                    shell.recordVoiceTurnFailed(error as? LocalSpeechInput.Failure == .permissionDenied
+                        ? VoiceNotices.speechPermission : VoiceNotices.speech)
                     finishTurn(utterance.operationID, in: shell)
                     return
                 }

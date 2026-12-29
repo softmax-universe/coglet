@@ -129,9 +129,22 @@ pub fn run(
     stop: impl Fn() -> Option<Stop>,
     mut execute: impl FnMut(&str, Value) -> Result<Value>,
 ) -> Result<Value> {
+    run_traced(args, session, left, stop, &mut execute, |_, _| {})
+}
+
+/// As `run`, also reporting calls refused before Chrome sees them.
+pub fn run_traced(
+    args: &Value,
+    session: &mut Session,
+    left: &mut usize,
+    stop: impl Fn() -> Option<Stop>,
+    mut execute: impl FnMut(&str, Value) -> Result<Value>,
+    mut refused: impl FnMut(&str, &str),
+) -> Result<Value> {
     let source = match args["code"].as_str() {
         Some(code) if !code.trim().is_empty() && code.len() <= MAX_SOURCE_BYTES => code.to_owned(),
         _ => {
+            refused(TOOL, "code must be a script of 1 to 8192 bytes");
             return Ok(
                 json!({"error":"invalid_argument","note":"code must be a script of 1 to 8192 bytes."}),
             );
@@ -177,10 +190,11 @@ pub fn run(
             stopped = stop();
         }
         // An empty answer is only ever sent with `halt` set, which ends the script.
+        let call_cap = call.capability;
         let mut reply = Err(Default::default());
         if stopped.is_none() && broken.is_none() {
             *left -= 1;
-            match one(call, session, &mut execute, &mut made) {
+            match one(call, session, &mut execute, &mut made, &mut refused) {
                 Ok(Err((code, _))) if code == "cancelled" => stopped = Some(Stop::Cancelled),
                 Ok(done) => {
                     advice = done.as_ref().err().cloned();
@@ -188,6 +202,9 @@ pub fn run(
                 }
                 Err(error) => broken = Some(error),
             }
+        }
+        if let Some(stop) = stopped {
+            refused(call_cap, stop.answer().0);
         }
         if stopped.is_some() || broken.is_some() {
             halt.store(true, Ordering::Release);
@@ -258,6 +275,7 @@ fn one(
     session: &mut Session,
     execute: &mut impl FnMut(&str, Value) -> Result<Value>,
     made: &mut usize,
+    refused: &mut impl FnMut(&str, &str),
 ) -> Result<Answer> {
     let tab = call.args["tab_id"].as_u64();
     if let Some(tab) = tab {
@@ -270,7 +288,10 @@ fn one(
     }
     let mut args = match session.request(call.capability, call.args) {
         Ok(args) => args,
-        Err(reason) => return Ok(Err(("invalid_argument".into(), reason.into()))),
+        Err(reason) => {
+            refused(call.capability, reason);
+            return Ok(Err(("invalid_argument".into(), reason.into())));
+        }
     };
     // Code can take in more than a prompt can.
     match call.capability {

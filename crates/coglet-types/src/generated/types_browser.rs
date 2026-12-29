@@ -29,6 +29,8 @@ pub struct BrowserBatchResult {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_view: Option<Vec<BrowserBrowserRef>>,
 }
 impl BrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -980,6 +982,22 @@ impl BrowserStep10 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserStep11 {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub ref_: BrowserBrowserRef,
+}
+impl BrowserStep11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserStep {
     Variant1(BrowserStep1),
@@ -992,6 +1010,7 @@ pub enum BrowserStep {
     Variant8(BrowserStep8),
     Variant9(BrowserStep9),
     Variant10(BrowserStep10),
+    Variant11(BrowserStep11),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1108,6 +1127,8 @@ pub struct BrowserBrowserBatchResult {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_view: Option<Vec<BrowserBrowserRef>>,
 }
 impl BrowserBrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -2059,6 +2080,22 @@ impl BrowserBrowserStep10 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserStep11 {
+    pub kind: String,
+    #[serde(rename = "ref")]
+    pub ref_: BrowserBrowserRef,
+}
+impl BrowserBrowserStep11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserBrowserStep {
     Variant1(BrowserBrowserStep1),
@@ -2071,6 +2108,7 @@ pub enum BrowserBrowserStep {
     Variant8(BrowserBrowserStep8),
     Variant9(BrowserBrowserStep9),
     Variant10(BrowserBrowserStep10),
+    Variant11(BrowserBrowserStep11),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

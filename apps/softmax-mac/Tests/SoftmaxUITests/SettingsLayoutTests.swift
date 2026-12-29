@@ -30,6 +30,16 @@ final class SettingsLayoutTests: XCTestCase {
             tab.click()
             let scroll = window.scrollViews.firstMatch
             XCTAssertTrue(scroll.waitForExistence(timeout: 5), route)
+            if route == "plugins" {
+                // The account switches are under Privacy and access. Open it, then start from the top.
+                let privacy = window.buttons["settings.plugins.privacy"]
+                for _ in 0..<30 where !(privacy.exists && scroll.frame.contains(privacy.frame)) {
+                    scroll.scroll(byDeltaX: 0, deltaY: -160)
+                }
+                XCTAssertTrue(privacy.exists)
+                privacy.click()
+                for _ in 0..<6 { scroll.scroll(byDeltaX: 0, deltaY: 2000) }
+            }
             var previous = ""
             var reachedEnd = false
             var seen = Set<String>()

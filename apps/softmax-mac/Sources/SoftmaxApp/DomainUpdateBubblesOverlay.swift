@@ -7,11 +7,20 @@ enum DomainUpdateBubblesLayout {
     static let maxBobAmplitude: CGFloat = 2
     static let overheadGap: CGFloat = 0
 
+    /// Scale the text area (not just the card) so four lines retain their capacity.
+    static func bubbleWidth(textScale: Double, availableWidth: CGFloat) -> CGFloat {
+        let scale = min(1.6, max(1, textScale))
+        let controls: CGFloat = 12 * 2 + 8 + 18
+        let desired = (UnreadBubblesView.width - controls) * scale + controls
+        return min(desired, max(0, availableWidth - UnreadBubblesView.margin * 2))
+    }
+
     static func panelSize(icons: [CompanionAppIcon], bubblesHeight: CGFloat,
-                          visibleHeight: CGFloat = UnreadBubblesView.maxHeight) -> CGSize {
+                          visibleHeight: CGFloat = UnreadBubblesView.maxHeight,
+                          bubbleWidth: CGFloat = UnreadBubblesView.width) -> CGSize {
         let iconWidth = CompanionIconLayout.rowWidth(icons)
         guard bubblesHeight > 0 else { return CGSize(width: iconWidth, height: CompanionIconLayout.rowHeight) }
-        return CGSize(width: max(UnreadBubblesView.width + UnreadBubblesView.margin * 2, iconWidth),
+        return CGSize(width: max(bubbleWidth + UnreadBubblesView.margin * 2, iconWidth),
                       height: CompanionIconLayout.rowHeight + min(bubblesHeight, visibleHeight))
     }
 
@@ -47,6 +56,7 @@ final class DomainUpdateBubblesState: ObservableObject {
     @Published var images: [String: NSImage] = [:]
     /// Bubbles for one app: the one in front, or the one whose icon was clicked.
     @Published var unread: UnreadBubbles?
+    @Published var bubbleWidth = UnreadBubblesView.width
     @Published var bubblesHeight: CGFloat = 0
     @Published var visibleHeight = UnreadBubblesView.maxHeight
     @Published var iconOffset: CGFloat = 0
@@ -75,7 +85,7 @@ final class DomainUpdateBubblesOverlay {
     private var openStack: String?
     /// Updates as they were when the user hid their bubbles.
     private var hidden: [String: HubPendingDomainUpdate] = [:]
-    private var measured: (unread: UnreadBubbles, scale: Double)?
+    private var measured: (unread: UnreadBubbles, scale: Double, width: CGFloat)?
     /// Expanding or collapsing changes the space the chat bubble must clear.
     var onLayoutChange: (() -> Void)?
     var bringToFront: @MainActor (RunningCompanionApp) -> Void = DomainUpdateBubblesOverlay.activate
@@ -137,7 +147,13 @@ final class DomainUpdateBubblesOverlay {
         hidden = hidden.filter { domain, earlier in
             !earlier.items.isEmpty || updates.contains { $0.domain == domain }
         }
-        syncBubbles(shown ? bubbleUpdate(icons) : nil)
+        let center = anchor.map { CGPoint(x: $0.midX, y: $0.midY) }
+        let screen = center.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main
+        let scale = UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1
+        let width = DomainUpdateBubblesLayout.bubbleWidth(
+            textScale: scale, availableWidth: screen?.visibleFrame.width ?? .greatestFiniteMagnitude)
+        if state.bubbleWidth != width { state.bubbleWidth = width }
+        syncBubbles(shown ? bubbleUpdate(icons) : nil, scale: scale, width: width)
         guard shown, let anchor else {
             panel?.orderOut(nil)
             syncFloatAnimation()
@@ -145,13 +161,11 @@ final class DomainUpdateBubblesOverlay {
         }
         let target = ensurePanel()
         syncPanelAppearance(target)
-        let center = CGPoint(x: anchor.midX, y: anchor.midY)
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
         if let visibleFrame = screen?.visibleFrame {
             let visibleHeight = DomainUpdateBubblesLayout.visibleHeight(anchor: anchor, in: visibleFrame)
             if state.visibleHeight != visibleHeight { state.visibleHeight = visibleHeight }
             let size = DomainUpdateBubblesLayout.panelSize(icons: icons, bubblesHeight: state.bubblesHeight,
-                                                           visibleHeight: visibleHeight)
+                                                           visibleHeight: visibleHeight, bubbleWidth: width)
             let frame = OrbGeometry.overheadFrame(
                 anchor: anchor,
                 size: size,
@@ -175,7 +189,7 @@ final class DomainUpdateBubblesOverlay {
         return update
     }
 
-    private func syncBubbles(_ update: HubPendingDomainUpdate?) {
+    private func syncBubbles(_ update: HubPendingDomainUpdate?, scale: Double, width: CGFloat) {
         if openStack != nil, openStack != update?.domain { openStack = nil }
         let unread = update.map { UnreadBubbles($0, expanded: openStack == $0.domain) }
         if unread?.isExpanded != true { openStack = nil }
@@ -186,10 +200,9 @@ final class DomainUpdateBubblesOverlay {
             return
         }
         // Measuring lays the text out, so do it only when the text or its size changed.
-        let scale = UserDefaults.standard.double(forKey: "textScale")
-        guard measured?.unread != unread || measured?.scale != scale else { return }
-        measured = (unread, scale)
-        state.bubblesHeight = UnreadBubblesView.naturalHeight(unread)
+        guard measured?.unread != unread || measured?.scale != scale || measured?.width != width else { return }
+        measured = (unread, scale, width)
+        state.bubblesHeight = UnreadBubblesView.naturalHeight(unread, width: width, scale: scale)
     }
 
     /// Brings the app forward, and shows or hides its unread updates.
@@ -209,7 +222,7 @@ final class DomainUpdateBubblesOverlay {
     }
 
     private func textScaleMayHaveChanged() {
-        guard let measured, measured.scale != UserDefaults.standard.double(forKey: "textScale") else { return }
+        guard let measured, measured.scale != (UserDefaults.standard.object(forKey: "textScale") as? Double ?? 1) else { return }
         resync()
     }
 
@@ -392,7 +405,8 @@ struct DomainUpdateBubblesView: View {
     @ViewBuilder private var bubbles: some View {
         if let unread = state.unread {
             UnreadBubblesView(unread: unread, isBelowHead: state.isBelowHead,
-                              contentHeight: state.bubblesHeight, visibleHeight: state.visibleHeight, actions: actions)
+                              contentHeight: state.bubblesHeight, visibleHeight: state.visibleHeight, actions: actions,
+                              bubbleWidth: state.bubbleWidth)
         }
     }
 }

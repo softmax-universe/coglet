@@ -233,22 +233,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             return Err(Error::Invalid);
         }
         for (i, grant) in grants.iter().enumerate() {
-            // `hub.rpc` is grantable but not in the `hub-method` schema, so
-            // `grant.provision` validation alone would refuse to restore it.
-            if grant["method"] == coglet_proto::rpc::METHOD {
-                closed(
-                    grant,
-                    &["peer", "method", "target", "generation", "expires_unix_s"],
-                )?;
-                if !grant["target"].is_null()
-                    || grant["generation"].as_u64().is_none()
-                    || grant["expires_unix_s"].as_u64().is_none()
-                {
-                    return Err(Error::Invalid);
-                }
-            } else {
-                validate_params("grant.provision", grant)?;
-            }
+            validate_params("grant.provision", grant)?;
             if grant["peer"] != p["peer"] || grants[..i].contains(grant) {
                 return Err(Error::Invalid);
             }
@@ -315,7 +300,12 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             "source_tree" => valid_current("hub-hash", &p[field]),
             "window_id" => valid("correlation-id", &p[field]),
             "secret_sha256" => valid_current("hub-hash", &p[field]),
-            "method" => valid_current("hub-method", &p[field]),
+            // `hub.rpc` is grantable but stays outside the `hub-method` schema
+            // (and so outside delegations). It never has a target.
+            "method" => {
+                valid_current("hub-method", &p[field])
+                    || p[field] == coglet_proto::rpc::METHOD && p["target"].is_null()
+            }
             "generation" | "expires_unix_s" => p[field].as_u64().is_some(),
             "duration_ms" => p[field].as_u64().is_some_and(|n| n <= 300000),
             "ttl_ms" => p[field].as_u64().is_some_and(|n| (1..=300000).contains(&n)),

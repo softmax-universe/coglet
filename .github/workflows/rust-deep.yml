@@ -1,7 +1,5 @@
 name: rust-deep
 on:
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
   workflow_call:
 permissions:

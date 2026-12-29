@@ -271,6 +271,17 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.prepare_read", args: obj([:])))
     }
 
+    func testScrollIntoViewTakesOneRefAndRunsOnlyInABatch() {
+        let show: [String: BrowserJSON] = ["kind": .string("scroll_into_view"), "ref": .string("e1")]
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateStep(.object(show), sensitive: false))
+        XCTAssertThrowsError(try BrowserOperationPolicy.validateStep(.object(show), sensitive: true))
+        for bad in [["kind": .string("scroll_into_view")], show.merging(["dy_px": .int(1)]) { a, _ in a }] {
+            XCTAssertThrowsError(try BrowserOperationPolicy.validateStep(.object(bad), sensitive: false))
+        }
+        // Relative scrolling is as before.
+        XCTAssertNoThrow(try BrowserOperationPolicy.validateStep(.object(["kind": .string("scroll"), "dy_px": .int(-600)]), sensitive: false))
+    }
+
     func testBatchRefusesSensitiveKindsAndUnknownKindsAndTooManySteps() {
         func batch(_ steps: [BrowserJSON]) -> BrowserJSON {
             obj(["tab_id": .int(1), "nav_seq": .int(1), "steps": .array(steps)])

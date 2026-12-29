@@ -31,17 +31,23 @@ import SpeechCallbackFixture
     }
     private func assertUnavailable(_ task: Task<String, any Error>, file: StaticString = #filePath, line: UInt = #line) async {
         do { _ = try await task.value; XCTFail("Unavailable speech must fail", file: file, line: line) }
-        catch { XCTAssertTrue(error.localizedDescription.contains("No audio was uploaded"), file: file, line: line) }
+        catch {
+            XCTAssertEqual(error as? LocalSpeechInput.Failure, .unavailable, file: file, line: line)
+            XCTAssertTrue(error.localizedDescription.contains("No audio was uploaded"), file: file, line: line)
+        }
     }
 
-    func testBackgroundAuthorizationDeniedCompletesWithoutRecognition() async throws {
-        SpeechFixtureInstall()
-        let input = LocalSpeechInput(); defer { input.cancel() }
-        let task = Task { try await input.transcribe(utterance) }
-        try await waitFor { SpeechFixtureAuthorizationCount() == 1 }
-        await authorize(0, .denied)
-        await assertUnavailable(task)
-        XCTAssertEqual(SpeechFixtureRecognitionCount(), 0)
+    func testDeniedAndRestrictedAreDistinctFromUnavailableWithoutRecognition() async throws {
+        for status in [SFSpeechRecognizerAuthorizationStatus.denied, .restricted] {
+            SpeechFixtureInstall()
+            let input = LocalSpeechInput(); defer { input.cancel() }
+            let task = Task { try await input.transcribe(utterance) }
+            try await waitFor { SpeechFixtureAuthorizationCount() == 1 }
+            await authorize(0, status)
+            do { _ = try await task.value; XCTFail("Permission must fail") }
+            catch { XCTAssertEqual(error as? LocalSpeechInput.Failure, .permissionDenied) }
+            XCTAssertEqual(SpeechFixtureRecognitionCount(), 0)
+        }
     }
 
     func testBackgroundAuthorizationAuthorizedAndRecognitionFinalComplete() async throws {

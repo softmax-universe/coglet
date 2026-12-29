@@ -55,8 +55,18 @@ final class SettingsPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testSpeechPrivacyPaneOpensWithoutRequestingPermission() {
+        var urls: [String] = []
+        NativePrivacySettings.open("Privacy_SpeechRecognition",
+            inputMonitoringGranted: { XCTFail("Wrong permission queried"); return false },
+            openSettings: { urls.append($0.absoluteString) },
+            requestAccess: { XCTFail("Must not request permission") })
+        XCTAssertEqual(urls, ["x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition"])
+    }
+
+    @MainActor
     func testTestingModeNeverQueriesRequestsOrOpensOSPrivacy() async {
-        for pane in ["Privacy_ListenEvent", "Privacy_Microphone", "Privacy_Accessibility", "Privacy_ScreenCapture"] {
+        for pane in ["Privacy_SpeechRecognition", "Privacy_ListenEvent", "Privacy_Microphone", "Privacy_Accessibility", "Privacy_ScreenCapture"] {
             NativePrivacySettings.open(pane, testing: true,
                 inputMonitoringGranted: { XCTFail("Testing queried OS"); return false },
                 openSettings: { _ in XCTFail("Testing opened Settings") },

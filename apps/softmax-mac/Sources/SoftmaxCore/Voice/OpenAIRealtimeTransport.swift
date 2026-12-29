@@ -195,9 +195,9 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     /// Barge-in: local reflex already stopped playback. Cancel generation and
     /// truncate the provider's item at exactly what was heard.
     public func bargeIn(utterance: String, stream: String) -> SpeechSessionEvent? {
+        send(["type": "response.cancel"])
         guard let item = ledger.providerItem, let native = ledger.nativeItem else { return nil }
         let played = ledger.playedMs
-        send(["type": "response.cancel"])
         send(["type": "conversation.item.truncate", "item_id": item, "content_index": 0, "audio_end_ms": played])
         truncateQueued = true
         let event = SpeechSessionEvent.bargeIn(utterance: utterance, stream: stream, item: native,
@@ -217,10 +217,11 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         if respond { send(["type": "response.create"]) }
     }
     /// Inject a completed intent.report so the voice can tell the user.
-    public func inject(text: String) {
+    public func inject(text: String) { inject(text: text, mode: .whenIdle) }
+    public func inject(text: String, mode: RealtimeInjectionMode) {
         send(["type": "conversation.item.create",
               "item": ["type": "message", "role": "system", "content": [["type": "input_text", "text": text]]]])
-        send(["type": "response.create"])
+        if mode != .passive { send(["type": "response.create"]) }
     }
 
     public func close() {

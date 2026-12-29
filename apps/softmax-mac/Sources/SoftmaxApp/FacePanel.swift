@@ -34,6 +34,11 @@ final class FaceHost: ObservableObject {
     private var timer: Timer?
     /// Follows playback. Runs only while speech plays, whether or not a face is showing.
     private var speechClock: Timer?
+    /// How long an unfinished reply stays quiet before the face thinks again. Longer than a gap between sentences.
+    var quietGrace: Duration = .milliseconds(700)
+    /// One pending wait, only while an unfinished reply is quiet.
+    private var quietWait: Task<Void, Never>?
+    private var quietTooLong = false
     private var conversationVisible = false
     private var orbVisible = false
     var renderingActive: Bool { timer != nil }
@@ -59,7 +64,10 @@ final class FaceHost: ObservableObject {
             self.driver.setState(.speaking(level: self.speech.level))
         }
         playback.onBegin = { [weak self] in self?.startSpeechClock() }
-        playback.onFinish = { [weak self] in self?.showRestingState() }
+        playback.onFinish = { [weak self] in
+            self?.restartQuietGrace()
+            self?.showRestingState()
+        }
         // Preserve RuntimeSpeechPlayback's receipt owner on the shared sink.
         let runtimeResult = playback.onResult
         playback.onResult = { [weak self, weak shell] cancelled in
@@ -86,6 +94,7 @@ final class FaceHost: ObservableObject {
             if self?.hubConversation.turn == nil { shell?.replies.presenter.finish() }
         }
         hubConversation.onAwaitingReplyChanged = { [weak self] in self?.updateFromShell() }
+        hubConversation.onReplyProgress = { [weak self] in self?.restartQuietGrace() }
         hubConversation.speaks = { [weak shell] in shell?.replies.modes.speaks ?? true }
         hubConversation.onText = { [weak shell] turn, text, chunk in
             shell?.replies.presenter.set(text, chunk: chunk, turn: turn)
@@ -138,8 +147,25 @@ final class FaceHost: ObservableObject {
         if realtimeAudio.active { stopRealtime() }
     }
     func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset(); showRestingState() }
-    /// Neither listening nor speaking: thinking while the person waits for the router, else idle.
-    private func showRestingState() { driver.setState(hubConversation.awaitingReply ? .thinking : .idle) }
+    /// Neither listening nor speaking: thinking while the person waits for the router, before its first
+    /// words or during a long pause in an unfinished reply, else idle.
+    private func showRestingState() {
+        let working = hubConversation.awaitingReply || (quietTooLong && hubConversation.replyUnfinished)
+        driver.setState(working ? .thinking : .idle)
+    }
+    /// Starts the quiet period over, after reply progress or the end of playback.
+    private func restartQuietGrace() {
+        quietWait?.cancel(); quietWait = nil
+        if quietTooLong { quietTooLong = false; updateFromShell() }
+        guard hubConversation.replyUnfinished, !speech.active else { return }
+        quietWait = Task { [weak self, quietGrace] in
+            try? await Task.sleep(for: quietGrace)
+            // Playback that is still running restarts the wait when it finishes.
+            guard !Task.isCancelled, let self, !self.speech.active else { return }
+            self.quietTooLong = true
+            self.updateFromShell()
+        }
+    }
     func beginSpeech() -> UUID {
         driver.reset()
         let token = playback.begin()
@@ -341,13 +367,19 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let menu = NSMenu()
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsItem), keyEquivalent: "")
         let hide = NSMenuItem(title: "Hide Babybear", action: #selector(hideItem), keyEquivalent: "")
-        for (item, id) in [(settings, "face.menu.settings"), (hide, "face.menu.hide")] {
+        var items = [(settings, "face.menu.settings"), (hide, "face.menu.hide")]
+        if shell.replies.presenter.canShowLast {
+            let last = NSMenuItem(title: "Show last reply", action: #selector(showLastReplyItem), keyEquivalent: "")
+            items.insert((last, "face.menu.last_reply"), at: 0)
+        }
+        for (item, id) in items {
             item.target = self
             SoftmaxStatusMenu.identify(item, as: id)
             menu.addItem(item)
         }
         return menu
     }
+    @objc private func showLastReplyItem() { shell.replies.presenter.showLast() }
     @objc private func openSettingsItem() { onOpenSettings?() }
     @objc private func hideItem() { hide() }
     var onEscape: (() -> Bool)?

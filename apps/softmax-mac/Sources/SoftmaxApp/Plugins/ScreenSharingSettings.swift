@@ -163,10 +163,33 @@ struct ScreenSharingSettings: View {
 /// Stacked fields use the detail width at every text size. Fixed widths made the whole page wider than its window.
 /// The border is needed because a form draws a plain field with no edge.
 @MainActor private func field(_ title: String, label: String, text: Binding<String>) -> some View {
-    TextField(title, text: text, prompt: Text(title)).labelsHidden()
-        .textFieldStyle(.roundedBorder)
-        .accessibilityLabel(label)
-        .frame(minWidth: 60, maxWidth: .infinity)
+    ComputerTextField(title: title, label: label, text: text)
+}
+
+private struct ComputerTextField: View {
+    let title: String
+    let label: String
+    @Binding var text: String
+    @Environment(\.softmaxTextScale) private var scale
+
+    var body: some View {
+        if scale == 1 {
+            // Preserve the Form's inherited font and intrinsic field geometry.
+            // Even .font(nil) clears the inherited font; a 25 pt minimum also
+            // moves subsequent rows when the Form's native control is shorter.
+            nativeField.frame(minWidth: 60, maxWidth: .infinity)
+        } else {
+            nativeField
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale))
+                .frame(minWidth: 60, maxWidth: .infinity, minHeight: ceil(25 * scale))
+        }
+    }
+
+    private var nativeField: some View {
+        TextField(title, text: $text, prompt: Text(title)).labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel(label)
+    }
 }
 
 /// Keeps what the person types. Text made again from the split aliases would lose each comma
