@@ -38,10 +38,10 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 XCTAssertTrue(scroll.exists)
                 let rows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
                 XCTAssertGreaterThan(rows.count, 0)
-                for _ in 0..<rows.count {
-                    let selected = palette.buttons.matching(NSPredicate(format: "selected == YES")).firstMatch
-                    // The bottom row is also checked explicitly after keyboard scrolling.
-                    if selected.exists { XCTAssertTrue(scroll.frame.contains(selected.frame)) }
+                for index in 0..<rows.count {
+                    let row = rows.element(boundBy: index)
+                    XCTAssertTrue(scroll.frame.contains(row.frame), "Selected row must be fully visible: \(row.label)")
+                    XCTAssertTrue(row.isHittable)
                     palette.typeKey(.downArrow, modifierFlags: [])
                 }
                 XCTAssertTrue(scroll.frame.contains(palette.buttons["About Softmax"].frame))
