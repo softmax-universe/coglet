@@ -122,7 +122,7 @@ try {
     return softmaxLook(document.body);
   });
   assert.ok(Buffer.byteLength(long) <= 8192, `${Buffer.byteLength(long)} bytes`);
-  assert.match(long, /Line 499 /);
+  assert.match(long, /Line 799 /);
   assert.match(long, /left out here\.$/);
   assert.doesNotMatch(long, /Babybear|Talk to me/);
   console.log("ok the look is bounded");
