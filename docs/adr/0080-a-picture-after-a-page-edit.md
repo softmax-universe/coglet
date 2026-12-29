@@ -14,8 +14,9 @@ shows how the page looks as a whole.
 
 ## Decision
 
-The owner decided on 2026-12-29, about this check: "do not skip password pages, payment pages,
-etc., and I do want the picture sent".
+This proposal includes password, payment and sensitive pages in the same check. Acceptance
+of this privacy-boundary change requires the owner's review of the exact pull request head;
+this ADR does not itself record that approval.
 
 **The private-frame rule changes in one case.** After a `browser.edit` that can change the layout,
 the router may get one small picture of the visible part of that tab, and it goes to the model
