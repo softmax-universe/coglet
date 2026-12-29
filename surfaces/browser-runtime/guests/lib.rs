@@ -67,5 +67,3 @@ mod primer;
 #[cfg(feature = "cogent")]
 mod attached_stores;
 
-#[cfg(feature = "cogent")]
-mod store_messages;

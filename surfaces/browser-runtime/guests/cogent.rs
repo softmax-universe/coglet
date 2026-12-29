@@ -195,7 +195,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         if event.kind == "runtime.timer" {
             form_details::expire(ctx, &manifest, event)?;
-            crate::store_messages::expire(ctx, &manifest, event)?;
             if !helpers::configured(ctx)?.is_empty() {
                 helpers::expire(ctx, &manifest, event)?;
             }
@@ -207,16 +206,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
                 let kind = payload["kind"].as_str().unwrap_or_default();
                 if kind == "store.result" {
-                    if !crate::store_messages::heard(ctx, &manifest, from, kind, &body, event)? {
-                        form_details::heard(ctx, &manifest, from, kind, &body, event)?;
-                    }
+                    form_details::heard(ctx, &manifest, from, kind, &body, event)?;
                     continue;
                 }
-                // Attached stores have no owner-input authority, even if they spoof a kind.
-                if crate::attached_stores::configured(ctx)?
-                    .iter()
-                    .any(|s| s.path == from)
-                {
+                let attached = crate::attached_stores::configured(ctx)?
+                    .iter().any(|s| s.path == from);
+                // Store lookup and helper request IDs are separate namespaces. A store
+                // has no owner-input authority, and cannot send unsolicited helper news.
+                if attached && (kind != helpers::ANSWER || !helpers::requested(ctx, from, &body)?) {
                     continue;
                 }
                 // A helper only answers. Whatever else it sends is not from the owner.
@@ -269,9 +266,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         event,
                     )?
                 {
-                    continue;
-                }
-                if crate::store_messages::heard(ctx, &manifest, from, kind, &body, event)? {
                     continue;
                 }
                 if cancelled {

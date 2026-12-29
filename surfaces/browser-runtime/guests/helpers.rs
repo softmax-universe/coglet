@@ -87,6 +87,9 @@ struct News {
 
 pub fn configured<H: Host>(ctx: &mut Context<'_, H>) -> Result<Helpers, HostError> {
     let mut helpers = json_file::<Settings, H>(ctx, SETTINGS)?.helpers;
+    for store in crate::attached_stores::configured(ctx)? {
+        helpers.insert(store.path, store.usage);
+    }
     helpers.retain(|path, _| {
         path.starts_with('/')
             && !path.starts_with("/sys/")
@@ -297,6 +300,17 @@ fn tell<H: Host>(
     };
     state.news.push(News { text, send });
     Ok(())
+}
+
+/// Attached stores only answer an open helper request of their own. Ordinary helpers
+/// retain their existing unsolicited-news behavior.
+pub fn requested<H: Host>(
+    ctx: &mut Context<'_, H>,
+    from: &str,
+    body: &Value,
+) -> Result<bool, HostError> {
+    let state: State = json_file(ctx, STATE)?;
+    Ok(state.errands.iter().any(|e| e.helper == from && body["id"] == e.id))
 }
 
 /// An answer from the helper at `from`, which is a configured one. `busy` are the faces that

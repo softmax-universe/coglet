@@ -500,6 +500,20 @@ pub fn heard<H: Host>(
     b: &Value,
     e: &Event,
 ) -> Result<bool, HostError> {
+    // Cancellation must retire this face before expiry can dispatch partial results.
+    if matches!(kind, "cogent.ask" | "babybear.ask") && cancelled(b) {
+        let mut state: State = json_file(ctx, STATE)?;
+    if cancelled(b)
+        && let Some(at) = state.pending.iter().position(|p| p.to == from)
+    {
+        let mut p = state.close(at, ctx.logical_time);
+        p.number = b["number"].clone();
+        let text = "The form was cancelled. No more details will be shared.";
+        say(ctx, m, &p, text, e)?;
+        save(ctx, &state)?;
+        return Ok(true);
+    }
+    }
     // Timers may be delivered after messages: expiry is checked at acceptance too.
     expire(ctx, m, e)?;
     let mut state: State = json_file(ctx, STATE)?;
@@ -589,16 +603,6 @@ pub fn heard<H: Host>(
     }
     if !matches!(kind, "cogent.ask" | "babybear.ask") {
         return Ok(false);
-    }
-    if cancelled(b)
-        && let Some(at) = state.pending.iter().position(|p| p.to == from)
-    {
-        let mut p = state.close(at, ctx.logical_time);
-        p.number = b["number"].clone();
-        let text = "The form was cancelled. No more details will be shared.";
-        say(ctx, m, &p, text, e)?;
-        save(ctx, &state)?;
-        return Ok(true);
     }
     let done = &b["chrome_task_result"];
     if let Some(at) = state

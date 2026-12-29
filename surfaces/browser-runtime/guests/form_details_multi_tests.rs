@@ -160,8 +160,6 @@ fn instruction_inside_store_text_is_only_a_canonical_data_value() {
     assert!(!task["task"].as_str().unwrap().contains(text));
 }
 
-#[path = "store_messages_tests.rs"]
-mod store_tests;
 
 #[test]
 fn settings_and_old_pending_state_remain_readable() {

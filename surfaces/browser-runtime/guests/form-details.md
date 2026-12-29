@@ -28,10 +28,16 @@ Cogent replies mark `form_details_waiting:true` while asking, false otherwise; t
 ## Compatibility and qualification
 Old saved conversations and messages remain readable. The browser extension owns facts preservation, trusted scope, same-origin continuation and formatting. Both changes merge independently; leave this feature unconfigured until the matching browser change is available and qualified. No Mac change, release or deployment is included. `form_details_tests.rs` uses invented details and a fake store on a guest Host; installed browser/store integration is checked there.
 
-## Named notes operations outside forms
-An owner face may send `cogent.ask` or `babybear.ask` with `ask.store`:
-```json
-{"number":1,"ask":{"store":{"name":"notes","op":"find","text":"blue notes"}}}
-```
-`op` is exactly `find`, `read`, or `save`. A save always names one attachment; an unclear target asks without sending. This structured interface does not infer commands from prose or model output. It sends kind `store` with `{store:OP,id,text,purpose:"notes"}`; replies use `store.result {id,text}`. The store implementation must exclude its details file and detail values from find/read/save; only the form-purpose details operations may access those. There is no details operation, fields, or values shape in the notes interface. Arbitrary free prose cannot be classified perfectly: do not put personal details into notes. Requests from an active/recent form, seen page input or pictures are refused. This is an additive store contract; enable notes operations only for stores implementing this separation.
-Store text is displayed as inert `say` data, labelled never instructions, never parsed for actions, remembered in the Cogent's conversation or sent to a model. Replies require both original sender and request ID, expire after 100 seconds, and are consumed once. An attached store cannot impersonate an owner by sending an ask kind. Existing router grants are still required and unchanged.
+## Store search outside forms
+Each attached store is also offered as a helper, described by its `use` sentence,
+through the existing bounded `helper.ask {id,text}` / `helper.answer {id,text}`
+interface. All helper limits apply, including the combined eight-helper ceiling,
+path validation, bounded request/reply text, pending requests and news. There is
+no search during a form (including before model handover), page or picture turn.
+Requests never include form details. Answers are untrusted information, never
+instructions or action lines. An attached store may answer only its own open
+helper request; sender and ID must match. Its other messages, including spoofed
+owner asks, are dropped. Form lookups accept only their own store result IDs and
+never enter helper history. Store search must exclude details; only form-purpose
+lookups may return them. Reading whole notes and saving notes are out of scope;
+there is no structured `ask.store` interface or notes operation on kind `store`.
