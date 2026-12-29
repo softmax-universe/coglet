@@ -235,6 +235,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     said: if private { String::new() } else { turn.text },
                     cogent,
                     chrome: tasks,
+                    picture,
                 });
                 keep(ctx, &talk)?;
                 json!({"show": "thinking"})
