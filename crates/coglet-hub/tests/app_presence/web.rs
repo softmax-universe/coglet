@@ -259,7 +259,9 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
         while backend.get_snapshot().face_present {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V6)
         .await
         .unwrap();
