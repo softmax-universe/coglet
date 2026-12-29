@@ -243,7 +243,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         let id_ok = p["id"]
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.len() <= 512);
-        let val_ok = p["value"].as_str().is_some_and(|s| s.len() <= 524_288);
+        let val_ok = !put || p["value"].as_str().is_some_and(|s| s.len() <= 524_288);
         if !store_ok || !id_ok || !val_ok {
             return Err(Error::Invalid);
         }
