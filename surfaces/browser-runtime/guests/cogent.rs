@@ -37,16 +37,11 @@
 //!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
 use crate::talk::{
     NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url, detail_answer,
     keep, read, split,
 };
-use crate::{act, form_details, inbox, manifest, primer};
-=======
-use crate::talk::{Past, Turn, answer, ask_model, cut, detail_answer, keep, read, split};
 use crate::{act, form_details, helpers, inbox, manifest, primer};
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -117,18 +112,15 @@ struct Waiting {
     chrome: bool,
     #[serde(default)]
     form: Option<form_details::Form>,
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
     /// Whether it showed a picture.
     #[serde(default)]
     picture: bool,
-=======
     /// Whether the model was told of the helpers, so that it may ask one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     helpers: bool,
     /// The face asked again since. Set only while there are helpers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     older: bool,
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
 }
 
 #[derive(Deserialize)]
@@ -314,11 +306,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let elsewhere = talk.past.iter().any(|(_, a)| a.starts_with(FROM_APP));
                 let mut form = None;
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
                 let mut picture = false;
-=======
                 let mut may_ask = false;
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
@@ -392,7 +381,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if !helpers.is_empty() && OWNERS.contains(&kind) {
                         // Nothing near a form's details goes to a helper.
                         // Nor after a page's words, which could ask for what the person did not.
-                        may_ask = !turn.seen
+                        may_ask = !picture
+                            && !turn.seen
                             && turn.page.is_empty()
                             && (!chrome.tasks || chrome.facts.is_null())
                             && chrome.form.is_none()
@@ -444,12 +434,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     number: number.into(),
                     chrome,
                     form,
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
                     picture,
-=======
                     helpers: may_ask,
                     older: false,
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
                 talk.waiting.drain(..old);

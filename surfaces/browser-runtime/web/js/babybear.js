@@ -469,16 +469,12 @@ class Babybear extends HTMLElement {
       const timer = setTimeout(() => this.#sorry("I got no answer. Please ask me again."), PATIENCE);
       this.#asked = { text, voice, since, timer, image };
     }
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
     // More than one submit takes, so it goes first, in pieces.
     for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
       const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
       emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
     }
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), ...(image && { image: { type: image.type } }) });
-=======
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), news: true });
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
+    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), news: true, ...(image && { image: { type: image.type } }) });
     if (seen) return;
     check(); // Else nobody would know that it went nowhere.
     // An answer about a picture is not read early: an older cogent's is not to be heard.
@@ -552,12 +548,8 @@ class Babybear extends HTMLElement {
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
     if (typeof told?.place === "string") return this.#recalled?.(told.place);
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
-    let text = told?.say ?? told?.trouble;
-=======
     if (typeof told?.news === "string") return this.#news(told.news);
-    const text = told?.say ?? told?.trouble;
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
+    let text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
     // A late form notification does not answer the current question or stop its tracking.
     const speech = told.late ? undefined : this.#reading?.speech;

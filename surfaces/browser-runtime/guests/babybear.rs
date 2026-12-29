@@ -37,14 +37,11 @@ const HISTORY: usize = 8;
 const MAX_SHOWN: usize = crate::talk::MAX_SHOWN;
 /// Of these, what the words get at least if there is also a lot to do.
 const MIN_SAY: usize = 1_000;
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
 /// The pieces of the picture for the next question: their number, a newline, their text.
 const PICTURE: &str = "/data/picture";
 const NEEDS_COGENT: &str = "I can look at pictures only with my Cogent, so I did not see yours.";
-=======
 /// The most bytes of news. Escaped as JSON they still fit for the page.
 const MAX_NEWS: usize = 2_500;
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
@@ -105,14 +102,11 @@ struct Submitted {
     keep: Option<String>,
     #[serde(default)]
     recall: bool,
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
     /// Asks nothing either.
     image_part: Option<Part>,
-=======
     /// Whether the page shows `news`. Not every page that runs this coglet does.
     #[serde(default)]
     news: bool,
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
 }
 
 #[coglet]
@@ -143,11 +137,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome_task_result,
                     keep: kept,
                     recall,
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
                     image_part,
-=======
                     news,
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
                 } = submitted;
                 if let Some(part) = image_part {
                     collect(ctx, part)?;
@@ -379,15 +370,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
-<<<<<<< c621cd4b00a433f6afac8e06c85eeb1c649ea8b1
-                        Some(text) if late || said["saw"] == true => {
-                            let saw = if late { "late" } else { "saw" };
-                            json!({"say": text, "do": said["do"], saw: true})
-                        }
-                        Some(text) => json!({"say": text, "do": said["do"]}),
-=======
                         Some(text) => {
                             let mut shown = json!({"say": text, "do": said["do"]});
+                            if late {
+                                shown["late"] = true.into();
+                            } else if said["saw"] == true {
+                                shown["saw"] = true.into();
+                            }
                             if let Some(news) = said["helper_news"].as_str()
                                 && text.ends_with(news)
                             {
@@ -395,7 +384,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             }
                             shown
                         }
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
                         None if chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
                         }
