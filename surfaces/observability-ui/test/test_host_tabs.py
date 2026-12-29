@@ -105,6 +105,31 @@ def main():
             assert page.evaluate('requests[5].signal.aborted')
             page.evaluate("answer(5, 'AFTER DESTROY')")
             expect(page.locator('.host-inspector-tab')).to_have_count(0)
+            # Default dependencies also work through the public API, without a revision callback.
+            page.evaluate("""() => {
+              requests = []; clean = 0;
+            }""")
+            page.evaluate("""async () => {
+              const {createObservabilityUI} = await import('./index.mjs');
+              ui = createObservabilityUI(document.getElementById('app'), { inspectorTabs: [{
+                key:'host', label:'Default', render: ({signal,onCleanup}) => {
+                  onCleanup(() => clean++);
+                  return new Promise(resolve => requests.push({resolve,signal}));
+                }
+              }] });
+              ui.update(snapshot); ui.select('alpha.mgr');
+            }""")
+            page.get_by_role('tab', name='Default', exact=True).click()
+            page.evaluate('for (let i=0; i<4; i++) ui.update(structuredClone(snapshot))')
+            assert page.evaluate('requests.length === 1 && !requests[0].signal.aborted && clean === 0')
+            page.evaluate("answer(0, 'Default result')")
+            expect(page.locator('.host-inspector-tab')).to_have_text('Default result')
+            page.evaluate("""() => {
+              function change(n) { if(n.id === 'alpha.mgr') n.status = 'changed'; (n.children || []).forEach(change); }
+              change(snapshot.root); ui.update(snapshot);
+            }""")
+            assert page.evaluate('requests[0].signal.aborted && clean === 1 && requests.length === 2')
+            page.evaluate('ui.destroy()')
             assert not errors, errors
             browser.close()
             print('PASS host inspector tabs: keyboard, literal data, availability, focus, replacement and cleanup')
