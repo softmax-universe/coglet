@@ -12,9 +12,14 @@ import SoftmaxCore
     private let names: @MainActor () -> [String]
     /// `names` is read at each utterance and only given to the recognizer on this Mac.
     init(names: @escaping @MainActor () -> [String] = { [] }) { self.names = names }
-    private enum Failure: LocalizedError {
-        case unavailable
-        var errorDescription: String? { "On-device speech recognition unavailable or permission denied. No audio was uploaded." }
+    enum Failure: LocalizedError {
+        case unavailable, permissionDenied
+        var errorDescription: String? {
+            switch self {
+            case .unavailable: "On-device speech recognition unavailable. No audio was uploaded."
+            case .permissionDenied: "Speech Recognition is not allowed. No audio was uploaded."
+            }
+        }
     }
     /// The person's language if this Mac can recognize it locally; nil keeps the process's default
     /// locale. Their own region comes first: the cloud list narrows `en-AU` to `en-US`.
@@ -23,6 +28,10 @@ import SoftmaxCore
         onDevice: (String) -> Bool = { SFSpeechRecognizer(locale: Locale(identifier: $0))?.supportsOnDeviceRecognition == true }
     ) -> String? {
         [languages.first, VoiceLanguage.preferred(languages)?.tag].compactMap { $0 }.first(where: onDevice)
+    }
+    /// Reading status never prompts. Settings offers recovery only for a denied permission.
+    static func authorizationStatus() -> SFSpeechRecognizerAuthorizationStatus {
+        SFSpeechRecognizer.authorizationStatus()
     }
     /// The recognizer for a turn, and for asking whether this Mac has local speech at all.
     static func recognizer() -> SFSpeechRecognizer? {
@@ -38,13 +47,15 @@ import SoftmaxCore
     }
     func transcribe(_ utterance: Utterance) async throws -> String {
         let current = UUID(); revision = current
-        let allowed = await withCheckedContinuation { continuation in
+        let status = await withCheckedContinuation { continuation in
             // Speech/TCC may invoke this legacy ObjC block off the main actor.
             SFSpeechRecognizer.requestAuthorization { @Sendable status in
-                continuation.resume(returning: status == .authorized)
+                continuation.resume(returning: status)
             }
         }
-        guard revision == current, allowed, let recognizer = Self.recognizer(), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
+        guard revision == current else { throw Failure.unavailable }
+        if status == .denied || status == .restricted { throw Failure.permissionDenied }
+        guard status == .authorized, let recognizer = Self.recognizer(), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = false

@@ -322,7 +322,8 @@ import SoftmaxCore
                     // Do not diagnose a delivery failure before delivery has been attempted.
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = "local_speech_unavailable"
-                    shell.recordVoiceTurnFailed(VoiceNotices.speech)
+                    shell.recordVoiceTurnFailed(error as? LocalSpeechInput.Failure == .permissionDenied
+                        ? VoiceNotices.speechPermission : VoiceNotices.speech)
                     finishTurn(utterance.operationID, in: shell)
                     return
                 }
