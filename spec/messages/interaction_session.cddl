@@ -1,5 +1,5 @@
 ; ADR-0022 trusted product extension; frozen speech stays unchanged.
-interaction-session = interaction-inject-context / interaction-session-closed
+interaction_session = interaction-inject-context / interaction-session-closed
 interaction-session-id = tstr .regexp "^[0-9a-f]{32}$"
 interaction-inject-context = {
   session: interaction-session-id,

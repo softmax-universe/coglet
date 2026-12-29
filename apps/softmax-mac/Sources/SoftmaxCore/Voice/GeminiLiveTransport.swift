@@ -112,8 +112,9 @@ import FoundationNetworking
         guard let entry = calls[nativeCall] else { return }
         send(["toolResponse": ["functionResponses": [["id": entry.provider, "name": entry.name, "response": output]]]])
     }
-    public func inject(text: String) {
-        send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": true] as [String: Any]])
+    public func inject(text: String) { inject(text: text, mode: .whenIdle) }
+    public func inject(text: String, mode: RealtimeInjectionMode) {
+        send(["clientContent": ["turns": [["role": "user", "parts": [["text": text]]]], "turnComplete": mode != .passive] as [String: Any]])
     }
     public func close() { socket?.close(); socket = nil }
 

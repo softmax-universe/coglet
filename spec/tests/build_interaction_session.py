@@ -15,10 +15,10 @@ def outputs():
     raw = dump(cat, indent=None).encode()
     cases = fixtures(FAMILY, rules)
     for field, value in [('summary', ''), ('summary', 'x' * 2049), ('urgency', 'now'), ('source_kind', 'tool'), ('session', 'stale')]:
-        case = next(c for c in cases if c['valid'] and c['rule'] == 'interaction-inject-context')
+        case = next(c for c in cases if c['valid'] and c['type'] == 'interaction-inject-context')
         import copy, cbor2
         body = copy.deepcopy(case['value']); body[field] = value
-        cases.append({'name': 'invalid-' + field + '-' + str(len(str(value))), 'rule': case['rule'], 'valid': False,
+        cases.append({'name': 'invalid-' + field + '-' + str(len(str(value))), 'type': case['type'], 'valid': False,
                       'value': body, 'cbor_hex': cbor2.dumps(body, canonical=True).hex()})
     return {
         f'spec/messages/{FAMILY}.schema.json': dump(schema(FAMILY, rules), indent=None).encode(),

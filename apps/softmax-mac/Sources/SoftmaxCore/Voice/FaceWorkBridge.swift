@@ -1,9 +1,16 @@
 import Foundation
 
+public enum RealtimeInjectionMode: String, Sendable { case passive, whenIdle = "when_idle", interrupt }
+
 /// The provider-facing half both Realtime transports share.
 @MainActor public protocol RealtimeVoiceTransport: AnyObject {
     func toolResult(call nativeCall: String, output: [String: Any])
     func inject(text: String)
+    func inject(text: String, mode: RealtimeInjectionMode)
+}
+
+public extension RealtimeVoiceTransport {
+    func inject(text: String, mode: RealtimeInjectionMode) { if mode != .passive { inject(text: text) } }
 }
 
 extension OpenAIRealtimeTransport: RealtimeVoiceTransport {

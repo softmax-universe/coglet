@@ -100,7 +100,7 @@ import SoftmaxCore
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
-            if session.transcriptionOnly { session.cancelTurn() } else if session.isTurnActive { session.close() }
+            session.cancelTurn()
             finishWarmTurn()
         }
         session.onTurnFinished = { [weak self, weak shell] in
@@ -180,6 +180,7 @@ import SoftmaxCore
     /// reply, no session admission). Switching modes retires any socket of the other mode.
     func syncConversationMode() {
         let remote = shell?.hubConnection?.conversationDestination == .remote
+            && shell?.hubConnection?.delegatesLiveVoiceToFace != true
         let needsAdmission = !remote
         if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
             shell?.ptt.cancel(); session.close(); warm.close()
@@ -245,7 +246,7 @@ import SoftmaxCore
             warm.turnBegan(); session.begin(operation: shell.ptt.operationID)
         }
         if previous == .listening && (state == .idle || state == .error) {
-            if session.transcriptionOnly { session.cancelTurn() } else { session.close() }
+            session.cancelTurn()
             finishWarmTurn()
         }
     }
