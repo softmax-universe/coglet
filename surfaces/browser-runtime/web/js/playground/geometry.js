@@ -50,7 +50,7 @@ export class Geometry {
       const p = this.stringPoint(0.1 + 0.8 * this.pictures.indexOf(thing) / Math.max(1, this.pictures.length - 1));
       if (!p) return;
       // Tape's centre is at 50%, 1.5% of the photo, about which the photo tilts.
-      const photo = e.querySelector(".photo"), h = photo.offsetHeight;
+      const photo = e.querySelector(".photo"), h = photo.offsetHeight * r.width / e.offsetWidth;
       const angle = parseFloat(photo.style.getPropertyValue("--tilt")) * Math.PI / 180;
       const dx = -Math.sin(angle) * h * 0.075, dy = Math.cos(angle) * h * 0.075 - h * 0.06;
       return this.point(p.x - dx, p.y + r.height / 2 - dy);
