@@ -57,11 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         super.init()
         observeDisplayWindows()
     }
-    private func observeDisplayWindows() {
-        model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy() }
-    }
-    // Native lifecycle tests opt in without starting production services.
-    var activatesWindowsDuringTesting = false
+    private func observeDisplayWindows() { model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy() } }
+    var activatesWindowsDuringTesting = false // opt in without starting production services
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var aboutWindow: NSWindow?
