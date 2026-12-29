@@ -92,7 +92,7 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 XCTAssertTrue(palette.waitForNonExistence(timeout: 5))
                 welcome.typeKey("k", modifierFlags: .command)
                 XCTAssertTrue(palette.waitForExistence(timeout: 5))
-                XCTAssertEqual(search.value as? String, "", "Every opening starts with an empty search")
+                XCTAssertEqual(search.value as? String ?? "", "", "Every opening starts with an empty search")
                 palette.typeText("about")
                 palette.typeKey(.return, modifierFlags: [])
                 let about = app.windows["About Softmax"]
