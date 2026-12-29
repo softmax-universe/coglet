@@ -89,21 +89,3 @@ pub fn report(answer: &Value) -> Value {
         None => json!({"error": answer["error"].as_str().map(|code| super::clip(code, 64))}),
     }
 }
-
-/// A second guard: the extension refuses password and payment pages itself.
-fn private(page: &Value) -> bool {
-    const WORDS: [&str; 7] = [
-        "password",
-        "autocomplete=cc-",
-        "card number",
-        "cvc",
-        "cvv",
-        "security code",
-        "one-time",
-    ];
-    page["nodes"].as_array().into_iter().flatten().any(|node| {
-        let name = node["name"].as_str().unwrap_or("").to_ascii_lowercase();
-        let field = node["interactive"] == true && node["role"] != "link";
-        node["role"] == "password" || field && WORDS.iter().any(|word| name.contains(word))
-    })
-}
