@@ -107,7 +107,7 @@ case "$*" in *length*) echo 0 ;; esac
 """
 
 
-class RefreshPushTest(ChromeletTest.__base__):
+class RefreshPushTest(unittest.TestCase):
     """The workflow's shell step, against local stand-ins for GitHub."""
 
     write = ChromeletTest.write
