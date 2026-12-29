@@ -249,7 +249,7 @@ export class World extends EventTarget {
     document.body.classList.toggle("home", this.home);
     $("land").innerHTML = state.place === "den" ? DEN : FIELD;
     $("lamp").innerHTML = state.place === "den" ? FLOOR_LAMP : LAMP;
-    for (const id of Object.keys(THINGS)) this.#lay(id);
+    for (const id of Object.keys(THINGS)) this.#lay(id, true);
     this.#wear(state.hat);
     this.#sky(); this.#air(); this.#light();
     this.#read(); this.#say(); this.#notes(); this.papers();
