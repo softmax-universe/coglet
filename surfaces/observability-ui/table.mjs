@@ -12,7 +12,10 @@
  */
 import {
   COLUMNS, GROUPS, MODES, Rates, Trends, WINDOWS, chipText, columnsFor, foldToFit, isHistory, isNarrowed, linesOf, rowsOf, short, shownRows, summaryOf, tellingColumns,
+  textOf,
 } from './rows.mjs';
+import { cogletsAt, markOf, savedFrom, toggleMarks, viewState } from './fleet.mjs';
+import { createFleetBar } from './fleetbar.mjs';
 
 const ROW_PX = 22;
 const HOLD_MS = 4_000; // rows stay in place this long after the pointer moved over them
@@ -22,6 +25,10 @@ const CHOICE = 'coglet-console-table'; // where the browser keeps whether the pe
 const CHOSEN_WINDOW = 'coglet-console-window', CHOSEN_MODES = 'coglet-console-columns';
 const CHOSEN_SORT = 'coglet-console-sort'; // the column's key and `up` or `down`, with a space between
 const CHOSEN_ACTIVE = 'coglet-console-active'; // `on` if the person wants 'Active only', anything else is off
+const CHOSEN_HIDDEN = 'coglet-console-hidden', SAVED_FILTERS = 'coglet-console-filters';
+function keptList(key) {
+  try { const list = JSON.parse(kept(key)); return Array.isArray(list) ? list : null; } catch { return null; }
+}
 const WINDOW_NAMES = { '5m': '5 minutes', '1h': 'hour', '6h': '6 hours', '24h': '24 hours' };
 const MODE_NAMES = { number: 'Number', line: 'Line', both: 'Both' };
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -50,8 +57,15 @@ function keptSort() {
 const goodFor = window => Math.max(120_000, WINDOWS[window][0]);
 const askAgain = window => Math.min(60_000, Math.max(10_000, WINDOWS[window][0] / 3));
 
-/** `loadTrends(window)` promises the history of all nodes, see `linesOf`. Without it, the lines have what the page saw. */
-export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = () => {}, loadTrends = null }) {
+/**
+ * `loadTrends(window)` promises the history of all nodes, see `linesOf`. Without it, the lines have what the page saw.
+ *
+ * `fleet` adds what it takes to run many: marks on rows with `actions` (`{ id, label, key, danger }`) sent to
+ * `onAction(id, ids)`, a filter language with facets and saved filters, and a choice of columns (`hidden` is left
+ * out at first). `rowHeight()` is in px, `words` names states, `state` is shared with the host's other views.
+ */
+export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = () => {}, loadTrends = null, fleet = null }) {
+  let rowPx = fleet?.rowHeight?.() ?? ROW_PX;
   const pane = el('section', 'obs-table');
   pane.setAttribute('aria-label', 'Processes');
   pane.hidden = true;
@@ -97,6 +111,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   lines.append(windows, columnsBtn);
   activeBtn.classList.add('tp-active');
   toggles.append(filter, lines, shape, activeBtn);
+  let bar = null;
   summary.append(chips, sums);
 
   const grid = el('div', 'tp-grid');
@@ -119,10 +134,15 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   rootEl.append(pane);
 
   const rates = new Rates();
-  const view = { ...keptSort(), tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: kept(CHOSEN_ACTIVE) === 'on', collapsed: new Set() };
+  const chosen = { ...keptSort(), tree: kept(CHOICE) !== 'list', query: '', group: '', activeOnly: kept(CHOSEN_ACTIVE) === 'on', collapsed: new Set() };
+  const view = !fleet ? chosen : viewState(fleet.state, {
+    ...chosen, language: true, saved: savedFrom(kept(SAVED_FILTERS)), hidden: new Set(keptList(CHOSEN_HIDDEN) ?? fleet.hidden ?? []),
+  });
+  filter.value = view.query;
   const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
   let modes = keptModes(), span = Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
+  if (fleet) view.window = span;
   let bars = null, scopes = 0, opener = null;
   const asked = new Map(); // window -> when, and whether the answer is still open
   const known = new Set(); // the branches that were folded or opened once
@@ -166,6 +186,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   }
   function setWindow(w) {
     span = w;
+    if (fleet) view.window = w;
     keep(CHOSEN_WINDOW, w);
     drawWindow(); onWindow(w);
     if (pane.hidden || !model) return;
@@ -181,9 +202,16 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     keep(CHOSEN_MODES, JSON.stringify(modes));
     drawSummary(); arrange(true); drawMenu();
   }
+  let inMenu = null; // what draws the menu when it is not about the columns
   function drawMenu() {
     if (menu.hidden) return;
     const focus = (menu.getRootNode?.() ?? document).activeElement, at = focus && menu.contains?.(focus) ? focus.dataset.pick : null;
+    if (inMenu) {
+      inMenu(menu);
+      if (at) [...menu.querySelectorAll('button')].find(b => b.dataset.pick === at)?.focus();
+      return;
+    }
+    menu.setAttribute('aria-label', 'What the columns show');
     const list = tellingColumns(rows).filter(c => c.line), modeOf = c => modes[c.key] ?? c.mode;
     const line = (key, label, about, is, pick, note = '') => {
       const row = el('div', 'tp-pick'), group = el('div', 'tp-shape');
@@ -207,12 +235,29 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
         const drawn = columns.find(x => x.key === c.key);
         return line(c.key, c.label, c.about, m => modeOf(c) === m, m => setModes({ ...modes, [c.key]: m }),
           !drawn ? 'no room' : drawn.mode !== modeOf(c) ? 'no room for the line' : '');
-      }), reset);
+      }), reset, ...(fleet ? [shownChoice()] : []));
     // The buttons are new ones, and the focus stays where it was.
     if (at) [...menu.querySelectorAll('button')].find(b => b.dataset.pick === at)?.focus();
   }
-  function showMenu(on, from = columnsBtn) {
-    if (on) opener = from;
+  /** Which columns there are at all. */
+  function shownChoice() {
+    const group = el('div', 'tp-shown');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Shown columns');
+    for (const c of tellingColumns(rows).filter(c => c.rank)) {
+      const b = toggle(c.label, c.about, () => {
+        if (view.hidden.has(c.key)) view.hidden.delete(c.key); else view.hidden.add(c.key);
+        keep(CHOSEN_HIDDEN, JSON.stringify([...view.hidden]));
+        layout = ''; arrange(true); drawMenu();
+      });
+      b.dataset.pick = `shown:${c.key}`;
+      b.setAttribute('aria-pressed', String(!view.hidden.has(c.key)));
+      group.append(b);
+    }
+    return group;
+  }
+  function showMenu(on, from = columnsBtn, draw = null) {
+    if (on) { opener = from; inMenu = draw; }
     menu.hidden = !on;
     columnsBtn.setAttribute('aria-expanded', String(on));
     drawMenu();
@@ -225,14 +270,48 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     view.held = hold ? new Map(shown.map((r, i) => [r.id, i])) : null;
     shown = shownRows(rows, view);
     fitColumns();
-    body.style.height = `${shown.length * ROW_PX}px`;
+    body.style.height = `${shown.length * rowPx}px`;
     grid.setAttribute('role', view.tree ? 'treegrid' : 'grid');
     grid.setAttribute('aria-rowcount', String(shown.length + 1));
     if (!shown.some(r => r.id === cursor)) cursor = shown.find(r => selected.has(r.id))?.id ?? null;
     drawEmpty();
     drawRows();
+    drawFleet();
     const all = summaryOf(rows).count, seen = shown.reduce((n, r) => n + (r.counted ? 1 : 0) + (isFolded(r) ? r.below : 0), 0);
     onStatus(`${seen === all ? all : `${seen} of ${all}`} shown${paused ? ' · paused' : ''}`);
+  }
+
+  // ------------------------------------------------------------------- fleet
+
+  function markBox(label, act) {
+    const box = el('input', 'tp-mark');
+    box.type = 'checkbox';
+    box.tabIndex = -1;
+    box.setAttribute('aria-label', label);
+    box.addEventListener('click', (e) => { e.stopPropagation(); act(); grid.focus({ preventScroll: true }); });
+    return box;
+  }
+  /** Every coglet that a shown row stands for. */
+  const shownCoglets = () => [...new Set(shown.flatMap(r => (view.tree && !isNarrowed(view) ? cogletsAt(rows, r.id) : r.coglet ? [r.id] : [])))];
+  function markShown() { toggleMarks(view.marks, shownCoglets()); drawRows(); drawFleet(); }
+  /** What a row stands for: with a filter on, only what of it is shown. */
+  function standsFor(id) {
+    const all = cogletsAt(rows, id);
+    if (!isNarrowed(view)) return all;
+    const visible = new Set(shown.map(r => r.id));
+    return all.filter(x => visible.has(x));
+  }
+  function mark(id) { toggleMarks(view.marks, standsFor(id)); drawRows(); drawFleet(); }
+  function drawFleet() {
+    if (!bar) return;
+    bar.draw(rows, shown);
+    const box = head.querySelector?.('.tp-mark'), all = shownCoglets(), n = all.filter(id => view.marks.has(id)).length;
+    if (box) { box.checked = n > 0 && n === all.length; box.indeterminate = n > 0 && n < all.length; }
+  }
+  function act(action) {
+    // The marked rows, or without any the one the cursor is at.
+    const ids = view.marks.size ? [...view.marks] : cursor === null || !rows.has(cursor) ? [] : standsFor(cursor);
+    if (ids.length) fleet.onAction?.(action.id, ids);
   }
 
   /** Says why no row is shown. A table with no data has nothing that a filter could hide. */
@@ -263,7 +342,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
 
   function fitColumns() {
     const ch = (ruler.offsetWidth || 720) / 100;
-    columns = columnsFor(rows, Math.floor(((grid.clientWidth || 1200) - 24) / ch), modes);
+    columns = columnsFor(rows, Math.floor(((grid.clientWidth || 1200) - 24) / ch) - (fleet ? 4 : 0), modes, view.hidden);
+    if (fleet) columns.unshift({ key: 'mark', label: '', about: 'Select', wide: 3, width: 3, mode: 'number' });
     const next = JSON.stringify([columns.map(c => [c.key, c.mode]), view.sort, view.down]);
     if (next === layout) return;
     layout = next;
@@ -275,6 +355,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       const cell = el('div', `tp-cell${c.number ? ' num' : ''}`), sorted = c.key === view.sort;
       cell.setAttribute('role', 'columnheader');
       cell.title = c.about;
+      if (c.key === 'mark') { cell.append(markBox('Select all shown', () => markShown())); return cell; }
       cell.setAttribute('aria-sort', sorted ? (view.down ? 'descending' : 'ascending') : 'none');
       const b = el('button', sorted ? 'sorted' : '', `${c.label}${sorted ? (view.down ? '▾' : '▴') : ''}`);
       b.type = 'button'; b.tabIndex = -1;
@@ -388,8 +469,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   function drawRows() {
     if (pane.hidden) return;
     const top = grid.scrollTop || 0;
-    const first = Math.max(0, Math.floor(top / ROW_PX) - 6);
-    const last = Math.min(shown.length, Math.ceil((top + (grid.clientHeight || 800)) / ROW_PX) + 6);
+    const first = Math.max(0, Math.floor(top / rowPx) - 6);
+    const last = Math.min(shown.length, Math.ceil((top + (grid.clientHeight || 800)) / rowPx) + 6);
     const keep = new Set();
     for (let i = first; i < last; i++) { keep.add(shown[i].id); drawRow(shown[i], i); }
     for (const [id, { row }] of drawn) if (!keep.has(id)) { row.remove(); drawn.delete(id); }
@@ -404,7 +485,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       const row = el('div'), cells = columns.map((c) => {
         const cell = el('div', '');
         cell.setAttribute('role', 'gridcell');
-        if (c.key === 'name') cell.append(el('span', 'tp-fold'), el('span', 'tp-prefix'), el('span', 'tp-name'), el('span', 'tp-below'));
+        if (c.key === 'mark') cell.append(markBox('Select', () => mark(r.id)));
+        else if (c.key === 'name') cell.append(el('span', 'tp-fold'), el('span', 'tp-prefix'), el('span', 'tp-name'), el('span', 'tp-below'));
         else if (c.mode !== 'number') {
           const value = el('span', 'tp-value');
           value.style.width = c.mode === 'line' ? '0' : `${c.width + 1}ch`; // so that the lines stand in one column
@@ -427,7 +509,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     const asleep = group === 'stopped' || group === 'unknown' || (v.rate === 0 && v.waiting === 0 && group !== 'failing');
     row.className = `tp-row state-${group}${asleep ? ' asleep' : ''}${r.container ? ' container' : ''}`
       + `${selected.has(r.id) ? ' selected' : ''}${cursor === r.id ? ' cursor' : ''}`;
-    row.style.transform = `translateY(${index * ROW_PX}px)`;
+    row.style.transform = `translateY(${index * rowPx}px)`;
     row.setAttribute('aria-rowindex', String(index + 2));
     row.setAttribute('aria-selected', String(selected.has(r.id)));
     if (view.tree) {
@@ -436,7 +518,14 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     } else { row.removeAttribute('aria-level'); row.removeAttribute('aria-expanded'); }
     columns.forEach((c, i) => {
       const cell = cells[i];
-      if (c.key === 'name') {
+      if (c.key === 'mark') {
+        const box = cell.children[0], is = markOf(rows, view.marks, r.id);
+        cell.className = 'tp-cell mark';
+        box.hidden = !r.coglet && !r.kids.length;
+        box.checked = is === 'all'; box.indeterminate = is === 'some';
+        box.setAttribute('aria-label', `Select ${r.prefix}${r.name}`);
+        row.classList.toggle('marked', is === 'all');
+      } else if (c.key === 'name') {
         const [arrow, prefix, name, below] = cell.children;
         cell.className = 'tp-cell name';
         const indent = view.tree ? Math.min(r.depth, DEEPEST) * 16 : 0;
@@ -445,11 +534,18 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
         put(arrow, !view.tree ? '' : r.kids.length ? (folded ? '▸' : '▾') : ' ');
         put(prefix, view.tree || !r.prefix ? '' : `\u200e${r.prefix}\u200e`);
         put(name, r.name);
-        put(below, folded ? ` +${r.below}` : '');
+        put(below, folded ? ` +${r.below}` : fleet && r.container ? ` ${r.below}` : '');
         cell.title = `${r.prefix}${r.name}`;
       } else {
         // A dash is a number this row lacks; a row that reports no numbers at all stays empty.
-        const value = c.key === 'word' ? word : c.value(r, v), text = value === null && r.silent && !r.container ? '' : c.show(value, v);
+        const value = c.key === 'word' ? word : c.value(r, v);
+        let text = value === null && r.silent && !r.container ? '' : c.show(value, v);
+        if (fleet) {
+          if (c.key === 'word' && !whole) text = fleet.words?.[r.status] ?? text;
+          const lacks = c.number && whole && (r.partial.has(c.key) || (c.key === 'cost' && r.partial.has('cost')));
+          if (lacks && value !== null) text = `≥${text}`;
+          if (c.number) cell.title = value === null ? 'Not known' : lacks ? 'At least: not all below report this' : '';
+        }
         const faint = c.number && (value === null || value === 0);
         const bad = c.key === 'failed' && value > 0;
         cell.className = `tp-cell ${c.key}${c.number ? ' num' : ''}${{ number: ' plain', line: ' lined', both: ' lined' }[c.mode]}${faint ? ' faint' : ''}`
@@ -498,9 +594,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   function showRow(id) {
     const i = shown.findIndex(r => r.id === id);
     if (i < 0) return;
-    const top = i * ROW_PX, height = (grid.clientHeight || 800) - ROW_PX - 4; // the head covers one row
+    const top = i * rowPx, height = (grid.clientHeight || 800) - rowPx - 4; // the head covers one row
     if (top < grid.scrollTop) grid.scrollTop = top;
-    else if (top + ROW_PX > grid.scrollTop + height) grid.scrollTop = top + ROW_PX - height;
+    else if (top + rowPx > grid.scrollTop + height) grid.scrollTop = top + rowPx - height;
     drawRows();
   }
   const showCursor = () => showRow(cursor);
@@ -513,7 +609,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   function onKey(e) {
     if (e.altKey || e.ctrlKey || e.metaKey || e.target !== grid) return;
     const at = shown.findIndex(r => r.id === cursor), r = shown[at];
-    const page = Math.max(1, Math.floor((grid.clientHeight || 800) / ROW_PX) - 2);
+    const page = Math.max(1, Math.floor((grid.clientHeight || 800) / rowPx) - 2);
     const i = columns.findIndex(c => c.key === view.sort), spans = Object.keys(WINDOWS);
     const sortTo = (c) => { if (c) sortBy(c.key, !!c.number); };
     const keys = {
@@ -537,13 +633,24 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       w: () => setWindow(spans[(spans.indexOf(span) + 1) % spans.length]), c: () => showMenu(true, grid),
       t: () => setTree(!view.tree), i: () => setActiveOnly(!view.activeOnly),
     };
+    if (fleet) {
+      Object.assign(keys, {
+        h: keys.ArrowLeft, l: keys.ArrowRight, x: () => { if (r) mark(r.id); }, a: markShown,
+        // `t` belongs to a command; the capital keeps the tree and the list.
+        T: keys.t,
+      });
+      delete keys.t;
+      for (const a of fleet.actions ?? []) if (a.key) keys[a.key] = () => act(a);
+      // Esc closes the details first, and then takes the marks away.
+      if (!selected.size && view.marks.size) keys.Escape = () => { view.marks.clear(); drawRows(); drawFleet(); };
+    }
     if (!Object.hasOwn(keys, e.key)) return;
     e.preventDefault(); e.stopPropagation();
     keys[e.key]();
   }
 
   grid.addEventListener('keydown', onKey);
-  grid.addEventListener('focus', () => { if (cursor === null) moveTo(Math.ceil(grid.scrollTop / ROW_PX)); });
+  grid.addEventListener('focus', () => { if (cursor === null) moveTo(Math.ceil(grid.scrollTop / rowPx)); });
   grid.addEventListener('scroll', scheduleRows, { passive: true });
   body.addEventListener('pointermove', () => { movedAt = performance.now(); }, { passive: true });
   body.addEventListener('pointerleave', () => { movedAt = -Infinity; });
@@ -554,7 +661,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     grid.focus({ preventScroll: true }); // the button is a new one now
   });
   head.addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu(true, grid); });
-  const onOutside = (e) => { if (!menu.hidden && !menu.contains(e.target) && !columnsBtn.contains(e.target)) showMenu(false); };
+  const onOutside = (e) => { if (!menu.hidden && !menu.contains(e.target) && !columnsBtn.contains(e.target) && !opener?.contains?.(e.target)) showMenu(false); };
   rootEl.addEventListener('pointerdown', onOutside);
   menu.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -570,7 +677,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   });
   body.addEventListener('click', (e) => {
     const id = e.target.closest?.('.tp-row')?.dataset.nodeId;
-    if (!id) return;
+    if (!id || e.target.className === 'tp-cell mark') return;
     cursor = id;
     if (view.tree && e.target.className === 'tp-fold') {
       // While a filter is on, every match is shown and nothing is folded.
@@ -586,6 +693,22 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     else return;
     e.preventDefault(); e.stopPropagation();
   });
+  if (fleet) {
+    pane.classList.add('tp-run');
+    bar = createFleetBar({
+      view, actions: fleet.actions, onAction: fleet.onAction, textOf,
+      redraw: () => { drawRows(); drawFleet(); },
+      keepSaved: () => keep(SAVED_FILTERS, JSON.stringify(view.saved)),
+      setQuery: (q) => { view.query = filter.value = q; grid.scrollTop = 0; keepPlace(arrange); drawMenu(); },
+      openMenu: (draw, from) => showMenu(menu.hidden || inMenu === null || opener !== from, from, draw),
+    });
+    pane.insertBefore(bar.element, summary);
+    toggles.append(bar.facets);
+    filter.placeholder = 'Filter: path, state:paused, wait>0  /';
+    const size = () => { rowPx = fleet.rowHeight?.() ?? ROW_PX; pane.style.setProperty('--tp-row', `${rowPx}px`); };
+    size();
+    globalThis.matchMedia?.('(max-width: 760px)').addEventListener?.('change', () => { size(); layout = ''; arrange(); });
+  }
   drawShape(); drawWindow(); drawActive();
   if (loadTrends || kept(CHOSEN_WINDOW)) onWindow(span);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => arrange(true)) : null;
@@ -594,6 +717,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   return {
     element: pane,
     toolbar: toggles,
+    view,
+    report: result => bar?.report(result),
     /** Takes a new model. Numbers are counted also while the table is hidden or paused. */
     render(next, isNewScope = false) {
       if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); asked.clear(); scopes++; view.collapsed.clear(); known.clear(); cursor = null; }
@@ -605,6 +730,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       if (paused && next && !isNewScope) { waiting = next; return; }
       waiting = null;
       model = next;
+      // A mark on what is gone would act on nothing that can be seen.
+      if (fleet && model) for (const id of view.marks) if (!model.nodes.has(id)) view.marks.delete(id);
       if (model) keepPlace(refresh);
       else { rows = new Map(); shown = []; drawn.clear(); body.replaceChildren(); body.style.height = ''; empty.hidden = true; chips.replaceChildren(); sums.replaceChildren(); }
     },

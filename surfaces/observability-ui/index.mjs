@@ -217,6 +217,7 @@ export function createObservabilityUI(container, options = {}) {
     onStatus: (text) => { statusRight.textContent = text; },
     onWindow: panel.setTimeRange,
     loadTrends: options.loadTrends,
+    fleet: options.fleet,
   });
   topbar.append(...[table.toolbar, options.toolbar, viewBtn, liveBtn].filter(Boolean));
   let showsTable = false;
@@ -353,6 +354,10 @@ export function createObservabilityUI(container, options = {}) {
   }
 
   return {
+    /** With `options.fleet`: the state that the table shares with the host's other views. */
+    viewState: table.view,
+    /** Says what came of a command on marked rows, see `fleetbar.mjs`. */
+    report: result => table.report(result),
     update(snapshot) {
       try {
         const next = normalizeSnapshot(snapshot);
