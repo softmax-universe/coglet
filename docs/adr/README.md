@@ -41,7 +41,7 @@ and the other ADR status decisions remain separate.
 | 0033 | [Runtime policy attestations and emergency output custody](0033-runtime-policy-producers.md) | Proposed; docs-first producer contract, implementation qualification separate |
 | 0034 | [Ready-output retrieval before optional embedded runtime pumping](0034-ready-output-service.md) | Proposed; implementation qualification separate |
 | 0035 | [State hash is the git SHA-256 tree id](0035-state-hash-git-tree-id.md) | Accepted & implemented; retained standalone (independent of Unforged) |
-| 0036 | [A cogent has no centre; it is present on a few coglets](0036-distributed-cogent-and-presence.md) | Proposed; direction decided by David 2026-11-25, presence messages not yet in the spec |
+| 0036 | [A cogent has no centre; it is present on a few coglets](0036-distributed-cogent-and-presence.md) | Proposed; wire and partial implementation exist; inventory and remaining gaps in the ADR |
 | 0037 | [Baby Bear iOS command disposition for the embedded cutover](0037-babybear-ios-command-disposition.md) | Proposed; status admission only, physical qualification separate |
 | 0038 | [Private observation ownership and transfer fences](0038-private-observation-ownership.md) | Accepted decision (#204); implementation qualification separate |
 | 0039 | [Fail-closed iOS process-scoped runtime clock](0039-ios-process-runtime-clock.md) | Accepted and shipped (#207); renumbered from duplicate 0038; physical qualification separate |
@@ -50,7 +50,7 @@ and the other ADR status decisions remain separate.
 | 0042 | [Router storage on Unforged, without replacing runtime boundaries](0042-router-on-unforged.md) | Withdrawn (2026-12-01): Unforged dropped for Coglet; router stays on `coglet-hub` and hosted cold-path targets CAOS directly (`docs/plan.md`) |
 | 0043 | [Reserved local emergency admission](0043-reserved-emergency-admission.md) | Proposed; implementation qualification separate |
 | 0044 | [M2b real-Mac acoustic proof: measured distributions and thresholds](0044-m2b-acoustic-proof-thresholds.md) | Accepted for the Mac mini tone/scripted-ASR rig; laptop AEC, real voice, hot-unplug untested |
-| 0045 | [Presence and attention router wire](0045-presence-attention-router-wire.md) | Proposed; PR #232; refines ADR-0036 |
+| 0045 | [Presence and attention router wire](0045-presence-attention-router-wire.md) | Proposed; refines ADR-0036; implemented Store/wire and remaining runtime gaps listed |
 | 0046 | [Router peering and authority intersection](0046-router-peering-and-authority-intersection.md) | Proposed; resolves ADR-0040's peering deferral |
 | 0047 | [Bounded local operator manage observations](0047-local-operator-manage-observations.md) | Accepted and shipped (PR #235); implementation qualification separate |
 | 0048 | [Scoped memory at the trusted local disclosure boundary](0048-scoped-memory-query-boundary.md) | Proposed; supplements ADR-0038 |
@@ -85,7 +85,11 @@ and the other ADR status decisions remain separate.
 | 0078 | [Opt-in single-window live visual stream for visual proactivity](0078-live-window-visual-stream.md) | Proposed; amends ADR-0049 for opt-in single-window `SCStream` → `GeminiLiveTransport.sendScreenFrame` with per-frame privacy/revocation gates |
 | 0079 | [A web page with a runtime is part of the cogent's presence](0079-web-pages-in-presence.md) | Accepted for live-listener-only reporting, with no saved visit history; builds on ADR-0036 and ADR-0072 |
 | 0080 | [One display record for applications, games and pages](0080-one-place-display-record.md) | Proposed; adds conversation v9 `place_presence` beside the v3-v8 frames of ADR-0079 |
+<<<<<<< a513671b41866057b191a5fbb8dcaaa331762a8e
 | 0081 | [One picture of the tab after a page edit](0081-a-picture-after-a-page-edit.md) | Proposed; amends the private-frame rule of ADR-0049 so the router's model may see an edited tab, including password, payment and sensitive pages |
+=======
+| 0082 | [Explicit native extension switch](0082-native-extension-switch.md) | Proposed; narrowly amends ADR-0049 off-state admission for status and person-click enable, with opt-in fixed disabled reasons |
+>>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

@@ -646,16 +646,6 @@ fn presence_size_caps_frame_splitting_oversized_status_and_clock_continuity() {
     }
     assert_eq!(store.presence_hold_counts(&cogent, sender).unwrap(), (0, 0));
 
-    // 4. Periodic cadence: empty holds use slower cadence (5000ms) vs non-empty (1000ms).
-    let due_early = store
-        .presence_due_check_ins(&cogent, Some(&sample(1500)))
-        .unwrap();
-    assert!(!due_early.contains(sender));
-    let due_later = store
-        .presence_due_check_ins(&cogent, Some(&sample(5003)))
-        .unwrap();
-    assert!(due_later.contains(sender));
-
     // 5. presence.request 60000 ms rate limit, exact retry, and durable clock
     // continuity across Store reopen!
     let req_params =

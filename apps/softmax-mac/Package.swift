@@ -15,6 +15,7 @@ var nativeMacTargets: [Target] = []
 var browserProducts: [Product] = []
 if isMacOSHost || includeMacTargets {
 browserProducts = [
+    .library(name: "BearKit", targets: ["BearKit"]),
     .library(name: "BabybearFace", targets: ["BabybearFace"]),
     .library(name: "SoftmaxRuntime", targets: ["SoftmaxRuntime"]),
     .library(name: "SoftmaxBrowser", targets: ["SoftmaxBrowser"]),
@@ -22,6 +23,9 @@ browserProducts = [
     .library(name: "SoftmaxBrowserRuntime", targets: ["SoftmaxBrowserRuntime"])
 ]
 nativeMacTargets = [
+    .target(name: "BearKit", path: "BearKit", exclude: ["Tests", "README.md"],
+        sources: ["Sources/BearKit"], resources: [.copy("Assets")], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .testTarget(name: "BearKitTests", dependencies: ["BearKit"], path: "BearKit/Tests/BearKitTests"),
     .target(name: "BabybearFace", path: "BabybearFace/Sources/BabybearFace",
         exclude: ["BearClay.metal"], resources: [.process("Resources")],
         swiftSettings: [.swiftLanguageMode(.v5)]),
@@ -87,7 +91,9 @@ nativeMacTargets = [
 // Linux cross-compilation does not build this host-only Objective-C fixture.
 nativeMacTargets += [
     .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
-    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"])
+    .testTarget(name: "LocalSpeechInputTests", dependencies: [
+        "SoftmaxCore", "SpeechCallbackFixture", .product(name: "FaceMac", package: "face-mac")
+    ])
 ]
 #endif
 

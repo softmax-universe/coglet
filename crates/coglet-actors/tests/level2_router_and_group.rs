@@ -6,9 +6,25 @@ use coglet_actors::{
     Actor, ActorException, AdaptedMember, AlarmKind, AuthenticatedSender, CellMail, CodeTreeHash,
     CogAddr, Coglet, CogletBundle, CogletGroup, DrainPolicy, Effects, Event, EventPayload,
     ExceptionKind, ForkPolicy, GroupIn, GroupOut, GroupPatchEnvelope, GroupPatchPlan, ManagedCell,
-    Manifest, MemberMutation, MemberWiring, PortSchema, PresenceMode, ReplicaPolicy, RevisionState,
-    RoleTag, Router, RouterIn, RouterOut, StepContext, TopologyAlarm, prepare_group_plan,
+    Manifest, MemberMutation, MemberWiring, ObservationMode, PortSchema, ReplicaPolicy,
+    RevisionState, RoleTag, Router, RouterIn, RouterOut, StepContext, TopologyAlarm,
+    prepare_group_plan,
 };
+
+#[test]
+fn observation_name_preserves_serialized_presence_messages() {
+    let old =
+        serde_json::json!({"SetPresence":{"Present":{"observer_session":"watcher","since_ms":7}}});
+    let msg: RouterIn = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(serde_json::to_value(msg).unwrap(), old);
+    let old_mode: coglet_actors::PresenceMode = ObservationMode::Absent { last_seen_ms: 9 };
+    assert_eq!(
+        serde_json::to_value(old_mode).unwrap(),
+        serde_json::json!({"Absent":{"last_seen_ms":9}})
+    );
+    let router = Router::default();
+    assert_eq!(router.observation(), router.presence());
+}
 
 fn sender(addr: &str, role: RoleTag) -> Option<AuthenticatedSender> {
     Some(AuthenticatedSender {
@@ -39,7 +55,7 @@ fn router_presence_gate_and_cell_mail_hop_and_cycle_guards() {
                 10,
                 1,
                 sender("cog://athena/vulcan/exec/builder", RoleTag::Builder),
-                RouterIn::SetPresence(PresenceMode::Present {
+                RouterIn::SetPresence(ObservationMode::Present {
                     observer_session: "s1".into(),
                     since_ms: 10,
                 }),

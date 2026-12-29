@@ -5,7 +5,8 @@ final class PluginPresentationTests: XCTestCase {
     func testBuiltInPluginsHaveAShortLineAndUnknownOnesKeepTheirOwnWords() {
         let builtIn = [MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor,
                        AppLauncherCore.descriptor, SystemVolumeCore.descriptor, ScreenSharingCore.descriptor,
-                       AppleScriptTools.descriptor, ClipboardCore.descriptor]
+                       AppleScriptTools.descriptor, ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor,
+                       ImageGenerationCore.descriptor, MediaGenerationCore.descriptor]
             + AccountService.allCases.map(\.descriptor)
         for descriptor in builtIn {
             let text = PluginPresentation(descriptor)

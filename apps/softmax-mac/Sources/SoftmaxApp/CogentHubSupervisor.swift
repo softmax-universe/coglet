@@ -202,8 +202,9 @@ import SoftmaxCore
         let spoken: [String: Any] = language.map { ["language": $0] } ?? [:]
         var presence: [String: Any] = ["paired_device": device, "face_coglet": face,
             "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]
-        if sharesConversation, let tool = cloudflared(home: home, isExecutable: isExecutable) {
-            presence["cogent"] = ["cloudflared": tool]
+        if let tool = cloudflared(home: home, isExecutable: isExecutable) {
+            presence["web_presence"] = ["cloudflared": tool]
+            if sharesConversation { presence["cogent"] = ["cloudflared": tool] }
         }
         var config: [String: Any] = ["bind_loopback": true,
             "app_presence": presence.merging(spoken) { current, _ in current }]

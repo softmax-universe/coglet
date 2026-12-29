@@ -158,7 +158,30 @@ Bonjour browsing triggers the macOS Local Network prompt and requires both
 fails silently. Opening a `vnc://` URL needs neither. If the user denies Local Network
 access, discovery stays empty and saved computers keep working.
 
-### Non-goals
+### Video and audio generation (`media-generation`, kind `adapter`)
+
+Off until switched on in Settings, because it spends money on the person's Gemini key.
+
+| Tool | Arguments | Model |
+| --- | --- | --- |
+| `media.generate_video` | `prompt` (<= 2000 B), `duration_seconds` 3-8 (default 5), `aspect_ratio` `16:9`\|`9:16`, `image_url` | `gemini-omni-1.2-flash` |
+| `media.generate_audio` | `kind` `speech`\|`music`, `prompt` (speech <= 1500 B), `voice` (speech only) | `gemini-3.8-flash-tts`, `lyria-3-clip-preview` (30 s) |
+
+Both answer `{url, kind, bytes}`; play a video with `display.show` kind `movie`,
+and audio with `display.show_audio`.
+
+- **Credential.** `token-broker exec --scope user/coglet-gemini-api-key` once for each request. The key stays
+  in memory and goes only in a header to `generativelanguage.googleapis.com`; redirects are refused.
+- **Privacy.** The prompt and reference picture go to Google (`store: false`). `image_url` must be a
+  PNG or JPEG of at most 4 MB inside the surfaces folder. The planner refuses both tools once a turn
+  has read a web page or private things.
+- **Bounds.** 180 s for Gemini, 40 MB reply, 25 MB clip. The hub waits up to 200 s and starts no
+  clip with less than 110 s of the turn left. One clip at a time; AVFoundation checks that the result
+  can play and is at most 9 s for video, 31 s for music or 120 s for speech, otherwise it is discarded.
+- **Files.** `surfaces/media/` (mode 0700), named by what the bytes are. Each save removes clips older
+  than 7 days and keeps at most 20 files and 300 MB. Only the store's own `media-*` files are removed.
+
+## Non-goals
 
 No embedded remote-desktop view (a later "remote screen surface" plugin could use
 ScreenCaptureKit/VNC), no password storage, no Tailscale API calls, no change to the
@@ -268,6 +291,35 @@ No new plugin or permission is added; the existing Display surfaces switch owns 
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
 
+### Workspace shelf and live cards
+
+The same Display surfaces switch, eight-window cap, close/list ownership and
+capture-exclusion registry also cover two compact floating workspace windows:
+
+- `display.stage_files` takes `urls` (1–32 local file URLs). The existing
+  `DisplayURLPolicy` admits only the surfaces folder or user-chosen paths, not
+  arbitrary search results. The shelf offers QuickLook thumbnails, Finder reveal
+  and native file-URL drag-out. It neither copies nor moves the source files.
+  Reveal, drag and thumbnail requests recheck the file policy. Missing previews
+  use a document placeholder; files remain subject to normal filesystem access.
+- `display.pin_widget` takes a literal `title` (160 UTF-8 bytes), optional `detail`
+  (2048 bytes), `progress` (0–1), `deadline` (Unix seconds), and `metrics` (up to
+  eight `{key, value}` pairs, 80/160 bytes). It returns an `id`.
+- `display.update_widget` takes that `id` and the same fields, replacing data
+  in place without creating, focusing or moving a window. Omitted optional fields
+  clear. Only agent-opened live cards can be updated. Timers count down locally;
+  build/CI/Forge status and metrics are pushed by the caller, never polled by
+  the view. There are no embedded scripts, links or automatic actions.
+
+Both use Settings Text size and Appearance, wrap literal labels inside a
+vertical scroll view, and initially align along the visible screen edge.
+Screen changes and resizing reclamp them to the visible work area. Close via
+its native window button or `display.close`; disabling the plugin closes all
+windows and releases thumbnail tasks, live views and screen observers. These
+are ephemeral windows, not persisted desktop widgets. No new permission or
+entitlement is required.
+
+
 ## Agent tools (Computer planner)
 
 Voice phrasings such as "run X" are handled locally by the voice-command router. Everything
@@ -283,6 +335,13 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
+| `display.show_map`, `display.update_map` | see the adapter's [README](../../apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md) | `{id, kind}` |
+| `display.show_audio` | `url` (same policy as `display.show`), optional `title`, `transcript` (<= 150 ordered `{start, end, text}`, 8192 UTF-8 B of text; all arguments <= 16 KiB) | `{id, kind}`; opens paused |
+| `display.seek_audio` | `id`, `seconds` (0-3600), optional `span` (transcript index) | `{id, seconds}`; only windows these tools opened |
+| `display.show_code` | `text`, `language?`, `line?`, `title?` | `{id, kind}`; read-only, line numbers, jump-to-line |
+| `display.show_diff` | `text` (unified diff), `layout?` (`unified`\|`side_by_side`), `review?`, `title?` | `{id, kind}`; no patch is applied |
+| `display.append_log` | `text`, `id?`, `title?` (new window only) | `{id, kind}`; keeps the newest 64 KiB / 2000 lines |
+| `display.diff_decisions` | `id` | `{id, decisions: [{hunk, approved}]}`; polled, agent-opened review diffs only |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `apps.quit` | `name` (<= 200 B) | `{quit}` after exit; `{error: "Ambiguous", candidates}`, `"NotRunning"`, `"Denied"`, `"Refused"` or `"StillRunning"` |
 | `system.battery_disk` | none | `{battery_percent, charging, on_mains, minutes_left` or `minutes_to_full, disk_free_bytes, disk_total_bytes}`; no battery fields without a battery; `unreadable: [names]`; nothing readable: `{error: "Unavailable"}` |
@@ -298,6 +357,8 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
+| `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
+| `window.arrange` | `placement` (`left`\|`right`\|`top`\|`bottom`\|`fill`\|`centre`) | `{arranged, app}`; `{error: "NoAccessibility" \| "NoWindow" \| "NoAnswer" \| "Denied" \| "FullScreen" \| "NotMovable" \| "NotResizable" \| "NotMoved" \| "NotExact" \| "Unavailable"}` |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
@@ -305,7 +366,7 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
   its plugin id and, for each `PluginTool`, the name, description, closed argument schema and `perform`.
   The declaration sits with the plugin: `display.*` in `DisplayTools`, the others as `toolSet` on
   `AppLauncherCore`, `ScreenSharingCore`, `MusicControlCore`, `RemindersCore`, `CalendarCore`,
-  `ClipboardCore` and `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
+  `ClipboardCore`, `FileFindCore` and `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
 - **Routing and gating.** `AgentToolDispatcher` only routes. `catalog()` offers a tool only while its plugin is
   enabled, and a call reaches only an enabled owner; otherwise it returns `Unavailable`. A tool name has one
   owner: `register` rejects a set with a taken name. Switching a plugin off
@@ -432,6 +493,15 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   after that press.
 - **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
   but the hub never passes the call on. It checks the switch again before each read.
+- **Several Gmail accounts.** **Add** asks Composio for another sign-in under the same setting and permission, through
+  the same link request (Composio's SDKs only guard a second one on their own side). Each account has its own
+  **Make default**, **Disconnect** and, once its sign-in ends, **Sign in again**; the hub accepts only an account ID that
+  Composio lists for this login name and setting. Searches read the default account, never one the model picks, and
+  never another mailbox in place of an expired default. The hub asks Gmail for each account's address to label it, and
+  keeps the addresses and the choice on this Mac only (`gmail-accounts.json`, mode 0600), so another Mac has its own
+  default and doesn't list a sign-in that expired before it saw it. Disconnect only forgets a sign-in, without revoking
+  it at Google, when another one may be for the same mailbox. That a second live sign-in leaves the first working is
+  not yet verified.
 - **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
   Composio project from `token-broker` (`user/composio-softmax-acceptance`). The sign-ins
   belong to the login name on the Mac (`softmax-<name>`), so a person's Macs with one login name share them, and
@@ -469,6 +539,47 @@ A built-in plugin, **off by default**, so that "copy that" works. It needs no ma
   the size of its arguments. The model is told not to repeat the text in its reply. The log still has
   what the person said and what was answered, as for any turn.
 - The clipboard is the usual one, so Universal Clipboard and clipboard history apps see the text.
+
+## Find files (`files`, kind `adapter`)
+
+A built-in plugin, **off by default**, that answers "where is the invoice I downloaded". It only reads names and dates.
+
+- **Names only.** `files.find` asks Spotlight (`NSMetadataQuery`) for file names that contain the query, ignoring case
+  and accents, in Desktop, Documents, Downloads and Pictures, the folders `macos.open_file` allows. No file is opened
+  and no contents are searched or read. A Mac or folder that Spotlight does not index gives no results.
+- **What leaves the Mac.** The names of the files, their folders (relative to home) and their modification times go to
+  the model that answers, at most 20 of them.
+- **Left out.** Hidden items, the insides of packages, folders, links that lead outside the four folders, and paths with
+  control characters or over 512 bytes. A link that stays inside counts as the file it leads to.
+- **Bounded.** The answer comes within 5 seconds, else `TimedOut`. At most 1,000 matches are looked at, and `more`
+  says that there are others.
+- **Folder access.** Before a search the app opens each of the four folders (it lists nothing), so that macOS asks for
+  access to Desktop, Documents and Downloads where it has not yet. A refused folder is named in `not_searched`, and
+  with all four closed the answer is `NotAllowed`. No new entitlement is requested.
+- **Strangers can write a name**, by sending or publishing a file. The keys start with `untrusted_`, and once a turn
+  has found files the hub refuses the web, cards, apps and opening files (`private::allowed_after`). The person asks to
+  open a result in the next turn. That turn knows the name from the short conversation history, so, as for the
+  calendar, later turns are not covered. `macos.open_file` still refuses some of what can be found, such as archives,
+  installers, scripts and web pages.
+- **The conversation log** keeps only the size of the query, the results and what follows from them.
+- **Shared conversations.** If the person shares conversations with their cogent, an answer after a search is not sent
+  there.
+
+## Windows (`window-arrange`, kind `adapter`)
+
+A built-in plugin, **off by default**, for "put this on the left". It gives the existing Accessibility
+permission a new use: moving and resizing another app's window. No new entitlement or permission is asked.
+
+- **One window, found by the Mac.** The focused window of the frontmost app, or of the app just behind
+  Softmax when Softmax is in front. The model gives only one of six placements: no coordinates, app
+  or window names, scripts or keystrokes.
+- **Its own screen.** The frame comes from the visible area (without menu bar and Dock) of the screen that
+  shows most of the window. `centre` keeps the size, shrinking a resizable window that is too large.
+- **Refused.** Softmax's own windows, full-screen windows, windows that cannot be moved and, for all but
+  `centre`, windows that cannot be resized. Without the Accessibility grant the answer says so, and the
+  tool never prompts for it.
+- **After strangers' words.** Once a turn has read a web page, private app data, the calendar or an
+  account, the hub refuses the call, as it does for every tool that changes the Mac.
 
 ## Non-goals
 

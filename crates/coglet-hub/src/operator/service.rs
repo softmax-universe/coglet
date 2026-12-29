@@ -189,25 +189,21 @@ impl Provisioning {
             Some("enrollment.window") => p["duration_ms"]
                 .as_u64()
                 .is_some_and(|n| n <= self.max_window_ms),
-            Some("enrollment.invite") => {
-                self.grants.iter().any(|g| p["expected_device"] == g.peer)
-                    && p["grants"]
-                        .as_array()
-                        .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
-            }
-            // As for an invite, even an empty list needs a peer the policy names.
-            Some("peer.allow") => {
-                self.grants.iter().any(|g| p["peer"] == g.peer)
-                    && p["grants"]
-                        .as_array()
-                        .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
-            }
+            Some("enrollment.invite") => self.permits_grants(&p["expected_device"], &p["grants"]),
+            Some("peer.allow") => self.permits_grants(&p["peer"], &p["grants"]),
             Some(
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
                 | "private_row.put" | "peer.revoke",
             ) => true,
             _ => false, // A qualified saga owns downstream dispatch, never this configuration handler.
         }
+    }
+    fn permits_grants(&self, peer: &Value, grants: &Value) -> bool {
+        // As for an invite, even an empty list needs a peer the policy names.
+        self.grants.iter().any(|g| *peer == g.peer)
+            && grants
+                .as_array()
+                .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
     }
     fn permits_grant(&self, p: &Value) -> bool {
         self.grants.iter().any(|g| {
@@ -250,23 +246,8 @@ impl Service {
     pub fn new(kernel: Kernel, service_uid: u32, provisioning: Provisioning) -> Result<Self> {
         provisioning.validate(service_uid)?;
         Ok(Self {
-            kernel,
-            sender_policy: tokio::sync::Mutex::new(None),
             provisioning: Some(provisioning),
-            dynamic_spawns: None,
-            executor: None,
-            sessions: Arc::new(Mutex::new(BTreeMap::new())),
-            session_lifetimes: Mutex::default(),
-            observers: Arc::new(Mutex::new(BTreeMap::new())),
-            observation_observers: Arc::default(),
-            observation: None,
-            slots: Arc::default(),
-            observation_admission: tokio::sync::Mutex::new(()),
-            revocation: Default::default(),
-            wake: tokio::sync::Notify::new(),
-            execution: tokio::sync::Mutex::new(()),
-            private_rows: None,
-            dynamic: DynamicEnrollment::default(),
+            ..Self::unprovisioned(kernel)
         })
     }
     /// Listen but refuse admission until explicit local mapping is supplied.

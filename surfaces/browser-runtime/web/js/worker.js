@@ -19,6 +19,16 @@ const coglets = new Map(); // id -> {wall, subscriptions, timer}
 const waiting = new Map(); // page action id -> coglet id
 let core, send;
 let runtime; // The id here, while Cogora knows it.
+let pageReady = false, pageFeature = false, pageAnnounced = false, pageSession;
+function announcePage() {
+  if (!runtime || !pageReady || !pageFeature || pageAnnounced) return;
+  pageAnnounced = true;
+  send({ type: "page_reporting_ready" });
+}
+function endPage() {
+  pageSession = undefined;
+  post({ type: "page-reporting" });
+}
 let checked = -Infinity; // When that was last looked up.
 let journals; // The core's folder for them.
 
@@ -107,13 +117,17 @@ const calls = {
 };
 
 const fromCogora = {
-  registered({ runtime_id, path, owner }) {
+  registered({ runtime_id, path, owner, features }) {
     runtime = runtime_id;
-    // No page_reporting_ready until a privacy-safe metadata handshake exists.
+    pageFeature = features?.includes("page-listener-v1") === true;
+    announcePage();
     status("connected", { runtime, path, owner });
   },
-  // Ignore unsolicited intervals: browser page reporting is disabled (ADR-0079).
-  page_reporting() {},
+  page_reporting({ session }) {
+    if (!runtime || !pageAnnounced) return;
+    pageSession = typeof session === "string" && session.length > 0 && session.length <= 128 ? session : undefined;
+    post({ type: "page-reporting", session: pageSession });
+  },
   error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
     try {
@@ -129,7 +143,12 @@ const fromCogora = {
 };
 
 const fromPage = {
-  page() {}, // Also refuse stale/unsolicited metadata from older frame code.
+  "page-ready"() { pageReady = true; announcePage(); },
+  page({ session, page }) {
+    if (runtime && pageAnnounced && pageSession && session === pageSession) {
+      send({ ...page, type: "page", session });
+    }
+  },
   event({ kind, payload }) {
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
@@ -173,14 +192,19 @@ const fromPage = {
 /** One connection, from register to close. Resolves to whether it registered, and why it ended. */
 function connection() {
   return new Promise((resolve) => {
-    let registered = false;
+    let registered = false, active = true;
     const register = { type: "register", compute_mode: "browser-block-fuel-v1", namespaces: ["page"] };
     send = open(COGORA, register, {
       frame(message) {
+        if (!active) return;
         registered ||= message.type === "registered";
         fromCogora[message.type]?.(message);
       },
       closed(reason) {
+        if (!active) return;
+        active = false;
+        endPage();
+        pageFeature = pageAnnounced = false;
         runtime = undefined;
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.

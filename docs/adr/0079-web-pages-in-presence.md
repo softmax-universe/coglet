@@ -10,24 +10,43 @@ Acceptance is limited to the revised scope below: reporting only while the perso
 Mac app listens, with no saved visit history. It does not authorize the earlier automatic
 reporting on feature advertisement.
 
-## Implementation hold: browser reporting disabled
+## Browser-local publication, private reporting intervals
 
-The listener-only scope above remains accepted, but this revision does **not** enable
-browser collection or reporting. A listener-dependent cross-origin `page?` handshake
-reveals the private listener lifecycle to the embedding site; icon fetches expose it too.
-Collecting metadata unconditionally is not an acceptable workaround. Until a privacy-safe
-handshake is designed and reviewed, Connect collects no site metadata, fetches no icon,
-and sends no page reports. The Worker never sends `page_reporting_ready` and ignores
-start/stop commands and unsolicited or stale page facts. `reportPage()` is an inert
-compatibility entry point. Start before initialization, stop, disconnect and reconnect
-therefore cannot activate reporting or retain facts. The surrounding site still learns
-only the existing frame sizing/dismissal signals, not private interval identifiers.
+Connect publishes only its current site display facts to the Cogora-origin frame
+on frame load, focus/blur, visibility, pageshow and head metadata changes. It reads
+and rasterizes the icon on that same schedule. There is no `page?` request and
+no listener-dependent message to the parent, icon request or DOM mutation. The
+frame installs its receiver before asynchronous account initialization, so an early
+publication or interval does not require a parent-visible retry.
 
-Sections 1–2 describe the required **future** server/collector contract, not an enabled
-browser implementation. Explicit authorization, fresh metadata after each start, stop
-forgetting and stale-interval fencing remain requirements for any replacement; enabling
-that replacement needs new privacy regression evidence. Router/protocol support remains,
-but this browser cannot supply it. End-to-end site display is not delivered by this PR.
+This replaces the previous hold, including its objection to unconditional metadata
+collection: **browser-local collection is unconditional; disclosure to Cogora is
+not**. The interpretation here is that the listener-only approval limits telling
+Cogora, not moving current facts within the browser. This is a design interpretation,
+not an additional quote or recorded decision from the owner; privacy review must
+assess it before merge. It deliberately collects a bounded current name, origin,
+icon and focus state locally even when nobody listens. No URL, title or content is
+collected by this path. A separate explicitly requested look remains unchanged.
+
+The frame retains one latest record in memory, never a visit history. An account-owned Connect frame enables its collector. Own-origin top-level HTTP(S)
+pages that import the runtime also enable the same collector, readiness and private
+interval path; their site is their own `location.origin`. Extension pages remain
+excluded. Enabling is only readiness, not permission to disclose: the Worker and
+server still require an account-owned runtime and a live same-person listener. The Worker announces readiness
+only after that collector enables and the server advertises `page-listener-v1`.
+Only a live server-authorized interval permits a report across the worker's network
+connection. Stop, disconnect, sign-out and restart clear the interval and forget
+reported facts; current browser-local facts remain replaceable in memory, not a
+report cache or a backlog. A later interval reports those current facts with the
+original focus-transition time, never a new focus age. Icon callbacks are fenced
+against newer local publications and read no private interval. Late worker replies
+are checked against the current connection and interval. No listener means no
+metadata leaves the frame, even if the browser-local icon read completes later.
+
+`dev/page.test.mjs` covers local publication traces, early enable, stop, focus age,
+readiness negotiation and stale intervals. `dev/page-browser.test.mjs` embeds the
+real Connect script in Chromium and checks identical parent-visible messages and
+icon requests with and without listening, plus no forwarding while stopped.
 
 ## Context
 
@@ -53,7 +72,7 @@ exists does Cogora send `{"type":"page_reporting","session":"<opaque interval>"}
 ready account-owned Connect runtimes. Visitors, signed-out and other people's runtimes
 are excluded. The interval is fresh on every start and runtime reconnect, bounded to 128
 characters, and bound to that runtime connection and listener interval. It grants no rights.
-Connect then asks its embedding script for fresh metadata; it never replays cached facts:
+Connect then reports its latest browser-local facts, with their original focus age:
 
 ```json
 {"type": "page", "session": "<opaque interval>", "site": "https://example.com",
@@ -65,8 +84,8 @@ Cogora accepts reports only on that ready runtime connection, for its current in
 while a same-person listener still exists. On last listener loss it invalidates the interval,
 forgets all reports, and sends `{"type":"page_reporting"}` (no session). A late report is
 ignored, not stored. Disconnect, sign-out and reconnect also invalidate and forget. Connect
-stops metadata sampling and reports on stop/disconnect and fences late callbacks and parent
-replies with the interval. The embedding script keeps only its current focus-transition
+stops reports on stop/disconnect and fences late worker replies with the interval.
+Browser-local publications continue independently of that interval. The embedding script keeps only its current focus-transition
 timestamp locally, including without a listener, so a start cannot renew focus age; this
 is not a visit history and is never sent without an authorized interval. No listener means no reports, even with the feature enabled. A new listener
 gets an empty list until fresh reports arrive. Multiple listeners do not create histories.
@@ -74,9 +93,10 @@ The server must bound and rate-limit reports and retain them **only in memory**:
 logs, durable members, grants, receipts, audit or outbox (nor as hashes of sites). A server
 without this lifecycle must not advertise `page-listener-v1`.
 
-- `site` is an origin, never a URL. Only the runtime in Softmax Connect's frame reports: that
-  is how a site has a runtime. It does so only when an account is signed in there. A runtime that is a tab of its own, or in an extension, sends
-  nothing yet. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
+- `site` is an origin, never a URL. A runtime in Softmax Connect's frame reports the embedding site;
+  an own-origin top-level web runtime reports its own origin through that same
+  collector. Both disclose only when an account is signed in and its listener is
+  present. An extension runtime sends nothing. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
   parent), not from what the parent writes in a message. Cogora admits such a runtime only
   from its own pages (the `Origin` check), so a site cannot name another one.
 - `visible` is true only if the frame's own document is visible too, which the browser

@@ -32,11 +32,13 @@ static NSMutableArray<NSArray<NSString *> *> *hints;
 // fake taking a Swift closure elides the isolation thunk and MISSES the RC3 trap.
 @interface SFSpeechRecognizer (CallbackFixture)
 + (void)fixture_authorize:(void (^)(SFSpeechRecognizerAuthorizationStatus))callback;
++ (SFSpeechRecognizerAuthorizationStatus)fixture_status;
 - (BOOL)fixture_supportsOnDeviceRecognition;
 - (SFSpeechRecognitionTask *)fixture_recognitionTaskWithRequest:(SFSpeechRecognitionRequest *)request
     resultHandler:(void (^)(SFSpeechRecognitionResult *, NSError *))callback;
 @end
 @implementation SFSpeechRecognizer (CallbackFixture)
++ (SFSpeechRecognizerAuthorizationStatus)fixture_status { return SFSpeechRecognizerAuthorizationStatusAuthorized; }
 + (void)fixture_authorize:(void (^)(SFSpeechRecognizerAuthorizationStatus))callback {
     [authorizations addObject:[callback copy]];
 }
@@ -53,6 +55,8 @@ static NSMutableArray<NSArray<NSString *> *> *hints;
 void SpeechFixtureInstall(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        method_exchangeImplementations(class_getClassMethod(SFSpeechRecognizer.class, @selector(authorizationStatus)),
+            class_getClassMethod(SFSpeechRecognizer.class, @selector(fixture_status)));
         method_exchangeImplementations(class_getClassMethod(SFSpeechRecognizer.class, @selector(requestAuthorization:)),
             class_getClassMethod(SFSpeechRecognizer.class, @selector(fixture_authorize:)));
         method_exchangeImplementations(class_getInstanceMethod(SFSpeechRecognizer.class, @selector(supportsOnDeviceRecognition)),

@@ -47,4 +47,15 @@ async fn place_snapshot_roundtrips_with_extended_marker_and_closed_bounds() {
         OFFER_V9.len() <= 8,
         "older Hello parsers retain their bound"
     );
+    assert!(
+        Message::Hello {
+            versions: OFFER_MAC_MOODS.to_vec()
+        }
+        .valid()
+    );
+    // Adding rich moods must not downgrade a router that stops at v9 or v7.
+    for router in [&SUPPORTED_V9[..], &OFFER_V7[..]] {
+        let best = |offer: &[u32]| offer.iter().copied().filter(|v| router.contains(v)).max();
+        assert_eq!(best(&OFFER_MAC_MOODS), router.iter().copied().max());
+    }
 }

@@ -23,6 +23,7 @@ public struct HubPendingDomainUpdate: Equatable, Sendable {
     }
 }
 public enum HubConversationEvent: Sendable {
+    case placePresence(places: [HubPlace], pendingUpdates: [HubPendingDomainUpdate])
     case presenceUpdate(revision: UInt64, activeApp: String, badge: HubPresenceBadge?, pendingUpdates: [HubPendingDomainUpdate] = [])
     case speech(turn: String, text: String, chunk: UInt64, final: Bool)
     /// Conversation v5: the words of an audio chunk, sent before its first frame.
@@ -174,7 +175,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     }
     public func receive(_ event: HubConversationEvent) {
         switch event {
-        case .presenceUpdate: return
+        case .presenceUpdate, .placePresence: return
         case .speech(let id, let text, let chunk, let end):
             guard admit(id, opening: chunk == 0) else { return }
             guard !final, openAudioChunk == nil, chunk == next, chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
@@ -213,8 +214,8 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             }
         case .mood(let id, let name, let intensity, let duration):
             guard admit(id, opening: true) else { return }
-            do { try driver.setExpression(name, intensity: intensity, durationMS: duration) }
-            catch { fail() }
+            // A mood is decoration: an unknown name shows a near face, and nothing about it ends the reply.
+            try? driver.setExpression(name, intensity: intensity, durationMS: duration)
         case .turnDone(let id):
             guard id == turn else { return }
             if next == 0 || silent == true { speech.closeStream(id); retireCurrentTurn(); return }

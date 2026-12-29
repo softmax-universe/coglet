@@ -1,6 +1,8 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
+import { customize } from "./customize.js";
+import { wear } from "./babybear/looks.js";
 import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
@@ -205,8 +207,12 @@ bear.addEventListener("cogent-ready", async () => {
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
 watch(({ event }) => { if (event === "disconnected" || event === "terminated") running = false; });
-for (const each of document.querySelectorAll("[data-ask]")) {
-  each.addEventListener("click", () => bear.ask(each.dataset.ask));
+for (const each of document.querySelectorAll("[data-actions]")) {
+  each.addEventListener("click", async () => {
+    touched = true;
+    const missed = await bear.act(each.dataset.actions.split(";"));
+    if (missed.length) tell("I could not complete every step. Please try the page controls.");
+  });
 }
 
 // ----------------------------------------------------------------- what is remembered
@@ -309,6 +315,8 @@ async function begin() {
   if (world.home) await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
   ready = true;
   knows();
+  wear(bear);
+  customize({ bear, meet });
   document.body.classList.add("ready");
   photos().catch(() => {}); // The page works without, and may be left before they are there.
   await known;

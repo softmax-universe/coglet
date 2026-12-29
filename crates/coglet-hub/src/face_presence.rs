@@ -10,8 +10,8 @@
 use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
-    self, Message, Mood, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
-    VERSION_V8, conversation_transport_config, encode_base64,
+    self, Message, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V8,
+    conversation_transport_config, encode_base64,
 };
 use iroh::{
     Endpoint, EndpointId, SecretKey,
@@ -165,9 +165,10 @@ fn uuid_v4() -> String {
 }
 
 mod backend;
+mod expression;
 mod pending;
 mod reply_mode;
-pub use backend::{KernelPresenceBackend, StorePresenceBackend};
+pub use backend::StorePresenceBackend;
 
 /// Blocking secret lookup used by platform TTS.
 pub type SecretResolver = Arc<dyn Fn(&str) -> coglet_llm::Result<String> + Send + Sync>;
@@ -200,6 +201,7 @@ struct Turn {
     next_chunk: u32,
     chunks_emitted: u32,
     mood_emitted: bool,
+    progress: expression::Progress,
 }
 struct Shared {
     backend: Arc<dyn PresenceBackend>,
@@ -510,6 +512,7 @@ impl FaceHandle {
             next_chunk: 0,
             chunks_emitted: 0,
             mood_emitted: false,
+            progress: Default::default(),
         });
         (!*turn.cancel.borrow()).then(|| turn.cancel.subscribe())
     }
@@ -536,6 +539,7 @@ impl FaceHandle {
                 c
             })
             .unwrap_or(0);
+        self.words_begin(turn_id);
         let mut stats = AudioStats::default();
         let spoke = match (
             &self.shared.tts,
@@ -573,28 +577,8 @@ impl FaceHandle {
         if spoke {
             self.with_turn(turn_id, |t| t.chunks_emitted += 1);
         }
+        self.words_end(turn_id, final_chunk);
         Ok(spoke)
-    }
-
-    pub async fn mood(&self, turn_id: &str, mood: Mood) -> Result<bool> {
-        let Some((_, writer)) = self.session().filter(|_| self.is_face_present()) else {
-            return Ok(false);
-        };
-        if self.open_turn(turn_id).is_none() {
-            return Ok(false);
-        }
-        send(
-            &writer,
-            Message::FaceMood {
-                turn_id: turn_id.to_owned(),
-                name: mood.name,
-                intensity: mood.intensity,
-                duration_ms: mood.duration_ms,
-            },
-        )
-        .await?;
-        self.with_turn(turn_id, |t| t.mood_emitted = true);
-        Ok(true)
     }
 
     /// Emit `TurnDone` when the turn produced anything, and forget it.
@@ -608,7 +592,10 @@ impl FaceHandle {
             .lock()
             .ok()
             .and_then(|mut t| t.remove(turn_id))
-            .is_some_and(|t| !*t.cancel.borrow() && (t.chunks_emitted > 0 || t.mood_emitted));
+            .is_some_and(|t| {
+                !*t.cancel.borrow()
+                    && (t.chunks_emitted > 0 || t.mood_emitted || Self::progressed(&t))
+            });
         if spoke {
             send(
                 &writer,

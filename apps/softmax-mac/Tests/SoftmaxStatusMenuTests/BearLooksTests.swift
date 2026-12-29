@@ -1,0 +1,224 @@
+import AppKit
+import SwiftUI
+import XCTest
+import FaceMac
+import Metal
+import SoftmaxAppSurface
+import SoftmaxCore
+@testable import BearKit
+@testable import Softmax
+
+@MainActor private final class FakeBears: BearAvatarProvider {
+    let bears: Set<String> = ["bramble"]
+    let schemes: Set<String> = ["original", "panda"]
+    let behaviours: Set<String> = ["idle", "speaking", "happy"]
+    var loads = true
+    var drawn: [BearAvatarInput] = []
+    func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView? {
+        drawn.append(input)
+        return loads ? AnyView(Color.clear) : nil
+    }
+}
+
+@MainActor private final class BearTestDevice: FacePlaybackDevice {
+    var renderedFrames: Int64 = 0
+    var onOutputChange: (@MainActor () -> Void)?
+    var scheduled = 0, stopped = 0
+    func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws { scheduled += 1 }
+    func stop() { stopped += 1 }
+    func flush() { stopped += 1 }
+}
+
+@MainActor
+final class BearLooksTests: XCTestCase {
+    private let suite = "BearLooksTests.\(UUID().uuidString)"
+    private func preferences() throws -> BearPreferences {
+        BearPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    }
+    private func forget() { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
+    func testNothingIsOfferedOrChangedUntilABearIsBundled() throws {
+        defer { forget() }
+        let saved = try preferences()
+        saved.bear = "bramble"; saved.scheme = "panda"
+        let looks = BearLooks(preferences: saved, provider: nil)
+        XCTAssertFalse(looks.offered)
+        XCTAssertEqual(looks.bear, "classic"); XCTAssertEqual(looks.scheme, "original")
+        XCTAssertNil(looks.avatar(behaviour: "idle", intensity: 1, mouth: 0, still: false, visible: true))
+        XCTAssertEqual(saved.bear, "bramble", "the choice survives a build without that bear")
+
+        let model = ShellModel(testing: true)
+        model.bears = looks
+        let face = FacePanelController(shell: model)
+        let button = try XCTUnwrap(face.panel.contentView as? OrbButton)
+        XCTAssertFalse(try XCTUnwrap(button.contextMenu?()).items.contains { $0.submenu != nil })
+        XCTAssertFalse(SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {})
+            .contains { $0.id.hasPrefix("next-bear") })
+    }
+
+    func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let looks = BearLooks(preferences: try preferences(), provider: provider)
+        XCTAssertTrue(looks.offered)
+        XCTAssertEqual(looks.bearChoices.map(\.id), ["classic", "bramble"])
+        looks.nextScheme()
+        XCTAssertEqual(looks.bear, "classic")
+        XCTAssertNil(looks.avatar(behaviour: "idle", intensity: 1, mouth: 0, still: false, visible: true))
+        looks.nextBear()
+        let reopened = BearLooks(preferences: try preferences(), provider: provider)
+        XCTAssertEqual(reopened.bear, "bramble"); XCTAssertEqual(reopened.scheme, "panda")
+        XCTAssertNotNil(reopened.avatar(behaviour: "sad", intensity: 0.5, mouth: 0.2, still: true, visible: true))
+        XCTAssertEqual(provider.drawn.last, BearAvatarInput(bear: "bramble", scheme: "panda", behaviour: "idle",
+            intensity: 0.5, mouth: 0.2, still: true, visible: true))
+        provider.loads = false
+        XCTAssertNil(reopened.avatar(behaviour: "happy", intensity: 1, mouth: 0, still: false, visible: true))
+        XCTAssertEqual(reopened.bear, "bramble")
+    }
+
+    func testBundledRegistrySwitchesEveryBearAndEverySchemeWithoutChangingDefaults() throws {
+        defer { forget() }
+        let saved = try preferences()
+        let provider = BundledBearProvider()
+        let looks = BearLooks(preferences: saved, provider: provider)
+        XCTAssertNil(saved.bear); XCTAssertNil(saved.scheme)
+        XCTAssertEqual(looks.bear, "classic")
+        XCTAssertEqual(looks.bearChoices, BearCatalog.bears)
+        XCTAssertEqual(looks.schemeChoices, BearCatalog.schemes)
+        for bear in BearCatalog.bears.dropFirst() {
+            looks.nextBear()
+            XCTAssertEqual(looks.bear, bear.id)
+            for scheme in BearCatalog.schemes {
+                looks.scheme = scheme.id
+                let reopened = BearLooks(preferences: saved, provider: provider)
+                XCTAssertEqual(reopened.bear, bear.id)
+                XCTAssertEqual(reopened.scheme, scheme.id)
+                XCTAssertNotNil(reopened.avatar(behaviour: "unknown", intensity: 1,
+                    mouth: 0, still: true, visible: true))
+            }
+        }
+        looks.bear = "bramble"; looks.scheme = "tuxedo"
+        XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+    }
+
+    func testMetalFailureLeavesTheSavedChoiceAndUsesTheClassicBranch() throws {
+        defer { forget() }
+        let provider = BundledBearProvider(loadAssets: { throw NSError(domain: "NoMetal", code: 1) })
+        let saved = try preferences()
+        saved.bear = "bramble"; saved.scheme = "tuxedo"
+        let looks = BearLooks(preferences: saved, provider: provider)
+        let session = BundledBearSession()
+        session.update(BearAvatarInput(bear: looks.bear, scheme: looks.scheme, behaviour: "idle",
+            intensity: 1, mouth: 0, still: false, visible: true), provider: provider)
+        XCTAssertTrue(session.failed)
+        XCTAssertNil(session.controller, "the view selects its classic branch without a controller")
+        XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+    }
+
+    func testInjectedResourceFailuresFallBackWithoutChangingPreferences() throws {
+        defer { forget() }
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let saved = try preferences()
+        saved.bear = "bramble"; saved.scheme = "tuxedo"
+        for resource in [BearMetalAllocator.Resource.buffer, .texture, .depth] {
+            let allocator = BearMetalAllocator()
+            allocator.allows = { $0 != resource }
+            let provider = BundledBearProvider(loadAssets: {
+                try BearAssets(folder: BearKitResources.folder, device: device, allocator: allocator)
+            })
+            let session = BundledBearSession()
+            session.update(input("bramble", "tuxedo", "idle"), provider: provider)
+            XCTAssertTrue(session.failed)
+            XCTAssertNil(session.controller, "select the classic branch, not a crashed or blank live face")
+            XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+        }
+        // Fail after the controller is live: a palette change must reach the
+        // same session failure path, leaving the newly saved choice intact.
+        let allocator = BearMetalAllocator()
+        let provider = BundledBearProvider(loadAssets: {
+            try BearAssets(folder: BearKitResources.folder, device: device, allocator: allocator)
+        })
+        let session = BundledBearSession()
+        session.update(input("bramble", "original", "idle"), provider: provider)
+        XCTAssertNotNil(session.controller)
+        allocator.allows = { $0 != .buffer }
+        session.update(input("bramble", "tuxedo", "idle"), provider: provider)
+        XCTAssertTrue(session.failed); XCTAssertNil(session.controller)
+        XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+    }
+
+    func testEveryBundledModelLoadsInEveryScheme() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "no Metal device")
+        let provider = BundledBearProvider()
+        for bear in BearCatalog.bears.dropFirst() {
+            let session = BundledBearSession()
+            for scheme in BearCatalog.schemes {
+                session.update(input(bear.id, scheme.id, "idle"), provider: provider)
+                XCTAssertFalse(session.failed, "\(bear.id) \(scheme.id)")
+                XCTAssertNotNil(session.controller, "\(bear.id) \(scheme.id)")
+            }
+        }
+    }
+
+    func testALongWaitLastsUntilTheAnswer() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "no Metal device")
+        let provider = BundledBearProvider(), session = BundledBearSession()
+        session.update(input("bramble", "tuxedo", "thinking"), provider: provider)
+        XCTAssertEqual(session.stateName, "thinking")
+        session.longWait()
+        session.update(input("bramble", "tuxedo", "thinking"), provider: provider)
+        XCTAssertEqual(session.stateName, "long-wait")
+        session.update(input("bramble", "tuxedo", "speaking"), provider: provider)
+        XCTAssertEqual(session.stateName, "speaking")
+        session.longWait()
+        XCTAssertEqual(session.stateName, "speaking")
+        session.update(input("bramble", "tuxedo", "thinking"), provider: provider)
+        XCTAssertEqual(session.stateName, "thinking", "a new wait starts over")
+    }
+
+    private func input(_ bear: String, _ scheme: String, _ behaviour: String) -> BearAvatarInput {
+        BearAvatarInput(bear: bear, scheme: scheme, behaviour: behaviour,
+            intensity: 1, mouth: 0, still: false, visible: true)
+    }
+
+    func testConversationActivityComesBeforeMood() throws {
+        let driver = LocalFaceDriver()
+        try driver.setExpression("happy", intensity: 1000, durationMS: 60000)
+        for (state, expected) in [(FaceState.idle, "happy"), (.thinking, "thinking"),
+                                  (.listening(level: 0.3), "listening"), (.speaking(level: 0.4), "speaking")] {
+            driver.setState(state)
+            let presentation = BabybearPresentation(driver: driver)
+            XCTAssertEqual(presentation.activity, expected)
+            XCTAssertEqual(presentation.expression, "happy", "today's Babybear keeps its mood")
+        }
+    }
+
+    func testSwitchingFromTheMenuWhileSpeakingDoesNotStopTheReply() throws {
+        defer { forget() }
+        let model = ShellModel(testing: true)
+        model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
+        let device = BearTestDevice()
+        let host = FaceHost(shell: model, playbackDevice: device)
+        model.faceHost = host
+        model.replies.voice = true
+        let frame = PCMFrame(samples: Array(repeating: 0.1, count: 2400), sampleRate: 24000, timestamp: 0)
+        host.hubConversation.begin("one")
+        host.hubConversation.receive(.audio(turn: "one", chunk: 0, seq: 0, frames: [frame], finalAudio: false, final: false))
+        XCTAssertTrue(host.speech.active)
+        let stopped = device.stopped
+
+        let face = FacePanelController(shell: model)
+        let button = try XCTUnwrap(face.panel.contentView as? OrbButton)
+        for (title, choice) in [("Bear", "Bramble"), ("Colors", "Panda")] {
+            let menu = try XCTUnwrap(button.contextMenu?())
+            let item = try XCTUnwrap(menu.item(withTitle: title)?.submenu?.item(withTitle: choice))
+            _ = item.target?.perform(item.action, with: item)
+        }
+        XCTAssertEqual(model.bears.bear, "bramble"); XCTAssertEqual(model.bears.scheme, "panda")
+        XCTAssertTrue(host.speech.active); XCTAssertEqual(device.stopped, stopped)
+        XCTAssertEqual(host.hubConversation.turn, "one")
+        host.hubConversation.receive(.audio(turn: "one", chunk: 0, seq: 1, frames: [frame], finalAudio: true, final: true))
+        XCTAssertEqual(host.hubConversation.turn, "one")
+        host.hubConversation.stop()
+    }
+}

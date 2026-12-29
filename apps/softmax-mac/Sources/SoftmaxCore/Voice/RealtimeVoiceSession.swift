@@ -26,6 +26,7 @@ import FoundationNetworking
     public var onTurnLost: (() -> Void)?
     /// Transcription-only mode: the provider's final transcript for the operation.
     public var onTranscript: ((String, UInt64) -> Void)?
+    public var onPartialTranscript: ((String, UInt64) -> Void)?
     /// The provider socket was retired or closed by the session itself (not an owner close).
     public var onSocketClosed: (() -> Void)?
     /// Redacted one-line milestone diagnostics (names and millisecond offsets only).
@@ -81,6 +82,7 @@ import FoundationNetworking
     private var admissionDeadline: Task<Void, Never>?
     private var settingUp = false
     public var isTurnActive: Bool { turn != nil }
+    public var hasReplyInFlight: Bool { responseActive || rendering }
     private var turn: UInt64?
     private var pending: Utterance?
     private var began = false
@@ -212,6 +214,15 @@ import FoundationNetworking
         pendingBarge = nil
         if ready { beginProviderTurn() } else { warm() }
     }
+    /// Newer speech replaces the current input. Self-segmenting capture can start an utterance while
+    /// the provider is still connecting: nothing to cancel there, and `cancelTurn` would close the setup.
+    public func replaceTurn(operation: UInt64) {
+        // An expiring socket is renewed by `begin`; cancelling on it first would report it lost.
+        if ready && !manager.tokenStillUsable(margin: 15) { close() }
+        else if hasReplyInFlight { interrupt() }
+        else if ready { cancelTurn() }
+        begin(operation: operation)
+    }
     public func submit(_ utterance: Utterance) {
         guard turn == utterance.operationID else { return }
         pending = utterance
@@ -228,8 +239,12 @@ import FoundationNetworking
         encoder = nil; liveOrigin = nil; liveRate = 0; liveSamples = 0; uploadedSamples = 0
         liveBuffer = []; liveStopped = false
     }
+    // Gemini cancels generation through server VAD on new audio, not a cancel
+    // command. Permit interruption input while draining old output, but do not
+    // begin/commit the replacement provider turn until the old terminal event:
+    // its tracker, text, tools and playback must not acquire the new attribution.
     private var mayUpload: Bool {
-        ready && !discardingResponse && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+        ready && (!discardingResponse || route == .geminiLive) && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
@@ -327,6 +342,11 @@ import FoundationNetworking
             beginProviderTurn(); flushLive(); sendPending()
         }
         guard turn != nil || (admittedSession != nil && (injectionPlayback || responseActive)) else { return } // No unsolicited prewarm output.
+        if let turn {
+            for event in output.events {
+                if case .partial(_, _, let text) = event { onPartialTranscript?(text, turn) }
+            }
+        }
         if transcriptionOnly {
             for event in output.events { onEvent?(event) }
             if let transcript = output.completedTranscript, submitted, let activeOp = turn {

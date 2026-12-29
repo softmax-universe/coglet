@@ -4,18 +4,24 @@
 //! each wake. [`run`] turns that into: load the saved state, handle one
 //! [`Input`] at a time, then save the state and stage every effect in the same
 //! commit. A handler that fails or traps leaves neither state nor effects.
+//!
+//! The saved state is one file, [`STATE_PATH`], which every wake rewrites. A coglet
+//! whose state is large and changes a little at a time can keep it in several files
+//! instead: see [`Split`] and [`run_split`].
 use crate::contract::Failure;
 use crate::manage::{FAULTED, Fault, Manage};
 use crate::panel::{PANEL_PATH, Panel};
 use coglet_guest_rust::chat::json_to_cbor;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LogEntry};
 use coglet_types::Value as Profile;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const STATE_PATH: &str = "/data/state.json";
+/// Where the files of a [`Split`] state are.
+pub const SPLIT_DIR: &str = "/data/state/";
 const INBOX_PATH: &str = "/data/inbox.jsonl";
 const MAX_ROW_BYTES: usize = 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
@@ -91,6 +97,106 @@ pub trait Coglet: Sized {
     /// wake. `now` is the logical time in microseconds.
     fn panel(&self, _state: &Self::State, _now: u64) -> Option<Panel> {
         None
+    }
+}
+
+/// A [`Coglet`] that can keep its state in files of its own, so that a small change does
+/// not rewrite all of a large state. Take its wakes with [`run_split`].
+///
+/// The files are written in the same commit as the state file and the effects: a wake
+/// that fails or traps, also in [`Split::save`], leaves all of them as they were.
+///
+/// The state file then holds [`Split::Index`] under `split` and no `state`. A state
+/// saved whole, by [`run`] or while [`Split::splits`] said no, is read as before, so
+/// nothing has to be migrated by hand: the first save that splits writes all of it.
+/// Code that uses [`run`] cannot read a split state and fails every wake, which changes
+/// nothing. Before enabling splitting, roll out code using `run_split` whose `splits`
+/// says no. Keep that as the rollback version. Only then enable splitting in `/code`.
+pub trait Split: Coglet {
+    /// What stays in the state file: what [`Split::load`] needs to find the files. It is
+    /// rewritten on every wake, so keep it small.
+    type Index: Serialize + DeserializeOwned;
+    /// Whether this wake saves the state split. If not, it is saved whole.
+    fn splits(&self) -> bool;
+    /// Writes the state to files and returns what finds them again. [`Files::put`] skips
+    /// a file that has not changed, so it may be called for every file.
+    fn save(&self, state: &Self::State, files: &mut Files) -> Result<Self::Index, HostError>;
+    /// Puts the state back together. An error fails the wake and changes nothing. Read
+    /// only files that the index names: others may be left over from earlier.
+    fn load(&self, index: Self::Index, files: &mut Files) -> Result<Self::State, HostError>;
+}
+
+trait Disk {
+    fn read(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError>;
+    fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError>;
+    fn remove(&mut self, path: &str) -> Result<(), HostError>;
+}
+
+impl<H: Host> Disk for Context<'_, H> {
+    fn read(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
+        self.read_file(path)
+    }
+    fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
+        self.write_file(path, bytes)
+    }
+    fn remove(&mut self, path: &str) -> Result<(), HostError> {
+        self.remove_file(path)
+    }
+}
+
+/// The files of a [`Split`] state. A name is a relative path below [`SPLIT_DIR`], such
+/// as `jobs/17.json`. The host refuses one with `.`, `..` or `.git` in it, and nothing
+/// lists them, so the index has to say which there are.
+pub struct Files<'a> {
+    disk: &'a mut dyn Disk,
+    /// Digests of what this wake read or wrote, to skip unchanged writes.
+    seen: &'a mut BTreeMap<String, [u8; 32]>,
+}
+
+fn file_path(name: &str) -> Result<String, HostError> {
+    if name.split('/').any(|p| {
+        p.is_empty()
+            || p == "."
+            || p == ".."
+            || p.eq_ignore_ascii_case(".git")
+            || p.chars()
+                .any(|c| c <= '\u{1f}' || c == '\u{7f}' || c == '\\')
+    }) {
+        return Err(HostError::InvalidArgument);
+    }
+    Ok(format!("{SPLIT_DIR}{name}"))
+}
+
+impl Files<'_> {
+    /// The files this wake has read or written so far. At the start of [`Split::save`]
+    /// these are the ones [`Split::load`] read, so those the state has no use for any
+    /// more can be removed.
+    pub fn names(&self) -> Vec<String> {
+        self.seen.keys().cloned().collect()
+    }
+    pub fn get(&mut self, name: &str) -> Result<Option<Vec<u8>>, HostError> {
+        let bytes = self.disk.read(&file_path(name)?)?;
+        if let Some(bytes) = &bytes {
+            self.seen.insert(name.into(), Sha256::digest(bytes).into());
+        }
+        Ok(bytes)
+    }
+    /// Writes the file, unless it holds these bytes already.
+    pub fn put(&mut self, name: &str, bytes: &[u8]) -> Result<(), HostError> {
+        if !self.seen.contains_key(name) {
+            self.get(name)?;
+        }
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
+        if self.seen.get(name) != Some(&digest) {
+            self.disk.write(&file_path(name)?, bytes)?;
+            self.seen.insert(name.into(), digest);
+        }
+        Ok(())
+    }
+    /// Removes the file. One that is not there is no error.
+    pub fn remove(&mut self, name: &str) -> Result<(), HostError> {
+        self.seen.remove(name);
+        self.disk.remove(&file_path(name)?)
     }
 }
 
@@ -231,8 +337,10 @@ struct Cursor {
     inbox_last: (u64, String),
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct Saved<S> {
+/// The state file. It has either `state` or `split`.
+#[derive(Serialize, Deserialize)]
+#[serde(bound(deserialize = "S: Deserialize<'de>, I: Deserialize<'de>"))]
+struct Saved<S, I> {
     me: String,
     held: Vec<Held>,
     sent: u64,
@@ -242,7 +350,60 @@ struct Saved<S> {
     /// Actions without an outcome and timers that have not fired, by host id.
     pending: BTreeMap<String, Pending>,
     alarms: BTreeMap<String, Alarm>,
-    state: S,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    state: Option<S>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    split: Option<I>,
+}
+
+/// A field that is there, also if it says `null`.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(de: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(de).map(Some)
+}
+
+impl<S, I> Saved<S, I> {
+    /// What the state file says, or what a new coglet starts with.
+    fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Self, HostError>
+    where
+        S: DeserializeOwned,
+        I: DeserializeOwned,
+    {
+        let Some(bytes) = ctx.read_file(STATE_PATH)? else {
+            return Ok(Self {
+                me: String::new(),
+                held: Vec::new(),
+                sent: 0,
+                blocked: BTreeMap::new(),
+                inbox: Cursor::default(),
+                pending: BTreeMap::new(),
+                alarms: BTreeMap::new(),
+                state: None,
+                split: None,
+            });
+        };
+        let saved: Self = serde_json::from_slice(&bytes).map_err(encoding)?;
+        if saved.state.is_some() == saved.split.is_some() {
+            return Err(encoding("the state file needs one of `state` and `split`"));
+        }
+        Ok(saved)
+    }
+
+    fn write<H: Host>(&self, ctx: &mut Context<'_, H>) -> Result<(), HostError>
+    where
+        S: Serialize,
+        I: Serialize,
+    {
+        let bytes = serde_json::to_vec(self).map_err(encoding)?;
+        ctx.write_file(STATE_PATH, &bytes)
+    }
 }
 
 fn encoding(e: impl std::fmt::Display) -> HostError {
@@ -268,10 +429,55 @@ pub fn run<C: Coglet, H: Host>(
     events: &[Event],
 ) -> Result<(), HostError> {
     let coglet = C::open(&mut |path| ctx.read_file(path))?;
-    let mut saved: Saved<C::State> = match ctx.read_file(STATE_PATH)? {
-        Some(bytes) => serde_json::from_slice(&bytes).map_err(encoding)?,
-        None => Saved::default(),
+    let mut saved = Saved::<C::State, Value>::read(ctx)?;
+    if saved.split.is_some() {
+        return Err(encoding("the state is split: run_split reads it"));
+    }
+    let mut state = saved.state.take().unwrap_or_default();
+    take(&coglet, ctx, events, &mut saved, &mut state)?;
+    saved.state = Some(state);
+    saved.write(ctx)
+}
+
+/// [`run`] for a coglet that can keep its state in several files.
+pub fn run_split<C: Split, H: Host>(
+    ctx: &mut Context<'_, H>,
+    events: &[Event],
+) -> Result<(), HostError> {
+    let coglet = C::open(&mut |path| ctx.read_file(path))?;
+    let mut saved = Saved::<C::State, C::Index>::read(ctx)?;
+    let mut seen = BTreeMap::new();
+    let mut state = match saved.split.take() {
+        Some(index) => {
+            let mut files = Files {
+                disk: ctx,
+                seen: &mut seen,
+            };
+            coglet.load(index, &mut files)?
+        }
+        None => saved.state.take().unwrap_or_default(),
     };
+    take(&coglet, ctx, events, &mut saved, &mut state)?;
+    if coglet.splits() {
+        let mut files = Files {
+            disk: ctx,
+            seen: &mut seen,
+        };
+        saved.split = Some(coglet.save(&state, &mut files)?);
+    } else {
+        saved.state = Some(state);
+    }
+    saved.write(ctx)
+}
+
+/// Handles the events of a wake and writes the panel.
+fn take<C: Coglet, H: Host, I>(
+    coglet: &C,
+    ctx: &mut Context<'_, H>,
+    events: &[Event],
+    saved: &mut Saved<C::State, I>,
+    state: &mut C::State,
+) -> Result<(), HostError> {
     for event in events {
         let value = json_of(event)?;
         let deliveries = if event.kind == "runtime.inbox" {
@@ -301,14 +507,14 @@ pub fn run<C: Coglet, H: Host>(
         for value in deliveries {
             if let Some(input) = desk.receive(&value)? {
                 let mut cx = Cx::at(desk.ctx.logical_time);
-                coglet.handle(&mut saved.state, input, &mut cx)?;
+                coglet.handle(state, input, &mut cx)?;
                 for effect in cx.effects {
                     desk.perform(effect)?;
                 }
             }
         }
     }
-    match coglet.panel(&saved.state, ctx.logical_time) {
+    match coglet.panel(state, ctx.logical_time) {
         Some(panel) => {
             let bytes = serde_json::to_vec(&panel).map_err(encoding)?;
             ctx.write_file(PANEL_PATH, &bytes)?;
@@ -319,8 +525,7 @@ pub fn run<C: Coglet, H: Host>(
         }
         None => {}
     }
-    let bytes = serde_json::to_vec(&saved).map_err(encoding)?;
-    ctx.write_file(STATE_PATH, &bytes)
+    Ok(())
 }
 
 /// An action must carry the id of the coglet that stages it, but the ABI never

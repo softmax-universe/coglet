@@ -42,12 +42,17 @@ public struct RealtimePCMEncoder {
 /// Reports native render position BEFORE stop resets the player's clock and
 /// on dataPlayedBack completion, even when the Face window is hidden.
 @MainActor public final class ObservedFacePlayback: FacePlaybackDevice {
-    private let device: any FacePlaybackDevice
+    private var device: any FacePlaybackDevice
     public var onRendered: ((Int64) -> Void)?
     private var scheduled: Int64 = 0
     private var completed: Int64 = 0
     private var generation = UUID()
     public init(device: any FacePlaybackDevice) { self.device = device }
+    public func selectDevice(_ replacement: any FacePlaybackDevice) {
+        let changed = device.onOutputChange
+        stop(); device.onOutputChange = nil
+        device = replacement; device.onOutputChange = changed
+    }
     public var onOutputChange: (@MainActor () -> Void)? {
         get { device.onOutputChange }
         set { device.onOutputChange = newValue }

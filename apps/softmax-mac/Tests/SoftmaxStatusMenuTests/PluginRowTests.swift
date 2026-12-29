@@ -13,7 +13,7 @@ final class PluginRowTests: XCTestCase {
     func testRowsKeepTheirHeightFitAndGrowWithTextSize() {
         let descriptors = AccountService.allCases.map(\.descriptor) + [
             MusicControlCore.descriptor, SystemVolumeCore.descriptor, AppleScriptTools.descriptor,
-            ScreenSharingCore.descriptor
+            ScreenSharingCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, ImageGenerationCore.descriptor
         ]
         for descriptor in descriptors {
             let text = PluginPresentation(descriptor)
@@ -30,6 +30,25 @@ final class PluginRowTests: XCTestCase {
                 heights.append(size.height)
             }
             XCTAssertGreaterThan(heights[1], heights[0], descriptor.id)
+        }
+    }
+
+    func testAccountRowsFitAndSayWhichSignInEnded() {
+        let account = LinkedAccount(id: "ca_1", address: "a.rather.long.example.address@example.com", expired: true)
+        XCTAssertEqual(LinkedAccountRows.notes(account), [PluginNote(text: "Sign-in expired", isError: true)])
+        XCTAssertEqual(LinkedAccountRows.name(LinkedAccount(id: "ca_2", address: ""), number: 2), "Account 2")
+        XCTAssertFalse(AccountRow.hasButton(.connected, listed: true))
+        XCTAssertTrue(AccountRow.hasButton(.signingIn, listed: true))
+        XCTAssertTrue(AccountRow.hasButton(.connected, listed: false))
+        for scale in [1.0, 1.6] {
+            let row = PluginRow(symbol: "", title: account.address, summary: "",
+                                notes: LinkedAccountRows.notes(account), initial: "A") {
+                HStack(spacing: 8) { Button("Sign in again") {}; Button("Disconnect") {} }
+            }
+            let size = NSHostingController(rootView: row.environment(\.softmaxTextScale, scale))
+                .sizeThatFits(in: CGSize(width: width, height: 2000))
+            XCTAssertLessThanOrEqual(size.width, width + 0.5)
+            XCTAssertGreaterThanOrEqual(size.height, 54)
         }
     }
 

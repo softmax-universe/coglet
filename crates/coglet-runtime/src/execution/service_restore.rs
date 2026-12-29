@@ -8,7 +8,7 @@ impl RuntimeService {
     /// published by a collaborator is checked as strictly as a restart.
     pub(super) fn restore(
         store: &DurableStore,
-        configured: &Runtime,
+        configured_setup: &Value,
         saved: &Value,
         catalog: &TrustedExtensionCatalog,
         configured_reads: &BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
@@ -16,14 +16,14 @@ impl RuntimeService {
         let historical = legacy_version(&saved["runtime"]["manifest"]["version"]);
         historical_scope(historical, || {
             hash_upgrade::recovering_manage_scope(|| {
-                Self::restore_inner(store, configured, saved, catalog, configured_reads)
+                Self::restore_inner(store, configured_setup, saved, catalog, configured_reads)
             })
         })
     }
 
     pub(super) fn restore_inner(
         store: &DurableStore,
-        configured: &Runtime,
+        configured_setup: &Value,
         saved: &Value,
         catalog: &TrustedExtensionCatalog,
         configured_reads: &BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
@@ -78,7 +78,7 @@ impl RuntimeService {
         state.receiver.validate()?;
         // Only the manifest version may differ from the configured root. All
         // other root bytes, code pins and pending-state inputs remain exact.
-        let mut root = configured.initial_setup.clone();
+        let mut root = configured_setup.clone();
         let stored_root = state
             .completed_segments
             .first()
@@ -160,7 +160,11 @@ impl RuntimeService {
                 return Err("invalid private guest read preparation".into());
             }
         }
-        Self::validate_source_reservations(&state, configured, store.record_heads())?;
+        // Decode the configured root only during recovery, not for the entire
+        // lifetime of every live service. Initial inbox reservations still use
+        // the original configured files, not the current segment's files.
+        let configured = Runtime::from_fixture(configured_setup)?;
+        Self::validate_source_reservations(&state, &configured, store.record_heads())?;
         Self::validate_queued_wakes(&state)?;
         Self::validate_private_events(&state)?;
         Self::attempted_ordinals(&state)?;

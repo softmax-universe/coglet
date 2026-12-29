@@ -17,6 +17,8 @@
 //   <meta name="coglets" content="babybear.wasm">
 //
 // The second one lists the coglets in its package. Cogora can launch nothing else there.
+import { presence, pageSink } from "./page-presence.js";
+pageSink((message) => worker.postMessage(message));
 const named = document.querySelector("meta[name=cogora]")?.content;
 /** Where Cogora is. */
 export const cogora = new URL(named ?? "/", import.meta.url);
@@ -84,9 +86,8 @@ function render({ target, text }) {
   return { status: "succeeded", result: {} };
 }
 
-// Fail closed: never forward private listener state to an embedding site.
-// Reporting stays disabled until ADR-0079 has a privacy-safe metadata handshake.
-function pageReporting() {}
+// Private intervals never cross the parent boundary.
+function pageReporting(session) { presence.interval(session); }
 const handlers = {
   "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
@@ -111,9 +112,17 @@ const handlers = {
     replies.delete(reply);
     if (error) reject(new Error(error)); else resolve(ok);
   },
-  status: notify,
+  status(data) {
+    if (["disconnected", "signed-out", "terminated"].includes(data.event)) presence.reset();
+    if (data.event === "connected") presence.ready();
+    notify(data);
+  },
 };
 run();
+// Own top-level web pages use the very same collector and Worker fences as
+// Connect. Framed runtimes still wait for Connect's account-owned enable.
+if (parent === globalThis && /^https?:$/.test(location.protocol) &&
+    location.origin === new URL(import.meta.url).origin) presence.enable();
 
 document.addEventListener("click", (event) => {
   const source = event.target.closest?.("[data-coglet-click]");
@@ -135,8 +144,8 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
-/** Compatibility entry point; page reporting is disabled pending a private handshake. */
-export function reportPage() {}
+/** Connect enables after account ownership is known; the server fences disclosure. */
+export function reportPage() { presence.enable(); }
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {

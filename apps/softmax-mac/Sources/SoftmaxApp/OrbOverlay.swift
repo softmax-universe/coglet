@@ -15,6 +15,11 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     var onChatFrameChange: (() -> Void)?
     var chatFrame: CGRect? { chat?.isVisible == true ? chat?.frame : nil }
     var orbFrame: CGRect? { orb?.isVisible == true ? orb?.frame : nil }
+    private lazy var listeningThought = ListeningThoughtBubble(model: model) { [weak self] in
+        guard let self, let anchor = conversationAnchor?() ?? orbFrame else { return nil }
+        // Stack above whatever already sits over the bear.
+        return [chatFrame, overheadObstructionFrame?()].compactMap { $0 }.reduce(anchor) { $0.union($1) }
+    }
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var chatSize = CGSize(width: 320, height: 96)
@@ -61,6 +66,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         self.preferences = preferences ?? (model.testing ? nil : OrbPreferences())
         self.screens = screens
         super.init()
+        _ = listeningThought
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -72,7 +78,9 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         guard visible else {
             // Retire the presentation before native hide; queued requests must
             // not acquire the same NSPanel's next presentation.
+            model.stopHandsFree()
             retireControls()
+            listeningThought.hide()
             orb?.orderOut(nil)
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
@@ -165,6 +173,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
 
     func positionChat() {
+        defer { listeningThought.position() }
         guard let chat, var anchor = conversationAnchor?() ?? orb?.frame else { return }
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
@@ -179,7 +188,9 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 
     @discardableResult func dismissVisibleBubble() -> Bool {
         guard chat?.isVisible == true else { return false }
-        dismissChat()
+        // Escape closes only the presentation; a second Escape stops the turn.
+        hideChat()
+        bubble.presentation = nil
         return true
     }
 
@@ -227,6 +238,8 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         if chat == nil {
             let panel = BabybearBubblePanel(contentRect: CGRect(origin: .zero, size: chatSize),
                                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            // Unfinished setup keeps the keyboard unless the user asked for this conversation.
+            panel.allowsKeyboardFocus = { [weak bubble, weak model] in bubble?.takesKeyboard == true || model?.state != .onboarding }
             panel.title = "Softmax Chat"
             panel.delegate = self
             panel.identifier = NSUserInterfaceItemIdentifier("softmax.chat")
@@ -256,6 +269,13 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         }
         syncPanelAppearance()
         bubble.presentation = typing ? .composer : .halo
+        if typing {
+            // A nonactivating composer must not leave a delayed draft-focus request
+            // that can steal the first responder from unfinished onboarding.
+            if activate { bubble.focusRequest += 1 }
+            else { bubble.focusRequest = 0 }
+        }
+        bubble.takesKeyboard = activate
         positionChat()
         chat?.level = .floating
         if activate { NSApp.activate(ignoringOtherApps: true) }
@@ -312,6 +332,10 @@ enum BubblePresentation: Equatable { case halo, composer }
 @MainActor
 final class BubbleState: ObservableObject {
     @Published var presentation: BubblePresentation?
+    /// Each explicit Type request also refocuses an already-open composer.
+    @Published var focusRequest = 0
+    /// Set by each `showChat`: true for an explicit open, false for a nonactivating one.
+    var takesKeyboard = false
     /// The typed, unsent message. It outlives the composer view and is never written to disk.
     @Published var draft = ""
     @Published var attachment: ConversationImagePaste?
@@ -334,13 +358,19 @@ final class BubbleHostingView<Content: View>: NSHostingView<Content> {
 
 @MainActor
 final class BabybearBubblePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    var allowsKeyboardFocus: () -> Bool = { true }
+    override var canBecomeKey: Bool { allowsKeyboardFocus() }
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        // AppKit reports success when a responder refuses and the window takes over.
+        if let editor = responder as? ConversationDraftEditor.DraftTextView, !editor.acceptsFirstResponder { return false }
+        return super.makeFirstResponder(responder)
+    }
     override var canBecomeMain: Bool { false }
     override func performClose(_ sender: Any?) { close() }
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
     override func resignKey() {
         super.resignKey()
-        makeFirstResponder(nil)
+        _ = makeFirstResponder(nil)
     }
 }
 
@@ -531,7 +561,8 @@ struct BabybearComposerView: View {
                 }
                 .modifier(ComposerFrameReport(id: "chat.image", report: frameChanged))
             }
-            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss, pasteImage: state.pasteImage)
+            ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss, pasteImage: state.pasteImage,
+                                    allowsDraftFocus: { state.takesKeyboard || model.state != .onboarding })
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                     label: "Message draft", verbs: ["type_text"], value: {
@@ -563,6 +594,11 @@ struct BabybearComposerView: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .modifier(ComposerFrameReport(id: "bubble", report: frameChanged))
         .coordinateSpace(.named("babybear.composer"))
+        .onAppear { if state.focusRequest > 0 { draftFocused = true } }
+        .onChange(of: state.focusRequest) {
+            draftFocused = false
+            DispatchQueue.main.async { draftFocused = state.focusRequest > 0 && model.state != .onboarding }
+        }
         .fixedSize(horizontal: true, vertical: true)
     }
 

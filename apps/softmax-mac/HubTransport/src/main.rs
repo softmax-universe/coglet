@@ -124,7 +124,9 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
-            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V7).await {
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_MAC_MOODS)
+                .await
+            {
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {
@@ -185,8 +187,14 @@ async fn run() -> Result<()> {
                     match &mut conversation { Some(c) => c.next().await, None => std::future::pending().await }
                 } => {
                     let Some(event) = event else { break; };
-                    if matches!(&event, Message::PresenceUpdate { .. }) {
+                    if matches!(&event, Message::PresenceUpdate { .. } | Message::PlacePresence { .. } | Message::SitePresence { .. }) {
                         emit(serde_json::to_value(&event)?).await?;
+                        continue;
+                    }
+                    // v10 progress is advisory. The Mac currently renders its own
+                    // busy state; consume it without opening/retiring a turn or
+                    // forwarding an unsupported presentation event to the app.
+                    if matches!(&event, Message::TurnProgress { .. }) {
                         continue;
                     }
                     let id = match &event {

@@ -119,11 +119,13 @@ public struct BearFaceView: View {
     public var badge: BearForeheadBadge? = nil
     @Environment(\.bearForeheadBadge) private var environmentBadge
     @Environment(\.floatingFace) private var floating
+    @Environment(\.bearVoicePose) private var voicePose
     public var expression: String
     public var intensity: Double = 1
     public var mouthLevel: Double? = nil
     public var renderer: BearRenderer = .automatic
     public var beat: BearBeat? = nil
+    public var animationSequence: Int = 0
     // feature: face.poke
     /// Tapping the face plays `poke` locally. Surfaces whose bear already has a tap action
     /// (the iPhone's tap-to-wake) pass a poke as `beat` instead.
@@ -150,7 +152,8 @@ public struct BearFaceView: View {
 
     public init(expression: String, mouthLevel: Double? = nil, renderer: BearRenderer = .automatic,
                 beat: BearBeat? = nil, pokeable: Bool = false, scene: BearScene? = nil, sceneLOD: BearSceneLOD = .full,
-                intensity: Double = 1, badge: BearForeheadBadge? = nil) {
+                intensity: Double = 1, badge: BearForeheadBadge? = nil, animationSequence: Int = 0) {
+        self.animationSequence = animationSequence
         self.badge = badge
         self.intensity = intensity
         self.expression = expression; self.mouthLevel = mouthLevel; self.renderer = renderer
@@ -227,9 +230,10 @@ public struct BearFaceView: View {
     }
 
     private func pose(at now: Double, settled: Bool) -> BearPose {
-        let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel, settled: settled), intensity: intensity,
+        let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel, settled: settled, animationSequence: animationSequence), intensity: intensity,
                                                    library: .shared, time: now, mouthLevel: mouthLevel)
         var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+        pose = voicePose.apply(to: pose)
         pose.badge = badge ?? environmentBadge
         return pose
     }
@@ -292,6 +296,7 @@ public struct BearFaceFrame: View {
     public var badge: BearForeheadBadge? = nil
     @Environment(\.bearForeheadBadge) private var environmentBadge
     @Environment(\.floatingFace) private var floating
+    @Environment(\.bearVoicePose) private var voicePose
     public var expression: String
     public var time: Double
     public var intensity: Double = 1
@@ -319,6 +324,7 @@ public struct BearFaceFrame: View {
                                                    intensity: intensity, library: library, time: time, mouthLevel: mouthLevel)
         let pose: BearPose = {
             var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+            pose = voicePose.apply(to: pose)
             pose.badge = badge ?? environmentBadge
             return pose
         }()

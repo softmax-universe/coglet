@@ -28,7 +28,12 @@ globalThis.clearTimeout = (timer) => { timers = timers.filter((other) => other !
 Math.random = () => 1; // The whole wait.
 console.warn = () => {};
 globalThis.addEventListener = () => {};
-globalThis.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
+// Model a top-level runtime page, including the DOM used by page presence.
+globalThis.parent = globalThis;
+globalThis.location = { protocol: "https:", origin: "https://page.test" };
+globalThis.MutationObserver = class { observe() {} };
+globalThis.document = { head: {}, hidden: false, hasFocus: () => true,
+  querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
 globalThis.ErrorEvent = class extends Event {};
 
 let workers;

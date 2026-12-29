@@ -39,7 +39,7 @@ pub fn tool(capability: &str) -> Option<Tool> {
         "browser.edit" => (
             "chrome_edit",
             "Change what the page last shown for tab_id looks like or says, until it reloads, or for good with keep. Runs 1 to 20 edits in order and returns the resulting page. An edit that is refused is taken back whole and stops the rest; reason says why.",
-            json!({"tab_id": {"type": "integer"}, "edits": {"type": "array", "items": schema()}}),
+            json!({"tab_id": {"type": "integer"}, "scope": {"type":"string","enum":["whole_page","targeted"],"description":"Default whole_page: read every part with chrome_look before choosing passages. targeted: only specified passages, never claim whole-page coverage."}, "edits": {"type": "array", "items": schema()}}),
             json!(["tab_id", "edits"]),
         ),
         "browser.kept" => (
@@ -164,5 +164,14 @@ pub fn advice(reason: &str) -> &'static str {
         }
         "resource_exhausted" | "too_much" => "Too much for one edit. Take a smaller part.",
         _ => "",
+    }
+}
+
+/// Scope is planner guidance, not an extension permission or a new wire field.
+pub fn scope(args: &mut serde_json::Map<String, Value>) -> Result<(), &'static str> {
+    match args.remove("scope") {
+        None => Ok(()),
+        Some(Value::String(scope)) if matches!(scope.as_str(), "whole_page" | "targeted") => Ok(()),
+        _ => Err("scope must be whole_page or targeted"),
     }
 }

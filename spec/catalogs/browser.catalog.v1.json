@@ -151,6 +151,137 @@
     }
   },
   "rules": {
+    "browser-ad-location": {
+      "fields": [
+        {
+          "name": "x_milli",
+          "optional": false,
+          "type": {
+            "name": "browser-milli",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "y_milli",
+          "optional": false,
+          "type": {
+            "name": "browser-milli",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "width_milli",
+          "optional": false,
+          "type": {
+            "max": 10000,
+            "min": 1,
+            "op": "range"
+          }
+        },
+        {
+          "name": "height_milli",
+          "optional": false,
+          "type": {
+            "max": 10000,
+            "min": 1,
+            "op": "range"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-ad-report": {
+      "items": [
+        {
+          "fields": [
+            {
+              "name": "step",
+              "optional": false,
+              "type": {
+                "max": 19,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "count",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": 0
+              }
+            },
+            {
+              "name": "locations",
+              "optional": false,
+              "type": {
+                "item": {
+                  "name": "browser-ad-location",
+                  "op": "ref"
+                },
+                "max": 0,
+                "min": 0,
+                "op": "array"
+              }
+            },
+            {
+              "name": "truncated",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": false
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "step",
+              "optional": false,
+              "type": {
+                "max": 19,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "count",
+              "optional": false,
+              "type": {
+                "max": 256,
+                "min": 1,
+                "op": "range"
+              }
+            },
+            {
+              "name": "locations",
+              "optional": false,
+              "type": {
+                "item": {
+                  "name": "browser-ad-location",
+                  "op": "ref"
+                },
+                "max": 32,
+                "min": 1,
+                "op": "array"
+              }
+            },
+            {
+              "name": "truncated",
+              "optional": false,
+              "type": {
+                "name": "bool",
+                "op": "primitive"
+              }
+            }
+          ],
+          "op": "record"
+        }
+      ],
+      "op": "union"
+    },
     "browser-batch": {
       "fields": [
         {
@@ -288,6 +419,19 @@
             "min": 1,
             "op": "array"
           }
+        },
+        {
+          "name": "ads",
+          "optional": true,
+          "type": {
+            "item": {
+              "name": "browser-ad-report",
+              "op": "ref"
+            },
+            "max": 20,
+            "min": 1,
+            "op": "array"
+          }
         }
       ],
       "op": "record"
@@ -361,6 +505,19 @@
         }
       ],
       "op": "record"
+    },
+    "browser-change-id": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "op": "regexp",
+          "pattern": "^[0-9a-f]{32}$"
+        }
+      ],
+      "op": "intersection"
     },
     "browser-commit": {
       "fields": [
@@ -695,6 +852,14 @@
                 ],
                 "op": "union"
               }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
+              }
             }
           ],
           "op": "record"
@@ -725,6 +890,14 @@
                   }
                 ],
                 "op": "intersection"
+              }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
               }
             }
           ],
@@ -773,6 +946,14 @@
                 ],
                 "op": "intersection"
               }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
+              }
             }
           ],
           "op": "record"
@@ -798,6 +979,14 @@
                 "max": 256,
                 "min": 1,
                 "op": "array"
+              }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
               }
             }
           ],
@@ -847,6 +1036,14 @@
                   }
                 ],
                 "op": "intersection"
+              }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
               }
             }
           ],
@@ -916,6 +1113,14 @@
                 ],
                 "op": "intersection"
               }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
+              }
             }
           ],
           "op": "record"
@@ -943,6 +1148,14 @@
               "optional": true,
               "type": {
                 "name": "browser-xpath",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
                 "op": "ref"
               }
             }
@@ -1016,6 +1229,14 @@
                 ],
                 "op": "union"
               }
+            },
+            {
+              "name": "label",
+              "optional": true,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
+              }
             }
           ],
           "op": "record"
@@ -1037,6 +1258,48 @@
                 "max": 1000,
                 "min": 1,
                 "op": "range"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "undo"
+              }
+            },
+            {
+              "name": "change_id",
+              "optional": false,
+              "type": {
+                "name": "browser-change-id",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "undo"
+              }
+            },
+            {
+              "name": "label",
+              "optional": false,
+              "type": {
+                "name": "browser-edit-label",
+                "op": "ref"
               }
             }
           ],
@@ -1126,6 +1389,19 @@
         }
       ],
       "op": "record"
+    },
+    "browser-edit-label": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "op": "regexp",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$"
+        }
+      ],
+      "op": "intersection"
     },
     "browser-edit-refs": {
       "item": {
@@ -1796,6 +2072,27 @@
           "optional": false,
           "type": {
             "name": "browser-title",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-page-change": {
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": {
+            "name": "browser-change-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "label",
+          "optional": true,
+          "type": {
+            "name": "browser-edit-label",
             "op": "ref"
           }
         }
@@ -2479,6 +2776,19 @@
             "name": "bool",
             "op": "primitive"
           }
+        },
+        {
+          "name": "changes",
+          "optional": true,
+          "type": {
+            "item": {
+              "name": "browser-page-change",
+              "op": "ref"
+            },
+            "max": 1000,
+            "min": 0,
+            "op": "array"
+          }
         }
       ],
       "op": "record"
@@ -2822,6 +3132,27 @@
               "type": {
                 "name": "browser-ref",
                 "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "hide"
+              }
+            },
+            {
+              "name": "report",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": true
               }
             }
           ],

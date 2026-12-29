@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 
-/// Runs with the full SoftmaxUITests target in softmax-mac-deep (mac-ci).
+/// Runs with the full SoftmaxUITests target in softmax-mac-deep (main or dispatch).
 /// Do not use isHittable or horizontal intersection to select samples: doing
 /// so would silently omit exactly the controls that overflow the viewport.
 final class SettingsLayoutTests: XCTestCase {
@@ -10,7 +10,8 @@ final class SettingsLayoutTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
         let plugins = ["voice.app-launcher", "voice.screen-sharing", "music-control",
-                       "system", "applescript", "reminders", "calendar", "slack", "github", "gmail", "clipboard"]
+                       "system", "applescript", "reminders", "calendar", "slack", "github", "gmail", "clipboard",
+                       "window-arrange"]
         for id in plugins { app.launchArguments += ["-plugins.enabled." + id, "YES"] }
         app.launch()
         defer { app.terminate() }

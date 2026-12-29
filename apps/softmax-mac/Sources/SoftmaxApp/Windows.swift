@@ -60,7 +60,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues route speech on-device mac openai realtime gemini live google text only"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation supervised drive finder window counts display surfaces mcp servers tools developer device identity restart signed browser work session cogent cogora share sharing conversation memory"
-        case .plugins: "plugins extensions adapters external signed voice app launching launcher screen sharing media music spotify web enable disable system volume applescript calendar reminders timer clipboard notes finder mail gmail google slack github"
+        // Plugin names come from the descriptors; the words here are only other ways to ask.
+        case .plugins: "plugins extensions adapters external signed launcher spotify enable disable volume timer notes finder mail google spotlight window arrange " + BuiltInPlugins.searchNames
         }
     }
 }
@@ -312,6 +313,7 @@ struct SettingsView: View {
         Section("Updates") {
             UpdatesView(updates: model.updates, registry: model.appControls, failure: model.appControlFailure)
         }
+        if model.bears.offered { BearSettingsSection(looks: model.bears, model: model) }
     }
 
     @ViewBuilder
@@ -357,6 +359,12 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
+            SettingsRow(title: "Hands-Free", subtitle: "Requires a delegated live-voice Face runtime and Input Monitoring. Keep the microphone live during replies; audio goes to the selected provider. Press the talk key or Escape to stop.") {
+                // Native-only consent: a provider or app-control invocation cannot enable capture.
+                Toggle("Hands-Free", isOn: $model.handsFree).labelsHidden()
+                    .accessibilityIdentifier("settings.audio.hands_free")
+                    .disabled(model.handsFreeTransitioning || (model.preferredVoiceRoute != .openaiRealtime && model.preferredVoiceRoute != .geminiLive))
+            }
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
@@ -375,8 +383,8 @@ struct SettingsView: View {
     private func voiceRouteDescription(_ value: String) -> String {
         switch value {
         case "local_mac": "Speech stays on this Mac."
-        case "openai_realtime": "Sends push-to-talk audio to OpenAI."
-        case "gemini_live": "Sends push-to-talk audio to Google."
+        case "openai_realtime": "Sends captured audio to OpenAI."
+        case "gemini_live": "Sends captured audio to Google."
         default: "Use chat without a voice provider."
         }
     }
@@ -476,6 +484,22 @@ struct OnboardingView: View {
         get { model.onboardingStep }
         nonmutating set { model.onboardingStep = newValue }
     }
+    var frameChanged: (String, CGRect) -> Void = { _, _ in }
+    var welcomeCopy: String {
+        "Softmax lives in your menu bar. Babybear stays nearby when you need it, out of the way when you don’t."
+    }
+    var voiceCopy: String {
+        model.toggleMode
+            ? "Microphone access is used when you press \(model.hotkeyName) to talk. Press again to send. No always-on listening."
+            : "Microphone access is used when you hold \(model.hotkeyName) to talk. Release to send. No always-on listening."
+    }
+    var monitoringCopy: String {
+        "Input Monitoring lets \(model.hotkeyName) activate push-to-talk outside Softmax. Typed text is not retained."
+    }
+    private func copyText(_ text: String, id: String) -> some View {
+        Text(text).fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged(id, $0) }
+    }
     private let titles = ["Welcome to Softmax", "Voice & shortcut", "Hub & ready"]
     private var route: String { ["welcome", "permissions", "hub"][step] }
     /// Both ViewThatFits layouts use these ids; only the chosen layout is mounted, and a
@@ -517,6 +541,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
             Text("\(step + 1) of 3").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
             Text(titles[step]).softmaxFont(SoftmaxDesignTokens.fontDisplay, weight: .semibold)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged("title", $0) }
             ScrollView {
                 VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[3]) {
                 Image("onboarding-\(["welcome", "permissions", "hub"][step])").resizable().scaledToFit()
@@ -525,14 +550,14 @@ struct OnboardingView: View {
                     switch step {
                     case 0:
                         Text("Speak without switching apps.").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                        Text("Softmax lives in your menu bar. Face stays nearby when you need it, out of the way when you don’t.")
+                        copyText(welcomeCopy, id: "welcome")
                         Text("Microphone and global shortcut access are optional. You choose when audio is live.")
                     case 1:
                         Text("Let Softmax hear you.").softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
-                        Text("Microphone access is used when you hold to talk. Release the shortcut to send. No always-on listening in v1.")
+                        copyText(voiceCopy, id: "voice")
                         MicrophoneControls(model: model, window: "onboarding", route: "permissions", idPrefix: "onboarding.permissions")
                         Divider()
-                        Text("Input Monitoring lets Right Option activate push-to-talk outside Softmax. Typed text is not retained.")
+                        copyText(monitoringCopy, id: "monitoring")
                         Text("Input Monitoring: \(model.permissions.inputMonitoring.displayLabel)")
                         ViewThatFits(in: .horizontal) {
                             HStack { inputMonitoringButtons }
@@ -547,6 +572,7 @@ struct OnboardingView: View {
                             : "Voice not set up · return to Settings to review permissions and connection.")
                     }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged("page", $0) }
                 if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()) }
                 }
             }
@@ -560,6 +586,7 @@ struct OnboardingView: View {
                 }
                 advanceButton
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frameChanged("footer", $0) }
         }.padding(SoftmaxDesignTokens.spacing[4]).frame(minWidth: 620, minHeight: 600).modifier(SoftmaxTheme())
     }
 }

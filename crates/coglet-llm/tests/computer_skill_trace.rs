@@ -82,7 +82,18 @@ fn page_edit_skill_reaches_the_first_request_without_a_tool_round() {
         server.join().unwrap();
         let elapsed = started.elapsed();
         let requests = requests.lock().unwrap();
-        let prompt = requests[0]["messages"][0]["content"].as_str().unwrap();
+        let messages = requests[0]["messages"].as_array().unwrap();
+        let prompt = messages
+            .iter()
+            .find(|m| {
+                m["role"] == "system"
+                    && m["content"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("Current host local wall-clock time:"))
+            })
+            .unwrap()["content"]
+            .as_str()
+            .unwrap();
         let pack: Value = serde_json::from_str(skills::PACK).unwrap();
         let body = pack["records"]
             .as_array()
@@ -149,7 +160,7 @@ fn skill_lookups_and_local_refusals_are_logged_without_skill_bodies() {
         && value["reason"].as_str().is_some_and(|r| !r.is_empty())));
     let encoded = serde_json::to_string(&*traces).unwrap();
     assert!(!encoded.contains("inline_payload"));
-    assert!(!encoded.contains("## Preserve the page"));
+    assert!(!encoded.contains("## Done when"));
 }
 
 #[test]

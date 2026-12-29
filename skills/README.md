@@ -1,4 +1,11 @@
-# Editable strategy skill packs
+# Skills
+
+[avatar-maker](avatar-maker/CALLABLE.md) supplies callable local MCP authoring
+tools with private alternatives, conversational data edits and separate explicit
+selection/undo. Its [offline guide](avatar-maker/README.md) remains available.
+A trusted host registers the server explicitly; adding it grants no permissions.
+
+## Editable strategy skill packs
 
 Node.js 22+, pure ESM, zero external npm dependencies. Each pack contains local,
 editable strategies, a fenced runner, deterministic `skill-recall.mjs`, offline

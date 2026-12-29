@@ -99,15 +99,15 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
             owner.menuNeedsUpdate(menu)
             XCTAssertEqual(menu.items.map { $0.identifier?.rawValue }, [
-                "menu.summon_coglet", "menu.separator.menu.commands",
+                "menu.summon_coglet", "menu.type_to_babybear", "menu.separator.menu.commands",
                 "menu.commands", "menu.console", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
-                ["Show Babybear", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
+                ["Show Babybear", "Type to Babybear", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)
-            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 6)
+            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 7)
         }
     }
 
@@ -546,7 +546,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testPaletteHasOneSummonActionForChatVoiceAndPresence() {
+    func testPaletteHasSeparateTypingAndPresenceActions() {
         var calls = 0
         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})
         let summon = commands.filter { $0.id == "summon-coglet" }
@@ -554,7 +554,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(summon.first?.title, "Show Babybear")
         XCTAssertFalse(commands.contains { $0.title.localizedCaseInsensitiveContains("face") })
         XCTAssertFalse(commands.contains { ["chat", "voice", "face"].contains($0.id) })
-        for keyword in ["cogent", "coglet", "chat", "voice", "companion"] {
+        for keyword in ["cogent", "coglet", "voice", "companion"] {
             XCTAssertTrue(summon.first?.keywords.contains(keyword) == true)
         }
         summon.first?.action()
@@ -630,7 +630,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testEscapeNeverHidesBabybearAndReachesOtherWindows() {
+    func testEscapeDismissesOneLayerAndReachesOtherWindows() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         face.show()
@@ -643,16 +643,67 @@ final class SoftmaxStatusMenuTests: XCTestCase {
 
         XCTAssertFalse(face.handleLocalEscape(keyWindow: settings), "Settings keeps its own Escape")
         XCTAssertTrue(bubbleOpen)
+        model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
         XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
         XCTAssertFalse(bubbleOpen, "the first Escape closes the bubble")
-        XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
+        XCTAssertNotNil(model.faceHost.hubConversation.turn, "closing the bubble does not stop the turn")
+        // The nonactivating bubble can return the keyboard to the previous app.
         face.handleGlobalEscape()
-        XCTAssertTrue(model.faceHost.visible)
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        XCTAssertTrue(model.faceHost.visible, "the second Escape stops only the turn")
+        face.handleGlobalEscape()
+        XCTAssertFalse(model.faceHost.visible, "the third Escape hides Babybear")
+        XCTAssertFalse(face.watchesEscape)
+        face.show()
+        XCTAssertTrue(model.faceHost.visible, "Show Babybear brings him back")
+        XCTAssertTrue(face.watchesEscape)
 
         model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
         face.handleGlobalEscape()
-        XCTAssertNil(model.faceHost.hubConversation.turn, "Escape in another app still stops a reply")
-        XCTAssertTrue(model.faceHost.visible)
+        XCTAssertNil(model.faceHost.hubConversation.turn, "a stray Escape still stops a reply")
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "a stray Escape must not hide Babybear")
+        XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
+        XCTAssertFalse(model.faceHost.visible)
+    }
+
+    @MainActor
+    func testEscapeSequenceExpiresAndUnrelatedInputDisarmsIt() {
+        let model = ShellModel(testing: true)
+        let face = FacePanelController(shell: model)
+        face.show()
+        defer { face.hide() }
+        var now: TimeInterval = 10
+        face.escapeClock = { now }
+        face.beginEscapeSequence()
+        now += 4
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "old interaction is not dismissal intent")
+        face.beginEscapeSequence()
+        face.endEscapeSequence()
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "typing or clicking elsewhere ends the sequence")
+        let otherWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        otherWindow.isReleasedWhenClosed = false
+        face.beginEscapeSequence()
+        XCTAssertFalse(face.handleLocalEscape(keyWindow: otherWindow))
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "another Softmax window keeps Escape")
+    }
+
+    @MainActor
+    func testEscapeLeavesFloatingOrbEnabled() {
+        let model = ShellModel(testing: true)
+        model.orbEnabled = true
+        let face = FacePanelController(shell: model)
+        face.place {}
+        face.beginEscapeSequence()
+        face.handleGlobalEscape()
+        XCTAssertFalse(model.faceHost.visible)
+        XCTAssertTrue(model.orbEnabled, "the orb remains available for summoning")
+        XCTAssertTrue(face.watchesEscape)
+        model.orbEnabled = false
+        face.place {}
     }
 
     @MainActor
@@ -706,6 +757,12 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             XCTAssertEqual(menu.items[index].keyEquivalent, "\u{1b}")
             XCTAssertTrue(menu.items[index].keyEquivalentModifierMask.isEmpty)
             model.overlayVisible = false
+            owner.menuNeedsUpdate(menu)
+            XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+            model.annotationsVisible = true
+            owner.menuNeedsUpdate(menu)
+            XCTAssertTrue(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+            model.annotationsVisible = false
             owner.menuNeedsUpdate(menu)
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
         }

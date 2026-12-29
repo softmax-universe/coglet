@@ -274,6 +274,10 @@ final class DomainUpdateBubblesOverlay {
         var pids: [String: Int32] = [:]
         var images: [String: NSImage] = [:]
         for icon in icons {
+            if let place = icon.place {
+                if let bytes = place.icon { images[icon.id] = NSImage(data: bytes) }
+                continue
+            }
             // A Java client's own icon is the generic Java one; draw the fallback tile instead.
             guard icon.id != CompanionApps.computerID, let app = icon.app, !app.bundleID.hasPrefix("java:") else { continue }
             if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] {
@@ -434,16 +438,25 @@ private struct CompanionAppIconButton: View {
                             .offset(x: dot * 0.25, y: -dot * 0.25)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if icon.isConnected {
+                        // Hangs a little outside the icon, within the row's padding.
+                        let overhang = diameter * SoftmaxConnectedMark.scale * 0.25
+                        SoftmaxConnectedMark(diameter: diameter)
+                            .offset(x: overhang, y: overhang)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(icon.label)
+        .help(icon.isConnected ? "\(icon.label), connected to Softmax" : icon.label)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier("app_icon.\(icon.id)")
     }
 
     private var accessibilityLabel: String {
-        let name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        var name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        if icon.isConnected { name += ", connected to Softmax" }
         guard icon.unread > 0 else { return "\(name), click to open" }
         return "\(name), \(icon.unread) unread, click to open and \(isExpanded ? "hide" : "show") them"
     }
@@ -451,9 +464,9 @@ private struct CompanionAppIconButton: View {
     @ViewBuilder private var artwork: some View {
         if let image {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-        } else if icon.id == CompanionApps.minecraftDomain {
+        } else if icon.place == nil && icon.id == CompanionApps.minecraftDomain {
             BlockTile()
-        } else if icon.id == CompanionApps.mindustryDomain {
+        } else if icon.place == nil && icon.id == CompanionApps.mindustryDomain {
             MindustryTile()
         } else if icon.id == CompanionApps.computerID {
             tile.overlay(Image(systemName: "desktopcomputer")

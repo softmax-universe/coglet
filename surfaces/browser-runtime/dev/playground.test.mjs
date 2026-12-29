@@ -162,6 +162,21 @@ await check("it moves things, wears them, and leaves out what the page does not 
   assert.equal(ann.context.pages().length, 1);
   await ann.picture("2-wild");
 });
+await check("on the player means contact with the record, including after reload", async () => {
+  await ann.say("Put the star on the record player.", "On the record.\n> place star on player");
+  const contact = () => ann.page.evaluate(() => {
+    const svg = document.querySelector('[data-thing=star] svg');
+    const record = document.querySelector('#player ellipse[cx="92"]');
+    const a = new DOMPoint(50, 93.1).matrixTransform(svg.getScreenCTM());
+    const b = new DOMPoint(92, 108).matrixTransform(record.getScreenCTM());
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  });
+  await until(async () => await contact() < 2, "the star rests on the drawn record");
+  await ann.picture("2-record-contact");
+  await ann.page.reload();
+  await ann.page.locator("body.ready").waitFor();
+  assert.ok(await contact() < 2);
+});
 await check("it knows what they point at, also while they speak", async () => {
   const { page } = ann, over = async (id) => {
     const box = await ann.thing(id).boundingBox();
@@ -334,7 +349,7 @@ await check("somebody who never talked keeps the name and the world too, until t
   await cat.page.evaluate(() => fetch("/v1/connect/sign-out", { method: "POST", headers: { "content-type": "application/json" } }));
   await cat.page.route("**/v1/runtimes/*/coglets", (route) => route.fulfill({ status: 503 }), { times: 1 });
   await cat.page.evaluate(() => import("/runtime/js/coglet-runtime.js").then((m) => m.reconnect()));
-  await cat.page.locator("[data-ask]").first().click();
+  await cat.page.locator("coglet-babybear").evaluate((b) => b.ask("Make it snow!"));
   await cat.page.locator("body.ready:not(.home)").waitFor();
   assert.deepEqual([await cat.page.locator("#name").inputValue(), await cat.page.locator("#own").inputValue()], ["", ""], "the next visitor sees nothing of it");
   await cat.context.close();
@@ -554,13 +569,13 @@ await check("two quick questions make one Cogent, without room for one the page 
   const made = [];
   eva.page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/v1/connect")) made.push(r); });
   answer = "Two at once!";
-  await eva.page.locator("[data-ask]").evaluateAll((all) => { all[0].click(); all[1].click(); });
+  await eva.page.locator("coglet-babybear").evaluate((b) => { b.ask("Make it snow!"); b.ask("Put something on your head."); });
   await eva.reads("Two at once!");
   assert.equal(made.length, 1);
   await eva.context.close();
   const late = await person();
   await late.page.route("**/v1/connect", (route) => route.request().method() === "POST" ? route.fulfill({ status: 429 }) : route.continue());
-  await late.page.locator("[data-ask]").first().click();
+  await late.page.locator("coglet-babybear").evaluate((b) => b.ask("Make it snow!"));
   await late.reads("So many visitors");
   await late.page.locator("#weather [value=rain]").click();
   await late.reads("cardboard");
@@ -579,7 +594,7 @@ await check("two quick questions make one Cogent, without room for one the page 
   fails = 9;
   await back.page.reload();
   await back.page.locator("body.ready").waitFor();
-  await back.page.locator("[data-ask]").first().click();
+  await back.page.locator("coglet-babybear").evaluate((b) => b.ask("Make it snow!"));
   await back.reads("I cannot find my words");
   await back.page.unroute("**/v1/runtimes/*/coglets");
   // Not somebody new: Cogora takes ten new visitors an hour from one address.
@@ -588,7 +603,7 @@ await check("two quick questions make one Cogent, without room for one the page 
   await back.page.reload();
   await back.page.locator("body.ready").waitFor();
   const asks = asked.length;
-  await back.page.locator("[data-ask]").first().click();
+  await back.page.locator("coglet-babybear").evaluate((b) => b.ask("Make it snow!"));
   await until(async () => (await back.bubble.textContent()).includes("still fetching"), "it asks for patience", 12);
   await back.reads(answer);
   assert.equal(asked.length, asks + 1);

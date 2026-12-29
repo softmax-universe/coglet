@@ -2,6 +2,7 @@
  * What the table shows, as plain data: rates from counters, one row per node, sums, order.
  * No DOM. A number that no host reported stays null and is never shown as 0.
  */
+import { tokenTest } from './fleet.mjs';
 
 /** Said of a coglet that has no role where others have one. */
 export const NO_ROLE = 'No role stated';
@@ -247,6 +248,9 @@ export function rowsOf(model, rates) {
       type: n.cogletType || n.kind, note: n.note ?? (n.role === null ? n.subtitle : n.role || NO_ROLE), role: n.role ?? '',
       subtitle: n.subtitle, unstated: n.note === null && n.role === '', owner: n.stats?.owner || '', code: n.stats?.code || '',
       pid: n.stats?.pid ?? null, silent: !n.stats && !n.load,
+      status: n.status, fields: n.fields, coglet: n.cogletType === 'coglet',
+      // The numbers of `sum` that lack a part, because something below did not report it.
+      partial: new Set(),
     };
     // What is outside, such as an adapter, is listed and is no coglet, unless it reports numbers like one.
     row.counted = !row.container && (n.kind !== 'external' || !!n.stats);
@@ -256,9 +260,14 @@ export function rowsOf(model, rates) {
       // What a container says of itself is about what it holds already.
       const sum = row.container ? Object.fromEntries(SUMMED.map(k => [k, null])) : { ...own };
       let loudest = null;
+      // A coglet with coglets below adds its own numbers too, so one it lacks is missing from the sum.
+      if (!row.container && row.counted) for (const key of SUMMED) if (own[key] === null) row.partial.add(key);
       for (const k of kids) {
         const kid = visit(k, depth + 1, inside);
-        for (const key of SUMMED) sum[key] = add(sum[key], kid.sum[key]);
+        for (const key of SUMMED) {
+          sum[key] = add(sum[key], kid.sum[key]);
+          if (kid.partial.has(key) || (kid.counted && kid.own[key] === null)) row.partial.add(key);
+        }
         row.below += kid.below + (kid.counted ? 1 : 0);
         loudest = loudest ? louder(loudest, kid.branch) : kid.branch;
       }
@@ -335,19 +344,21 @@ export function foldToFit(rows, collapsed, known, most) {
 /** Text in its order, with the numbers in it as numbers: worker-2 before worker-10. One for all, as making one is dear. */
 const { compare: byText } = new Intl.Collator(undefined, { numeric: true });
 
+/** What plain words of the filter are looked for in. */
+export const textOf = r => `${r.prefix}${r.name} ${r.address} ${r.role} ${r.note} ${r.subtitle} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
+
 /**
  * The rows to show, in order.
  * @param {object} view `sort` (column key), `down` (largest first), `tree`, `query`, `group`,
- *   `activeOnly`, `collapsed` (ids); `held` (id -> place) keeps an earlier order
+ *   `activeOnly`, `collapsed` (ids); `language` reads words such as `state:paused` or `wait>0`; `held` (id -> place) keeps an earlier order
  */
 export function shownRows(rows, view) {
   const words = view.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const tests = words.map(w => (view.language && tokenTest(w)) || (r => textOf(r).includes(w)));
   const fits = (r) => {
     if (view.group && (r.group !== view.group || !r.counted)) return false;
     if (view.activeOnly && !isActive(r)) return false;
-    if (!words.length) return true;
-    const text = `${r.prefix}${r.name} ${r.address} ${r.role} ${r.note} ${r.subtitle} ${r.word} ${r.group} ${r.type} ${r.owner} ${r.code} ${r.pid ?? ''}`.toLowerCase();
-    return words.every(w => text.includes(w));
+    return tests.every(t => t(r));
   };
   const narrowed = isNarrowed(view);
   const column = COLUMNS.find(c => c.key === view.sort) ?? COLUMNS[0];
@@ -462,6 +473,8 @@ export const COLUMNS = Object.freeze([
   word('owner', 'OWNER', 16, 15, 'Owner', { varied: true }),
   word('code', 'CODE', 9, 16, 'Revision of the code it runs', { show: v => v.slice(0, 8) }),
   word('note', 'ROLE', 18, 5.5, 'What it is for, or what is wrong with it'),
+  { ...word('runtime', 'RUNTIME', 10, 5.8, 'Where it runs'), value: r => r.fields.runtime ?? '' },
+  { ...word('adapters', 'ADAPTERS', 16, 8, 'The adapters it is connected to'), value: r => [r.fields.adapter ?? []].flat().join(', ') },
 ]);
 
 /** The columns that say something about these rows. */
@@ -484,9 +497,9 @@ export function tellingColumns(rows) {
  * The columns that fit into `space` characters, each with the `mode` it has there. `chosen` has the modes
  * that the person picked. Where nothing was picked, a sparkline gives way before a column of some weight does.
  */
-export function columnsFor(rows, space, chosen = {}) {
+export function columnsFor(rows, space, chosen = {}, hidden = new Set()) {
   const wide = (c, mode) => c.width + (mode === 'both' ? LINE : mode === 'line' ? Math.max(0, LINE - c.width) : 0);
-  const columns = tellingColumns(rows).map((c) => {
+  const columns = tellingColumns(rows).filter(c => !hidden.has(c.key)).map((c) => {
     const mode = c.line ? chosen[c.key] ?? c.mode : 'number';
     return { ...c, mode, wide: wide(c, mode) };
   });

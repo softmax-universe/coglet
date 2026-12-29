@@ -393,8 +393,92 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   whole extension off, and the next click on. This MUST outlast a restart of Chrome, and the
   icon MUST show it. While the extension's own voice is heard, such a click MAY instead only
   stop the voice. While it is off, the extension MUST answer every request except
-  `task.end` with `permission_denied` and the message "Softmax is turned off in the
-  extension". It MUST NOT run a task, show a face or listen to keys.
+  `task.end`, `extension.status` and `extension.enable` with `permission_denied` and
+  the message "Softmax is turned off in the extension". Out-of-band Kill MUST still
+  revoke work. It MUST NOT run a task, show a face or listen to keys.
+
+### Native extension switch (ADR-0082)
+
+These are private app-to-extension JSON operations on the **existing authenticated
+native messaging connection**, not browser capability operations, paired-router
+model tools, app-adapter controls, or web-page messages. No catalog grant permits
+calling them. The socket, peer signatures, token, pinned extension origin and
+paired-browser checks above MUST all remain in force. They MUST NOT install,
+pair, update or enable a browser-disabled/uninstalled extension. A disconnected
+extension is unavailable, never known to be off or on.
+
+Requests retain the existing closed `{id, operation, args, context}` envelope.
+`id` is 32 lowercase hex characters; `context` is the existing native task context
+(with a setup-only `task_id`, not a task begin or ownership grant). No new hello
+version is required. Native Swift `BrowserExtensionControl` is the validator for
+these private records; the CDDL/JSON schemas and catalog for guest `browser.*`
+operations do not acquire any `extension.*` entries.
+
+| Operation | Closed args | Closed result | Meaning |
+|---|---|---|---|
+| `extension.status` | `{}` | `{enabled: bool, can_enable: bool}` | Fixed read of the extension's own persistent switch only. Works while off and after Stop. Reads no tabs, page, attention, grants or task state and creates no task. |
+| `extension.enable` | `{user_gesture: true}` | `{enabled: true, can_enable: true}` | Sets only that switch on, persisting it before success; idempotent when already on. It is not a toggle and never turns anything off. |
+
+`can_enable: true` explicitly advertises this contract, including its consent and
+Stop fences. A client MUST NOT infer support from a port, a version string, an
+empty success or the absence of an error. Unknown/extra args or result fields,
+wrong types, and nonempty status args are `invalid_argument`. Missing
+`user_gesture` is `invalid_argument`; false or nonboolean gesture is
+`permission_denied`. The gesture field is a native assertion, **not proof of a
+click**: the app MUST construct it only after a fresh, explicit person click in
+native setup UI labelled as turning the extension on. That control MUST be
+local-only (including through accessibility/app adapter tooling). A page, model,
+URL handler, setup-link open, refresh, reconnect, retry, launch or status probe
+MUST NOT cause enable. Native confirmation MUST be shown before the app sends
+it; declining sends nothing. Enable is never retried automatically.
+
+Turning on MUST NOT clear Stop, resume a task, restore an approval/nonce, reclaim
+a tab, change site/data permissions, start attention, open a face or microphone,
+or execute queued work. A fresh task with fresh ownership and approvals remains
+necessary. Concurrent Stop/disconnect/policy revocation during native confirmation
+MUST cancel enable. The extension MUST serialize switch writes with toolbar
+clicks and Kill: a later off or Stop wins over a pending enable, which fails
+`cancelled` rather than re-enabling later. Persist failures are `unavailable`, not
+success. Unsupported operations return the existing `unsupported` code. Older
+extensions can instead return the legacy off-state `permission_denied`; neither
+that nor timeout/malformed results is support. Clients MUST keep manual toolbar
+and extension-update instructions, not claim one-click success. An ambiguous
+lost enable reply MUST NOT trigger another enable; refresh status or ask the
+person to use the toolbar. A successful enable changes no browser pairing choice.
+
+**Opt-in disabled diagnostics.** Native context MAY include
+`disabled_reasons: true`. Only then MAY a disabled refusal add `error.reason` to
+the existing `{id, error:{code, message}}` response. Without that exact true field
+the response MUST remain byte-shape compatible (no reason key). No event, new
+error code or guest schema field is added. `code` MUST be `permission_denied`;
+`reason` and `message` MUST be exactly one of these pairs, never page text:
+
+| reason | message |
+|---|---|
+| `extension_off` | `Softmax is turned off in the extension` |
+| `history_off` | `history is turned off in the extension` |
+| `cookies_off` | `cookies is turned off in the extension` |
+| `bookmarks_off` | `bookmarks is turned off in the extension` |
+| `scripts_off` | `adding scripts is turned off in the extension` |
+
+The whole-extension off rule takes precedence over feature diagnostics. Fixed
+feature reasons describe existing permission checks, not new enable operations:
+`extension.enable` MUST NOT turn history, cookies, bookmarks or scripts on.
+Older reason-less errors remain valid with opt-in. Unknown reasons, wrong code
+or message pairs, or unsolicited reasons are invalid native envelopes. The
+helper validates their shape; the requesting app checks its opt-in. Reasons are
+facts for native setup UI only, never consent or control authority.
+
+Before consuming this contract, implementations MUST test off-state admission
+for every registered operation (only end/status/enable allowed), strict records,
+native-versus-model/page separation, old/new client combinations, persisted
+switch across restart, write failure, repeated enable, toolbar-off/Stop races,
+held confirmation across Stop/disconnect/policy change, lost replies, unchanged
+tab ownership and approvals, and manual fallback for absent/malformed support.
+Contract publication is not extension availability: consumers MUST first verify
+the accepting change is merged into coglet `main` and record its exact commit,
+then qualify their own implementation. Native protocol fixtures do not qualify
+real signing, installed browser behavior or a release.
 
 ### Closed browser wire types
 
@@ -418,7 +502,7 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
 | `browser.query` | `browser.control` | action | `{tab_id: TabId, xpath: str(1..1024), ref?: BrowserRef, columns?: [1*12 str(1..1024)], depth?: 0..8, max_nodes: 1..512}` | Evaluates one XPath 1.0 expression with the browser's own evaluator over a redacted, inert copy of the page, so neither the expression nor a condition in it can reach a credential field, a hidden form value or the query string of an address. It starts at `ref`, or at `<html>`. Returns `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), value?: str(0..4096), matched: 0..65536, nodes: [0*512 {ref?: BrowserRef, tag: str(1..64), depth: 0..8, text: str(0..1024), attrs: [0*24 {name: str(1..64), value: str(0..1024)}], cells?: [1*12 str(0..1024)], more?: 1..65536}], truncated: bool}`. `columns` are evaluated from each match and answered as `cells` in the same order. `depth` adds an outline of the levels below each match, where `more` counts like siblings that were left out. `value` answers an expression that gives a string, number or boolean. The copy is limited to 20,000 elements. An expression that could freeze the tab fails with `resource_exhausted`. |
 | `browser.edit` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, edits: [1*20 BrowserEdit]}` | Changes what the open page shows, until it reloads (ADR-0064), or on later visits too after `keep` (ADR-0066). `BrowserEdit` is `look` (`dark`, `light`, `dim`, `sepia`, `grey`, `normal`), `css` (a style sheet), `style` (declarations for parts), `text` (new text for up to 256 parts), `replace` (words everywhere, also in text that loads later), `insert` (HTML), `remove`, `move`, `copy`, `undo` (the last `steps` edits; without `steps`, all that are not kept, or the kept ones when there are no others) or `keep` (stores the edits made so far on this page as one entry, `for` this `page` or the whole `site`, under a `name`). Parts are named by `refs` or by one `xpath`, exactly one of the two. Returns `{tab_id, nav_seq, completed: 0..20, changed: 0..65536, undoable: 0..1000, stop: "done" \| "error" \| "navigated", reason?: str(1..64), snapshot}`. An edit is made whole or not at all, and the first refused one stops the rest. The extension MUST refuse: CSS that could load an address, at-rules other than `@media` and `@supports`, `pointer-events` and animations; HTML with scripts, forms, buttons, fields or frames, links to another site that the page does not have, and images that it does not show; changes to credential fields, dialogs and text editors; and every edit on a sensitive origin. After each edit it MUST compare the page's controls that submit, send, buy, delete or take a secret with how they were, and take the edit back if one is disguised, or if the last of its kind that buys, pays, authorizes or takes a secret is hidden. This check is a DOM heuristic. `browser.commit` takes no edits. |
-| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, `scroll_into_view`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", reason?: str(1..64), snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}], in_view?: [1*20 BrowserRef]}`. `scroll_into_view {ref}` brings one part into view, under the rules below. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the page's marked ad slots. It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
+| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, `scroll_into_view`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", reason?: str(1..64), snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}], in_view?: [1*20 BrowserRef]}`. `scroll_into_view {ref}` brings one part into view, under the rules below. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the ad boxes that the extension finds, with a count and locations on request ([selector-free ad hiding](#selector-free-ad-hiding)). It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
@@ -437,6 +521,132 @@ never page text: `conflict` (the part is no longer on the page),
 `permission_denied`, `invalid_argument`, `not_found`, `deadline_exceeded`,
 `unsupported`, `unavailable` or `internal`. Older extensions omit it;
 results without it remain valid.
+
+### Named own-page changes and targeted undo
+
+This additive contract extends `browser.edit` and every response containing a
+`browser-snapshot-result`. It changes no permission, protected-control,
+redaction, sensitive-origin, task ownership or native consent rule above.
+
+- Every successful, non-no-op reversible `BrowserEdit` (`look`, `css`, `style`,
+  `text`, `replace`, `insert`, `remove`, `move`, `copy`) creates one change, even
+  without a label. Each accepts optional `label: BrowserEditLabel`. `undo` and
+  `keep` create no change. A label is 1..64 ASCII characters matching
+  `^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$`, compared exactly, case-sensitively,
+  without trimming. Duplicate labels are allowed. Labels are short task-authored
+  descriptions, never copied from page text, field values, URLs, selections,
+  credentials or personal data. Adapters MUST NOT derive labels from the page,
+  enrich them, or include page data in error reasons; labels are untrusted plain
+  text, never markup. Grammar validation is not a privacy classifier: callers
+  MUST obey this non-disclosure rule even for syntactically valid labels.
+- The adapter allocates `BrowserChangeId`: 32 lowercase hex characters,
+  opaque, not derived from content and never reused in a task. An ID is scoped
+  to the task, owned tab and current document (`nav_seq`); it is neither a
+  BrowserRef nor a kept-entry ID, nor a grant to another task's edits.
+- Supporting adapters MUST return `changes: [0*1000 {id: BrowserChangeId,
+  label?: BrowserEditLabel}]` in snapshots (including initial and post-edit
+  snapshots), oldest first. These are all currently applied, reversible changes
+  belonging to this task in this document, including kept changes currently
+  applied here. No page mutations by the person, site or other task are listed.
+  IDs are unique within the list. No DOM content, inverse operations, selectors
+  or dependency graph is exposed. Query/node truncation MUST NOT truncate this
+  list. `changes: []` means none; absence means an older adapter with unknown
+  support, not an empty history. Refuse a new change at 1000 with
+  `stop: "error", reason: "resource_exhausted"` rather than evicting history.
+- Targeted undo is exactly `{kind: "undo", change_id: BrowserChangeId}` or
+  `{kind: "undo", label: BrowserEditLabel}`. Targets are mutually exclusive
+  with each other and with `steps`. Malformed values/extra fields fail
+  `invalid_argument` without an effect. Resolve only against the current own
+  `changes` list: zero matches (including removed, foreign or prior-document
+  IDs) fails `not_found`, multiple label matches fails `ambiguous_target`.
+  These fixed reasons MUST NOT disclose whether another task has the target.
+  A stale request `nav_seq` fails `conflict` before resolution; it cannot undo
+  anything in the new document.
+- Undo removes only the selected change and its list entry; all independent
+  later changes remain in place with the same IDs/labels and order. If any
+  later applied edit depends on it, refuse `dependent_change` atomically.
+  Dependence includes reading/writing the same edited state, using a node it
+  created, moved or removed, or relying on its ancestor/order/style/replacement
+  rule. If independence or safe restoration cannot be established (including
+  intervening page/person mutations), refuse `conflict` atomically. Do not
+  replay later edits, cascade undo, or modify unrelated page state to make it
+  work. Check existing protected-control barriers before restoring anything;
+  refusal leaves DOM, list and kept entries unchanged. These are per-edit
+  atomic guarantees: earlier completed edits in the same request remain, and
+  the first refusal stops subsequent edits, as before.
+- Existing `{kind: "undo", steps?: 1..1000}` retains its existing selection
+  semantics: last `steps` edits, or all unkept edits (kept ones if none are
+  unkept) when absent. Undoing a kept change affects this document only; it
+  does not delete or disable the stored kept entry. `keep` retains IDs in the
+  current document. Reload/full navigation clears this document's list and
+  dependencies, invalidates IDs and advances `nav_seq`, even for the same URL.
+  Reapplied kept edits receive fresh IDs and their original safe labels, after
+  the existing per-page safety checks. Closing, ownership loss or task end
+  clears access to the list; same-document navigation retains it only while
+  the adapter retains the document and `nav_seq`.
+
+**Consumer synchronization:** `spec/messages/browser.cddl` is authoritative;
+`spec/tests/build_companion.py` generates `browser.schema.json`,
+`spec/fixtures/browser/cases.json` and `spec/catalogs/browser.catalog.v1.{json,sha256}`.
+`codegen/run` updates registered language bindings and catalog assets. Consumers
+must synchronize the schema, catalog bytes and pin together from one verified
+merged commit, then qualify lifecycle/dependency cases against their actual
+adapter. Do not enable targeted undo on an older adapter or infer support from
+success of legacy undo. Older requests and snapshots remain valid; callers
+must tolerate the optional snapshot field and only send new variants after
+consumer synchronization. This contract neither implements nor releases an adapter.
+
+### Selector-free ad hiding
+
+`browser.batch` step `{kind: "hide"}` (without `ref`) hides the ad boxes that the
+isolated-world executor finds on the current page. The caller MUST NOT guess
+selectors and cannot supply XPath, CSS, script, text or a URL. `{kind: "hide",
+report: true}` does the same and asks for a count and locations. `report` takes
+no `ref`; `hide {ref}` is unchanged. Nothing here authorizes arbitrary hiding.
+
+- The executor MUST use fixed local ad-identification rules, not page
+  instructions or model-supplied rules, and MUST leave ambiguous candidates
+  alone. Only visible ad boxes in the current viewport qualify. It MUST NOT
+  inspect cross-origin frame contents or make a network lookup; the frame box
+  itself may qualify from what the outer page shows about it.
+- Grants, Stop, task ownership, `nav_seq`, origin checks, redaction, the
+  sensitive-effect barrier and every refusal that `hide` already has apply,
+  before discovery and again before the page changes. A candidate that is or
+  holds a protected control, a consent or security warning, or a password,
+  passkey, OTP or file field MUST be left alone and not counted. Discovery
+  grants no reading of values, no clicks, no submissions, no consent and no
+  extra permission. As for `browser.edit`, the executor MUST compare protected
+  controls before and after the change, and roll the whole step back if a
+  control is disguised or hidden. A refusal leaves no undo entry or report.
+- One step hides at most 256 boxes, all or none. When more qualify it takes the
+  first 256 in a deterministic order. `count` is the number this step newly hid,
+  never an estimate of the ads on the page; already hidden boxes do not count.
+- Finding nothing is success: the step completes, its report has `count: 0`,
+  empty `locations` and `truncated: false`, and it adds no undo entry. A step
+  that cannot discover, or that is refused, is an error, never zero-found.
+- Only a batch with a `report` step may get `ads` in its result, and it MUST get
+  one `BrowserAdReport` for each such completed step: `step` (the zero-based
+  batch index), `count: 0..256`, `locations: [0*32 BrowserAdLocation]` and
+  `truncated: bool`, in step order. A failed step has no report; earlier reports
+  survive a later error. After a navigation `ads` is absent.
+- A location is the clipped viewport-relative rectangle of a box just before it
+  was hidden, in ten-thousandths: `x_milli`, `y_milli` in `0..10000`,
+  `width_milli`, `height_milli` in `1..10000`, with `x_milli + width_milli <=
+  10000` and likewise for y. It holds no selector, ref, text, URL or identifier.
+  `locations` lists the first `min(count, 32)` boxes in discovery order, and
+  `truncated` is true exactly when `count > 32`.
+- Every selector-free hide that hid something is exactly one page change on the
+  `browser.edit` undo stack, however many boxes it hid. `{kind: "undo", steps:
+  1}` right after it restores every box of that step, without undoing earlier
+  edits. `undo` without `steps` includes it like any change that is not kept.
+  `keep` MUST NOT store it, and nothing hides ads on later visits.
+
+This adds to a product contract, not to frozen `spec-v0`. Old requests and
+results are unchanged, and a caller that does not send `report` never gets the
+new field. A result without `ads` is not a count, and not zero-found. An
+executor without `report` refuses the step, which is a failure to say, not a
+reason to guess selectors. The catalog and its SHA-256 pin MUST be updated
+together in every consumer that validates them before a caller sends `report`.
 
 **`scroll_into_view`** takes exactly one `ref` from a snapshot or query of this
 page. It takes no text, XPath or offset, so it never chooses between several

@@ -168,6 +168,8 @@ public struct BrowserTaskContext: Sendable, Equatable {
     /// Tells the extension that a second toolbar click can restart this task after a Stop.
     /// Without it the extension must not send `restart`: an older app would drop the connection.
     public var canRestart = false
+    /// Opt-in fixed disabled reasons; absent for older native clients.
+    public var disabledReasons = false
 
     public init(taskID: String, taskLabel: String? = nil, allSites: Bool = false, allowedOrigins: [String] = [],
                 blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
@@ -189,6 +191,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
         ]
         if allSites { fields["all_sites"] = .bool(true) }
         if canRestart { fields["can_restart"] = .bool(true) }
+        if disabledReasons { fields["disabled_reasons"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
         if let attention { fields["attention"] = .bool(attention) }
@@ -214,7 +217,11 @@ public enum BrowserOperationPolicy {
         "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read",
         "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs",
         "task.media", "task.picture", "task.save_text", "task.watch", "task.watches", "task.print", "task.aloud", "task.load_more",
+<<<<<<< a513671b41866057b191a5fbb8dcaaa331762a8e
         "task.attach_file", "task.look"
+=======
+        "task.attach_file", "extension.status", "extension.enable"
+>>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)
@@ -580,6 +587,9 @@ public enum BrowserEnvelope {
         guard BrowserOperationPolicy.outboundOperations.contains(operation) else {
             throw BrowserBridgeError.unsupported("operation is not available")
         }
+        if BrowserExtensionControl.operations.contains(operation) {
+            try BrowserExtensionControl.validateRequest(operation: operation, args: args)
+        }
         guard isRequestID(id) else { throw BrowserBridgeError.internalError("bad request id") }
         let data = try BrowserJSON.object([
             "id": .string(id), "operation": .string(operation), "args": args, "context": context.json()
@@ -596,7 +606,7 @@ public enum BrowserEnvelope {
 
     /// Strict, closed parsing of everything the extension may send. Anything
     /// else is rejected: the extension can never originate a request.
-    public static func decodeInbound(_ data: Data) throws -> BrowserInbound {
+    public static func decodeInbound(_ data: Data, disabledReasons: Bool = false) throws -> BrowserInbound {
         let json = try BrowserJSON.parse(data, maxBytes: BrowserLimits.maxFromBrowserMessageBytes)
         guard case .object(let fields) = json else { throw BrowserBridgeError.invalidArgument("message must be an object") }
         if let type = fields["type"]?.stringValue {
@@ -639,7 +649,8 @@ public enum BrowserEnvelope {
             guard case .object(let e) = error, let code = e["code"]?.stringValue else {
                 throw BrowserBridgeError.invalidArgument("error")
             }
-            try BrowserOperationPolicy.closed(e, required: ["code", "message"], optional: [])
+            try BrowserOperationPolicy.closed(e, required: ["code", "message"], optional: ["reason"])
+            _ = try BrowserDisabledReason.validate(error: e, optedIn: disabledReasons)
             let message = e["message"]?.stringValue ?? ""
             let known = BrowserBridgeError.wireCodes.contains(code) ? code : "internal"
             return .failure(id: id, error: .fromWire(code: known, message: message))
