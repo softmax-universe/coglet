@@ -89,26 +89,24 @@ struct AccountRow: View {
         case .notConnected, .forgotten, .asking: return "Connect\u{2026}"
         }
     }
-    static func title(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
+    static let googlePermission = "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
+
+    /// What the row says without being opened. Google's permission is on show whenever the
+    /// button can open its sign-in page.
+    static func notes(_ service: AccountService, _ state: ConnectedAccounts.State) -> [PluginNote] {
+        let permission = service == .gmail ? [PluginNote(text: googlePermission)] : []
         switch state {
-        case .connected: return "\(service.name) is connected"
-        case .notConnected, .forgotten: return "\(service.name) is not connected"
-        case .signingIn: return "Finish signing in to \(service.name) in your browser"
-        case .unknown, .asking: return "Asking \(service.name)\u{2026}"
-        case .noKey: return "Softmax can't reach Composio"
-        case .failed: return "Couldn't check \(service.name)"
-        }
-    }
-    static func subtitle(_ service: AccountService, _ state: ConnectedAccounts.State) -> String {
-        switch state {
-        case .noKey: return "The Composio key is missing or was refused on this Mac."
-        case .failed: return "Check that Softmax's runtime is running and that you are online."
-        case .connected: return "Your other Macs use this sign-in too if you have the same login name there. Disconnect ends it for all of them."
+        case .connected: return []
+        case .notConnected: return permission
+        case .signingIn: return [PluginNote(text: "Finish signing in to \(service.name) in your browser.")] + permission
+        case .unknown, .asking: return [PluginNote(text: "Asking \(service.name)\u{2026}")] + permission
+        case .noKey:
+            return [PluginNote(text: "Softmax can't reach Composio. The Composio key is missing or was refused on this Mac.", isError: true)]
+        case .failed:
+            return [PluginNote(text: "Couldn't check \(service.name). Check that Softmax's runtime is running and that you are online.", isError: true)]
         case .forgotten:
-            return "\(service == .gmail ? "Google" : service.name) did not confirm this. To be sure, look for Composio among the apps you have allowed there, and remove it."
-        case .notConnected where service == .gmail, .signingIn where service == .gmail:
-            return "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
-        default: return "You sign in on \(service.name)'s own page. Softmax never sees your password."
+            let name = service == .gmail ? "Google" : service.name
+            return [PluginNote(text: "\(name) did not confirm the disconnect. To be sure, look for Composio among the apps you have allowed there, and remove it.", isError: true)] + permission
         }
     }
 }
