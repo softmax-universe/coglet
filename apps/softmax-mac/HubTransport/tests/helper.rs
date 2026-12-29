@@ -38,9 +38,7 @@ async fn unconnected_helper_survives_late_link_commands_but_not_a_broken_pairing
         .await
         .unwrap();
     input
-        .write_all(
-            b"{\"realtime_token\":{\"id\":\"late\",\"route\":\"openai_realtime\"}}\n{}\n",
-        )
+        .write_all(b"{\"realtime_token\":{\"id\":\"late\",\"route\":\"openai_realtime\"}}\n{}\n")
         .await
         .unwrap();
     assert_eq!(
