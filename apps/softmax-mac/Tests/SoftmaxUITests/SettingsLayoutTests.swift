@@ -10,7 +10,7 @@ final class SettingsLayoutTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "-appearance", "Light", "-textScale", "1.0"]
         let plugins = ["voice.app-launcher", "voice.screen-sharing", "music-control",
-                       "system", "applescript", "reminders", "calendar", "slack", "github", "gmail"]
+                       "system", "applescript", "reminders", "calendar", "slack", "github", "gmail", "clipboard"]
         for id in plugins { app.launchArguments += ["-plugins.enabled." + id, "YES"] }
         app.launch()
         defer { app.terminate() }

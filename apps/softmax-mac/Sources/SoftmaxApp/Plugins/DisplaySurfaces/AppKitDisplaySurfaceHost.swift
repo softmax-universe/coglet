@@ -9,6 +9,7 @@ import SwiftUI
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private let player: (any MoviePlayerHandle)?
+    var onWindowClosed: (() -> Void)?
     private var closing = false
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
@@ -47,8 +48,6 @@ import SwiftUI
         }
         SoftmaxWindowExclusionRegistry.shared.register(win)
         window = win
-        NSApp.activate(ignoringOtherApps: true)
-        win.makeKeyAndOrderFront(nil)
     }
 
     func close() {
@@ -61,6 +60,7 @@ import SwiftUI
         win.delegate = nil
         win.contentView = nil // tears down the web view / player view
         win.close()
+        onWindowClosed?()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -75,12 +75,17 @@ import SwiftUI
             win.contentView = nil
         }
         onClosed(id) // the manager drops its record; its follow-up close() is a no-op
+        onWindowClosed?()
     }
 }
 
 @MainActor final class AppKitDisplaySurfaceHost: DisplaySurfaceHost {
     /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
     var policyProvider: () -> DisplayURLPolicy = { .standard() }
+
+    /// Lifecycle facts only; AppDelegate owns activation policy and the main menu.
+    var onWindowsChanged: (() -> Void)?
+    var hasOpenWindows: Bool { opened.contains { $0.window != nil } }
 
     /// Oldest first. A closed surface has no window and is dropped on the next open.
     private var opened: [AppKitDisplaySurfaceWindow] = []
@@ -90,7 +95,12 @@ import SwiftUI
         opened.removeAll { $0.window == nil }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
                                                  after: opened.last?.window, onClosed: onClosed)
+        surface.onWindowClosed = { [weak self] in self?.onWindowsChanged?() }
         opened.append(surface)
+        // Promote and install the menu before asking AppKit to make this window key.
+        onWindowsChanged?()
+        NSApp.activate(ignoringOtherApps: true)
+        surface.window?.makeKeyAndOrderFront(nil)
         return surface
     }
 }

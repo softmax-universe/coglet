@@ -90,7 +90,16 @@ final class ShellModel: ObservableObject {
     lazy var browserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
         currentTurn: { [unowned self] in faceHost.hubConversation.turn },
-        wholeTasks: { [unowned self] in browserService.wholeTasks }
+        wholeTasks: { [unowned self] in browserService.wholeTasks },
+        launchBrowser: { [unowned self] in
+            // A running browser may be missing its extension: do not open another one.
+            guard let entry = browserService.launchCandidate(isRunning: {
+                !NSRunningApplication.runningApplications(withBundleIdentifier: $0.bundleID).isEmpty
+            }), let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.bundleID) else { return false }
+            let configuration = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
+            return true
+        }
     )
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
@@ -283,8 +292,9 @@ final class ShellModel: ObservableObject {
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
-    let displaySurfaces: DisplaySurfaceManager = {
-        let host = AppKitDisplaySurfaceHost()
+    let displaySurfaceHost = AppKitDisplaySurfaceHost()
+    lazy var displaySurfaces: DisplaySurfaceManager = {
+        let host = displaySurfaceHost
         let manager = DisplaySurfaceManager(host: host)
         host.policyProvider = { [unowned manager] in manager.policy }
         return manager
@@ -318,7 +328,7 @@ final class ShellModel: ObservableObject {
             return await HubAccounts.ask(service, action, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, reminders.*, calendar.events, slack.search, github.notifications, gmail.search), gated per plugin.
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
@@ -328,6 +338,7 @@ final class ShellModel: ObservableObject {
         reminders: reminders,
         calendar: calendar,
         volume: SystemVolumeController(),
+        clipboard: PasteboardClipboard(),
         appleScript: appleScript,
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)

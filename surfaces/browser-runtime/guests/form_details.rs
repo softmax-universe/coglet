@@ -397,6 +397,11 @@ pub fn close_face<H: Host>(ctx: &mut Context<'_, H>, from: &str) -> Result<(), H
     state.close_face(from, ctx.logical_time);
     save(ctx, &state)
 }
+/// Whether a form of this face is under way.
+pub fn pending<H: Host>(ctx: &mut Context<'_, H>, from: &str) -> Result<bool, HostError> {
+    let state: State = json_file(ctx, STATE)?;
+    Ok(state.pending.iter().any(|p| p.to == from))
+}
 pub fn heard<H: Host>(
     ctx: &mut Context<'_, H>,
     m: &Value,

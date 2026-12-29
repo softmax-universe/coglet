@@ -1,0 +1,20 @@
+100644 8999dd94e4033c719f20ac7c9a5a967932d72d4f 1	surfaces/browser-runtime/guests/babybear.rs
+100644 bea29350b68f47f73e48546fd8475d1d82026219 2	surfaces/browser-runtime/guests/babybear.rs
+100644 2ae4a99340e77b73cf3001d090628335fc811845 3	surfaces/browser-runtime/guests/babybear.rs
+100644 8ddd86d8128d04710147eab334707a05cf43749c 1	surfaces/browser-runtime/guests/cogent.rs
+100644 fa02c1e3ec1af1a4ea814a72ce147ded0471fe44 2	surfaces/browser-runtime/guests/cogent.rs
+100644 c0c52d85b06fc59796659bc058e901a2c460915b 3	surfaces/browser-runtime/guests/cogent.rs
+100644 f02fff9869958157ca471bf320ceab9e910f7705 1	surfaces/browser-runtime/web/js/babybear.js
+100644 5d4542bf20ddd5849b1d74f54153fa37e87b61ed 2	surfaces/browser-runtime/web/js/babybear.js
+100644 43f6f47bff4e11dfd34d5fa5b56944abefd7f8d1 3	surfaces/browser-runtime/web/js/babybear.js
+
+Auto-merging surfaces/browser-runtime/README.md
+Auto-merging surfaces/browser-runtime/guests/babybear.rs
+CONFLICT (content): Merge conflict in surfaces/browser-runtime/guests/babybear.rs
+Auto-merging surfaces/browser-runtime/guests/cogent.rs
+CONFLICT (content): Merge conflict in surfaces/browser-runtime/guests/cogent.rs
+Auto-merging surfaces/browser-runtime/guests/form_details.rs
+Auto-merging surfaces/browser-runtime/guests/lib.rs
+Auto-merging surfaces/browser-runtime/guests/talk.rs
+Auto-merging surfaces/browser-runtime/web/js/babybear.js
+CONFLICT (content): Merge conflict in surfaces/browser-runtime/web/js/babybear.js
