@@ -61,14 +61,9 @@ import XCTest
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
-<<<<<<< d99515a1764e4a3d9938ce65a2dfc4019d83f220
-                                        calendar: CalendarCore(reader: FakeCalendar()), volume: volume, clipboard: clipboard,
-                                        appleScript: FakeAppleScripts(), windows: FakeWindows(),
-=======
                                         calendar: CalendarCore(reader: FakeCalendar()), volume: volume, batteryDisk: FakeBatteryDisk(),
                                         clipboard: clipboard,
-                                        appleScript: FakeAppleScripts(),
->>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
+                                        appleScript: FakeAppleScripts(), windows: FakeWindows(),
                                         computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
@@ -108,15 +103,9 @@ import XCTest
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
-<<<<<<< d99515a1764e4a3d9938ce65a2dfc4019d83f220
                         ClipboardCore.pluginID, WindowArrangeCore.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "window.arrange"] + AppleScriptTools.toolNames),
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "window.arrange"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts, AppleScript, the clipboard and windows are off until the person turns them on")
-=======
-                        ClipboardCore.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write"] + AppleScriptTools.toolNames),
-                       "volume, calendar, accounts, AppleScript and the clipboard are off until the person turns them on")
->>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))

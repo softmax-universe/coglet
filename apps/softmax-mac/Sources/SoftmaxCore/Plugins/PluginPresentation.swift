@@ -21,12 +21,8 @@ public struct PluginPresentation: Equatable, Sendable {
         (RemindersCore.pluginID, "Reminders", "Timers and reminders from Babybear.", "checklist"),
         (CalendarCore.pluginID, "Mac calendar", "Ask what’s next.", "calendar"),
         (AppLauncherCore.pluginID, "Open apps", "Say “open Safari” to start an app.", "square.grid.2x2"),
-<<<<<<< d99515a1764e4a3d9938ce65a2dfc4019d83f220
-        (SystemVolumeCore.pluginID, "Volume and quitting apps", "Set the volume or quit apps.", "speaker.wave.2"),
-        (WindowArrangeCore.pluginID, "Windows", "Halves, fill or centre the front window.", "macwindow.on.rectangle"),
-=======
         (SystemVolumeCore.pluginID, "Volume and quitting apps", "Volume, battery, disk space, quitting apps.", "speaker.wave.2"),
->>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
+        (WindowArrangeCore.pluginID, "Windows", "Halves, fill or centre the front window.", "macwindow.on.rectangle"),
         (ScreenSharingCore.pluginID, "Screen Sharing", "Connect to saved computers by voice.", "display"),
         (AppleScriptTools.pluginID, "Notes, Finder and Mail", "Notes, selected files, unread mail.", "doc.text"),
         (ClipboardCore.pluginID, "Clipboard", "Copy text when you ask.", "doc.on.clipboard"),
