@@ -78,4 +78,3 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
 pub fn decode_base64_pcm_len(text: &str) -> Option<usize> {
     decode_base64(text).map(|v| v.len())
 }
-
