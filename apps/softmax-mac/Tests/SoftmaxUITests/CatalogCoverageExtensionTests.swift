@@ -102,8 +102,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
     private func accountedScrollbarParts(_ census: [CensusNode], parts: [ScrollbarPart], truncated: Bool) -> [Int: Int] {
         NativeScrollbarCensus.accountedScrollbarParts(census, parts: parts, truncated: truncated)
     }
-    @MainActor private func censusNode(_ element: XCUIElement) -> CensusNode {
-        NativeScrollbarCensus.censusNode(element)
+    @MainActor private func censusNode(_ element: XCUIElement) throws -> CensusNode {
+        try NativeScrollbarCensus.censusNode(element)
     }
 
     private var probeDirectory: URL?
@@ -193,7 +193,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         var census: [CensusNode] = []
         for type in types ?? coverageTypes {
             for element in scope.descendants(matching: type).allElementsBoundByIndex {
-                let node = censusNode(element)
+                let node = try censusNode(element)
                 let nativeID = node.rawID ?? ""
                 let id = chrome[nativeID] ?? nativeID
                 actual.append(id)
@@ -204,7 +204,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
                     "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
             }
         }
-        let accounting = NativeScrollbarCensus.account(scope: scope, census: census, actual: actual, records: records)
+        let accounting = try NativeScrollbarCensus.account(scope: scope, census: census, actual: actual, records: records)
         actual = accounting.actual; records = accounting.records
         let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
         var visible = Set(entries.filter(\.visible).map(\.id))
