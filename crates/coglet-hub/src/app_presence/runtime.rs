@@ -704,7 +704,8 @@ async fn run_turn(
                         let mut call =
                             json!({"kind":"tool_call","capability":cap,"arguments":args});
                         let press = cap == super::chrome::PRESS;
-                        let value = if press || cap == LOOK || coglet_llm::computer::browser::is_browser(cap) {
+                        let browser = coglet_llm::computer::browser::is_browser(cap) || cap == LOOK;
+                        let value = if press || browser {
                             // The app ties the browser task to its own live turn.
                             call["turn_id"] = json!(app_turn);
                             let left =
