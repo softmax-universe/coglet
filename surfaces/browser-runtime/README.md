@@ -242,7 +242,8 @@ Everywhere else the element is hidden and its coglet is stopped.
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
   Of the events it keeps the latest 2 MB, packed: Cogora holds all files of a coglet in memory.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
-  the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
+  the app does not run. It talks to the user's own Cogent, `cogent` below their path unless
+  Cogora names another. `web/try.html` is
   bare and also talks to another one with `?cogent=PATH`.
 - **On a page it can act on**: the page sets `element.page = () => TEXT`, which says what
   it shows and what can be done there. That goes along with every question. The Cogent writes

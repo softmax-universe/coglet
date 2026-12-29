@@ -10,7 +10,8 @@ Name helpers in `/code/settings.json`, by path, with what each one does:
 ```
 
 There can be 8. Without the setting nothing changes. The Cogent also needs the helper in its
-`route_targets`, and the helper needs the Cogent in its own.
+`route_targets`, and the helper needs the Cogent in its own. The file is part of the Cogent's
+code, so every new revision has to bring it.
 
 ## Messages
 

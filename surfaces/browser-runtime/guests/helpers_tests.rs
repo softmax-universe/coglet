@@ -51,10 +51,13 @@ impl Fake {
         f
     }
     fn configured() -> Self {
-        Self::new(Some(json!({"helpers": {HELPER: "Looks after invented cards."}})))
+        Self::new(Some(
+            json!({"helpers": {HELPER: "Looks after invented cards."}}),
+        ))
     }
     fn put(&mut self, path: &str, value: &Value) {
-        self.files.insert(path.into(), value.to_string().into_bytes());
+        self.files
+            .insert(path.into(), value.to_string().into_bytes());
     }
     fn wake(&mut self, kind: &str, payload: Value) {
         self.step += 1;
@@ -139,7 +142,10 @@ fn a_request_and_its_answer() {
     // Only the owner hears it. Nothing in it is carried out.
     let sent = f.sent();
     assert_eq!(sent.len(), 1);
-    assert_eq!((sent[0].1.as_str(), sent[0].2.as_str()), (FACE, "cogent.answer"));
+    assert_eq!(
+        (sent[0].1.as_str(), sent[0].2.as_str()),
+        (FACE, "cogent.answer")
+    );
     assert_eq!(sent[0].3["number"], 1);
     assert!(sent[0].3["do"].is_null() && sent[0].3["chrome_task"].is_null());
     let say = sent[0].3["say"].as_str().unwrap();
@@ -164,14 +170,22 @@ fn a_late_answer_reaches_the_owner() {
     let waited = f.sent();
     assert_eq!(waited[0].3["say"], "I ask my card helper.");
     // The face takes news.
-    f.hears(HELPER, ANSWER, json!({"id": id, "text": "The card is done."}));
+    f.hears(
+        HELPER,
+        ANSWER,
+        json!({"id": id, "text": "The card is done."}),
+    );
     let news = f.sent();
     assert_eq!(news.len(), 1);
     assert_eq!(news[0].1, FACE);
     assert_eq!(news[0].3["news"], "From my helper cards: The card is done.");
     // It is gone, so the news waits for the next answer.
     f.came_back(json!({"id": news[0].0, "status": "failed"}));
-    f.hears(HELPER, ANSWER, json!({"id": id, "text": "It was reopened."}));
+    f.hears(
+        HELPER,
+        ANSWER,
+        json!({"id": id, "text": "It was reopened."}),
+    );
     assert!(f.actions.is_empty());
     f.owner_asks(2, "Hello");
     let (model, _) = f.model();
@@ -202,7 +216,12 @@ fn a_newer_question_or_an_unreachable_helper() {
     let (_, send) = f.errand();
     f.came_back(json!({"id": send, "status": "failed"}));
     let sent = f.sent();
-    assert!(sent[0].3["say"].as_str().unwrap().contains("could not reach"));
+    assert!(
+        sent[0].3["say"]
+            .as_str()
+            .unwrap()
+            .contains("could not reach")
+    );
 }
 
 #[test]

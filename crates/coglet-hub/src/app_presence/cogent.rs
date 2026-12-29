@@ -679,6 +679,14 @@ mod tests {
     }
 
     #[test]
+    fn a_cogent_may_be_one_level_further_down() {
+        assert!(valid_cogent("/user/dana/cogent/babybear"));
+        for path in ["/user/dana/x/babybear", "/user/../cogent/babybear", "/user/dana/cogent/x"] {
+            assert!(!valid_cogent(path), "{path}");
+        }
+    }
+
+    #[test]
     fn only_a_home_of_a_person_is_used() {
         for path in ["/user/dana", "/user/d.b-c_1"] {
             assert!(valid_home(path));
