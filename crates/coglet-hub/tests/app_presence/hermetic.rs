@@ -418,7 +418,7 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
         // Negotiate images explicitly: legacy text peers remain covered above.
         c.connection.close(0u32.into(), b"upgrade");
         let addr = iroh::EndpointAddr::from_parts(hub, ready["direct_addresses"].as_array().unwrap().iter().map(|v| iroh::TransportAddr::Ip(v.as_str().unwrap().parse().unwrap())));
-        let mut c = Conversation::connect_offering(&device, addr, &conversation::OFFER_V7).await.unwrap();
+        let mut c = Conversation::connect_offering(&device, addr, &conversation::OFFER_V8).await.unwrap();
         conversation::write(&mut c.send, &Message::ReplyMode { audio: false }).await.unwrap();
         conversation::write(&mut c.send, &Message::ConversationImageTurn {
             text: "What color is this screenshot?".into(), turn_id: "picture-fixture".into(),

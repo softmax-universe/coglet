@@ -6,7 +6,7 @@ use coglet_hub::{
     app_presence::{AppPresenceBackend, clock, cogent::Settings, web},
     face_presence::{FacePairing, FacePresenceService, PresenceBackend},
 };
-use coglet_proto::conversation::{self, Conversation, Message, OFFER_V6, OFFER_V7, PresenceSite};
+use coglet_proto::conversation::{self, Conversation, Message, OFFER_V6, OFFER_V8, PresenceSite};
 use iroh::{Endpoint, RelayMode, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use std::{os::unix::fs::PermissionsExt, sync::Arc, time::Duration};
@@ -199,7 +199,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
         device.id(),
         pairing,
         None,
-        &OFFER_V7,
+        &OFFER_V8,
     )
     .await
     .unwrap();
@@ -214,10 +214,10 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     });
     let (url, mut requests, send) = cogora("200 OK").await;
     let watching = tokio::spawn(web::watch(backend.clone(), settings(root.path(), url)));
-    let mut app = Conversation::connect_offering(&device, host.addr(), &OFFER_V7)
+    let mut app = Conversation::connect_offering(&device, host.addr(), &OFFER_V8)
         .await
         .unwrap();
-    assert_eq!(app.version, conversation::VERSION_V7);
+    assert_eq!(app.version, conversation::VERSION_V8);
     tokio::time::timeout(Duration::from_secs(10), async {
         while !backend.get_snapshot().face_present {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -245,7 +245,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
         .unwrap()
         .unwrap();
     let old_generation = face.handle().generation();
-    let replacement = Conversation::connect_offering(&device, host.addr(), &OFFER_V7)
+    let replacement = Conversation::connect_offering(&device, host.addr(), &OFFER_V8)
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {

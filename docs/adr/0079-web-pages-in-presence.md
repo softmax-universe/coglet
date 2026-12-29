@@ -145,7 +145,7 @@ Cogora can see when a browser is in front, from when the stream is open.
 
 ### 6. What the device gets
 
-Conversation protocol v7 adds, after `presence_update`, on attach and on change:
+Conversation protocol v8 adds, after `presence_update`, on attach and on change:
 
 ```json
 {"type": "site_presence", "revision": 7,
@@ -153,7 +153,7 @@ Conversation protocol v7 adds, after `presence_update`, on attach and on change:
 ```
 
 Without `site`, no site is in front. `name` and `icon` may be missing. A device shows the
-origin's host where it names the site, because `name` can claim anything. Devices below v7
+origin's host where it names the site, because `name` can claim anything. Devices below v8
 get none of this and `presence_update` is unchanged.
 
 ## Compatibility

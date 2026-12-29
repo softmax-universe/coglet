@@ -55,6 +55,10 @@ pub const OFFER_V6: [u32; 6] = [
 pub const OFFER_V7: [u32; 7] = [
     VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V7,
 ];
+/// Versions a v8-capable peer offers, lowest first.
+pub const OFFER_V8: [u32; 8] = [
+    VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V7, VERSION_V8,
+];
 /// Most characters of a `PresenceSite.icon`: 8 KiB of PNG in base64.
 pub const MAX_SITE_ICON: usize = 10_924;
 pub const MAX_FRAME: usize = 16 * 1024;
@@ -302,7 +306,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V7).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V8).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -719,6 +723,7 @@ mod tests {
         assert_eq!(OFFER_V5[..4], OFFER_V4);
         assert_eq!(OFFER_V6[..5], OFFER_V5);
         assert_eq!(OFFER_V7[..6], OFFER_V6);
+        assert_eq!(OFFER_V8[..7], OFFER_V7);
     }
 
     #[test]

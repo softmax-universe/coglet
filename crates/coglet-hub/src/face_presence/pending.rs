@@ -2,7 +2,7 @@
 use super::{FaceHandle, FacePresenceError, Result, send};
 use coglet_proto::conversation::{
     Message, PendingDomainUpdate, PresenceBadge, PresenceSite, VERSION_V3, VERSION_V4, VERSION_V6,
-    VERSION_V7,
+    VERSION_V8,
 };
 
 impl FaceHandle {
@@ -75,7 +75,7 @@ impl FaceHandle {
         let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
             return Ok(false);
         };
-        if version < VERSION_V7 {
+        if version < VERSION_V8 {
             return Ok(false);
         }
         send(&writer, update).await?;
