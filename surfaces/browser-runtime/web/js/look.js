@@ -85,10 +85,20 @@
     return text;
   }
 
+  /** Whether words may be read from `element` for the name of another one: not from a
+   *  private or hidden part, and not from what somebody typed into or chose in a field. */
+  function open(element) {
+    for (let e = element; e; e = e.parentElement) {
+      const kind = role(e);
+      if (kind === "" || FIELDS.includes(kind)) return false;
+    }
+    return !element.closest(NEVER);
+  }
+
   function name(element, kind) {
     const by = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 4)
-      .map((id) => element.getRootNode().getElementById?.(id)).filter((e) => e && !e.closest(NEVER)).map((e) => inside(e)).join(" ");
-    const labels = () => [...element.labels ?? []].filter((e) => !e.closest(NEVER)).map((e) => inside(e)).join(" ");
+      .map((id) => element.getRootNode().getElementById?.(id)).filter((e) => e && open(e)).map((e) => inside(e)).join(" ");
+    const labels = () => [...element.labels ?? []].filter(open).map((e) => inside(e)).join(" ");
     // A button's value is what is written on it. No other value is read.
     const written = element.tagName === "INPUT" && kind === "button" && element.type !== "file" ? element.type === "image" ? element.alt : element.value : "";
     const own = () => FIELDS.includes(kind) || kind === "frame" ? "" : inside(element);
