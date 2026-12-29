@@ -165,7 +165,8 @@
       }
       if (block || kind) flush();
     };
-    if (root && !root.closest("[data-babybear-private]")) walk(root, 0);
+    // Where the whole document can be edited, all of it may be what somebody typed.
+    if (root && !root.closest("[data-babybear-private]") && !root.parentElement?.isContentEditable) walk(root, 0);
     flush();
 
     const head = `A read-only look at the page that the person is on. It offers no actions. Each line is: role, "name", states, then left top right bottom in pixels of the window, which is ${innerWidth} by ${innerHeight}.`;
