@@ -56,8 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         super.init()
         observeDisplayWindows()
     }
-    // Opening a display window activates in the host; closing one (also by a tool) must not take focus.
-    private func observeDisplayWindows() { model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy(activating: false) } }
+    private func observeDisplayWindows() { model.displaySurfaceHost.onWindowsChanged = { [weak self] in self?.updateActivationPolicy(activating: false) } } // the host activates on open; a close must not take focus
     var activatesWindowsDuringTesting = false // opt in without starting production services
     lazy var activateApp: () -> Void = { NSApp.activate(ignoringOtherApps: true) } // replaceable in tests
     private var settingsWindow: NSWindow?
