@@ -78,6 +78,7 @@ struct PluginsSettings: View {
             .localOnlySetting(id: "settings.adapters.refresh", registry: model.appControls,
                 route: "plugins", role: "button", label: "Refresh adapters", failure: model.appControlFailure)
         }
+        Section { privacy }
     }
 
     private func status(_ descriptor: PluginDescriptor) -> String {
