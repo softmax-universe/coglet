@@ -33,7 +33,10 @@
 //!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
-use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
+use crate::talk::{
+    NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url,
+    detail_answer, keep, read, split,
+};
 use crate::{act, form_details, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
