@@ -116,7 +116,7 @@ pub fn request(answer: &str) -> Option<(String, String, String)> {
     let mut at = 0;
     for line in answer.split_inclusive('\n') {
         if line.trim_start().starts_with(ASKS) {
-            let asked = answer[at..].trim_start()[ASKS.len()..].trim();
+            let asked = line.trim_start()[ASKS.len()..].trim();
             let (path, request) = asked.split_once(char::is_whitespace)?;
             let path = path.trim_end_matches(':');
             let request = start(request.trim(), MAX_REQUEST);
