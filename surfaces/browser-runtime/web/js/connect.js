@@ -53,14 +53,14 @@
   /** The frame listens now. It does again after it reloads. */
   function reports() {
     last = undefined;
-    if (!timer) {
-      // Nothing tells a page that its window lost the focus while a frame in it had it.
-      timer = setInterval(report, 1000);
-      const mine = session;
-      picture().then((png) => { if (session === mine) { icon = png; report(); } }, () => {});
-    }
+    const mine = session;
+    picture().then((png) => { if (session === mine) { icon = png; report(); } }, () => {});
     report();
   }
+  // Observe focus even without a listener, but do not collect metadata or send reports.
+  // Nothing tells a page that its window lost focus while a frame in it had it.
+  report();
+  const timer = setInterval(report, 1000);
   for (const type of ["focus", "blur"]) addEventListener(type, () => setTimeout(report));
   document.addEventListener("visibilitychange", report);
   addEventListener("message", ({ source, origin, data }) => {
