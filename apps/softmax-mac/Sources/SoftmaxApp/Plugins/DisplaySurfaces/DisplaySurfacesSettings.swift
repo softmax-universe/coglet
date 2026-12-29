@@ -9,10 +9,14 @@ struct DisplaySurfacesSettings: View {
     @ObservedObject var model: ShellModel
     @ObservedObject private var manager: DisplaySurfaceManager
     @State private var failure: String?
+    private let errorFrameChanged: ((CGRect) -> Void)?
 
-    init(model: ShellModel) {
+    /// `failure` and `errorFrameChanged` are for layout tests.
+    init(model: ShellModel, failure: String? = nil, errorFrameChanged: ((CGRect) -> Void)? = nil) {
         self.model = model
         _manager = ObservedObject(wrappedValue: model.displaySurfaces)
+        _failure = State(initialValue: failure)
+        self.errorFrameChanged = errorFrameChanged
     }
 
     var body: some View {
