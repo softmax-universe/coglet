@@ -47,6 +47,8 @@ const SHOP = `<h1>The honey shop</h1>
   <details><summary>Terms</summary><p>CLOSED_SECRET</p></details>
   <div data-babybear-private><p id="private">PRIVATE_SECRET</p><a href="/x">PRIVATE_LINK</a></div>
   <button aria-labelledby="private">Safe</button>
+  <div contenteditable id="draft">DRAFT_SECRET</div><button aria-labelledby="draft">Send</button>
+  <div id="shadowed"></div><script>shadowed.attachShadow({ mode: "open" }).innerHTML = "<p>In a shadow root</p>";</script>
   <iframe title="A map" srcdoc="<p>FRAME_SECRET</p>"></iframe>`;
 
 async function serve(handler) {
