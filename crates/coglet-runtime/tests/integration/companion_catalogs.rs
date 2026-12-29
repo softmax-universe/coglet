@@ -33,7 +33,12 @@ fn every_companion_catalog_loads_with_its_reviewed_pin() {
         TrustedExtensionCatalog::from_pinned_bytes(&raw, &pin)
             .unwrap_or_else(|e| panic!("{family}: {e}"));
         let json: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        assert_eq!(json["namespace"], family);
+        // Named for the session it serves; its operations are `interaction.*`.
+        let namespace = match family {
+            "interaction_session" => "interaction",
+            other => other,
+        };
+        assert_eq!(json["namespace"], namespace);
         assert_eq!(json["operations"].as_object().unwrap().len(), operations);
         if family == "browser" {
             assert!(json["operations"].get("browser.eval").is_none());
