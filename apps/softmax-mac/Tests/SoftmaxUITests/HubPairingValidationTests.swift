@@ -178,6 +178,7 @@ final class HubPairingValidationTests: XCTestCase {
         "\(node.elementType.rawValue)|\(node.identifier)|\(node.label)|\(NSStringFromRect(node.frame))"
     }
 
+    @MainActor
     private func keys(_ node: any XCUIElementSnapshot) -> [String] {
         [key(node)] + node.children.flatMap { keys($0) }
     }
