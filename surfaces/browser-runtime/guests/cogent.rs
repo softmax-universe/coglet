@@ -439,9 +439,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let (path, request) = (text("path"), text("request"));
                         if helpers.contains_key(path) {
                             // A face that asked again shows only the answer to that.
-                            let newer = busy(&talk).contains(&to);
                             let words = text("words");
-                            let hold = (!newer).then_some((to.as_str(), number, words));
+                            let hold = (!older).then_some((to.as_str(), number, words));
                             helpers::ask(ctx, &manifest, (path, request), hold, event)?;
                             continue;
                         }
