@@ -479,7 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateActivationPolicy() {
-        guard !model.testing else { return }
+        guard !model.testing || activatesWindowsDuringTesting else { return }
         let hasProductWindow = model.displaySurfaceHost.hasOpenWindows ||
             [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
         let policy: NSApplication.ActivationPolicy = hasProductWindow ? .regular : .accessory
