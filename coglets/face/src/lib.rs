@@ -552,21 +552,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             });
         }
     }
-    for event in events
-        .iter()
-        .filter(|e| e.kind == "action.outcome" && valid_source(&e.source))
-    {
-        for capture in state.sources.values_mut() {
-            if capture.open_action.is_some()
-                && capture.open_action.as_deref()
-                    == event.payload.get("id").and_then(Value::as_text)
-            {
-                capture.provider =
-                    event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
-                capture.open_action = None;
-            }
-        }
-    }
     let mut work_events = events.to_vec();
     let projecting = ctx.read_file(projection::CONFIG)?.is_some();
     let mut projection_events = if projecting {
