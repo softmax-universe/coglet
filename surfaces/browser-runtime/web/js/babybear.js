@@ -457,7 +457,7 @@ class Babybear extends HTMLElement {
   }
 
   /** What the coglet rendered. */
-  #told(json) {
+  async #told(json) {
     let told;
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
