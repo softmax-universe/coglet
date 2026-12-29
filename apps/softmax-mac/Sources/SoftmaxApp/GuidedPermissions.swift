@@ -14,16 +14,49 @@ import SwiftUI
     private var active = false
     @Published private(set) var microphoneStatus: PermissionStatus = .unknown
     private var polling: Task<Void, Never>?
-    private var panel: NSPanel?
+    private(set) var panel: NSPanel?
+    /// Laid-out banner elements in banner coordinates, for native clipping tests.
+    /// Deliberately not published: recording a frame must not trigger layout.
+    fileprivate(set) var elementFrames: [String: CGRect] = [:]
+    @Published private(set) var requesting = false
+    private let openPrivacyOverride: ((String) -> Void)?
+    private let microphoneOverride: (() async -> Void)?
     private weak var model: ShellModel?
     private let requestOverride: ((GuidedPermission) -> Void)?
 
     private let defaults: UserDefaults
     private static let skippedKey = "permissions.skipped"
 
-    init(defaults: UserDefaults = .standard, requestOverride: ((GuidedPermission) -> Void)? = nil) {
+    init(defaults: UserDefaults = .standard, requestOverride: ((GuidedPermission) -> Void)? = nil,
+         openPrivacy: ((String) -> Void)? = nil, requestMicrophone: (() async -> Void)? = nil) {
         self.defaults = defaults
         self.requestOverride = requestOverride
+        self.openPrivacyOverride = openPrivacy
+        self.microphoneOverride = requestMicrophone
+    }
+
+    /// Explicit retry is independent of advance's same-step guard. Never advances
+    /// the plan or changes what Skip / Not Now remember.
+    func openCurrentSettings() async {
+        guard active, let step, let model, !requesting else { return }
+        let session = generation
+        requesting = true
+        defer { if generation == session { requesting = false } }
+        model.refreshPermissions()
+        microphoneStatus = model.permissions.microphone
+        if step == .microphone, microphoneStatus == .notDetermined {
+            if let microphoneOverride { await microphoneOverride() }
+            else { await model.requestMicrophone() }
+            guard active, generation == session, self.step == step else { return }
+            microphoneStatus = model.permissions.microphone
+        } else {
+            openPrivacy(step, model: model)
+        }
+    }
+
+    private func openPrivacy(_ permission: GuidedPermission, model: ShellModel) {
+        if let openPrivacyOverride { openPrivacyOverride(permission.privacyPane) }
+        else { model.openPrivacy(permission.privacyPane) }
     }
 
     /// Permissions the person passed over. Launch does not ask for them again; Settings still can.
@@ -87,13 +120,17 @@ import SwiftUI
         // Register each remaining pane before revealing it, not all at once:
         // concurrent native prompts can hide one another and steal focus.
         if let requestOverride { requestOverride(next); return }
+        requesting = true
+        defer { if generation == session { requesting = false } }
         switch next {
         case .microphone:
-            await model.requestMicrophone()
+            if let microphoneOverride { await microphoneOverride() }
+            else { await model.requestMicrophone() }
             guard active, generation == session, step == next else { return }
-            if model.permissions.microphone != .granted { model.openPrivacy(next.privacyPane) }
+            microphoneStatus = model.permissions.microphone
+            if model.permissions.microphone != .granted { openPrivacy(next, model: model) }
         case .accessibility, .inputMonitoring, .screenRecording:
-            model.openPrivacy(next.privacyPane)
+            openPrivacy(next, model: model)
         }
     }
 
@@ -124,67 +161,117 @@ import SwiftUI
         polling?.cancel()
         polling = nil
         step = nil
-        panel?.orderOut(nil)
+        requesting = false
+        if let panel {
+            SoftmaxWindowExclusionRegistry.shared.unregister(panel)
+            panel.orderOut(nil)
+            panel.contentView = nil
+            panel.close()
+        }
         panel = nil
+        elementFrames = [:]
     }
 
     private func showPanel() {
         guard panel == nil else { return }
-        let hosting = NSHostingView(rootView: GuidedPermissionBanner(flow: self))
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 235),
+        let panel = NSPanel(contentRect: .zero,
                             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Softmax permissions"
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
+        let hosting = SoftmaxHostingView(rootView: SoftmaxWindowRoot {
+            GuidedPermissionBanner(flow: self)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak panel] size in
+                    guard let panel, size.width > 0, size.height > 0 else { return }
+                    panel.setContentSize(NSSize(width: ceil(size.width), height: ceil(size.height)))
+                }
+        })
+        // The banner has a bounded width and its natural, uncompressed height.
+        // Re-measure on both step and text-size changes, not only first display.
+        hosting.sizingOptions = [.intrinsicContentSize]
         panel.contentView = hosting
+        panel.setContentSize(hosting.fittingSize)
+        SoftmaxWindowExclusionRegistry.shared.register(panel)
+        self.panel = panel
         panel.center()
         panel.orderFrontRegardless()
-        self.panel = panel
     }
 }
 
 struct GuidedPermissionBanner: View {
     @ObservedObject var flow: GuidedPermissions
+    @Environment(\.softmaxTextScale) private var scale
+    @Environment(\.colorScheme) private var scheme
+    private var muted: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.muted : SoftmaxDesignTokens.Light.muted }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             if let step = flow.step {
-                Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus)).font(.headline)
-                Text(step.explanation).font(.body)
+                Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus))
+                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .permissionElement("permissions.heading", in: flow)
+                Text(step.explanation)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .permissionElement("permissions.explanation", in: flow)
                 if step.supportsDragToSettings {
-                    HStack(spacing: 8) {
-                        HStack(spacing: 8) {
+                    DesignGroup(label: "Add Softmax to System Settings") {
+                        HStack(alignment: .top, spacing: 8) {
                             Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
-                                .resizable()
-                                .frame(width: 24, height: 24)
-                            VStack(alignment: .leading, spacing: 1) {
+                                .resizable().frame(width: 24, height: 24)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text("Drag Softmax into System Settings")
-                                    .font(.subheadline.weight(.medium))
+                                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
                                 Text("Or click + in System Settings if Softmax isn't listed.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                                    .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                                    .foregroundStyle(muted)
+                            }.fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.08)))
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
                         .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
-                        Spacer(minLength: 0)
+                        .permissionElement("permissions.drag", in: flow)
                         Button("Reveal in Finder") {
                             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                         }
+                        .permissionElement("permissions.reveal", in: flow)
                     }
                 }
-                if step.mayNeedRelaunch { Text(GuidedPermissionPlan.relaunchNote).font(.caption) }
-                HStack {
+                if step.mayNeedRelaunch {
+                    Text(GuidedPermissionPlan.relaunchNote)
+                        .softmaxFont(SoftmaxDesignTokens.fontCaption)
+                        .foregroundStyle(muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .permissionElement("permissions.relaunch", in: flow)
+                }
+                Button("Open System Settings") { Task { await flow.openCurrentSettings() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(flow.requesting)
+                    .permissionElement("permissions.open_settings", in: flow)
+                HStack(spacing: 12) {
                     Button("Skip") { flow.skip() }
+                        .permissionElement("permissions.skip", in: flow)
                     Button("Not Now") { flow.decline() }
+                        .permissionElement("permissions.not_now", in: flow)
                 }
             }
-        }.padding()
+        }
+        .buttonStyle(.bordered)
+        .padding(SoftmaxDesignTokens.spacing[3])
+        .frame(width: 460 + 160 * (scale - 1), alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .coordinateSpace(.named("permissions.banner"))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             flow.refreshOnActivation()
         }
+    }
+}
+
+private extension View {
+    func permissionElement(_ id: String, in flow: GuidedPermissions) -> some View {
+        accessibilityIdentifier(id)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("permissions.banner")) } action: {
+                flow.elementFrames[id] = $0
+            }
     }
 }
