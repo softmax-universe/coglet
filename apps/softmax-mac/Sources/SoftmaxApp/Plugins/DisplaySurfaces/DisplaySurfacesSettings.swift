@@ -38,7 +38,7 @@ struct DisplaySurfacesSettings: View {
                             failure: model.appControlFailure)
                 }
             }
-            if let failure { Text(failure).font(.callout).foregroundStyle(.red) }
+            if let failure { SettingsErrorLine(text: failure, frameChanged: errorFrameChanged) }
         }
     }
 
