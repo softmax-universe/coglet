@@ -1,6 +1,0 @@
-100644 103caf0e09132b3320bcff634752ec64e734f5c1 1	apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/WebSurfaceView.swift
-100644 dd09d2c539b64359991b2dd3e87b15a3796f238a 2	apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/WebSurfaceView.swift
-100644 4e146e5dc8171df4d7940ec04055ae639d39d761 3	apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/WebSurfaceView.swift
-
-Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/WebSurfaceView.swift
-CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/WebSurfaceView.swift
