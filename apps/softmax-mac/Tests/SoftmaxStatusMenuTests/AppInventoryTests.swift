@@ -114,6 +114,44 @@ final class AppInventoryTests: XCTestCase {
         XCTAssertEqual(opened.events, ["dispatch", "open"])
     }
 
+    func testSteamLaunchRevalidatesMetadataAndDispatchesOnlyTheNumericURL() async throws {
+        let bundle = try fixtureApp(), opened = Opened()
+        let app = InstalledApp(name: bundle.name, bundleID: bundle.bundleID, path: bundle.path, steamAppID: "123")
+        let shared = WorkspaceAppLauncher(scan: { [app] }, opener: { url in
+            opened.urls.append(url); opened.events.append("open"); return true
+        }, scanSteam: { [app] })
+        let observer: @MainActor @Sendable () -> Void = { opened.events.append("dispatch") }
+        let outcome = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launchOutcome(app) }
+        XCTAssertEqual(outcome, .launched)
+        XCTAssertEqual(opened.urls.map(\.absoluteString), ["steam://rungameid/123"])
+        XCTAssertEqual(opened.events, ["dispatch", "open"])
+
+        let failed = WorkspaceAppLauncher(scan: { [app] }, opener: { _ in false }, scanSteam: { [app] })
+        let failedOutcome = await failed.launchOutcome(app)
+        XCTAssertEqual(failedOutcome, .failed)
+    }
+
+    func testSteamStaleMismatchedAndInvalidRecordsNeverDispatch() async throws {
+        let bundle = try fixtureApp(), opened = Opened()
+        let app = InstalledApp(name: bundle.name, bundleID: bundle.bundleID, path: bundle.path, steamAppID: "123")
+        let wrongID = InstalledApp(name: app.name, bundleID: app.bundleID, path: app.path, steamAppID: "456")
+        let wrongBundle = InstalledApp(name: app.name, bundleID: "test.other", path: app.path, steamAppID: "123")
+        let missing = InstalledApp(name: app.name, bundleID: app.bundleID, path: app.path + "/Missing.app", steamAppID: "123")
+        let invalid = InstalledApp(name: app.name, bundleID: app.bundleID, path: app.path, steamAppID: "123?other")
+        // Even an injected inventory cannot turn an invalid ID into a URL.
+        for (candidate, inventory) in [(app, []), (wrongID, [app]), (wrongBundle, [app]),
+                                       (missing, [app]), (invalid, [invalid])] {
+            let shared = WorkspaceAppLauncher(scan: { [candidate] }, opener: { url in
+                opened.urls.append(url); return true
+            }, scanSteam: { inventory })
+            let observer: @MainActor @Sendable () -> Void = { opened.events.append("dispatch") }
+            let outcome = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launchOutcome(candidate) }
+            XCTAssertEqual(outcome, .notFound)
+        }
+        XCTAssertTrue(opened.urls.isEmpty)
+        XCTAssertTrue(opened.events.isEmpty)
+    }
+
     func testLaunchTimingBelongsToTheCurrentVoiceTurnOnly() async throws {
         let app = try fixtureApp(), opened = Opened()
         let model = ShellModel(testing: true)
