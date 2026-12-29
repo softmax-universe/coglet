@@ -21,6 +21,8 @@ struct Register {
     device: String,
     match_rules: Vec<MatchRule>,
     #[serde(default)]
+    place: Option<super::PlaceDescription>,
+    #[serde(default)]
     catalog: Vec<Value>,
     #[serde(default)]
     subscribe_presence: bool,
