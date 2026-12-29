@@ -116,7 +116,8 @@ try {
 
   // Bounded, and what is in the window goes first.
   const long = await plain.evaluate(() => {
-    document.body.insertAdjacentHTML("beforeend", Array.from({ length: 500 }, (_, i) => `<p>Line ${i} ${"ж".repeat(60)}</p>`).join(""));
+    // More than the 600 entries that are kept from outside the window.
+    document.body.insertAdjacentHTML("beforeend", Array.from({ length: 800 }, (_, i) => `<p>Line ${i} ${"ж".repeat(60)}</p>`).join(""));
     scrollTo(0, document.body.scrollHeight);
     return softmaxLook(document.body);
   });
