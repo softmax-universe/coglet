@@ -373,6 +373,25 @@ jobs:
           shared-key: macos-runtime-conformance-v1
           workspaces: . -> target
           save-if: ${{ github.event_name != 'pull_request' }}
+      # Exact key over every tracked file except Swift and docs, with no fallback,
+      # so a restored binary was built from the same Rust inputs. Only builds are
+      # skipped; every test still runs.
+      - name: Key Rust binary inputs
+        id: rust-inputs
+        run: |
+          set -euo pipefail
+          hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          # Only an exact cache hit may leave these behind for a build step to reuse.
+          rm -rf "$RUNNER_TEMP/helper" "target/debug/examples/qualify_apple_guest"
+      - name: Restore prebuilt Rust binaries
+        id: rust-bins
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/helper
+            target/debug/examples/qualify_apple_guest
+          key: macos-runtime-conformance-rust-bins-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ steps.rust-inputs.outputs.hash }}
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
           set -euo pipefail
@@ -444,13 +463,18 @@ jobs:
           SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
         run: |
           set -euo pipefail
+          if [[ -x "$RUNNER_TEMP/helper/cogletd" && -x "$RUNNER_TEMP/helper/coglet-hub" && -x "$RUNNER_TEMP/helper/coglet-browser-host" ]]; then
+            echo "Reusing helpers built from the same Rust inputs"
+            exit 0
+          fi
           bash apps/softmax-mac/scripts/build-helper.sh runtime "$RUNNER_TEMP/helper/cogletd"
           bash apps/softmax-mac/scripts/build-helper.sh work-hub "$RUNNER_TEMP/helper/coglet-hub"
           bash apps/softmax-mac/scripts/build-helper.sh browser "$RUNNER_TEMP/helper/coglet-browser-host"
       - name: Install real compiled speech and trap guests
         run: |
           set -euo pipefail
-          cargo build --locked -p coglet-runtime --features native-engine --example qualify_apple_guest
+          [[ -x target/debug/examples/qualify_apple_guest ]] ||
+            cargo build --locked -p coglet-runtime --features native-engine --example qualify_apple_guest
           export COGLET_QUALIFY_APPLE_GUEST="$PWD/target/debug/examples/qualify_apple_guest"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo" --wal "$RUNNER_TEMP/speech-echo/state.wal"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-trap" --wal "$RUNNER_TEMP/speech-trap/state.wal" --trap-injection
@@ -502,6 +526,15 @@ jobs:
         with:
           path: ~/.cargo/bin/cbindgen
           key: ${{ steps.cbindgen-cache.outputs.cache-primary-key }}
+      - name: Save prebuilt Rust binaries
+        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/helper
+            target/debug/examples/qualify_apple_guest
+          key: ${{ steps.rust-bins.outputs.cache-primary-key }}
+
   macos-app-release:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
@@ -754,11 +787,33 @@ jobs:
           shared-key: macos-snapshots-v1
           workspaces: . -> target
           save-if: ${{ github.event_name != 'pull_request' }}
+      # Exact key over every tracked file except Swift and docs, with no fallback,
+      # so a restored binary was built from the same Rust inputs. Only builds are
+      # skipped; every test still runs.
+      - name: Key Rust binary inputs
+        id: rust-inputs
+        run: |
+          set -euo pipefail
+          hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          # Only an exact cache hit may leave these behind for a build step to reuse.
+          rm -rf "$RUNNER_TEMP/prebuilt-helpers" "target/debug/examples/app_surface_peer" "target/debug/examples/qualify_apple_guest"
+      - name: Restore prebuilt Rust binaries
+        id: rust-bins
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/prebuilt-helpers
+            target/debug/examples/app_surface_peer
+            target/debug/examples/qualify_apple_guest
+          key: macos-snapshots-rust-bins-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ steps.rust-inputs.outputs.hash }}
       - name: Build mock peer and real speech fixture for GUI qualification
         run: |
           set -euo pipefail
-          cargo build --locked -p coglet-mock --example app_surface_peer
-          cargo build --locked -p coglet-runtime --features native-engine --example qualify_apple_guest
+          [[ -x target/debug/examples/app_surface_peer ]] ||
+            cargo build --locked -p coglet-mock --example app_surface_peer
+          [[ -x target/debug/examples/qualify_apple_guest ]] ||
+            cargo build --locked -p coglet-runtime --features native-engine --example qualify_apple_guest
           export COGLET_QUALIFY_APPLE_GUEST="$PWD/target/debug/examples/qualify_apple_guest"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo" --wal "$RUNNER_TEMP/speech-echo/state.wal"
       - name: Install XcodeGen
@@ -779,6 +834,11 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/prebuilt-helpers"
           mkdir -p "$out"
+          if [[ -x "$out/softmax-hub-link" && -x "$out/softmax-runtime" && -x "$out/browser-installed-host" &&
+                -x "$out/coglet-router-receiver" && -x "$out/coglet-hub" ]]; then
+            echo "Reusing helpers built from the same Rust inputs"
+            exit 0
+          fi
           bash apps/softmax-mac/scripts/build-helper.sh hub "$out/softmax-hub-link"
           bash apps/softmax-mac/scripts/build-helper.sh runtime "$out/softmax-runtime"
           bash apps/softmax-mac/scripts/build-helper.sh browser "$out/browser-installed-host"
@@ -856,3 +916,12 @@ jobs:
             apps/softmax-mac/build/ModuleCache.noindex
             apps/softmax-mac/.build-arm64
           key: ${{ steps.gui-cache.outputs.cache-primary-key }}
+      - name: Save prebuilt Rust binaries
+        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/prebuilt-helpers
+            target/debug/examples/app_surface_peer
+            target/debug/examples/qualify_apple_guest
+          key: ${{ steps.rust-bins.outputs.cache-primary-key }}

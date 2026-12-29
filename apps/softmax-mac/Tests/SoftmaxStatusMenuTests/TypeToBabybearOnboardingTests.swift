@@ -79,7 +79,36 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         }
     }
 
+<<<<<<< 8a04a1a39ba5d3a71ced59d6567680b3bf8ca9f9
     func testDelayedDraftRequestDoesNotClearSetupResponder() async throws {
+=======
+    func testNativeResponderSelectionHonorsLiveSetupPriority() throws {
+        let model = ShellModel(testing: true)
+        let panel = BabybearBubblePanel(contentRect: CGRect(x: 0, y: 0, width: 320, height: 100),
+                                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.allowsKeyboardFocus = { model.state != .onboarding }
+        defer { panel.close() }
+        let scroll = ConversationDraftEditor.makeScrollView(textScale: 1)
+        let editor = try XCTUnwrap(scroll.documentView as? ConversationDraftEditor.DraftTextView)
+        editor.allowsDraftFocus = { model.state != .onboarding }
+        panel.contentView?.addSubview(scroll)
+        panel.orderFrontRegardless()
+        XCTAssertFalse(panel.canBecomeKey)
+        XCTAssertFalse(editor.acceptsFirstResponder)
+        XCTAssertFalse(editor.becomeFirstResponder())
+        XCTAssertFalse(panel.makeFirstResponder(editor))
+        XCTAssertFalse(panel.firstResponder === editor)
+        // The same persistent panel/editor must work after setup completes.
+        model.finishOnboarding()
+        XCTAssertTrue(panel.canBecomeKey)
+        XCTAssertTrue(editor.acceptsFirstResponder)
+        XCTAssertTrue(panel.makeFirstResponder(editor))
+        XCTAssertTrue(panel.firstResponder === editor)
+    }
+
+    func testDelayedDraftRequestDoesNotClearSetupResponder() throws {
+>>>>>>> 91411fa89bba5e7fa18e28ee7058cd26c64b33e0
         let app = NSApplication.shared
         let welcome = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
         let chat = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)

@@ -364,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowDidMiniaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
     func windowDidDeminiaturize(_ notification: Notification) { invalidateAppControlSnapshots() }
-    private func resumeOnboarding() { if model.state == .onboarding, let onboardingWindow { onboardingWindow.makeKeyAndOrderFront(nil); updateActivationPolicy(); invalidateAppControlSnapshots() } }
+    private func resumeOnboarding() { if model.state == .onboarding, let onboardingWindow { restoreOnboardingPriority(onboardingWindow); updateActivationPolicy(); invalidateAppControlSnapshots() } }
     private func synchronizeNativeWindowControls() throws {
         orbOverlay.synchronizeControls()
         for id in ["settings", "onboarding", "about", "command_palette"] {

@@ -1,5 +1,5 @@
 //! One serialized writer for Face, foreground, and domain lifecycle changes.
-use super::{unread, web};
+use super::{domain_badge, unread, web};
 use crate::{
     Error, Kernel, Store,
     face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
@@ -58,6 +58,7 @@ struct Domain {
     id: String,
     device: EndpointId,
     rules: Vec<MatchRule>,
+    description: super::PlaceDescription,
 }
 struct Local {
     face_present: bool,
@@ -170,7 +171,7 @@ impl AppPresenceBackend {
             .map(|(name, d)| {
                 json!({
                     "domain": name,
-                    "label": display(name),
+                    "label": d.description.name,
                     "coglet": d.id,
                     "device": d.device.to_string(),
                     "in_front": *name == active,
@@ -188,6 +189,39 @@ impl AppPresenceBackend {
     pub fn focus(&self) -> Focus {
         let l = self.local.lock().unwrap();
         focus(&l)
+    }
+    /// Memory-only display projection. Never passed to Store or the outbox.
+    pub fn places(&self) -> Vec<coglet_proto::conversation::PresencePlace> {
+        use coglet_proto::conversation::{DeviceAttribution, PresencePlace};
+        let l = self.local.lock().unwrap();
+        let f = focus(&l);
+        let mut places: Vec<_> = l
+            .domains
+            .iter()
+            .map(|(name, d)| PresencePlace {
+                id: format!("app:{name}"),
+                device: Some(d.device.to_string()),
+                attribution: DeviceAttribution::Reported,
+                name: d.description.name.clone(),
+                icon: d.description.icon.clone(),
+                coglets: vec![d.id.clone()],
+                in_front: l.face_present && f.site.is_none() && *name == f.active_app,
+            })
+            .collect();
+        if l.face_present
+            && let Some(site) = f.site
+        {
+            places.push(PresencePlace {
+                id: site.origin.clone(),
+                device: Some(self.host.to_string()),
+                attribution: DeviceAttribution::Inferred,
+                name: super::place::page_name(site.name, &site.origin),
+                icon: site.icon,
+                coglets: vec![],
+                in_front: true,
+            });
+        }
+        places
     }
     /// A pinned sequence never falls back to today's desktop. Disconnected
     /// domains remain represented in the ring precisely to refuse stale turns.
@@ -209,7 +243,7 @@ impl AppPresenceBackend {
             None => (focus(&l).active_app, l.foreground_name.clone()),
         };
         if !l.domains.contains_key(&target) {
-            return Err(format!("{} disconnected", display(&target)));
+            return Err(format!("{} disconnected", domain_badge(&target).label));
         }
         Ok((target, app_name))
     }
@@ -296,6 +330,22 @@ impl AppPresenceBackend {
         device: EndpointId,
         rules: Vec<MatchRule>,
     ) -> Result<()> {
+        self.connect_place(name, device, rules, None).await
+    }
+    pub async fn connect_place(
+        &self,
+        name: String,
+        device: EndpointId,
+        rules: Vec<MatchRule>,
+        description: Option<super::PlaceDescription>,
+    ) -> Result<()> {
+        let description = description.unwrap_or_else(|| super::PlaceDescription {
+            name: domain_badge(&name).label,
+            icon: None,
+        });
+        if !description.valid() {
+            return Err(Error::Invalid.into());
+        }
         if name.is_empty()
             || name.len() > 64
             || !name
@@ -309,6 +359,9 @@ impl AppPresenceBackend {
             return Err(Error::Invalid.into());
         }
         let _writer = self.writer.lock().await;
+        if self.local.lock().unwrap().domains.len() >= 32 {
+            return Err(Error::Invalid.into());
+        }
         if self.local.lock().unwrap().domains.contains_key(&name) {
             return Err(Error::Conflict(0).into());
         }
@@ -317,11 +370,15 @@ impl AppPresenceBackend {
         let (cogent, id2) = (self.cogent.clone(), id.clone());
         self.store(move |s| s.presence_upsert_member(&cogent, &id2, &device.to_string()))
             .await?;
-        self.local
-            .lock()
-            .unwrap()
-            .domains
-            .insert(name.clone(), Domain { id, device, rules });
+        self.local.lock().unwrap().domains.insert(
+            name.clone(),
+            Domain {
+                id,
+                device,
+                rules,
+                description,
+            },
+        );
         if let Err(e) = self.transition("domain connected").await {
             self.local.lock().unwrap().domains.remove(&name);
             return Err(e);
@@ -593,6 +650,14 @@ impl AppPresenceBackend {
     ) -> Result<()> {
         if let Some(handle) = self.handle() {
             let f = self.focus();
+            // Each sender serves its own versions and keeps its replay current.
+            match handle
+                .send_place_presence(revision, self.places(), pending.clone())
+                .await
+            {
+                Ok(_) | Err(FacePresenceError::Closed) => (),
+                Err(e) => return Err(e),
+            }
             match handle
                 .send_presence_update_with_pending(revision, &f.active_app, f.badge, pending)
                 .await
@@ -759,69 +824,6 @@ impl AppPresenceBackend {
         self.local.lock().unwrap().handle.clone()
     }
 }
-// Domain adapters have no Wasm tree/generation. Use the bounded hub-status
-// wire shape, not Kernel::status() (an aggregate operator report).
-pub fn domain_badge(domain: &str) -> PresenceBadge {
-    if matches!(domain, "minecraft" | "mindustry") {
-        return PresenceBadge {
-            symbol: "M".into(),
-            label: display(domain),
-        };
-    }
-    let segments: Vec<String> = domain
-        .split('-')
-        .map(|seg| {
-            seg.chars()
-                .filter(char::is_ascii_alphanumeric)
-                .collect::<String>()
-        })
-        .filter(|seg| !seg.is_empty())
-        .collect();
-    if segments.is_empty() {
-        return PresenceBadge {
-            symbol: "U".into(),
-            label: "Update".into(),
-        };
-    }
-    let symbol: String = segments
-        .iter()
-        .take(2)
-        .filter_map(|seg| seg.chars().next())
-        .map(|c| c.to_ascii_uppercase())
-        .collect();
-    let joined: String = segments
-        .iter()
-        .map(|seg| {
-            let mut chars = seg.chars();
-            match chars.next() {
-                Some(first) => {
-                    let mut out = String::with_capacity(seg.len());
-                    out.push(first.to_ascii_uppercase());
-                    for c in chars {
-                        out.push(c.to_ascii_lowercase());
-                    }
-                    out
-                }
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let label: String = joined.chars().take(64).collect();
-    let label = label.trim_end().to_owned();
-    PresenceBadge {
-        symbol: if symbol.is_empty() {
-            "U".into()
-        } else {
-            symbol
-        },
-        label: if label.is_empty() {
-            "Update".into()
-        } else {
-            label
-        },
-    }
-}
 fn sanitize_proactive_speech(payload: &serde_json::Value) -> Option<(String, String)> {
     let kind = payload.get("kind").and_then(serde_json::Value::as_str);
     let is_speech = kind == Some("speech")
@@ -866,15 +868,10 @@ fn push_domain_turn(l: &mut Local, domain: &str, text: String) {
     }
     turns.push_back(coglet_llm::computer::bounded_history_text(&text));
 }
+// Domain adapters have no Wasm tree/generation. Use the bounded hub-status
+// wire shape, not Kernel::status() (an aggregate operator report).
 fn domain_status() -> serde_json::Value {
     json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
-}
-fn display(name: &str) -> String {
-    match name {
-        "minecraft" => "Minecraft".into(),
-        "mindustry" => "Mindustry".into(),
-        _ => name.into(),
-    }
 }
 fn focus(l: &Local) -> Focus {
     let name = l
@@ -891,11 +888,13 @@ fn focus(l: &Local) -> Focus {
             web::on_screen(pages, listed.elapsed(), family, l.front_since.elapsed())
         }),
         active_app: name.into(),
-        badge: if matches!(name, "minecraft" | "mindustry") {
-            Some(domain_badge(name))
-        } else {
-            None
-        },
+        badge: (name != "computer").then(|| {
+            let mut badge = domain_badge(name);
+            if let Some(domain) = l.domains.get(name) {
+                badge.label = domain.description.name.clone();
+            }
+            badge
+        }),
     }
 }
 impl PresenceBackend for AppPresenceBackend {
