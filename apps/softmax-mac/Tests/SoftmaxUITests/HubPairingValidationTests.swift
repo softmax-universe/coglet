@@ -207,11 +207,12 @@ final class HubPairingValidationTests: XCTestCase {
             let members = Set(keys(try sheet.snapshot()))
             try app.performAccessibilityAudit { issue in
                 guard let element = issue.element else { return false }
-                guard let node = try? element.snapshot() else {
-                    // macOS reports a parent/child mismatch for an element it
-                    // cannot then resolve. Nothing else unresolved is exempt.
-                    return issue.auditType == .parentChild
-                }
+                // snapshot() on a stale issue handle records an XCTest failure
+                // before throwing; try? cannot undo that recorded failure.
+                // Probe existence first, preserving the existing policy for
+                // unresolved parent/child issues, not hiding resolvable ones.
+                guard element.exists else { return issue.auditType == .parentChild }
+                guard let node = try? element.snapshot() else { return false }
                 let ours = node.identifier.hasPrefix("settings.hub.pairing.")
                     || node.identifier == "hub.pairing.validation"
                     || node.frame.isEmpty || members.contains(self.key(node))
