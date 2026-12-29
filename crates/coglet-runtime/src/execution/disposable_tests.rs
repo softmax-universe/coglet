@@ -25,6 +25,11 @@ fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
         "adoption must not bootstrap again"
     );
     assert_eq!(memory.records(), durable.records());
+    let mut abi_memory = Vec::new();
+    let mut abi_durable = Vec::new();
+    memory.store.export_journal(&mut abi_memory).unwrap();
+    durable.store.export_journal(&mut abi_durable).unwrap();
+    assert_eq!(abi_memory, abi_durable);
     assert_eq!(memory.queued(), durable.queued());
     assert!(memory.take_dispatches(3000).unwrap().is_empty());
     assert_eq!(finish(&mut memory, "1"), finish(&mut durable, "1"));
