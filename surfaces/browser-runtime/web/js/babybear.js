@@ -8,7 +8,8 @@
 // the stored coglet, below the user's own path unless it starts with a slash.
 //
 // With `cogent="PATH"`, a coglet that Cogora runs answers and holds the conversation
-// (guests/cogent.rs). PATH is resolved as for `coglet`.
+// (guests/cogent.rs). PATH is resolved as for `coglet`, but `cogent` alone is the person's own
+// Cogent, wherever Cogora says it is (babybear/whose.js).
 //
 // A click opens a field to type in. Holding Option (Alt) listens, and letting go sends
 // what was said, as in the app. Both the voice and the ears are Cogora's (babybear/voice.js).
@@ -59,6 +60,7 @@ import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { Player } from "./babybear/pose.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
+import { whose } from "./babybear/whose.js";
 import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
 import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
@@ -93,6 +95,7 @@ class Babybear extends HTMLElement {
   #appRuns; // undefined until known
   #inWindow; // whether the extension's window shows it; undefined until known
   #leave; // gives up this window's turn
+  #own; // the path of the person's own Cogent, once asked
   #tab; // {runtime, path} while connected
   #coglet; // {id, url} while it runs here
   #busy = false;
@@ -100,6 +103,7 @@ class Babybear extends HTMLElement {
   #zipped = false; // whether it cannot speak, and says so
   #listening; // {finish, cancel}
   #meanwhile; // the answer that came while somebody had the word
+  #untold = []; // news that nothing has shown for good
   #lost; // what to say once there is a connection again
   #waiting; // {text, voice, since, timer} of the last #ask, while no coglet runs
   #asked; // the same of the question whose answer may still come
@@ -320,8 +324,8 @@ class Babybear extends HTMLElement {
     };
     const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
-      if (!text) this.#bubble.textContent = this.#meanwhile ?? trouble ?? before;
       this.#listening = undefined;
+      if (!text) this.#bubble.textContent = this.#untold.length ? this.#meanwhile = this.#with(this.#meanwhile ?? trouble) : this.#meanwhile ?? trouble ?? before;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
       this.#ask(text, true);
@@ -399,7 +403,7 @@ class Babybear extends HTMLElement {
       const timer = setTimeout(() => this.#sorry("I got no answer. Please ask me again."), PATIENCE);
       this.#asked = { text, voice, since, timer };
     }
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice) });
+    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), news: true });
     if (seen) return;
     check(); // Else nobody would know that it went nowhere.
     if (this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
@@ -449,7 +453,7 @@ class Babybear extends HTMLElement {
     this.#settled();
     if (this.#listening) return; // Then they ask again already.
     this.#quiet();
-    this.#bubble.textContent = why;
+    this.#bubble.textContent = this.#with(why);
     this.#show("oops");
   }
 
@@ -471,7 +475,9 @@ class Babybear extends HTMLElement {
   #quiet() {
     hush();
     this.#speaks = false;
+    const untold = this.#untold; // What comes next may replace what the cancel shows.
     this.#listening?.cancel();
+    this.#untold = untold;
   }
 
   /** What the coglet rendered. */
@@ -480,7 +486,12 @@ class Babybear extends HTMLElement {
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
     if (typeof told?.place === "string") return this.#recalled?.(told.place);
+<<<<<<< a27e2db18df105f275b9de187bbbe7b3566cda6f
     let text = told?.say ?? told?.trouble;
+=======
+    if (typeof told?.news === "string") return this.#news(told.news);
+    const text = told?.say ?? told?.trouble;
+>>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
     if (typeof text !== "string") return;
     const speech = this.#reading?.speech;
     this.#settled();
@@ -495,17 +506,41 @@ class Babybear extends HTMLElement {
       catch { text = "I could not check the result. Please try again."; }
     }
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
+<<<<<<< a27e2db18df105f275b9de187bbbe7b3566cda6f
     if (answer !== this.#answer) return; // Asked again, stopped or gone meanwhile.
     this.#checking = false;
     this.#bubble.textContent = text;
+=======
+>>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
     if (this.#listening) { // The person has the word.
-      this.#meanwhile = text;
+      if (told.news_tail) this.#untold.push(text.slice(-told.news_tail));
+      this.#bubble.textContent = this.#meanwhile = text;
       return;
     }
-    if (told.say !== undefined && speech?.write(text, true)) return; // It goes on, unless somebody stopped it.
+    const all = this.#with(text);
+    this.#bubble.textContent = all;
+    if (told.say !== undefined && speech?.write(all, true)) return; // It goes on, unless somebody stopped it.
     hush();
     this.#show(told.say === undefined ? "oops" : "idle");
-    if (told.say && this.#aloud) this.#speak()?.write(text, true);
+    if (told.say !== undefined && all && this.#aloud) this.#speak()?.write(all, true);
+  }
+
+  /** `text` and the news it lacks, which is then told unless an answer may replace it. */
+  #with(text) {
+    const all = [text, ...this.#untold.filter((news) => !text?.includes(news))].filter(Boolean).join("\n\n");
+    if (performance.now() >= this.#awaits) this.#untold = [];
+    return all;
+  }
+
+  /** What the cogent tells without a question. An answer under way repeats it. */
+  #news(text) {
+    const under = performance.now() < this.#awaits;
+    if (under || this.#listening) this.#untold.push(text);
+    if (this.#listening) return; // The person has the word.
+    this.#bubble.textContent = text;
+    if (this.#asked || !this.#aloud) return;
+    hush();
+    this.#speak()?.write(text, true);
   }
 
   #runtime({ event, runtime, path, coglet }) {
@@ -595,10 +630,15 @@ class Babybear extends HTMLElement {
     return named?.startsWith("/") === false ? `${this.#tab.path.split("/").slice(0, 3).join("/")}/${named}` : named;
   }
 
-  get #cogent() { return this.#resolve(this.getAttribute("cogent") ?? undefined); }
+  get #cogent() {
+    const named = this.getAttribute("cogent") ?? undefined;
+    return named === "cogent" && this.#own ? this.#own : this.#resolve(named);
+  }
 
   async #launch({ runtime }) {
-    const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear"), cogent = this.#cogent;
+    const source = this.#resolve(this.getAttribute("coglet") ?? "demo/babybear");
+    if (this.getAttribute("cogent") === "cogent") this.#own = await whose(cogora, this.#resolve("cogent"));
+    const cogent = this.#tab && this.#cogent;
     const coglets = new URL(`/v1/runtimes/${runtime}/coglets`, cogora);
     let again = true; // Whether it may go better later, for example after a restart.
     try {

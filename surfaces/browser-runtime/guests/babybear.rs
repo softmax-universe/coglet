@@ -5,11 +5,14 @@
 //! - `{"show": NAME}` shows an expression. A poke when clicked, and whatever
 //!   another coglet asks for with a `{"line": NAME}` message, as page-chat sends.
 //! - `{"say": TEXT, "do": [ACTION, ...]}` is the answer, and what to do on the page.
-//!   `{"trouble": TEXT}` says why there is none.
+//!   `{"trouble": TEXT}` says why there is none. `news_tail` says how long the news at
+//!   the end of `say` is, which the page tells later if somebody has the word.
 //! - `{"chrome_task": {"id": ID, "task": TEXT}}` is what the cogent wants done in Chrome,
 //!   if the question held `chrome`. The page submits `chrome_task_result` when it is over,
 //!   to this Babybear or one launched later. That is a question too, and only the newest
 //!   question gets its answer.
+//! - `{"news": TEXT}` is what the cogent tells without a question, such as what a helper of
+//!   it wrote late.
 //! - `{"place": TEXT}` is what the cogent keeps for the page, once the page asked for it.
 //!
 //! `cogent.rs` says what it exchanges with a cogent.
@@ -22,9 +25,11 @@ use serde_json::{Value, json};
 /// Exchanges the model is reminded of.
 const HISTORY: usize = 8;
 /// The most bytes of JSON for the page. The runtime takes 16 KiB for a text.
-const MAX_SHOWN: usize = 16_000;
+const MAX_SHOWN: usize = crate::talk::MAX_SHOWN;
 /// Of these, what the words get at least if there is also a lot to do.
 const MIN_SAY: usize = 1_000;
+/// The most bytes of news. Escaped as JSON they still fit for the page.
+const MAX_NEWS: usize = 2_500;
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
@@ -38,6 +43,9 @@ struct Talk {
     /// The cogent that was asked what it keeps for the page.
     #[serde(default)]
     recalls: Option<String>,
+    /// The cogent that was asked last, which may send news.
+    #[serde(default)]
+    news_from: Option<String>,
     /// Cogent currently asking for structured form details (not ordinary chat).
     #[serde(default)]
     details_from: Option<(String, u64)>,
@@ -75,6 +83,9 @@ struct Submitted {
     keep: Option<String>,
     #[serde(default)]
     recall: bool,
+    /// Whether the page shows `news`. Not every page that runs this coglet does.
+    #[serde(default)]
+    news: bool,
 }
 
 #[coglet]
@@ -105,6 +116,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome_task_result,
                     keep: kept,
                     recall,
+                    news,
                 } = submitted;
                 if let (Some(path), true) = (&cogent, recall || kept.is_some()) {
                     let place = match kept {
@@ -166,6 +178,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             ask["chrome_task_result"] = done;
                         } else {
                             ask["ask"] = json!(turn);
+                            if news {
+                                ask["ask"]["news"] = json!(true);
+                            }
                             if let Some(chrome) = chrome {
                                 ask["ask"]["chrome"] = chrome;
                             }
@@ -176,6 +191,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
                 };
+                talk.news_from.clone_from(&cogent);
                 // A cogent's answer is not paired with the words here, so details are not kept.
                 let private = cogent.is_some() && crate::talk::detail_answer(&turn.text);
                 talk.open = Some(Open {
@@ -232,6 +248,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     talk.recalls = None;
                     keep(ctx, &talk)?;
                     json!({"place": place})
+                } else if let Some(news) = said["news"].as_str() {
+                    let talk: Talk = read(ctx)?;
+                    let from = payload["sender_path"].as_str();
+                    if from.is_none() || talk.news_from.as_deref() != from {
+                        continue;
+                    }
+                    json!({"news": crate::talk::start(news, MAX_NEWS)})
                 } else {
                     let mut talk: Talk = read(ctx)?;
                     let asked = talk.asked;
@@ -239,6 +262,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
+                    // Superseding a question must not discard helper news already on
+                    // its way. Show only the news, never the stale answer or its actions,
+                    // and leave the newest question open. The cogent budgets whole items
+                    // against this same render shape before adding `helper_news`.
+                    if from.is_some()
+                        && talk.news_from.as_deref() == from
+                        && said["number"].as_u64().is_some_and(|n| n < asked)
+                        && let Some(news) = said["helper_news"].as_str()
+                    {
+                        let shown = json!({"news": news});
+                        if shown.to_string().len() <= MAX_SHOWN {
+                            render(ctx, &manifest, shown, event)?;
+                        }
+                        continue;
+                    }
                     let delivery = said["form_details_delivery"].as_str().map(str::to_owned);
                     if delivery
                         .as_ref()
@@ -274,7 +312,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
-                        Some(text) => json!({"say": text, "do": said["do"]}),
+                        Some(text) => {
+                            let mut shown = json!({"say": text, "do": said["do"]});
+                            if let Some(news) = said["helper_news"].as_str()
+                                && text.ends_with(news)
+                            {
+                                shown["news_tail"] = news.encode_utf16().count().into();
+                            }
+                            shown
+                        }
                         None if chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
                         }

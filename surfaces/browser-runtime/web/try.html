@@ -17,7 +17,8 @@
   <dt>Your cogent</dt><dd id="cogent">…</dd>
 </dl>
 <script type="module">
-  import { watch } from "./js/coglet-runtime.js";
+  import { cogora, watch } from "./js/coglet-runtime.js";
+  import { whose } from "./js/babybear/whose.js";
   const $ = (id) => document.getElementById(id);
   const named = new URLSearchParams(location.search).get("cogent") || "cogent";
   document.querySelector("coglet-babybear").setAttribute("cogent", named);
@@ -28,7 +29,8 @@
     if (event === "fault") $("tab").textContent = `A coglet failed: ${error}`;
     if (event !== "connected") return;
     $("tab").textContent = path;
-    const cogent = named.startsWith("/") ? named : `${path.split("/").slice(0, 3).join("/")}/${named}`;
+    let cogent = named.startsWith("/") ? named : `${path.split("/").slice(0, 3).join("/")}/${named}`;
+    if (named === "cogent") cogent = await whose(cogora, cogent);
     const response = await fetch(`/v1/coglets${cogent}`);
     const { status } = response.ok ? await response.json() : { status: "not in Cogora" };
     $("cogent").textContent = `${cogent}, ${status}`;

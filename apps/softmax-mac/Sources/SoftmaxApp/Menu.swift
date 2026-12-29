@@ -303,9 +303,56 @@ extension ShellModel {
     }
 }
 
+/// Keep the accessory app's menu scoped to the active text editor, not the
+/// window's unrelated undo history. Key equivalents still reach the draft first.
+@MainActor
+private final class TextUndoActions: NSObject, NSMenuItemValidation {
+    static let shared = TextUndoActions()
+
+    private var manager: UndoManager? {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+              editor.isEditable else { return nil }
+        return editor.undoManager
+    }
+
+    @objc func undo(_ sender: Any?) { manager?.undo() }
+    @objc func redo(_ sender: Any?) { manager?.redo() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(redo(_:)) ? manager?.canRedo == true : manager?.canUndo == true
+    }
+}
+
+extension NSTextView {
+    /// The key monitor's Command-Z: undo in this editor's own history, which
+    /// need not be the window's.
+    @objc fileprivate func softmaxUndoText(_ sender: Any?) { undoManager?.undo() }
+}
+
+/// Menu validation can disable Undo without making AppKit pass its shortcut
+/// through. Gate key matching itself: menuNeedsUpdate is not called reliably
+/// when AppKit searches a submenu for a key equivalent.
+@MainActor
+private final class TextEditMenu: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.charactersIgnoringModifiers?.lowercased() == "z",
+           event.modifierFlags.contains(.command) {
+            let isEditing = MainActor.assumeIsolated {
+                (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true
+            }
+            guard isEditing else { return false }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 @MainActor enum EditMenu {
     static func action(_ key: String) -> Selector? {
         switch key {
+        // The draft already owns its key equivalents; let its editor see them.
+        case "z" where NSApp.keyWindow?.firstResponder is ConversationDraftEditor.DraftTextView: nil
+        case "z" where (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable == true:
+            #selector(NSTextView.softmaxUndoText(_:))
         case "x": #selector(NSText.cut(_:))
         case "c": #selector(NSText.copy(_:))
         case "v": #selector(NSText.paste(_:))
@@ -315,7 +362,17 @@ extension ShellModel {
     }
 
     static func item() -> NSMenuItem {
-        let menu = NSMenu(title: "Edit")
+        let menu = TextEditMenu(title: "Edit")
+        for (title, selector, key, modifiers) in [
+            ("Undo", #selector(TextUndoActions.undo(_:)), "z", NSEvent.ModifierFlags.command),
+            ("Redo", #selector(TextUndoActions.redo(_:)), "Z", [.command, .shift])
+        ] {
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = TextUndoActions.shared
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
         for (title, key) in [("Cut", "x"), ("Copy", "c"), ("Paste", "v"), ("Select All", "a")] {
             menu.addItem(NSMenuItem(title: title, action: action(key), keyEquivalent: key))
         }
