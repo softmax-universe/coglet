@@ -667,6 +667,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         for (source, capture) in &mut state.sources {
             if capture.open_action.is_some()
                 && source == &event.source
+                && state.sessions.get(capture.open_action.as_deref().unwrap_or_default())
+                    .is_none_or(|s| s.correlation.as_deref().is_none_or(|c| c == event.correlation_id))
+                && matches!(event.payload.get("status").and_then(Value::as_text), Some("succeeded" | "failed" | "cancelled" | "expired"))
                 && capture.open_action.as_deref()
                     == event.payload.get("id").and_then(Value::as_text)
             {
