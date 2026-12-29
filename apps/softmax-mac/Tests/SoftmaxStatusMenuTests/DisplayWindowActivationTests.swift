@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 import SoftmaxCore
-@testable import SoftmaxApp
+@testable import Softmax
 
 @MainActor
 final class DisplayWindowActivationTests: XCTestCase {
