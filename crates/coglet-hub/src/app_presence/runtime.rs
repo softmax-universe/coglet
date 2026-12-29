@@ -736,8 +736,9 @@ async fn run_turn(
                                 let result = perform(cap, args.clone())?;
                                 let took = called.elapsed().as_millis() as u64;
                                 let mut kept = result.clone();
-                                if cap == "browser.picture" && let Some(data) = kept.get_mut("data") {
-                                    // The model saw it, but it says nothing in a log.
+                                let pictured = ["browser.picture", coglet_llm::computer::browser::look::CAPABILITY].contains(&cap);
+                                if pictured && let Some(data) = kept.get_mut("data") {
+                                    // The model sees it, but no log holds it.
                                     *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
                                 }
                                 log.step("chrome", json!({"tool":cap,"took_ms":took,"args":args,"result":kept}));
