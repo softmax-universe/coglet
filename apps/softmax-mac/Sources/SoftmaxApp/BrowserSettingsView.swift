@@ -71,6 +71,14 @@ struct BrowserSettingsView: View {
                     }
                 }
             }
+            // Keep the picture check above whole tasks. Below it, the audit's scroll to
+            // the bottom of this page cuts the two-line disclosure in half and fails.
+            Toggle(isOn: Binding(get: { service.checksEdits }, set: { service.checksEdits = $0 })) {
+                Text("Check page changes with a picture").modifier(SettingsBodyText())
+            }
+            .nativeBrowserSetting(id: "settings.connectedapps.check_edits", registry: registry,
+                role: "toggle", label: "Check page changes with a picture", verbs: ["toggle"], failure: failure)
+            BrowserPictureNotice()
             Toggle(isOn: Binding(get: { service.wholeTasks }, set: { service.wholeTasks = $0 })) {
                 Text("Let Softmax finish tasks in Chrome").modifier(SettingsBodyText())
             }
