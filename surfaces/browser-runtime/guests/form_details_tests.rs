@@ -44,7 +44,7 @@ impl Fake {
     fn configured() -> Self {
         let mut f = Self::default();
         f.files.insert(
-            SETTINGS.into(),
+            "/code/settings.json".into(),
             br#"{"form_details_store":"/stores/form"}"#.to_vec(),
         );
         f
