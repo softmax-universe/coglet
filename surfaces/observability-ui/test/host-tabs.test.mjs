@@ -1,6 +1,5 @@
-// The Patches and Memories tabs are offered only when they have something to say.
+// Optional host inspector tab regressions; focus-aware DOM mirrors offered-tabs.test.mjs.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 // A DOM stub that knows where the focus is. As in a browser, an element that leaves the
@@ -64,12 +63,10 @@ globalThis.document = {
 };
 const { createPanel } = await import('../panel.mjs');
 
-const PATCH = { id: 'p1', ts: '', summary: '', author: '', status: '', diff: 'd' };
 const makeNode = (i, telemetry = {}) => ({
   id: `n${i}`, address: `root.c${i}`, label: `C ${i}`, description: '', kind: 'coglet', status: 'ok', sessions: [],
   parentId: null, ioContract: null, telemetry: { metrics: [], events: [], logs: [], ...telemetry },
 });
-const query = async () => [];
 
 function setup(nodes, options = {}) {
   active = null;

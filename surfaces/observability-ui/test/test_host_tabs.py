@@ -19,6 +19,7 @@ def main():
               window.snapshot = createDemoSnapshot();
               window.visible = true; window.clean = 0; window.requests = [];
               window.ui = createObservabilityUI(document.getElementById('app'), {
+                onViewAction() {},
                 inspectorTabs: [{key:'host', label:'<img src=x>',
                   available: ({nodes}) => visible && nodes.length === 1,
                   render: ({signal, onCleanup}) => {
@@ -49,7 +50,7 @@ def main():
             expect(overview).to_be_focused()
             host.click()
             page.evaluate("answer(2, 'Control')")
-            control = page.get_by_role('button', name='Control', exact=True)
+            control = page.locator('.host-inspector-tab').get_by_role('button', name='Control', exact=True)
             expect(control).to_be_visible()
             control.focus()
             page.evaluate('visible = false; ui.update(snapshot)')
