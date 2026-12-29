@@ -662,3 +662,6 @@ fn babybear_shows_news_only_from_the_cogent_that_it_asked() {
     let text: Value = serde_json::from_str(shown[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(text, json!({"news": "From my helper cards: Done."}));
 }
+
+#[path = "attached_store_helper_tests.rs"]
+mod attached_store_tests;

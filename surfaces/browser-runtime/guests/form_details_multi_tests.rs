@@ -208,3 +208,29 @@ fn deadline_and_sender_are_checked_without_waiting_for_timer_delivery() {
     has_values(&f.task(), json!({"birthday":"1990-02-03"}));
     f.no_model();
 }
+
+#[test]
+fn cancel_at_lookup_deadline_precedes_dispatch_of_complete_partial_response() {
+    for now in [STORE_WAIT + 1, STORE_WAIT + 2] {
+        let (mut f, qs) = attached(&["birthday"]);
+        result(&mut f, A, &qs[0]["id"], json!({"birthday":"1990-02-03"}));
+        assert!(f.actions.is_empty());
+        let mut e = event();
+        e.payload = serde_json::from_value(json!({"sender_path":"/faces/owner",
+            "kind":"cogent.ask","payload_json":json!({"number":2,"ask":{"text":"Cancel"}}).to_string()})).unwrap();
+        f.run(|ctx| {
+            ctx.logical_time = now;
+            crate::cogent::wake(ctx, &[e]).unwrap();
+        });
+        f.no_model();
+        let replies = f.messages();
+        assert_eq!(replies.len(), 1);
+        Fake::says(&replies[0].1, "cancelled");
+        assert!(replies[0].1["chrome_task"].is_null());
+        result(&mut f, B, &qs[1]["id"], json!({"birthday":"1991-04-05"}));
+        assert!(f.actions.is_empty());
+        f.expire_at(now + 1);
+        assert!(f.actions.is_empty());
+        f.closed();
+    }
+}
