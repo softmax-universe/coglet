@@ -114,6 +114,8 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") { [weak self] in
             if self?.titleHidesBabybear == true { hideFace() } else { summonCoglet() }
         }
+        add("Cogent signed out — Sign In…", id: "menu.cogent_sign_in", sensitive: true,
+            adapterSynchronous: false) { model.cogentConnection.signIn() }
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Console…", id: "menu.console", action: openConsole)
         add("Settings…", id: "menu.settings", key: ",", action: settings)
@@ -160,6 +162,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = command.item.identifier?.rawValue else { continue }
             if ["menu.needs_attention", "menu.permissions", "menu.check_updates"].contains(id), id != action?.controlID { continue }
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
+            if id == "menu.cogent_sign_in", !model.cogentConnection.offersSignIn { continue }
             if id == "menu.summon_coglet" {
                 titleHidesBabybear = model.faceHost.visible
                 command.item.title = BabybearCommand.title(visible: titleHidesBabybear)

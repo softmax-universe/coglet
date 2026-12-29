@@ -81,6 +81,13 @@ final class ConsoleCohortReader {
         watchCloud()
     }
 
+    /// App-wide connection status needs no local process or router inventory.
+    func startCloudOnly() {
+        guard cloud == nil else { return }
+        isWatched = { true }
+        watchCloud()
+    }
+
     /// Closing the Console ends the reading and a sign-in that is under way, and forgets what was read.
     /// Only `ProjectNames` stays, for speech recognition on this Mac.
     func stop() {
