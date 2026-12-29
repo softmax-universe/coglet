@@ -9,6 +9,7 @@ import { play, tunes } from "./music.js";
 import { Paw } from "./paw.js";
 import { backdrop, dayPart, paint, Weather, WEATHERS } from "./sky.js";
 import { TEXTS } from "./texts.js";
+import { Geometry } from "./geometry.js";
 
 export const FEELINGS = ["happy", "laughing", "love", "surprised", "sad", "sleepy", "confused", "wink", "starstruck",
   "shy", "dizzy", "scared", "singing", "yes", "no", "hello", "wiggle", "bop", "yawn", "sneeze"];
@@ -28,6 +29,7 @@ const START = {
   place: "field", hour: 18.7, weather: "clear", lamp: false, tune: "off", hat: null,
   things: Object.fromEntries(Object.entries(THINGS).map(([id, { at }]) => [id, at])),
   sizes: {}, // of things that are not of their normal size
+  resting: {}, placements: {}, // contact and its relation; optional in older saved worlds
   text: "bees", own: "", marks: [], notes: [], words: {}, name: "", deeds: [],
   secret: [], // notes and spots of `words` that may hold what the person pasted
 };
@@ -74,7 +76,13 @@ function sound(saved) {
     const at = s.things?.[id];
     if (Array.isArray(at) && at.length === 2 && at.every(Number.isFinite)) state.things[id] = [within(at[0], 2, 98), within(at[1], 6, 96)];
   }
-  for (const id of Object.keys(THINGS)) if (["small", "big"].includes(s.sizes?.[id])) state.sizes[id] = s.sizes[id];
+  for (const id of Object.keys(THINGS)) {
+    if (["small", "big"].includes(s.sizes?.[id])) state.sizes[id] = s.sizes[id];
+    const p = s.placements?.[id];
+    if (state.hat !== id && ["on", "beside"].includes(p?.relation) &&
+      (["player", "string", "lamp"].includes(p.target) || Object.hasOwn(THINGS, p.target ?? "")) && p.target !== id &&
+      ["den", "field"].includes(p.place)) state.placements[id] = { relation: p.relation, target: p.target, place: p.place };
+  }
   state.own = text(s.own, MOST.own) ?? "";
   if (Object.hasOwn(TEXTS, s.text ?? "") || (s.text === "own" && state.own)) state.text = s.text;
   if (NAME.test(s.name ?? "")) state.name = s.name;
@@ -95,6 +103,7 @@ export class World extends EventTarget {
   home = false; // whether the Cogent has been adopted
   #alone = false; #yours = true; // see `guest`
   #world = $("world"); #things = {}; #log = []; #weather; #paw = new Paw(); #turn = Promise.resolve();
+  #geometry = new Geometry(this.#world, this.#things, Object.keys(PICTURES));
   #bear; #signs = new Map(); // each element that has words of its own, and those
 
   constructor(bear) {
@@ -111,6 +120,7 @@ export class World extends EventTarget {
     this.#controls();
     this.#reading();
     this.load();
+    new ResizeObserver(() => this.#reflow()).observe(this.#world);
   }
 
   /** Show `saved`, or the world as it is in the beginning. */
@@ -209,9 +219,26 @@ export class World extends EventTarget {
     return clientX > left && clientX < right && clientY > top - 40 && clientY < bottom;
   }
 
+  // A changed support no longer verifies contact, even for a stack of things.
+  // Clear relations too, so resize/load cannot later snap dependents back onto it.
+  #unrest(id) {
+    const changed = new Set([id]);
+    for (const target of changed) {
+      for (const [thing, p] of Object.entries(this.state.placements)) {
+        if (p.target === target) changed.add(thing);
+      }
+    }
+    for (const thing of changed) {
+      delete this.state.resting[thing]; delete this.state.placements[thing];
+      this.#things[thing].classList.remove("resting");
+    }
+  }
+
   /** Things farther back are smaller, and those above the ground float. */
-  #lay(id) {
+  #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
+    if (!restore) this.#unrest(id);
+    element.classList.toggle("resting", this.state.resting[id] === true);
     element.style.left = `${x}%`;
     element.style.top = `${y}%`;
     const picture = Object.hasOwn(PICTURES, id);
@@ -231,7 +258,8 @@ export class World extends EventTarget {
       if (!each) continue;
       const element = this.#things[each], worn = each === id;
       element.classList.toggle("worn", worn);
-      if (worn) $("hat").append(element); else { $("things").append(element); this.#lay(each); }
+      if (worn) { this.#unrest(each); $("hat").append(element); }
+      else { $("things").append(element); this.#lay(each); }
     }
   }
 
@@ -241,11 +269,42 @@ export class World extends EventTarget {
     document.body.classList.toggle("home", this.home);
     $("land").innerHTML = state.place === "den" ? DEN : FIELD;
     $("lamp").innerHTML = state.place === "den" ? FLOOR_LAMP : LAMP;
-    for (const id of Object.keys(THINGS)) this.#lay(id);
+    for (const id of Object.keys(THINGS)) this.#lay(id, true);
     this.#wear(state.hat);
     this.#sky(); this.#air(); this.#light();
     this.#read(); this.#say(); this.#notes(); this.papers();
+    this.#reflow();
   }
+  // Restore relations against this layout, not coordinates from a different screen.
+  // Visit targets first; corrupt/cyclic saves or relations that no longer fit lose contact.
+  #reflow() {
+    const { placements, resting } = this.state, visiting = new Set(), done = new Set();
+    const restore = (id) => {
+      if (done.has(id)) return;
+      const p = placements[id];
+      const clear = () => { delete placements[id]; delete resting[id]; this.#lay(id, true); };
+      if (visiting.has(id)) {
+        for (const each of visiting) { delete placements[each]; delete resting[each]; this.#lay(each, true); }
+        return;
+      }
+      if (!p || p.place !== this.state.place) { clear(); return; }
+      visiting.add(id);
+      if (placements[p.target]) restore(p.target);
+      if (!placements[id]) return;
+      resting[id] = true; this.#lay(id, true);
+      for (let i = 0; i < 3; i++) {
+        const to = this.#geometry.goal(id, p.relation, p.target);
+        if (!this.#fits(to)) { clear(); break; }
+        this.state.things[id] = to; this.#lay(id, true);
+        const checked = this.#geometry.goal(id, p.relation, p.target);
+        if (checked && Math.hypot(...checked.map((n, j) => n - to[j])) < 0.15) break;
+        if (i === 2) clear();
+      }
+      visiting.delete(id); done.add(id);
+    };
+    for (const id of Object.keys(placements)) restore(id);
+  }
+  #fits(to) { return to && to.every((n, i) => Number.isFinite(n) && n >= (i ? 6 : 2) && n <= (i ? 96 : 98)); }
   #sky() {
     const { hour } = this.state;
     paint(this.#world, hour);
@@ -520,6 +579,8 @@ export class World extends EventTarget {
   /** Every action: how the Cogent is told to write it, and what makes a step of its
    *  words, or nothing if they make no sense. `at` is where its paw goes. */
   #offers = {
+    inspect: { how: "inspect (read the live room again)", step: (args) => !args.length && { what: "inspect" } },
+    place: { how: "place THING on|beside TARGET (player|string|lamp or a THING)", step: ([thing, relation, target, extra]) => !extra && this.#isThing(thing) && ["on", "beside"].includes(relation) && this.#geometry.goal(thing, relation, target) && { what: "place", thing, relation, target } },
     move: { how: "move THING X Y", step: ([thing, x, y]) => this.#isThing(thing) && x !== undefined && Number.isFinite(+x) && Number.isFinite(+(y ?? NaN))
       && { what: "move", thing, to: [within(+x, 2, 98), within(+y, 6, 96)] } },
     hop: { how: "hop THING", step: ([thing]) => this.#isThing(thing) && { what: "hop", thing } },
@@ -558,7 +619,7 @@ export class World extends EventTarget {
       `- ${id}: ${about}, ${this.state.hat === id ? "on your head" : `at ${this.state.things[id].map(Math.round).join(" ")}`}${this.state.sizes[id] ? `, ${this.state.sizes[id]}` : ""}`).join("\n");
   }
   /** What another bear, or a person, has to know to write actions. */
-  guide() { return `${PLACES}\n\nThings:\n${this.#thingsNow}\n\nActions:\n${this.#actions}`; }
+  guide() { return `${PLACES}\n\nLive DOM:\n${this.snapshot()}\n\nThings:\n${this.#thingsNow}\n\nActions:\n${this.#actions}`; }
   #isThing(id) { return Object.hasOwn(THINGS, id ?? ""); }
 
   /** One line of the Cogent as a step, or undefined. */
@@ -578,7 +639,8 @@ export class World extends EventTarget {
       for (const line of lines) {
         const step = this.#parse(line);
         if (!step) { missed.push(line); continue; }
-        await this.#perform(step, pace).catch((error) => console.warn("the Cogent's step failed:", error));
+        try { await this.#perform(step, pace); }
+        catch (error) { missed.push(line); console.warn("the Cogent's step failed:", error); }
       }
       await this.#paw.rest();
       return missed;
@@ -587,6 +649,32 @@ export class World extends EventTarget {
     return all;
   }
   async #perform(step, pace) {
+    if (step.what === "inspect") {
+      this.snapshot();
+      this.saw("inspected the live room (fresh boxes appear with the next page description)", "you");
+      return;
+    }
+    if (step.what === "place") {
+      // Measure at execution, not when the request was made. A resize or earlier action
+      // may have changed both the target and the thing's depth-dependent dimensions.
+      const { thing, relation, target } = step;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const to = this.#geometry.goal(thing, relation, target);
+        if (!this.#fits(to)) throw new Error("placement does not fit");
+        await this.#perform({ what: "move", thing, to }, pace);
+        await new Promise(requestAnimationFrame);
+        const checked = this.#geometry.goal(thing, relation, target);
+        if (checked && Math.hypot(...checked.map((n, i) => n - this.state.things[thing][i])) < 0.15) {
+          this.state.placements[thing] = { relation, target, place: this.state.place };
+          this.state.resting[thing] = true;
+          this.#things[thing].classList.add("resting");
+          this.dispatchEvent(new Event("change")); // Save contact as well as coordinates.
+          this.saw(`checked ${thing} ${relation} ${target} against the live DOM`, "you");
+          return;
+        }
+      }
+      throw new Error("placement could not be verified");
+    }
     const { what, thing, to } = step;
     if (what === "feel") return this.#bear.feel(to);
     if (what === "look" || what === "go") return this.#do("cogent", step);
@@ -666,6 +754,11 @@ export class World extends EventTarget {
     return { ...copy, own, secret: secret.filter((each) => !theirs.includes(each)), notes: [...notes, ...list(copy.notes)], words: { ...words, ...copy.words } };
   }
 
+  /** Where things are on the live page. */
+  snapshot() {
+    return this.#geometry.snapshot([...this.#shown]);
+  }
+
   /** What the Cogent gets to know about the page with every question. Without `own` it
    *  does not get the text that the person pasted, nor what was made of it. The texts come last, because the Cogent
    *  reads only the beginning of a very long page. It gets them all, so that it can open
@@ -678,6 +771,8 @@ export class World extends EventTarget {
     const long = count > 3 ? `, ${count} paragraphs, ${done.length ? `of which ${done.join(", ")} are rewritten` : "none of them rewritten yet"}. To rewrite or translate it all, write at most three of them in one answer, and while some are left, say that there is more and ask whether to go on` : "";
     const parts = [
       `You are in ${state.place === "den" ? this.#yours ? "your den, the warm room you got when you were adopted" : "a den, a warm room" : "a field, a small toy world on Softmax's page"}. ${PLACES} X above 75 with Y above 45 is behind you and your words.${this.#yours ? "" : " This page is about another Cogent, which is away while you are here."}`,
+      `Live DOM (name role left top right bottom in world X Y):\n${this.snapshot()}`,
+      `Placement skill: check the Live DOM, then use place, not a guessed move. "on" rests a thing on its target or hangs a photo from the string (one line each), "beside" puts it right of it. Never claim a missed step.`,
       `Things:\n${this.#thingsNow}`,
       `The sky shows ${$("clock").textContent}, ${dayPart(state.hour)}. Weather: ${state.weather}. Lamp: ${state.lamp ? "on" : "off"}. Record player: ${state.tune}.`,
       `Signs on the page: ${[...this.#shown].map(([name, sign]) => `${name} “${words[sign.dataset.words] ?? this.#signs.get(sign)}”`).join(", ")}.${Object.keys(state.words).length ? " Some words on the page are rewritten." : ""}`,
