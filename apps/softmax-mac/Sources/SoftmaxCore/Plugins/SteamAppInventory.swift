@@ -81,6 +81,21 @@ public enum SteamAppInventory {
         return result
     }
 
+    /// Consume at most `limit` entries, without loading or sorting the remainder.
+    /// Nonrecursive enumeration also avoids entering game assets or bundle contents.
+    static func children(in root: URL, limit: Int) -> [URL] {
+        guard let entries = FileManager.default.enumerator(at: root,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]) else { return [] }
+        return boundedEntries(limit: limit) { entries.nextObject() as? URL }
+    }
+
+    static func boundedEntries(limit: Int, next: () -> URL?) -> [URL] {
+        var result: [URL] = []
+        while result.count < limit, let url = next() { result.append(url) }
+        return result
+    }
+
     private static func bundles(in root: URL) -> [URL] {
         var pending: [(URL, Int)] = [(root, 0)], result: [URL] = [], visited = 0
         while !pending.isEmpty, visited < 256 {
