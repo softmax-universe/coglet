@@ -25,7 +25,6 @@ final class TextUndoMenuTests: XCTestCase {
         NSApp.mainMenu = menu
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
-<<<<<<< f810554a10635de6b1ff34f4e3250e2d4e95e756
         // Activation/key-window delivery is asynchronous in the hosted app.
         // Without servicing the run loop, the menu searches another window's
         // responder chain even though this field has its own field editor.
