@@ -24,7 +24,11 @@ impl FaceHandle {
                 }
             }
         }
-        let update = Message::PlacePresence { revision, places, pending_updates };
+        let mut update = Message::PlacePresence { revision, places, pending_updates };
+        if serde_json::to_vec(&update).map_or(true, |v| v.len() > coglet_proto::conversation::MAX_IMAGE_FRAME)
+            && let Message::PlacePresence { pending_updates, .. } = &mut update {
+                for entry in pending_updates { entry.items.clear(); }
+            }
         if !update.valid() {
             return Err(FacePresenceError::Speech("invalid place presence".into()));
         }

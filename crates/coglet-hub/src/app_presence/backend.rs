@@ -215,7 +215,7 @@ impl AppPresenceBackend {
                 id: site.origin.clone(),
                 device: Some(self.host.to_string()),
                 attribution: DeviceAttribution::Inferred,
-                name: site.name.unwrap_or(site.origin),
+                name: site.name.unwrap_or(site.origin).chars().take(64).collect(),
                 icon: site.icon,
                 coglets: vec![],
                 in_front: true,
