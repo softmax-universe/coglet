@@ -153,15 +153,23 @@ impl Skills {
         };
         let list = self.list(&request);
         let ready = list.first().and_then(|(path, _)| {
-            matches!(path.as_str(), "browser/edit-page" | "browser/clear-page" | "browser/annotate-page")
-                .then(|| self.record(path)).flatten()
+            matches!(
+                path.as_str(),
+                "browser/edit-page" | "browser/clear-page" | "browser/annotate-page"
+            )
+            .then(|| self.record(path))
+            .flatten()
         });
-        let mut index = list.iter()
+        let mut index = list
+            .iter()
             .fold(INTRO.to_owned(), |index, (path, description)| {
                 index + format!("\n  {path}: {description}").as_str()
             });
         if let Some(record) = ready {
-            index += &format!("\n\nSkill supplied for this request (no read_skill needed): {}\n{}", record.path, record.inline_payload);
+            index += &format!(
+                "\n\nSkill supplied for this request (no read_skill needed): {}\n{}",
+                record.path, record.inline_payload
+            );
         }
         index
     }
