@@ -384,7 +384,7 @@ class Babybear extends HTMLElement {
       this.#listening = undefined;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
-      this.#ask(text, true, false, undefined, text?.trim() ? this.#take() : undefined);
+      this.#spoken(text);
     });
     this.#mic.setAttribute("aria-pressed", "true");
     if (slip) {
