@@ -2,7 +2,7 @@
 use super::*;
 
 impl DurableStore {
-    fn open_mode(
+    pub(super) fn open_mode(
         path: &Path,
         strict: bool,
         pending: bool,
@@ -61,7 +61,7 @@ impl DurableStore {
         } else {
             records::Journal::beside(path)
         };
-        let (mut store, complete) = Self::recover_frames(&mut file, journal, pending)?;
+        let (mut store, complete) = Self::recover_frames(&mut *file, journal, pending)?;
         if strict {
             if file.metadata().map_err(|e| e.to_string())?.len() != complete
                 || store.state.is_none()
@@ -87,7 +87,7 @@ impl DurableStore {
         Ok(store)
     }
     /// Decode exactly the same frames for file-backed and disposable admission.
-    fn recover_frames(
+    pub(super) fn recover_frames(
         file: &mut (impl Read + Seek),
         mut journal: records::Journal,
         pending: bool,
