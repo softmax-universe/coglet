@@ -344,7 +344,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     layout = next;
     // The name grows with the page, and so does the text at the end.
     widths = columns.map(c => (c.key === 'name' ? 'minmax(26ch, 3fr)'
-      : c.key === 'note' ? 'minmax(18ch, 4fr)' : `${c.wide}ch`)).join(' ');
+      : c.key === 'note' && !fleet ? 'minmax(18ch, 4fr)' : `${c.wide}ch`)).join(' ');
     head.style.gridTemplateColumns = widths;
     head.replaceChildren(...columns.map((c) => {
       const cell = el('div', `tp-cell${c.number ? ' num' : ''}`), sorted = c.key === view.sort;
@@ -699,6 +699,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     });
     pane.insertBefore(bar.element, summary);
     toggles.append(bar.facets);
+    toggles.classList.add('tp-run-toggles');
     filter.placeholder = 'Filter: path, state:paused, wait>0  /';
     const size = () => { rowPx = fleet.rowHeight?.() ?? ROW_PX; pane.style.setProperty('--tp-row', `${rowPx}px`); };
     size();

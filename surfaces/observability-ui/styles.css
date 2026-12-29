@@ -426,8 +426,14 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-pick small { color: var(--muted); }
 .tp-menu > button { margin-top: 6px; }
 /* What a fleet host adds: saved filters, commands for marked rows and what came of them. */
+.obs-root .tp-toggles.tp-run-toggles { flex: 1 1 0; min-width: 0; flex-wrap: wrap; gap: 3px 6px; }
+.tp-run .tp-summary { flex-wrap: nowrap; gap: 0 16px; padding: 1px 12px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.tp-run .tp-chips, .tp-run .tp-sums { flex-wrap: nowrap; flex-shrink: 0; }
+.obs-root .tp-run .tp-chips button { padding: 0 6px; line-height: 20px; }
+.tp-run .tp-sums { line-height: 20px; }
+.tp-run .tp-sums .tp-line { display: none; }
 .tp-run { line-height: var(--tp-row); }
-.tp-saved, .tp-marked { display: flex; align-items: center; gap: 4px; padding: 2px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; white-space: nowrap; }
+.tp-saved, .tp-marked { display: flex; flex-shrink: 0; scrollbar-width: none; align-items: center; gap: 4px; padding: 2px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; white-space: nowrap; }
 .tp-saved[hidden], .tp-marked[hidden], .tp-report[hidden] { display: none; }
 .tp-marked { background: var(--btn-active-bg); }
 .obs-root .tp-fleet button { padding: 2px 7px; line-height: 18px; }
@@ -443,7 +449,7 @@ dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offse
 .tp-shown { display: flex; flex-wrap: wrap; gap: 4px; max-width: 44ch; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 .tp-mark { margin: 0; vertical-align: middle; }
 .obs-table .tp-body .tp-row.marked { background: var(--btn-active-bg); }
-@media (max-width: 760px) { .tp-facets { overflow-x: auto; max-width: 100%; } }
+@media (max-width: 760px) { .tp-facets { overflow-x: auto; max-width: 100%; scrollbar-width: none; } }
 .tp-empty { margin: 24px 12px; color: var(--muted); overflow-wrap: anywhere; }
 .tp-empty p { margin: 0 0 8px; }
 @media (max-width: 860px) { .tp-active:not([aria-pressed="true"]) { display: none; } } /* `i` does the same */
