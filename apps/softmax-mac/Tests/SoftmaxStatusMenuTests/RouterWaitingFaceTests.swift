@@ -28,7 +28,8 @@ private final class WaitingFaceLink: ConversationHubLink {
     func conversationCancel(turnID: String) throws {}
 }
 
-/// Babybear shows thinking from the moment a turn goes to the paired router until it answers.
+/// Babybear shows thinking from the moment a turn goes to the paired router until it answers,
+/// and again during a long pause in a reply that has not ended.
 @MainActor
 final class RouterWaitingFaceTests: XCTestCase {
     private func pairedShell() throws -> (ShellModel, HubConnection, WaitingFaceLink) {
@@ -64,7 +65,109 @@ final class RouterWaitingFaceTests: XCTestCase {
         XCTAssertEqual(host.driver.state, .thinking, "a mood is neither speech nor words")
         link.onConversation?(.speech(turn: turn, text: "Nothing today.", chunk: 0, final: false))
         XCTAssertNotNil(host.hubConversation.turn)
+        XCTAssertEqual(host.driver.state, .idle, "the words just arrived")
+    }
+
+    private let grace = Duration.milliseconds(50)
+    /// Long enough for a pending `grace` to have run out.
+    private func outwaitGrace() async throws { try await Task.sleep(for: .milliseconds(300)) }
+    private func waitForThinking(_ host: FaceHost) async throws {
+        for _ in 0..<200 where host.driver.state != .thinking { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    func testLongPauseInAnUnfinishedReplyThinksAgain() async throws {
+        let (model, connection, link) = try pairedShell()
+        defer { connection.stop() }
+        let host = model.faceHost
+        host.quietGrace = grace
+        let turn = try await send(model, link)
+        link.onConversation?(.speech(turn: turn, text: "Let me check.", chunk: 0, final: false))
         XCTAssertEqual(host.driver.state, .idle)
+        try await waitForThinking(host)
+        XCTAssertEqual(host.driver.state, .thinking)
+        link.onConversation?(.mood(turn: turn, name: "happy", intensity: 500, durationMS: 1000))
+        host.updateFromShell()
+        XCTAssertEqual(host.driver.state, .thinking, "a mood and a refresh keep it")
+        link.onConversation?(.speech(turn: turn, text: "Still looking.", chunk: 1, final: false))
+        XCTAssertEqual(host.driver.state, .idle, "more words")
+        try await waitForThinking(host)
+        XCTAssertEqual(host.driver.state, .thinking)
+    }
+
+    func testLongPauseInATurnTheRouterStartsThinks() async throws {
+        let (model, connection, link) = try pairedShell()
+        defer { connection.stop() }
+        let host = model.faceHost
+        host.quietGrace = grace
+        link.onConversation?(.speech(turn: "proactive", text: "One moment.", chunk: 0, final: false))
+        try await waitForThinking(host)
+        XCTAssertEqual(host.driver.state, .thinking)
+    }
+
+    func testShortPausesDoNotFlicker() async throws {
+        let (model, connection, link) = try pairedShell()
+        defer { connection.stop() }
+        let host = model.faceHost
+        host.quietGrace = .seconds(1)
+        let turn = try await send(model, link)
+        for chunk in UInt64(0)..<3 {
+            link.onConversation?(.speech(turn: turn, text: "And.", chunk: chunk, final: false))
+            XCTAssertEqual(host.driver.state, .idle)
+            // Together longer than the grace period: each chunk starts it over.
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertEqual(host.driver.state, .idle)
+        }
+    }
+
+    func testEveryEndOfAnUnfinishedReplyStopsThinking() async throws {
+        let (model, connection, link) = try pairedShell()
+        defer { connection.stop() }
+        connection.changed = { [weak model, weak connection] in model?.hubConnectionChanged(connection) }
+        let host = model.faceHost
+        host.quietGrace = grace
+        let ends: [(String, (String) -> Void)] = [
+            ("final chunk", { link.onConversation?(.speech(turn: $0, text: "Done.", chunk: 1, final: true)) }),
+            ("turn_done", { link.onConversation?(.turnDone(turn: $0)) }),
+            ("cancel", { _ in host.cancel() }),
+            ("failure", { link.onConversation?(.failed(turn: $0)) }),
+            ("disconnect", { _ in connection.stop() }), // Last: nothing can be sent after it.
+        ]
+        for (name, end) in ends {
+            // Once while thinking, once while the grace period is still running.
+            for afterPause in [false, true] where afterPause || name != "disconnect" {
+                let turn = try await send(model, link)
+                link.onConversation?(.speech(turn: turn, text: "Let me check.", chunk: 0, final: false))
+                if afterPause {
+                    try await waitForThinking(host)
+                    XCTAssertEqual(host.driver.state, .thinking, name)
+                }
+                end(turn)
+                XCTAssertEqual(host.driver.state, .idle, name)
+                try await outwaitGrace()
+                XCTAssertEqual(host.driver.state, .idle, "\(name): it stays ended")
+            }
+        }
+    }
+
+    func testListeningAndSpeakingWinOverAPause() async throws {
+        let (model, connection, link) = try pairedShell()
+        defer { connection.stop() }
+        let host = model.faceHost
+        host.quietGrace = grace
+        let turn = try await send(model, link)
+        link.onConversation?(.speech(turn: turn, text: "Let me check.", chunk: 0, final: false))
+        _ = host.beginSpeech()
+        host.speech.tick()
+        try await outwaitGrace()
+        host.updateFromShell()
+        XCTAssertEqual(host.driver.state, .speaking(level: 0), "playback is not a pause")
+        host.stopRealtime()
+        XCTAssertEqual(host.driver.state, .idle, "the pause starts when playback ends")
+        try await waitForThinking(host)
+        XCTAssertEqual(host.driver.state, .thinking)
+        model.talkState = .listening
+        host.updateFromShell()
+        XCTAssertEqual(host.driver.state, .listening(level: 0))
     }
 
     func testVoiceTurnThinksAfterSpeechInputFinishesUntilTheReply() async throws {
