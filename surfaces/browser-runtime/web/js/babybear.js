@@ -225,11 +225,7 @@ class Babybear extends HTMLElement {
   say(text) { if (!this.#listening) this.#bubble.textContent = text; }
   ask(text) { this.#ask(text, false); }
   notice(text) { if (!this.engaged) this.#ask(text, false, true); }
-<<<<<<< 77945d78e217eb946d3c21e8ed53e393cd9ac482
-  get engaged() { return Boolean(this.#listening || this.#waiting || this.#speaks || this.#picture || this.#pasting || this.#field?.value.trim() || performance.now() < this.#awaits); }
-=======
-  get engaged() { return Boolean(this.#listening || this.#waiting || this.#checking || this.#speaks || this.#field?.value.trim() || performance.now() < this.#awaits); }
->>>>>>> 8afe94510eb74239204a44a3109b4db8b56aefea
+  get engaged() { return Boolean(this.#listening || this.#waiting || this.#checking || this.#speaks || this.#picture || this.#pasting || this.#field?.value.trim() || performance.now() < this.#awaits); }
   get waits() { return Boolean(this.#waiting); }
   get lost() { return this.#down || Boolean(this.#coglet?.failed); }
   giveUp() { this.#wait(undefined); }
