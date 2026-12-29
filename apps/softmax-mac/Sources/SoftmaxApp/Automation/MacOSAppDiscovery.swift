@@ -35,6 +35,8 @@ final class MacOSAppDiscovery {
     }
 
     func snapshot() -> CBORValue {
+        // Return cached Steam entries while slow/unavailable library disks refresh off-main.
+        refreshSteamIfNeeded()
         let now = ContinuousClock.now
         if nextScan.map({ now >= $0 }) ?? true {
             let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
