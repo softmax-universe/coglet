@@ -473,7 +473,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateActivationPolicy() {
         guard !model.testing else { return }
-        let hasProductWindow = [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
+        let hasProductWindow = model.displaySurfaceHost.hasOpenWindows ||
+            [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
         let policy: NSApplication.ActivationPolicy = hasProductWindow ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
             NSApp.setActivationPolicy(policy)
