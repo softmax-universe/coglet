@@ -7,12 +7,12 @@ use std::time::Duration;
 #[tokio::test]
 async fn v9_gets_one_display_kind_and_v8_keeps_legacy_frames() {
     let root = tempfile::tempdir().unwrap();
-    let host = Endpoint::builder()
+    let host = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .relay_mode(RelayMode::Disabled)
         .bind()
         .await
         .unwrap();
-    let device = Endpoint::builder()
+    let device = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .relay_mode(RelayMode::Disabled)
         .bind()
         .await
