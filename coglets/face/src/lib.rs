@@ -647,7 +647,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         capture.open_action = live.pending.then(|| id.clone());
                         continue;
                     }
-                    state.sessions.retain(|_, live| live.source.as_deref() != Some(&event.source));
+                    state
+                        .sessions
+                        .retain(|_, live| live.source.as_deref() != Some(&event.source));
                     let id = ctx.next_id()?;
                     let session = ctx.next_id()?;
                     capture.open_action = Some(id.clone());

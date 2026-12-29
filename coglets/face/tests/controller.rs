@@ -577,11 +577,17 @@ fn installed_identity_owns_wakes_and_actions_and_malformed_identity_fails_closed
 #[test]
 fn live_session_is_reused_and_closed_session_reopens() {
     let mut h = Memory::default();
-    h.files.insert("/code/face/realtime.json".into(), br#"{"route":"openai_realtime"}"#.to_vec());
+    h.files.insert(
+        "/code/face/realtime.json".into(),
+        br#"{"route":"openai_realtime"}"#.to_vec(),
+    );
     run(&mut h, 1, &[event("speech.start", 1, 1, 0, "")]).unwrap();
     let open = h.actions[0].clone();
     let mut outcome = event("action.outcome", 2, 1, 0, "");
-    outcome.payload = BTreeMap::from([("id".into(), Value::Text(open.id.clone())), ("status".into(), Value::Text("succeeded".into()))]);
+    outcome.payload = BTreeMap::from([
+        ("id".into(), Value::Text(open.id.clone())),
+        ("status".into(), Value::Text("succeeded".into())),
+    ]);
     run(&mut h, 2, &[outcome]).unwrap();
     run(&mut h, 3, &[event("speech.start", 3, 2, 0, "")]).unwrap();
     assert_eq!(h.actions.len(), 1);
