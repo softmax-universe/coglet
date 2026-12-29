@@ -72,8 +72,7 @@ test("superseded helper news preserves the current question, timer and streaming
     });
     assert.deepEqual(result, { kept: true, streaming: true, repeated: true, settled: true });
     assert.equal(await page.evaluate(() => submits.at(-1).cogent), "/user/test/cogent/babybear");
-    // News that comes while the microphone is on, also at the end of an answer, is told
-    // after the answer to what was said or typed, or at once if nothing was said.
+    // News during listening is told after the next answer, or at once if nothing was said.
     assert.deepEqual(await page.evaluate(async () => {
       const bubble = bear.shadowRoot.querySelector("#bubble"), mic = bear.shadowRoot.querySelector("#mic");
       const render = async (shown) => { bear.textContent = JSON.stringify(shown); await null; };

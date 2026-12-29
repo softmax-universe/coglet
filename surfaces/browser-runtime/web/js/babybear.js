@@ -490,22 +490,20 @@ class Babybear extends HTMLElement {
     if (told.say !== undefined && all && this.#aloud) this.#speak()?.write(all, true);
   }
 
-  /** `text` and the news that it does not hold. That is then told, unless an answer is
-   *  still to come, which would replace it. */
+  /** `text` and the news it lacks, which is then told unless an answer may replace it. */
   #with(text) {
     const all = [text, ...this.#untold.filter((news) => !text?.includes(news))].filter(Boolean).join("\n\n");
     if (performance.now() >= this.#awaits) this.#untold = [];
     return all;
   }
 
-  /** What the cogent tells without a question. A question under way stays one, and what
-   *  it says at its end repeats the news. */
+  /** What the cogent tells without a question. An answer under way repeats it. */
   #news(text) {
     const under = performance.now() < this.#awaits;
     if (under || this.#listening) this.#untold.push(text);
     if (this.#listening) return; // The person has the word.
     this.#bubble.textContent = text;
-    if (under || !this.#aloud) return;
+    if (this.#asked || !this.#aloud) return;
     hush();
     this.#speak()?.write(text, true);
   }

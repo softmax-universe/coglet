@@ -314,8 +314,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     match said["say"].as_str() {
                         Some(text) => {
                             let mut shown = json!({"say": text, "do": said["do"]});
-                            // How much of the end of `say` is news, in the units of the
-                            // page: it keeps that if somebody has the word.
                             if let Some(news) = said["helper_news"].as_str()
                                 && text.ends_with(news)
                             {

@@ -235,9 +235,8 @@ pub fn reply_with_news<H: Host>(
                 .chain(std::iter::once(news.text.as_str()))
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            // Babybear renders only these fields, including a null `do`. Budget their
-            // serialized bytes: control characters can take six bytes each. Never mark
-            // news as delivered if the face would truncate it off the end of `say`.
+            // Budget what Babybear renders, serialized (a control character takes six
+            // bytes): news it would cut off must not count as delivered.
             let shown = json!({"say": candidate, "do": body["do"],
                 "news_tail": news_only.encode_utf16().count()});
             let stale = json!({"news": news_only});
