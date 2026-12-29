@@ -107,6 +107,7 @@ final class ShellModel: ObservableObject {
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
+    let cogentConnection = CogentConnection()
     var localHubSupervisor: CogentHubSupervisor?
     var computerBridge: ComputerDomainBridge? {
         didSet {
