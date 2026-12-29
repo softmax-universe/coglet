@@ -255,6 +255,11 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     app.connection.close(0u32.into(), b"done");
     watching.abort();
     let _ = watching.await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while backend.get_snapshot().face_present {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
     let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V6)
         .await
         .unwrap();
