@@ -366,9 +366,22 @@ impl Planner {
         history: &[(String, String)],
         catalog: &[Value],
         active: impl Fn() -> bool,
-        mut execute: impl FnMut(&str, Value) -> Result<Value>,
+        mut inner: impl FnMut(&str, Value) -> Result<Value>,
         set_aside: &mut Option<String>,
     ) -> Result<String> {
+        // Notes each edit, also one from a script, so that the next round can see the page.
+        let check = std::cell::RefCell::new(browser::look::Check::default());
+        let mut execute = |cap: &str, args: Value| {
+            let edits = (cap == "browser.edit").then(|| args["edits"].clone());
+            let result = inner(cap, args);
+            if let Ok(result) = &result
+                && cap != browser::look::CAPABILITY
+            {
+                let edits = edits.as_ref().unwrap_or(&Value::Null);
+                check.borrow_mut().after(cap, edits, result);
+            }
+            result
+        };
         if text.len() > 16_384 || catalog.len() > CAPABILITIES.len() {
             return Err("planner input too large".into());
         }
