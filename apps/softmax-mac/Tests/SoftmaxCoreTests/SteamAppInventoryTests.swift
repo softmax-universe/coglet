@@ -34,6 +34,32 @@ final class SteamAppInventoryTests: XCTestCase {
         XCTAssertEqual(SteamAppInventory.scan(home: home).count, 2)
     }
 
+    func testEnumerationStopsBeforeRequestingAnEntryBeyondTheBudget() {
+        for limit in [0, 256, 4096] {
+            var requests = 0
+            let entries = SteamAppInventory.boundedEntries(limit: limit) {
+                requests += 1
+                XCTAssertLessThanOrEqual(requests, limit)
+                return URL(fileURLWithPath: "/large-assets/\(requests)")
+            }
+            XCTAssertEqual(entries.count, limit)
+            XCTAssertEqual(requests, limit)
+        }
+    }
+
+    func testLargeDirectoryEnumerationIsNonrecursiveAndBounded() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for index in 0..<600 {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent("asset-\(index)/nested"),
+                                                    withIntermediateDirectories: true)
+        }
+        let entries = SteamAppInventory.children(in: root, limit: 256)
+        XCTAssertEqual(entries.count, 256)
+        XCTAssertTrue(entries.allSatisfy { $0.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL })
+    }
+
     func testVDFEscapesAndLegacyLibraries() {
         let fields = SteamAppInventory.pairs(#""libraryfolders" { "1" "/Volumes/Games" "2" { "path" "/Volumes/With \"quote\"" } }"#)
         XCTAssertTrue(fields.contains(where: { $0 == ("1", "/Volumes/Games") }))
