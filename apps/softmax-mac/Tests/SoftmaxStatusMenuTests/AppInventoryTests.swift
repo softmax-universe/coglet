@@ -123,7 +123,8 @@ final class AppInventoryTests: XCTestCase {
         model.defaultAppLauncher = WorkspaceAppLauncher(scan: { [] }, opener: { url in
             opened.urls.append(url); return true
         }, scanSteam: { steam.scan() })
-        // Off the cooperative pool: the held scan already occupies one of its threads.
+        // One signal for the first scan, one for the revalidation before dispatch. Sent from
+        // outside the cooperative pool, because the held scan occupies one of its threads.
         DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(100)) {
             steam.gate?.signal(); steam.gate?.signal()
         }
