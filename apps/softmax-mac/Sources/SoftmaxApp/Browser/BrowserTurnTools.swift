@@ -99,6 +99,8 @@ public final class BrowserTurnTools {
         /// Set once the extension has accepted the task.
         var generation: UInt64?
         var callsInFlight = 0
+        var launchAttempted = false
+        var startup: Task<Bool, Never>?
         /// What the person said no to. Asking again would only wear them down.
         var declined: Set<String> = []
         /// Set once Chrome has answered with anything a page or site could have written.
