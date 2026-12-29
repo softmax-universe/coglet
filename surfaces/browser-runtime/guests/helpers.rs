@@ -353,14 +353,12 @@ pub fn came_back<H: Host>(
             );
             match errand.held {
                 Some(held) => {
-                    reply(
-                        ctx,
-                        manifest,
-                        &held.from,
-                        held.number,
-                        json!({"say": why}),
-                        cause,
-                    )?;
+                    let say = json!({"say": why});
+                    let send = reply(ctx, manifest, &held.from, held.number, say, cause)?;
+                    state.news.push(News {
+                        text: why,
+                        send: Some(send),
+                    });
                 }
                 None => tell(ctx, manifest, &mut state, why, busy, cause)?,
             }
