@@ -88,7 +88,7 @@ final class TypeToBabybearTests: XCTestCase {
                         // Hosted XCTest does not run NSApplication's event loop.
                         // Deliver pending activation/key events, but do not focus
                         // the editor here: that is the command's responsibility.
-                        if let event = NSApp.nextEvent(matching: .any, until: nil,
+                        if let event = NSApp.nextEvent(matching: .any, until: Date(),
                                                        inMode: .default, dequeue: true) {
                             NSApp.sendEvent(event)
                         }
