@@ -247,7 +247,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         form_details::close_face(ctx, from)?;
                     }
                 }
-                if !pictured
+                if (!pictured || cancels)
                     && form_details::heard(
                         ctx,
                         &manifest,
