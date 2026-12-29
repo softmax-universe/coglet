@@ -30,7 +30,7 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 let search = palette.textFields["Search commands and settings"]
                 XCTAssertTrue(search.exists)
                 XCTAssertTrue(palette.frame.contains(search.frame))
-                XCTAssertEqual(search.frame.height, 27 + 10 * (Double(scale)! - 1) / 0.6, accuracy: 0.5)
+                XCTAssertEqual(search.frame.height, CGFloat(27 + 10 * (Double(scale)! - 1) / 0.6), accuracy: 0.5)
                 let hint = palette.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "results ·")).firstMatch
                 XCTAssertTrue(hint.exists)
                 XCTAssertTrue(palette.frame.contains(hint.frame), "The complete hint must fit")
