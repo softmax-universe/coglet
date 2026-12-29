@@ -343,6 +343,7 @@ final class ShellModel: ObservableObject {
         volume: SystemVolumeController(),
         clipboard: PasteboardClipboard(),
         appleScript: appleScript,
+        windows: AXWindowArranger(),
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
