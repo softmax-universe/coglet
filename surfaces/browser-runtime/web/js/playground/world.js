@@ -76,7 +76,10 @@ function sound(saved) {
     const at = s.things?.[id];
     if (Array.isArray(at) && at.length === 2 && at.every(Number.isFinite)) state.things[id] = [within(at[0], 2, 98), within(at[1], 6, 96)];
   }
-  for (const id of Object.keys(THINGS)) if (["small", "big"].includes(s.sizes?.[id])) state.sizes[id] = s.sizes[id];
+  for (const id of Object.keys(THINGS)) {
+    if (["small", "big"].includes(s.sizes?.[id])) state.sizes[id] = s.sizes[id];
+    if (s.resting?.[id] === true && state.hat !== id) state.resting[id] = true;
+  }
   state.own = text(s.own, MOST.own) ?? "";
   if (Object.hasOwn(TEXTS, s.text ?? "") || (s.text === "own" && state.own)) state.text = s.text;
   if (NAME.test(s.name ?? "")) state.name = s.name;
