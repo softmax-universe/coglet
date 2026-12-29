@@ -977,6 +977,77 @@ fn detached_closed_session_drops_the_report() {
 }
 
 #[test]
+fn detached_route_changing_start_drops_report_in_both_event_orders() {
+    for report_first in [false, true] {
+        let (mut m, old_session, request) = detached();
+        let mut change = start(3, 'f');
+        change
+            .payload
+            .insert("route".into(), Value::Text("gemini_live".into()));
+        let late = report(&request, "succeeded");
+        let events = if report_first {
+            vec![late.clone(), change]
+        } else {
+            vec![change, late.clone()]
+        };
+        run(&mut m, 5, LATE, &events).unwrap();
+        assert!(of(&m, "interaction.inject_context").is_empty());
+        assert_eq!(of(&m, "speech.work_result").len(), 1);
+        let opens = of(&m, "speech.session_open");
+        assert_eq!(opens.len(), 1);
+        let replacement = opens[0].clone();
+        assert_ne!(replacement.args["session"], old_session);
+        assert_eq!(replacement.args["route"].as_text(), Some("gemini_live"));
+        let state: serde_json::Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
+        assert!(state["work"].get("detached").is_none());
+        let state = String::from_utf8_lossy(&m.files[STATE_PATH]);
+        assert!(!state.contains("saved") && !state.contains("private question"));
+
+        // Dropped text is not retained for replay after replacement admission.
+        let mut outcome = admitted(&replacement);
+        outcome.source = format!("surface:{}", "b".repeat(64));
+        run(&mut m, 6, LATE, &[outcome, late]).unwrap();
+        assert!(of(&m, "interaction.inject_context").is_empty());
+        assert_eq!(of(&m, "speech.work_result").len(), 1);
+    }
+}
+
+#[test]
+fn detached_only_effective_route_changes_fence_injection() {
+    for case in ["same_route", "stale", "same_utterance", "other_source", "switch_back"] {
+        let (mut m, session, request) = detached();
+        let mut change = start(3, 'f');
+        change
+            .payload
+            .insert("route".into(), Value::Text("gemini_live".into()));
+        match case {
+            "same_route" => {
+                change.payload.remove("route"); // configured default
+            }
+            "stale" => change.seq = 1,
+            "same_utterance" => {
+                change.payload.insert("utterance".into(), Value::Text("e".repeat(32)));
+            }
+            "other_source" => change.source = format!("surface:{}", "9".repeat(64)),
+            _ => {}
+        }
+        let mut events = vec![report(&request, "succeeded"), change];
+        if case == "switch_back" {
+            // Two fresh starts cannot resurrect the superseded admitted session.
+            events.push(start(4, 'a'));
+        }
+        run(&mut m, 5, LATE, &events).unwrap();
+        let notes = of(&m, "interaction.inject_context");
+        if case == "switch_back" {
+            assert!(notes.is_empty());
+        } else {
+            assert_eq!(notes.len(), 1, "{case}");
+            assert_eq!(notes[0].args["session"], session, "{case}");
+        }
+    }
+}
+
+#[test]
 fn without_opt_in_session_or_ask_work_stays_synchronous() {
     let not_opted = {
         let (mut m, _) = live();
