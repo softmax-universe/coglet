@@ -609,6 +609,7 @@ export class World extends EventTarget {
         await new Promise(requestAnimationFrame);
         const checked = this.#geometry.goal(thing, relation, target);
         if (checked && Math.hypot(...checked.map((n, i) => n - this.state.things[thing][i])) < 0.15) {
+          this.#things[thing].classList.add("resting");
           this.saw(`checked ${thing} ${relation} ${target} against the live DOM`, "you");
           return;
         }
