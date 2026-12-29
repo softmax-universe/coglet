@@ -199,7 +199,7 @@ impl Attention {
                 .collect();
             json!({"untrusted_heard_context":{"presence":presence,"notes":notes}}).to_string()
         };
-        let (mut low, mut high) = (0, 2048);
+        let (mut low, mut high) = (0_usize, 2048_usize);
         while low < high {
             let mid = (low + high).div_ceil(2);
             if render(mid).len() <= 2048 {
