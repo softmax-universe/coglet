@@ -87,11 +87,12 @@ function render({ target, text }) {
 }
 
 function pageReporting(session) {
-  if (!reportingEnabled) return;
   if (!session && !pageSession) return;
   forgetPage();
+  // The Worker may receive authorization before Connect calls reportPage().
+  // Keep the live interval, but collect nothing until reporting is initialized.
   pageSession = session;
-  parent.postMessage({ cogent: "page?", session }, "*");
+  if (reportingEnabled) parent.postMessage({ cogent: "page?", session }, "*");
 }
 const handlers = {
   "page-reporting": ({ session }) => pageReporting(session),
