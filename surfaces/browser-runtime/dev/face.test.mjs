@@ -27,7 +27,10 @@ const tell = () => globalThis.dispatchEvent(new Event("babybear-voice"));
 stand("babybear/stream.js", `export const offer = async () => {}, ready = () => false, giveUp = () => {},
   streams = () => globalThis.cogora.hears === true, hears = () => globalThis.cogora.hears,
   talk = () => { throw new Error("nobody talks here"); };`);
-stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => {}, warm = () => {},
+stand("babybear/aloud.js", `export const follow = (_, tell) => {
+  const reader = { tell, stopped: false }; (globalThis.readers ??= []).push(reader);
+  return () => { reader.stopped = true; };
+}, offer = () => {}, warm = () => {},
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
   held = () => Boolean(globalThis.cogora.held),
   utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
