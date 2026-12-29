@@ -181,7 +181,6 @@ fn a_late_answer_reaches_the_owner() {
     f.timer(WAIT);
     let waited = f.sent();
     assert_eq!(waited[0].3["say"], "I ask my card helper.");
-    // The face takes news.
     f.hears(
         HELPER,
         ANSWER,
