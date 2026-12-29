@@ -23,6 +23,7 @@ const RUNTIME = `
   export function emit(_, { text }) {
     const question = JSON.parse(text);
     window.submitted.push(question);
+    if (window.holdAnswers) return;
     const price = /Honey costs (\\d+)/.exec(question.page ?? "")?.[1];
     document.querySelector("coglet-babybear").textContent = JSON.stringify({ say: price ? "It costs " + price + "." : "I cannot see that." });
   }`;
