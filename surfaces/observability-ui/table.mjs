@@ -102,7 +102,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     b.dataset.window = w;
     windows.append(b);
   }
-  const columnsBtn = toggle('Columns', 'Choose number, sparkline or both for each column (c)', () => showMenu(menu.hidden));
+  const columnsBtn = toggle('Columns', 'Choose number, sparkline or both for each column (c)', () => showMenu(menu.hidden || !!inMenu));
   columnsBtn.setAttribute('aria-expanded', 'false');
   const menu = el('div', 'tp-menu');
   menu.hidden = true;
@@ -611,7 +611,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     const at = shown.findIndex(r => r.id === cursor), r = shown[at];
     const page = Math.max(1, Math.floor((grid.clientHeight || 800) / rowPx) - 2);
     const i = columns.findIndex(c => c.key === view.sort), spans = Object.keys(WINDOWS);
-    const sortTo = (c) => { if (c) sortBy(c.key, !!c.number); };
+    const sortTo = (c) => { if (c && c.key !== 'mark') sortBy(c.key, !!c.number); };
     const keys = {
       ArrowDown: () => moveTo(at + 1), j: () => moveTo(at + 1),
       ArrowUp: () => moveTo(at - 1), k: () => moveTo(at - 1),
