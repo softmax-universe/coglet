@@ -728,7 +728,7 @@ pub fn heard<H: Host>(
     // With several stores, consent alone cannot choose a retention destination.
     if answer["keep"] == true
         && !supplied.is_empty()
-        && p.stores.len() > 1
+        && (p.stores.len() > 1 || answer.get("store").is_some())
         && !p.stores.iter().any(|s| answer["store"] == s.name)
     {
         reply(

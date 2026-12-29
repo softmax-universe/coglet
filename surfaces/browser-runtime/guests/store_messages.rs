@@ -136,6 +136,9 @@ pub fn heard<H: Host>(
         || body["ask"]["chrome"].get("form").is_some()
         || !body["ask"]["image"].is_null()
         || body["ask"]["seen"] == true
+        || body["ask"].get("page").is_some()
+        || body["ask"]["chrome"].get("facts").is_some()
+        || text.is_some_and(crate::talk::detail_answer)
     {
         tell(
             ctx,
