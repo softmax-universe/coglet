@@ -29,10 +29,31 @@ def main():
                 state.marks.add('same'); table.render(model('two'));
                 table.render(null);
                 host.querySelector('.tp-marked button')?.click();
-                return { before, scope, empty: { marks: state.marks.size, hidden: host.querySelector('.tp-marked').hidden },
+                // Gone while paused: its mark must not outlive it when the held snapshot is applied.
+                const two = ids => normalizeSnapshot({ scope: 'two', root: { id: 'root', label: 'root', kind: 'group',
+                    children: ids.map(id => ({ id, label: id, kind: 'coglet', cogletType: 'coglet', status: 'running' })) } });
+                const press = () => host.querySelector('[role="grid"]').dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
+                table.render(two(['gone', 'stays']), true);
+                state.marks.add('gone'); table.render(two(['gone', 'stays']));
+                table.setPaused(true); table.render(two(['stays']));
+                const heldMarks = state.marks.size;
+                table.setPaused(false);
+                const resumedMarks = state.marks.size;
+                press();
+                const resumed = { held: heldMarks, marks: resumedMarks, sent: sent.flat().filter(id => id === 'gone') };
+                sent.length = 0;
+                table.render(null);
+                // A host window reaches the details also with no history to load and nothing kept.
+                localStorage.clear();
+                const alone = [], second = createTable(document.createElement('div'), { fleet: { state: { window: '24h' }, actions: [] },
+                    onWindow: w => alone.push(w) });
+                const pressed = second.toolbar.querySelector('[data-window="24h"]').getAttribute('aria-pressed');
+                return { resumed, alone, pressed, before, scope, empty: { marks: state.marks.size, hidden: host.querySelector('.tp-marked').hidden },
                     window: state.window, chosen: table.toolbar.querySelector('[data-window="24h"]').getAttribute('aria-pressed'), asked, windows, sent };
             }""")
             assert result['before'], result
+            assert result['resumed'] == {'held': 1, 'marks': 0, 'sent': []}, result
+            assert result['alone'] == ['24h'] and result['pressed'] == 'true', result
             assert result['scope'] == {'marks': 0, 'hidden': True}, result
             assert result['empty'] == {'marks': 0, 'hidden': True}, result
             assert result['window'] == '24h' and result['chosen'] == 'true', result

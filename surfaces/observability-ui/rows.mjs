@@ -260,6 +260,8 @@ export function rowsOf(model, rates) {
       // What a container says of itself is about what it holds already.
       const sum = row.container ? Object.fromEntries(SUMMED.map(k => [k, null])) : { ...own };
       let loudest = null;
+      // A coglet with coglets below adds its own numbers too, so one it lacks is missing from the sum.
+      if (!row.container && row.counted) for (const key of SUMMED) if (own[key] === null) row.partial.add(key);
       for (const k of kids) {
         const kid = visit(k, depth + 1, inside);
         for (const key of SUMMED) {

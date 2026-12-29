@@ -140,7 +140,8 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   });
   filter.value = view.query;
   const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
-  let modes = keptModes(), span = fleet && Object.hasOwn(WINDOWS, view.window ?? '') ? view.window
+  const hostWindow = !!fleet && Object.hasOwn(WINDOWS, view.window ?? '');
+  let modes = keptModes(), span = hostWindow ? view.window
     : Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
     : loadTrends ? '1h' : '5m'; // a page that was just opened has not seen an hour
   if (fleet) view.window = span;
@@ -710,9 +711,14 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     globalThis.matchMedia?.('(max-width: 760px)').addEventListener?.('change', () => { size(); layout = ''; arrange(); });
   }
   drawShape(); drawWindow(); drawActive();
-  if (loadTrends || kept(CHOSEN_WINDOW)) onWindow(span);
+  if (hostWindow || loadTrends || kept(CHOSEN_WINDOW)) onWindow(span);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => arrange(true)) : null;
   observer?.observe(grid);
+
+  /** A mark on what is gone would act on nothing that can be seen. */
+  function pruneMarks() {
+    if (fleet && model) for (const id of view.marks) if (!model.nodes.has(id)) view.marks.delete(id);
+  }
 
   return {
     element: pane,
@@ -730,8 +736,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
       if (paused && next && !isNewScope) { waiting = next; return; }
       waiting = null;
       model = next;
-      // A mark on what is gone would act on nothing that can be seen.
-      if (fleet && model) for (const id of view.marks) if (!model.nodes.has(id)) view.marks.delete(id);
+      pruneMarks();
       if (model) keepPlace(refresh);
       else { rows = new Map(); shown = []; drawn.clear(); body.replaceChildren(); body.style.height = ''; empty.hidden = true; chips.replaceChildren(); sums.replaceChildren(); matched.clear(); drawFleet(); }
     },
@@ -745,7 +750,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     },
     setPaused(on) {
       paused = on;
-      if (!on && waiting) { model = waiting; waiting = null; }
+      if (!on && waiting) { model = waiting; waiting = null; pruneMarks(); }
       refresh();
     },
     setSelection(ids) {

@@ -86,3 +86,14 @@ test('an entirely unknown intermediate folder preserves missing contributions fo
   assert.equal(r.get('root').sum.waiting, 3);
   assert.ok(r.get('root').partial.has('waiting'));
 });
+
+test('a counted parent marks its own missing number in its subtotal', () => {
+  const nested = normalizeSnapshot({ scope: 's', root: { id: 'root', label: 'root', kind: 'group', children: [
+    coglet('parent', { children: [coglet('child', {}, { waiting: 3 })] }, { waiting: null }),
+  ] } });
+  const r = rowsOf(nested, new Rates());
+  assert.equal(r.get('parent').sum.waiting, 3);
+  assert.ok(r.get('parent').partial.has('waiting'));
+  assert.ok(r.get('root').partial.has('waiting'));
+  assert.ok(!r.get('child').partial.has('waiting'));
+});
