@@ -467,9 +467,12 @@ impl FaceHandle {
         name: String,
     ) -> Result<()> {
         let _transition = self.shared.transition.lock().await;
-        let current = self.shared.session.lock().ok().is_some_and(|s| {
-            s.as_ref().is_some_and(|s| s.generation == generation)
-        });
+        let current = self
+            .shared
+            .session
+            .lock()
+            .ok()
+            .is_some_and(|s| s.as_ref().is_some_and(|s| s.generation == generation));
         if current {
             backend.foreground_with_name(seq, bundle, name).await?;
         }
