@@ -108,7 +108,8 @@ private struct UnreadBubble: View {
                     .font(.system(size: 13 * scale))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(4)
+                    // A narrow screen may prevent the card from widening enough.
+                    .lineLimit(scale > 1 ? nil : 4)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
