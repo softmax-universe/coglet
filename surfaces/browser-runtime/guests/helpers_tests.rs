@@ -440,7 +440,7 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
         assert_eq!(shown.len(), 1);
         let args = serde_json::to_value(&shown[0].args).unwrap();
         let rendered: Value = serde_json::from_str(args["text"].as_str().unwrap()).unwrap();
-        assert_eq!(rendered, json!({"say": news, "do": null}));
+        assert_eq!(rendered, json!({"news": news}));
         assert!(!news.contains("Old answer."));
         cogent.came_back(json!({"id": old[0].0, "status": "ok"}));
         let state: State = serde_json::from_slice(&cogent.files[STATE]).unwrap();
