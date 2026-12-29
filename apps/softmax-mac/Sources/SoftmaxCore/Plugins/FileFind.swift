@@ -42,7 +42,7 @@ public struct FileSearchHits: Sendable {
 
     // Injectable admission seam for held filesystem validation tests. Disk work never runs on the main actor.
     var validate: @Sendable ([String], URL) async -> [Found] = { paths, home in
-        await Task.detached(priority: .userInitiated) { Self.admitted(paths, home: home) }.value
+        await Task.detached(priority: .userInitiated) { FileFindCore.admitted(paths, home: home) }.value
     }
 
     /// Throws before anything is searched. Every other failure is data.
