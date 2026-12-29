@@ -127,6 +127,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "in_view": {
+          "items": {
+            "$ref": "#/$defs/browser-ref"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        },
         "nav_seq": {
           "$ref": "#/$defs/browser-nav-seq"
         },
@@ -2012,6 +2020,22 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "scroll_into_view"
+            },
+            "ref": {
+              "$ref": "#/$defs/browser-ref"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
           ],
           "type": "object"
         }
