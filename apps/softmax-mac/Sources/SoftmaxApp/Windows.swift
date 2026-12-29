@@ -396,6 +396,7 @@ struct SettingsView: View {
                 : CogentHubSupervisor.cloudflared(home: FileManager.default.homeDirectoryForCurrentUser) == nil ? .noCloudflared : .ready,
                 registry: model.appControls, failure: model.appControlFailure) {
                     model.localHubSupervisor?.restart()
+                    model.configureCogentConnection()
                 }
         }
         Section("Connected Apps") {

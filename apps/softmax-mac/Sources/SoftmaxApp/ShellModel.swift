@@ -217,6 +217,7 @@ final class ShellModel: ObservableObject {
         }
         hubConnection?.start()
         startLocalHubIfReady()
+        configureCogentConnection()
         foregroundObserver.changed = { [weak self] in
             self?.hubConnection?.foregroundChanged($0)
             self?.realtimeVoice?.activity()

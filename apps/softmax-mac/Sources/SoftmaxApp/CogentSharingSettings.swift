@@ -14,6 +14,7 @@ struct CogentSharingRow: View {
     enum Availability: CaseIterable { case ready, noCloudflared, anotherRouter }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
         SettingsRow(title: "Share conversations with my cogent", subtitle: Self.subtitle(availability)) {
             LocalSettingsSwitch("Share conversations with my cogent", isOn: Binding(
                 get: { shares }, set: { shares = $0; changed() }))
@@ -24,11 +25,20 @@ struct CogentSharingRow: View {
                     route: "connectedapps", role: "toggle", label: "Share conversations with my cogent",
                     verbs: ["toggle"], failure: failure)
         }
+        if let notice = connection.notice {
+            Text(notice).fixedSize(horizontal: false, vertical: true)
+            if connection.offersSignIn {
+                Button("Sign in to my cogent", action: connection.signIn)
+                    .localOnlySetting(id: "settings.connections.cogent_sign_in", registry: registry,
+                        route: "connectedapps", label: "Sign in to my cogent", failure: failure)
+            }
+        }
+        }
     }
 
     static func subtitle(_ availability: Availability) -> String {
         let needs = switch availability {
-        case .ready: "It needs you to be signed in to Cogora in the Console."
+        case .ready: "Sign in below if your cogent is signed out."
         case .noCloudflared: "Needs the cloudflared tool, which isn\u{2019}t installed on this Mac."
         case .anotherRouter: "Works only with this Mac\u{2019}s own router, and this Mac is paired with another one."
         }
