@@ -81,6 +81,7 @@ and the other ADR status decisions remain separate.
 | 0074 | [The adoption page keeps its own bear](0074-the-adoption-page-keeps-its-bear.md) | Rejected (2026-12-23); ADR-0072 holds on cogent.softmax.com too |
 | 0075 | [Files for a page, chosen on the extension's card](0075-files-chosen-on-the-extensions-card.md) | Accepted; amends ADR-0049, ADR-0057 and ADR-0069 so that Softmax may ask for a file, which the person picks and approves in one step |
 | 0076 | [Harmless dialogs on six European languages](0076-harmless-dialogs-six-languages.md) | Accepted; amends ADR-0068 so harmless dialogs on German, French, Spanish, Portuguese, Italian and Dutch pages can be read and filled in without approval while clicks still require commit |
+| 0077 | [A web page with a runtime is part of the cogent's presence](0077-web-pages-in-presence.md) | Proposed; builds on ADR-0036 and ADR-0072 so presence names the site the person is on, without the extension |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,

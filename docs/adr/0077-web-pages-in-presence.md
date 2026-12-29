@@ -25,8 +25,9 @@ sends it only then, after `registered` and on each change:
  "visible": true, "focused": true, "focused_ms": 1200, "browser": "chrome", "platform": "mac"}
 ```
 
-- `site` is an origin, never a URL. In Softmax Connect the runtime is in a frame of Cogora's
-  host. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
+- `site` is an origin, never a URL. Only the runtime in Softmax Connect's frame reports: that
+  is how a site has a runtime. A runtime that is a tab of its own, or in an extension, sends
+  nothing yet. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
   parent), not from what the parent writes in a message. Cogora admits such a runtime only
   from its own pages (the `Origin` check), so a site cannot name another one.
 - `name` (`og:site_name` or `application-name`, never the title) and `icon` are the site's
@@ -41,7 +42,8 @@ sends it only then, after `registered` and on each change:
 Cogora serves `GET /v1/runtimes/pages` to a member: an event stream whose every `data:` line
 is `{"pages": [...]}`, all connected runtimes of exactly the caller (also for an
 administrator) that sent `page`, each with the fields above and `focused_ms` as of the time
-of sending. One comes at once and one on every change: a page opened, focused, hidden or
+of sending, and `here`: whether the runtime connects from the same network address as this
+request. No address is passed on. One comes at once and one on every change: a page opened, focused, hidden or
 gone. A comment line comes at least every 15 seconds. The router holds the stream only while
 a browser is in front on this Mac, and forgets the pages when it ends or is silent for 45
 seconds. Nothing is polled.
@@ -50,7 +52,7 @@ seconds. Nothing is polled.
 
 A page counts only if all of these hold:
 
-- it is visible and focused, its `platform` is `mac`, and its `browser` is the kind that is
+- it is visible and focused, `here` is true, its `platform` is `mac`, and its `browser` is the kind that is
   in front here (`chrome` includes the browsers that call themselves Chrome);
 - it got the focus no earlier than 3 seconds before that browser came to the front here.
   Switching to the page, or to the browser that shows it, gives it the focus then. A page
@@ -58,10 +60,10 @@ A page counts only if all of these hold:
 
 If pages of different sites count, or none does, the browser's icon shows.
 
-This is inference, not proof. A page that gets the focus on another Mac while the same kind
-of browser is in front here counts until this Mac's browser comes to the front again. It
-also errs the other way: after a restart of the router, or when the focus was in another
-frame of the page, the site shows only after its page gets the focus again. A later signal
+This is inference, not proof. A page that gets the focus on another Mac of the same network,
+while the same kind of browser is in front here, counts until this Mac's browser comes to the front again. It
+also errs the other way: after a restart of the router, or if the page and the router reach
+Cogora over different addresses (IPv4 and IPv6), the site does not show. A later signal
 from the extension would be one more input to this rule, not a second path.
 
 ### 4. Whose runtime

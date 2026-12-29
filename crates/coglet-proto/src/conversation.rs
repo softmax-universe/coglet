@@ -29,6 +29,8 @@ pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
 pub const VERSION_V5: u32 = 5;
 pub const VERSION_V6: u32 = 6;
+/// v7 adds `SitePresence`: the web page the person is on (ADR-0077).
+pub const VERSION_V7: u32 = 7;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -43,6 +45,12 @@ pub const OFFER_V5: [u32; 5] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, 
 pub const OFFER_V6: [u32; 6] = [
     VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
 ];
+/// Versions a v7-capable peer offers, lowest first.
+pub const OFFER_V7: [u32; 7] = [
+    VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V7,
+];
+/// Most characters of a `PresenceSite.icon`: 8 KiB of PNG in base64.
+pub const MAX_SITE_ICON: usize = 10_924;
 pub const MAX_FRAME: usize = 16 * 1024;
 /// Most `UnreadUpdate`s one domain lists, and one `DismissDomainUpdates` names.
 pub const MAX_UNREAD_ITEMS: usize = 16;
@@ -141,6 +149,49 @@ pub enum Message {
         domain: String,
         ids: Vec<String>,
     },
+    /// v7, hub -> device: the web page with a runtime that the person is on. Without `site`
+    /// there is none.
+    SitePresence {
+        revision: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        site: Option<PresenceSite>,
+    },
+}
+/// A site as the device shows it. The browser vouches for `origin`; `name` and `icon` are
+/// the site's own claims.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceSite {
+    /// `https://host[:port]`, or `http://` on this machine.
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A PNG in base64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+impl PresenceSite {
+    pub fn valid(&self) -> bool {
+        let Some((scheme, host)) = self.origin.split_once("://") else {
+            return false;
+        };
+        let local = scheme == "http"
+            && matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"));
+        (scheme == "https" || local)
+            && (1..=253).contains(&host.len())
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+            && self.name.as_ref().is_none_or(|name| {
+                (1..=64).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+            })
+            && self.icon.as_ref().is_none_or(|icon| {
+                (1..=MAX_SITE_ICON).contains(&icon.len())
+                    && icon
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+            })
+    }
 }
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,7 +290,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V6).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V7).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -272,6 +323,7 @@ impl Message {
                         .iter()
                         .all(|u| u.valid() && seen.insert(u.domain.as_str()))
             }
+            Self::SitePresence { site, .. } => site.as_ref().is_none_or(PresenceSite::valid),
             Self::ConsumeDomainUpdates { domain, turn_id } => {
                 valid_companion_domain(domain) && id(turn_id)
             }
@@ -627,12 +679,41 @@ mod tests {
         assert!(Message::Selected { version: 4 }.valid());
         assert!(Message::Selected { version: 5 }.valid());
         assert!(Message::Selected { version: 6 }.valid());
-        assert!(!Message::Selected { version: 7 }.valid());
+        assert!(Message::Selected { version: 7 }.valid());
+        assert!(!Message::Selected { version: 8 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
         assert_eq!(OFFER_V5[..4], OFFER_V4);
         assert_eq!(OFFER_V6[..5], OFFER_V5);
+        assert_eq!(OFFER_V7[..6], OFFER_V6);
+    }
+
+    #[test]
+    fn site_presence_is_bounded_and_omits_what_is_not_there() {
+        let site = |origin: &str, name: Option<&str>, icon: Option<String>| Message::SitePresence {
+            revision: 3,
+            site: Some(PresenceSite {
+                origin: origin.into(),
+                name: name.map(Into::into),
+                icon,
+            }),
+        };
+        assert!(site("https://example.com", Some("Example"), Some("aGk=".into())).valid());
+        assert!(site("http://127.0.0.1:8080", None, None).valid());
+        for bad in ["http://example.com", "https://example.com/path", "https://a@b", "null"] {
+            assert!(!site(bad, None, None).valid(), "{bad}");
+        }
+        assert!(!site("https://a.test", Some("a\nb"), None).valid());
+        assert!(!site("https://a.test", None, Some("A".repeat(MAX_SITE_ICON + 1))).valid());
+        let none = Message::SitePresence {
+            revision: 4,
+            site: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&none).unwrap(),
+            r#"{"type":"site_presence","revision":4}"#
+        );
     }
 
     #[test]

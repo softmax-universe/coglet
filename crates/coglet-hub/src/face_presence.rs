@@ -10,7 +10,7 @@
 use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
-    self, Message, Mood, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
+    self, Message, Mood, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6, VERSION_V7,
     conversation_transport_config, encode_base64,
 };
 use iroh::{
@@ -208,6 +208,8 @@ struct Shared {
     versions: &'static [u32],
     /// Latest `PresenceUpdate`, replayed to every v3 session that attaches.
     presence: Mutex<Option<Message>>,
+    /// Latest `SitePresence`, replayed to every v7 session that attaches.
+    site: Mutex<Option<Message>>,
     generation: AtomicU64,
     transition: tokio::sync::Mutex<()>,
     turns: Mutex<HashMap<String, Turn>>,
@@ -256,6 +258,7 @@ impl FacePresenceService {
                 session: Mutex::new(None),
                 versions,
                 presence: Mutex::new(None),
+                site: Mutex::new(None),
                 generation: AtomicU64::new(0),
                 transition: tokio::sync::Mutex::new(()),
                 turns: Mutex::new(HashMap::new()),
@@ -323,6 +326,11 @@ impl FacePresenceService {
             && let Some(update) = sh.presence.lock().ok().and_then(|p| p.clone())
         {
             let _ = replay.try_send(presence_for_version(update, version));
+        }
+        if version >= VERSION_V7
+            && let Some(update) = sh.site.lock().ok().and_then(|p| p.clone())
+        {
+            let _ = replay.try_send(update);
         }
         drop(replay);
         let writer_connection = connection.clone();

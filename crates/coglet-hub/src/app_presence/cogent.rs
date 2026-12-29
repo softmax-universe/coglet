@@ -321,7 +321,7 @@ impl Cogent {
             .send()
             .map_err(|_| "unreachable")
     }
-    fn token(&self) -> Result<String, &'static str> {
+    pub(super) fn token(&self) -> Result<String, &'static str> {
         let app = format!("--app={}", self.settings.url);
         let mut child = Command::new(&self.settings.cloudflared)
             .args(["access", "token", &app])
