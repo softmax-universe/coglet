@@ -105,8 +105,8 @@ weaken security, required tests, independent review, or merge-queue gates.
   check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
   Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
   so run the affected Swift tests locally or dispatch `softmax-mac-deep.yml` on
-  your branch before merging a Mac change. The `release`, `Apple runtime release` and `Home production runtime`
-  workflows also run on main when their paths change: dispatch them on your
+  your branch before merging a Mac change. The `release`, `Apple runtime
+  release` and `Home production runtime` workflows also run on main when their paths change: dispatch them on your
   branch before merging a change to release tooling.
 - For console changes run `python3 -m unittest discover -s tools/console/tests`
   and `node --test tools/console/tests/*.test.mjs surfaces/observability-ui/test/*.test.mjs`.
