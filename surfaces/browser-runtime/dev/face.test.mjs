@@ -150,6 +150,20 @@ function recovers({ looks }) {
   looks("idle");
 }
 
+test("checked page actions finish before completion words, and failures replace them", async () => {
+  const it = await bear();
+  let finish;
+  it.element.beforeAnswer = actions => {
+    assert.deepEqual(actions, ['place star on player']);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  it.told({ say: 'Done.', do: ['place star on player'] });
+  assert.notEqual(it.part('#bubble').textContent, 'Done.');
+  finish('Placement could not be verified.');
+  await settle();
+  it.says('Placement could not be verified.');
+});
+
 test("the coglet says what went wrong", async () => {
   const it = await bear();
   it.element.ask("three");
