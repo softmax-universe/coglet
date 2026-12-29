@@ -341,6 +341,7 @@ final class ShellModel: ObservableObject {
         reminders: reminders,
         calendar: calendar,
         volume: SystemVolumeController(),
+        batteryDisk: SystemBatteryDiskReader(),
         clipboard: PasteboardClipboard(),
         appleScript: appleScript,
         quitter: WorkspaceAppQuitter(),
