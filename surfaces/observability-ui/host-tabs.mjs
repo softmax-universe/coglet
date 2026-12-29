@@ -54,7 +54,7 @@ export function createHostTabs(definitions = []) {
         .then(sections => {
           if (!current()) return;
           if (!Array.isArray(sections)) throw new TypeError('Host tab must return descriptors');
-          run.box.replaceChildren(renderDescriptors(sections, context.nodes.length === 1 ? context.nodes[0] : { address: '', id: '' }, options));
+          run.box.replaceChildren(renderDescriptors(sections, context.nodes.length === 1 ? context.nodes[0] : { address: '', id: '' }, context.nodes.length === 1 ? options : { ...options, onViewAction: undefined }));
         }).catch(fail);
     } catch { fail(); }
     return run.box;

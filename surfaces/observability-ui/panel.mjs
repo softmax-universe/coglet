@@ -622,7 +622,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     // Kept elements are put back into new sections, which takes the focus from them.
     const active = body.getRootNode?.().activeElement;
     const focusKey = within(active, aside) ? active.getAttribute?.('data-focus') : null; // names a control that is made anew
-    const held = [logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
+    const held = [body.querySelector('.host-inspector-tab'), logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
     const range = held && typeof active.selectionStart === 'number'
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const scrolled = held ? active.scrollTop : 0;
@@ -637,7 +637,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
     again?.focus({ preventScroll: true });
     // What had the focus may have gone with the tab: it must not fall to the page.
     if (gone && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
-    if (held) {
+    if (held && shown(active)) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
       active.scrollTop = scrolled;
