@@ -38,28 +38,47 @@ enum HubAccounts {
     }
 }
 
-/// Under an account's switch: whether the person has signed in, and the button for it.
+/// An account on one line with its one button. The button also switches the plugin on; the switch
+/// that turns it off on this Mac only is under Privacy and access.
 struct AccountRow: View {
     @ObservedObject var accounts: ConnectedAccounts
+    @ObservedObject var plugins: PluginRegistry
     let service: AccountService
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
 
     var body: some View {
-        let state = accounts.state(service)
-        SettingsRow(title: Self.title(service, state), subtitle: Self.subtitle(service, state)) {
-            Button(Self.button(state)) {
-                switch state {
-                case .connected: accounts.disconnect(service)
-                case .failed, .noKey, .unknown: accounts.look(service)
-                case .notConnected, .forgotten, .signingIn, .asking: accounts.connect(service)
-                }
-            }
-            .disabled(state == .asking)
-            .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
-                route: "plugins", label: "\(service.name) account", failure: failure)
+        let enabled = plugins.isEnabled(service.pluginID)
+        let state = Self.shown(accounts.state(service), enabled: enabled)
+        let text = PluginPresentation(service.descriptor)
+        PluginRow(symbol: text.symbol, title: text.title, summary: text.line, notes: Self.notes(service, state)) {
+            Button(Self.button(state)) { press(state, enabled: enabled) }
+                .disabled(state == .asking)
+                .accessibilityLabel("\(Self.button(state)) \(service.name)")
+                .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
+                    route: "plugins", label: "\(service.name) account", failure: failure)
         }
-        .onAppear { accounts.look(service) }
+        // Nothing is asked about a plugin that is off.
+        .onAppear { if enabled { accounts.look(service) } }
+        .onChange(of: enabled) { _, on in if on { accounts.look(service) } }
+    }
+
+    private func press(_ state: ConnectedAccounts.State, enabled: Bool) {
+        guard enabled else {
+            plugins.setEnabled(true, id: service.pluginID)
+            accounts.connect(service)
+            return
+        }
+        switch state {
+        case .connected: accounts.disconnect(service)
+        case .failed, .noKey, .unknown: accounts.look(service)
+        case .notConnected, .forgotten, .signingIn, .asking: accounts.connect(service)
+        }
+    }
+
+    /// A plugin that is off offers to connect. `forgotten` stays on show.
+    static func shown(_ state: ConnectedAccounts.State, enabled: Bool) -> ConnectedAccounts.State {
+        enabled || state == .forgotten ? state : .notConnected
     }
 
     static func button(_ state: ConnectedAccounts.State) -> String {
