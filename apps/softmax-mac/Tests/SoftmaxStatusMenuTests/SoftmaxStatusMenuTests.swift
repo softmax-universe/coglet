@@ -107,7 +107,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)
-            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 6)
+            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 7)
         }
     }
 
