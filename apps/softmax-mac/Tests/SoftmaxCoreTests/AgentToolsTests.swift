@@ -24,6 +24,10 @@ import XCTest
         func open(_ url: URL) async -> Bool { opened.append(url); return true }
     }
 
+    private final class FakeQuitter: AppQuitting {
+        func quit(bundleID: String) -> AppQuitOutcome { .sent }
+    }
+
     private final class FakeClipboard: ClipboardWriting {
         private(set) var written: [String] = []
         func write(_ text: String) -> Bool { written.append(text); return true }
@@ -63,7 +67,7 @@ import XCTest
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
                                         calendar: CalendarCore(reader: FakeCalendar()), volume: volume, clipboard: clipboard,
                                         appleScript: FakeAppleScripts(),
-                                        computers: store, plugins: registry)
+                                        computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
@@ -79,6 +83,7 @@ import XCTest
         for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID] {
             rig.registry.setEnabled(true, id: id)
         }
+        rig.registry.setAppQuittingEnabled(true)
         let offered = rig.tools.catalog().map { entry -> String in
             let parameters = entry["parameters"] as? [String: Any]
             let properties = (parameters?["properties"] as? [String: Any])?.keys.sorted() ?? []
@@ -101,9 +106,10 @@ import XCTest
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
                         ClipboardCore.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write"] + AppleScriptTools.toolNames),
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts, AppleScript and the clipboard are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
+        rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
