@@ -574,6 +574,13 @@ test("an answer after the wait ran out is still checked for the picture", async 
   it.says("I cannot look at pictures yet, so I did not see yours.");
   assert.deepEqual([answers.at(-1).say, answers.at(-1).do], [undefined, []]);
 
+  // It was answered, so what comes after, as for a task in Chrome, is not about it.
+  it.told({ say: "The task is done." });
+  it.says("The task is done.");
+
+  await paste(it, [file()]);
+  await it.send("And this?");
+  pass(60_000);
   await it.send("Without one");
   it.told({ say: "Fine.", do: ["hop"] });
   it.says("Fine.");
