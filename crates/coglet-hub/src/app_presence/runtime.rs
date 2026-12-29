@@ -17,7 +17,7 @@ use crate::{
     },
     operator::socket::StateLock,
 };
-use coglet_llm::computer::{TurnModality, browser::look::CAPABILITY as LOOK};
+use coglet_llm::computer::{TurnModality, browser, browser::look::CAPABILITY as LOOK};
 use coglet_proto::conversation::{ProgressStep, SUPPORTED_V10, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
