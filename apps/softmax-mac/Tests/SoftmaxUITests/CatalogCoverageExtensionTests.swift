@@ -536,7 +536,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         }
         let status = candidates.firstMatch
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-before-open")).probe, open: false)
-        let ids = ["menu.summon_coglet", "menu.commands", "menu.console",
+        let ids = ["menu.summon_coglet", "menu.type_to_babybear", "menu.commands", "menu.console",
             "menu.settings", "menu.permissions", "menu.about", "menu.quit"]
         let expecting = Dictionary(uniqueKeysWithValues: ids.map {
             ($0, (role: "button", verbs: ["press"], sensitive: $0 == "menu.quit"))
@@ -578,13 +578,15 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         hovered.name = "native-status-menu-hover"; hovered.lifetime = .keepAlways; add(hovered)
 
         app.typeKey(.upArrow, modifierFlags: [])
-        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-up-to-chat")).probe.statusMenuHighlight, "menu.summon_coglet")
+        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-up-to-chat")).probe.statusMenuHighlight, "menu.type_to_babybear")
         app.typeKey(.return, modifierFlags: [])
         let face = app.dialogs["Softmax Face"]
         XCTAssertTrue(face.waitForExistence(timeout: 5))
         XCTAssertTrue(face.buttons["face.open_chat"].exists)
-        face.buttons["face.open_chat"].click()
-        XCTAssertTrue(app.dialogs["Softmax Chat"].waitForExistence(timeout: 5))
+        // Type opens the composer directly, without another click on Babybear.
+        let composer = app.dialogs["Softmax Chat"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCTAssertTrue(composer.textViews["chat.draft"].waitForExistence(timeout: 5))
         // NSStatusItem retains its AX menu even after tracking ends.
         XCTAssertTrue(waitUntil(5, { !menu.menuItems["menu.summon_coglet"].isHittable }))
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-return-dismissed")).probe, open: false)
@@ -607,11 +609,12 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let search = palette.textFields["Search commands and settings"]
         let command = { (id: String) in "command_palette.command." + id }
         let rows = ["settings-General", "settings-Hotkey", "settings-Privacy", "settings-Connectedapps",
-                    "console", "summon-coglet", "about"]
+                    "console", "summon-coglet", "type-to-babybear", "about"]
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "default",
             sentinel: search, anchors: ["command_palette.search"] + rows.map(command),
             expecting: ["command_palette.search": (role: "text_field", verbs: ["type_text"], sensitive: false),
                         command("about"): (role: "button", verbs: ["press"], sensitive: false),
+                        command("type-to-babybear"): (role: "button", verbs: ["press"], sensitive: false),
                         command("summon-coglet"): (role: "button", verbs: ["press"], sensitive: false)])
         // Real keyboard filtering retires every non-matching row mount.
         palette.typeText("privacy")

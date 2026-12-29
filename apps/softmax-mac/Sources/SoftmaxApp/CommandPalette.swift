@@ -22,15 +22,17 @@ struct SoftmaxCommand: Identifiable {
 
     static func catalog(settings: @escaping (SettingsTab) -> Void, summonCoglet: @escaping () -> Void,
                         about: @escaping () -> Void, openConsole: @escaping () -> Void = {},
-                        hideFace: (() -> Void)? = nil) -> [Self] {
+                        hideFace: (() -> Void)? = nil, typeToBabybear: @escaping () -> Void = {}) -> [Self] {
         SettingsTab.allCases.map { tab in
             // Route tokens keep punctuation in display titles out of control IDs.
             Self(id: "settings-\(tab.route.capitalized)", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
         } + [
             Self(id: "console", title: "Console…", keywords: "console observatory coglet graph telemetry logs metrics", action: openConsole),
             Self(id: "summon-coglet", title: BabybearCommand.title(visible: hideFace != nil),
-                 keywords: "summon babybear bear show hide cogent coglet companion expression conversation message chat voice talk speech",
+                 keywords: "summon babybear bear show hide cogent coglet companion expression conversation voice talk speech",
                  action: hideFace ?? summonCoglet),
+            Self(id: "type-to-babybear", title: "Type to Babybear",
+                 keywords: "type typing babybear bear chat message draft text", action: typeToBabybear),
             Self(id: "about", title: "About Softmax", keywords: "version licences licenses support source", action: about)
         ]
     }

@@ -9,6 +9,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
     let submit: () -> Void
     var dismiss: () -> Void = {}
     var pasteImage: (NSPasteboard) -> Bool = { _ in false }
+    var allowsDraftFocus: () -> Bool = { true }
     @Environment(\.softmaxTextScale) private var textScale
     @Environment(\.colorScheme) private var colorScheme
 
@@ -52,6 +53,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = Self.makeScrollView(textScale: textScale)
         let editor = scroll.documentView as? DraftTextView
+        editor?.allowsDraftFocus = allowsDraftFocus
         editor?.delegate = context.coordinator
         editor?.onPasteImage = { context.coordinator.parent.pasteImage($0) }
         editor?.onEscape = { context.coordinator.parent.dismiss() }
@@ -64,12 +66,13 @@ struct ConversationDraftEditor: NSViewRepresentable {
         scroll.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         guard let editor = scroll.documentView as? DraftTextView else { return }
         editor.updateDraft(text, textScale: textScale)
-        if focused, editor.window?.firstResponder !== editor {
-            // Transfer focus: no other visible window may keep a competing responder.
-            for window in NSApp.windows where window !== editor.window && window.isVisible {
-                _ = window.makeFirstResponder(nil)
-            }
-            editor.window?.makeFirstResponder(editor)
+        editor.allowsDraftFocus = allowsDraftFocus
+        editor.wantsDraftFocus = focused
+        if focused {
+            // SwiftUI can update before the representable joins its window. Retry
+            // after this update as well as on attachment, without losing the request.
+            editor.focusDraftIfRequested()
+            DispatchQueue.main.async { [weak editor] in editor?.focusDraftIfRequested() }
         }
     }
 
@@ -87,6 +90,36 @@ struct ConversationDraftEditor: NSViewRepresentable {
         var onPasteImage: ((NSPasteboard) -> Bool)?
         var onEscape: (() -> Void)?
         private var requestedFont: NSFont?
+        var wantsDraftFocus = false
+        var allowsDraftFocus: () -> Bool = { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Attachment can precede the containing panel becoming key.
+            DispatchQueue.main.async { [weak self] in self?.focusDraftIfRequested() }
+        }
+
+        // AppKit also selects an initial responder while ordering a window;
+        // guarding only our explicit request does not cover that path.
+        override var acceptsFirstResponder: Bool { allowsDraftFocus() && super.acceptsFirstResponder }
+        override func becomeFirstResponder() -> Bool {
+            allowsDraftFocus() && super.becomeFirstResponder()
+        }
+
+        func focusDraftIfRequested() {
+            guard allowsDraftFocus() else {
+                if let window, window.firstResponder === self { window.makeFirstResponder(nil) }
+                return
+            }
+            guard wantsDraftFocus, let window, window.isVisible,
+                  window.firstResponder !== self else { return }
+            // Transfer focus only once the editor has a real window. A nil
+            // window must not clear the responder in some unrelated window.
+            for other in NSApp.windows where other !== window && other.isVisible {
+                _ = other.makeFirstResponder(nil)
+            }
+            window.makeFirstResponder(self)
+        }
 
         static func bodyFont(textScale: Double) -> NSFont {
             let body = NSFont.preferredFont(forTextStyle: .body)
