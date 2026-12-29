@@ -73,12 +73,23 @@ async fn v9_gets_one_display_kind_and_v8_keeps_legacy_frames() {
     while let Ok(message) = tokio::time::timeout(Duration::from_millis(100), app.next()).await {
         assert!(matches!(message.unwrap(), Message::PlacePresence { .. }));
     }
-    backend.foreground(2, "com.google.Chrome".into()).await.unwrap();
-    backend.set_pages(vec![coglet_hub::app_presence::web::Page {
-        site: "https://example.com".into(), name: Some("Example".into()),
-        visible: true, focused: true, here: true, browser: "chrome".into(),
-        platform: "mac".into(), ..Default::default()
-    }]).await.unwrap();
+    backend
+        .foreground(2, "com.google.Chrome".into())
+        .await
+        .unwrap();
+    backend
+        .set_pages(vec![coglet_hub::app_presence::web::Page {
+            site: "https://example.com".into(),
+            name: Some("Example".into()),
+            visible: true,
+            focused: true,
+            here: true,
+            browser: "chrome".into(),
+            platform: "mac".into(),
+            ..Default::default()
+        }])
+        .await
+        .unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match app.next().await.unwrap() {
@@ -92,7 +103,9 @@ async fn v9_gets_one_display_kind_and_v8_keeps_legacy_frames() {
                 message => panic!("unexpected legacy display frame {message:?}"),
             }
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     let mut old = Conversation::connect_offering(&device, host.addr(), &OFFER_V8)
         .await
         .unwrap();
