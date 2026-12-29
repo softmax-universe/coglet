@@ -328,7 +328,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += &primer;
                     }
                     // Then the page wrote the words, and only the person may ask for a task.
-                    let tasks = chrome.tasks && !turn.seen;
+                    // Nor with a picture, whose words the model also reads.
+                    let tasks = chrome.tasks && !turn.seen && !picture;
                     if tasks {
                         if let Some(raw) = chrome.form {
                             form = serde_json::from_value(raw).ok().filter(form_details::valid);
