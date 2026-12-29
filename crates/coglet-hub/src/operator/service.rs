@@ -198,6 +198,13 @@ impl Provisioning {
             _ => false, // A qualified saga owns downstream dispatch, never this configuration handler.
         }
     }
+    fn permits_grants(&self, peer: &Value, grants: &Value) -> bool {
+        // As for an invite, even an empty list needs a peer the policy names.
+        self.grants.iter().any(|g| *peer == g.peer)
+            && grants
+                .as_array()
+                .is_some_and(|gs| gs.iter().all(|g| self.permits_grant(g)))
+    }
     fn permits_grant(&self, p: &Value) -> bool {
         self.grants.iter().any(|g| {
             p["peer"] == g.peer
