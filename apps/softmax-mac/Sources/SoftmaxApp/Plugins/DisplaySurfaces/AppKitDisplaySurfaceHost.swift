@@ -60,6 +60,7 @@ import SwiftUI
         win.delegate = nil
         win.contentView = nil // tears down the web view / player view
         win.close()
+        onWindowClosed?()
     }
 
     func windowWillClose(_ notification: Notification) {
