@@ -177,11 +177,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "github.notifications",
         "gmail.search",
         "clipboard.write",
-<<<<<<< 5e4fd8ef464daa044974a4b3223f0005860e6411
         "files.find",
-=======
+
         "window.arrange",
->>>>>>> 64dd4af94536931b02e90bc4210c1d2a308de697
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
