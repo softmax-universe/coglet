@@ -300,7 +300,12 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             "source_tree" => valid_current("hub-hash", &p[field]),
             "window_id" => valid("correlation-id", &p[field]),
             "secret_sha256" => valid_current("hub-hash", &p[field]),
-            "method" => valid_current("hub-method", &p[field]),
+            // `hub.rpc` is grantable but stays outside the `hub-method` schema
+            // (and so outside delegations). It never has a target.
+            "method" => {
+                valid_current("hub-method", &p[field])
+                    || p[field] == coglet_proto::rpc::METHOD && p["target"].is_null()
+            }
             "generation" | "expires_unix_s" => p[field].as_u64().is_some(),
             "duration_ms" => p[field].as_u64().is_some_and(|n| n <= 300000),
             "ttl_ms" => p[field].as_u64().is_some_and(|n| (1..=300000).contains(&n)),
