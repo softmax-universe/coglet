@@ -33,12 +33,14 @@
       if (png.length <= 10924) return png;
     }
   }
-  let icon, since, last, timer, session;
+  let icon, since, last, session;
   function report() {
-    if (!session) return;
+    // Track actual focus independently of listener intervals. Starting or reconnecting
+    // a listener must not make a page left focused on another computer look fresh.
     // `hasFocus` is true also while a frame in the page has the focus.
     const focused = !document.hidden && document.hasFocus();
     since = focused ? since ?? Date.now() : undefined;
+    if (!session) return;
     const state = {
       cogent: "page", session, visible: !document.hidden, focused, icon,
       name: meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]') || undefined,
