@@ -90,6 +90,7 @@ struct ConversationDraftEditor: NSViewRepresentable {
         var onEscape: (() -> Void)?
         private var requestedFont: NSFont?
         var wantsDraftFocus = false
+        var allowsDraftFocus: () -> Bool = { true }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
