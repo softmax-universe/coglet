@@ -326,7 +326,7 @@ import FoundationNetworking
             let completion = openCompletion; openCompletion = nil; completion?(true)
             beginProviderTurn(); flushLive(); sendPending()
         }
-        guard turn != nil || (admittedSession != nil && injectionPlayback) else { return } // No unsolicited prewarm output.
+        guard turn != nil || (admittedSession != nil && (injectionPlayback || responseActive)) else { return } // No unsolicited prewarm output.
         if transcriptionOnly {
             for event in output.events { onEvent?(event) }
             if let transcript = output.completedTranscript, submitted, let activeOp = turn {
@@ -368,7 +368,7 @@ import FoundationNetworking
         if !cancelled, rendering { mark(.playbackEnd) }
         if !cancelled { openai?.playbackFinished(); gemini?.playbackFinished() }
         rendering = false; outputItem = nil
-        if !cancelled { injectionPlayback = false; flushInjections() }
+        if !cancelled && !responseActive { injectionPlayback = false; flushInjections() }
     }
     private func position(state: String) {
         guard let ledger = openai?.ledger ?? gemini?.ledger, let item = ledger.nativeItem else { return }
@@ -444,7 +444,7 @@ import FoundationNetworking
     /// Abandons input without retiring an admitted speech-to-speech socket.
     /// Text-only/transcription dirty turns retain the conservative close path.
     public func cancelTurn() {
-        if turn == nil && pending == nil && committed == nil && !began && !submitted && !responseActive && gemini?.activityOpen != true { return }
+        if turn == nil && pending == nil && committed == nil && !began && !submitted && !responseActive && !rendering && gemini?.activityOpen != true { return }
         let hadSubmitted = submitted
         let geminiDirty = gemini?.activityOpen == true
         admissionDeadline?.cancel(); admissionDeadline = nil
@@ -454,9 +454,10 @@ import FoundationNetworking
         resetLive()
         if !transcriptionOnly && nativeFactory == nil && ready && manager.tokenStillUsable(margin: 5) {
             onStopAudio?()
-            if !stoppingForBarge { _ = openai?.bargeIn(utterance: utteranceID ?? stream, stream: stream) }
+            let hasActiveResponse = (responseActive || hadSubmitted) && !discardingResponse
+            if !stoppingForBarge && hasActiveResponse { _ = openai?.bargeIn(utterance: utteranceID ?? stream, stream: stream) }
             if geminiDirty { gemini?.commitTurn() }
-            discardingResponse = responseActive || hadSubmitted || geminiDirty
+            discardingResponse = discardingResponse || responseActive || hadSubmitted || geminiDirty
             rendering = false; outputItem = nil; injectionPlayback = false
             if !discardingResponse { flushInjections() }
         } else if hadSubmitted || geminiDirty || !ready || !manager.tokenStillUsable(margin: 5) {

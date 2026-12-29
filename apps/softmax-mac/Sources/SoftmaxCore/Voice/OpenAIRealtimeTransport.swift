@@ -219,7 +219,6 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     /// Inject a completed intent.report so the voice can tell the user.
     public func inject(text: String) { inject(text: text, mode: .whenIdle) }
     public func inject(text: String, mode: RealtimeInjectionMode) {
-        if mode == .interrupt { _ = bargeIn(utterance: session, stream: session) }
         send(["type": "conversation.item.create",
               "item": ["type": "message", "role": "system", "content": [["type": "input_text", "text": text]]]])
         if mode != .passive { send(["type": "response.create"]) }
