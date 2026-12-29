@@ -38,3 +38,41 @@ impl PresenceSite {
             })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conversation::Message;
+    #[test]
+    fn site_presence_is_bounded_and_omits_what_is_not_there() {
+        let site = |origin: &str, name: Option<&str>, icon: Option<String>| Message::SitePresence {
+            revision: 3,
+            site: Some(PresenceSite {
+                origin: origin.into(),
+                name: name.map(Into::into),
+                icon,
+            }),
+        };
+        assert!(site("https://example.com", Some("Example"), Some("aGk=".into())).valid());
+        assert!(site("http://127.0.0.1:8080", None, None).valid());
+        for bad in [
+            "http://example.com",
+            "https://example.com/path",
+            "https://a@b",
+            "null",
+        ] {
+            assert!(!site(bad, None, None).valid(), "{bad}");
+        }
+        assert!(!site("https://a.test", Some("a\nb"), None).valid());
+        assert!(!site("https://a.test", None, Some("A".repeat(MAX_SITE_ICON + 1))).valid());
+        let none = Message::SitePresence {
+            revision: 4,
+            site: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&none).unwrap(),
+            r#"{"type":"site_presence","revision":4}"#
+        );
+    }
+
+}
