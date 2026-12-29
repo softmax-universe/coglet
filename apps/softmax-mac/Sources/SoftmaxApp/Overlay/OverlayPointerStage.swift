@@ -653,8 +653,18 @@ public final class OverlayPointerStage {
         }
     }
 
-    private func makeLabelLayer(text: String, tone: OverlayToneToken, highContrast: Bool) -> CALayer {
+    private func makeLabelLayer(
+        text: String, tone: OverlayToneToken, highContrast: Bool,
+        minimumWidth: CGFloat, maximumWidth: CGFloat
+    ) -> CALayer {
+        // Measure and render the same font, including fallback fonts for wide glyphs.
+        let font = NSFont.systemFont(ofSize: 12)
+        let label = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])
+        let measuredSize = label.size()
+        let width = min(maximumWidth, max(minimumWidth, ceil(measuredSize.width) + 16))
+        let textHeight = max(16, ceil(measuredSize.height))
         let pill = CALayer()
+        pill.bounds = CGRect(x: 0, y: 0, width: width, height: textHeight + 8)
         pill.cornerRadius = 6
         pill.backgroundColor = (highContrast ? tone.highContrastColor : tone.color).cgColor
         pill.borderWidth = highContrast ? 1.5 : 0.5
