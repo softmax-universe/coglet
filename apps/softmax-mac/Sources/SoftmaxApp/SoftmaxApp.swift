@@ -427,10 +427,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invalidateAppControlSnapshots()
     }
 
-    func showConversation(voice: Bool = false) {
+    func showConversation(voice: Bool = false, typing: Bool = false) {
         unhideForRequest()
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
-        if voice || model.orbEnabled { orbOverlay.showChat(voice: voice) }
+        if voice || typing || model.orbEnabled { orbOverlay.showChat(voice: voice, typing: typing, activate: !typing || model.state != .onboarding) }
         resumeOnboarding() // last, so that unfinished setup ends up key
         invalidateAppControlSnapshots()
     }
