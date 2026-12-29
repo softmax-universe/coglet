@@ -132,6 +132,51 @@ test("the frame takes the site from the browser and hears only the page around i
   assert.equal(workers[1].sent.length, 0, "old interval is fenced");
 });
 
+for (const end of ["live", "stop", "disconnect", "restart"]) test(`listener start before reportPage initializes (${end})`, async () => {
+  const asked = [], messages = [], workers = [], visibility = [];
+  const parent = { postMessage: (data) => asked.push(data) };
+  Object.assign(globalThis, {
+    parent,
+    document: { ...frameDocument, hidden: false, addEventListener: (type, run) => {
+      if (type === "visibilitychange") visibility.push(run);
+    } },
+    addEventListener: (type, run) => type === "message" && messages.push(run),
+    Worker: class { sent = []; constructor() { workers.push(this); } postMessage(m) { this.sent.push(m); } terminate() {} },
+  });
+  const runtime = await import(`${pathToFileURL(`${js}/coglet-runtime.js`)}?early=${end}`);
+  const signal = (session) => workers[0].onmessage({ data: { type: "page-reporting", session } });
+  signal("early");
+  assert.deepEqual(asked, [], "authorization alone does not collect parent metadata");
+  if (end === "stop" || end === "disconnect") signal(); // Worker clears on either event.
+  if (end === "restart") runtime.reconnect();
+  runtime.reportPage();
+  const current = workers.at(-1);
+  const reply = (session) => messages[0]({ source: parent, origin: "https://shop.test", data: {
+    cogent: "page", session, visible: true, focused: true, name: "Shop",
+  } });
+  if (end === "live") {
+    assert.deepEqual(asked, [{ cogent: "page?", session: "early" }], "recover the live instruction");
+    assert.deepEqual(current.sent, [], "wait for fresh metadata");
+    reply("early");
+    assert.equal(current.sent.at(-1).page.site, "https://shop.test");
+    assert.equal(current.sent.at(-1).session, "early");
+  } else {
+    assert.deepEqual(asked, [], "a revoked instruction cannot be recovered");
+    reply("early");
+    visibility.forEach((run) => run());
+    assert.deepEqual(current.sent, [], "no reports from stale metadata");
+  }
+  current.sent.length = 0;
+  current.onmessage({ data: { type: "page-reporting" } });
+  visibility.forEach((run) => run());
+  assert.deepEqual(current.sent, [], "stop forgets cached facts");
+  current.onmessage({ data: { type: "page-reporting", session: "fresh" } });
+  reply("early");
+  assert.deepEqual(current.sent, [], "late replies stay fenced");
+  reply("fresh");
+  assert.equal(current.sent.at(-1).session, "fresh");
+});
+
 let count = 0;
 async function worker(says) {
   globalThis.cogoraSays = says;
