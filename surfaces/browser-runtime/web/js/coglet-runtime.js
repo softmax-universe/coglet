@@ -26,7 +26,7 @@ const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
-let reportingEnabled = false;
+let reportingEnabled = false, forgetPage = () => {};
 let pageSession; // Only a live server instruction permits reports.
 
 function run() {
@@ -89,6 +89,7 @@ function render({ target, text }) {
 function pageReporting(session) {
   if (!reportingEnabled) return;
   if (!session && !pageSession) return;
+  forgetPage();
   pageSession = session;
   parent.postMessage({ cogent: "page?", session }, "*");
 }
@@ -149,6 +150,7 @@ export function reportPage() {
   // An iPad calls itself a Mac too, but has a touch screen.
   const platform = agent.includes("Macintosh") && !(navigator.maxTouchPoints > 1) ? "mac" : "other";
   let said, site;
+  forgetPage = () => { said = site = undefined; };
   const tell = () => {
     if (!pageSession || !said || said.session !== pageSession) return;
     const { visible, focused, focused_at, name, icon } = said;

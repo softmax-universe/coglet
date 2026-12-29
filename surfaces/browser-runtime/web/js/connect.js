@@ -70,6 +70,7 @@
       else { clearInterval(timer); timer = undefined; }
     }
     if (data?.cogent === "hidden") {
+      session = icon = since = last = undefined;
       clearInterval(timer);
       frame.remove();
     }
