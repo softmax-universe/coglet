@@ -23,8 +23,9 @@ const AHEAD = 2;
 const BEGINS = 3000, PATIENCE = 5000;
 /** Seconds of sound that are put into one buffer at least, and what the first one waits. */
 const LEAST = 0.1, LEAD = 0.05;
-/** How a cogent hands a task over (guests/cogent.rs). It is not for the person. */
-const HANDS_OVER = "CHROME_TASK:";
+/** How a cogent hands a task over, and how it asks a helper (guests/cogent.rs, helpers.rs).
+ *  Neither is for the person. */
+const HIDDEN = ["CHROME_TASK:", "ASK_HELPER:"];
 
 const NOT_ALLOWED = "the browser does not allow sound yet";
 const LATE = "it takes too long", BROKE = "the response broke off", EMPTY = "no sound came";
@@ -141,8 +142,8 @@ export function words(raw) {
   const lines = raw.split(/\r?\n/), said = [];
   for (const [n, line] of lines.entries()) {
     const start = line.trimStart();
-    if (start.startsWith(HANDS_OVER)) break;
-    if (start.startsWith(">") || (start && n === lines.length - 1 && HANDS_OVER.startsWith(start))) continue;
+    if (HIDDEN.some((mark) => start.startsWith(mark))) break;
+    if (start.startsWith(">") || (start && n === lines.length - 1 && HIDDEN.some((mark) => mark.startsWith(start)))) continue;
     said.push(line);
   }
   return said.join("\n").trimStart();

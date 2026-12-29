@@ -4,6 +4,8 @@
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs babybear /user/ME/demo/babybear
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs cogent /user/ME/cogent
 //
+// The cogent may also be at /user/ME/cogent/babybear.
+//
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs connect /user/ME/connect
 //   COGORA_URL=... COGORA_TOKEN=... node dev/store.mjs connect /user/ME/connect --only adopted
 //

@@ -20,10 +20,14 @@
 //!
 //! It also looks after the Primer of its owner, if they have one: see `primer`.
 //!
+//! It can ask helpers, other coglets that the owner named, to do work: see `helpers`. A face
+//! that can show what it did not ask for puts `"news": true` into `ask`, and may then get
+//! `{"news": TEXT, "number": 0}`.
+//!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
-use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
-use crate::{act, form_details, inbox, manifest, primer};
+use crate::talk::{Past, Turn, answer, ask_model, cut, detail_answer, keep, read, split};
+use crate::{act, form_details, helpers, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -90,6 +94,12 @@ struct Waiting {
     chrome: bool,
     #[serde(default)]
     form: Option<form_details::Form>,
+    /// Whether the model was told of the helpers, so that it may ask one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    helpers: bool,
+    /// The face asked again since. Set only while there are helpers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    older: bool,
 }
 
 #[derive(Deserialize)]
@@ -164,12 +174,42 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
         if event.kind == "runtime.timer" {
             form_details::expire(ctx, &manifest, event)?;
+            if !helpers::configured(ctx)?.is_empty() {
+                helpers::expire(ctx, &manifest, event)?;
+            }
         }
         match event.kind.as_str() {
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
+                let kind = payload["kind"].as_str().unwrap_or_default();
+                // A helper only answers. Whatever else it sends is not from the owner.
+                let helpers = helpers::configured(ctx)?;
+                if !helpers.is_empty() && (helpers.contains_key(from) || kind == helpers::ANSWER) {
+                    if helpers.contains_key(from) && kind == helpers::ANSWER {
+                        let mut talk: Talk = read(ctx)?;
+                        let busy = busy(&talk);
+                        let past = &mut talk.past;
+                        helpers::heard(ctx, &manifest, from, &body, past, &busy, event)?;
+                        forget(past);
+                        keep(ctx, &talk)?;
+                    }
+                    continue;
+                }
+                // Also before what the form answers itself: each gives the face a new number.
+                let asks = !body["ask"].is_null() || !body["chrome_task_result"].is_null();
+                if !helpers.is_empty() && OWNERS.contains(&kind) && asks {
+                    let news = body["ask"].is_object().then(|| body["ask"]["news"] == true);
+                    helpers::asked(ctx, from, news)?;
+                    let mut talk: Talk = read(ctx)?;
+                    if talk.waiting.iter().any(|w| w.from == from) {
+                        for waiting in talk.waiting.iter_mut().filter(|w| w.from == from) {
+                            waiting.older = true;
+                        }
+                        keep(ctx, &talk)?;
+                    }
+                }
                 let mut cancelled = false;
                 if OWNERS.contains(&payload["kind"].as_str().unwrap_or_default())
                     && form_details::cancelled(&body)
@@ -240,6 +280,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let elsewhere = talk.past.iter().any(|(_, a)| a.starts_with(FROM_APP));
                 let mut form = None;
+                let mut may_ask = false;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
@@ -255,7 +296,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             forget(&mut talk.past);
                         }
                         keep(ctx, &talk)?;
-                        reply(ctx, &manifest, from, number, json!({"say": answer}), event)?;
+                        let body = json!({"say": answer});
+                        if helpers.is_empty() {
+                            reply(ctx, &manifest, from, number, body, event)?;
+                        } else {
+                            let number = number.into();
+                            helpers::reply_with_news(ctx, &manifest, from, number, body, event)?;
+                        }
                         continue;
                     }
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
@@ -283,6 +330,24 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
                         rules += &primer;
+                    }
+                    if !helpers.is_empty() && OWNERS.contains(&kind) {
+                        // Nothing near a form's details goes to a helper.
+                        // Nor after a page's words, which could ask for what the person did not.
+                        may_ask = !turn.seen
+                            && turn.page.is_empty()
+                            && (!chrome.tasks || chrome.facts.is_null())
+                            && chrome.form.is_none()
+                            && !detail_answer(&turn.text)
+                            && !form_details::pending(ctx, from)?
+                            && !talk
+                                .waiting
+                                .iter()
+                                .any(|w| w.from == from && w.form.is_some());
+                        if may_ask {
+                            rules += "\n\n";
+                            rules += &helpers::rules(&helpers);
+                        }
                     }
                     // Then the page wrote the words, and only the person may ask for a task.
                     let tasks = chrome.tasks && !turn.seen;
@@ -316,6 +381,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     number: number.into(),
                     chrome,
                     form,
+                    helpers: may_ask,
+                    older: false,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
                 talk.waiting.drain(..old);
@@ -330,9 +397,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut talk: Talk = read(ctx)?;
                 let mut wanted = primer::waiting(ctx)?;
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
+                let helpers = helpers::configured(ctx)?;
+                if !helpers.is_empty() {
+                    wanted.extend(helpers::waiting(ctx)?);
+                }
                 let mut answers = Vec::new();
                 let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
+                    if !helpers.is_empty() {
+                        let busy = busy(&talk);
+                        helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;
+                    }
+                    let older = talk
+                        .waiting
+                        .iter()
+                        .any(|w| w.older && outcome["id"] == *w.id);
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
                         && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
                     {
@@ -351,21 +430,45 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             )?;
                         }
                         if !body.is_null() {
-                            answers.push((to, number, body));
+                            answers.push((to, number, body, older));
                         }
                     }
                 }
                 if consumed {
                     keep(ctx, &talk)?;
                 }
-                for (to, number, body) in answers {
-                    reply(ctx, &manifest, &to, number, body, event)?;
+                for (to, number, mut body, older) in answers {
+                    let asks = body.as_object_mut().and_then(|b| b.remove("_helper"));
+                    if let Some(asks) = asks {
+                        let text = |key: &str| asks[key].as_str().unwrap_or_default();
+                        let (path, request) = (text("path"), text("request"));
+                        if helpers.contains_key(path) {
+                            // A face that asked again shows only the answer to that.
+                            let words = text("words");
+                            let hold = (!older).then_some((to.as_str(), number, words));
+                            helpers::ask(ctx, &manifest, (path, request), hold, event)?;
+                            continue;
+                        }
+                        body = json!({"say": "I have no such helper, so nothing was asked."});
+                    }
+                    // Its face does not show an older answer, so news would be lost with it.
+                    if helpers.is_empty() || older {
+                        reply(ctx, &manifest, &to, number, body, event)?;
+                    } else {
+                        helpers::reply_with_news(ctx, &manifest, &to, number, body, event)?;
+                    }
                 }
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// The faces whose latest question waits for the model.
+fn busy(talk: &Talk) -> Vec<String> {
+    let latest = talk.waiting.iter().filter(|w| !w.older);
+    latest.map(|w| w.from.clone()).collect()
 }
 
 /// What became of an action, if the conversation waits for it: whom to answer, and what.
@@ -389,6 +492,14 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 let old = talk.tasks.len().saturating_sub(MAX_WAITING);
                 talk.tasks.drain(..old);
                 body
+            }
+            None if let Some((words, path, request)) =
+                helpers::request(&text).filter(|_| asked.helpers) =>
+            {
+                let kept = helpers::remembered(&words, &path, &request);
+                talk.past.push((asked.said, cut(&kept).to_owned()));
+                forget(&mut talk.past);
+                json!({"_helper": {"words": words, "path": path, "request": request}})
             }
             None => {
                 talk.past.push((asked.said, cut(&text).to_owned()));
@@ -430,7 +541,9 @@ fn hear(talk: &mut Talk, told: Vec<Told>) -> bool {
 fn plain(answer: &str) -> String {
     match answer.strip_prefix(FROM_APP) {
         Some(answer) => answer.to_owned(),
-        None if answer.starts_with(FROM_CHROME) => answer.to_owned(),
+        None if answer.starts_with(FROM_CHROME) || answer.starts_with(helpers::FROM) => {
+            answer.to_owned()
+        }
         None => match split(answer).0 {
             words if words.is_empty() => "Done.".into(),
             words => words,
@@ -445,7 +558,7 @@ fn forget(past: &mut Past) {
     }
 }
 
-fn reply<H: Host>(
+pub(crate) fn reply<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
     to: &str,

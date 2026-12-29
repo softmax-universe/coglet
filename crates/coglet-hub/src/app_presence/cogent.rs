@@ -376,10 +376,13 @@ fn refused(status: u16) -> &'static str {
 fn valid_home(path: &str) -> bool {
     path.strip_prefix("/user/").is_some_and(valid_name)
 }
-/// `/user/NAME/NAME`, in the same way.
+/// `/user/NAME/NAME` or `/user/NAME/cogent/babybear`, in the same way.
 fn valid_cogent(path: &str) -> bool {
-    path.rsplit_once('/')
-        .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
+    path.strip_suffix("/cogent/babybear")
+        .is_some_and(valid_home)
+        || path
+            .rsplit_once('/')
+            .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
 }
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -674,6 +677,18 @@ mod tests {
         cogent.catch_up().unwrap();
         assert_eq!(cogent.catch_up(), Err("nobody"));
         assert!(cogent.state.lock().unwrap().path.is_none());
+    }
+
+    #[test]
+    fn a_cogent_may_be_one_level_further_down() {
+        assert!(valid_cogent("/user/dana/cogent/babybear"));
+        for path in [
+            "/user/dana/x/babybear",
+            "/user/../cogent/babybear",
+            "/user/dana/cogent/x",
+        ] {
+            assert!(!valid_cogent(path), "{path}");
+        }
     }
 
     #[test]
