@@ -601,9 +601,10 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function update(model, selectedIds) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
     // Availability and host dependencies are checked even when built-in content is unchanged.
+    const prior = hostTabs.run();
     const offered = hostTabs.offer(model, model ? [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean) : [], JSON.stringify([model?.scope, ...selectedIds]));
-    const hostState = JSON.stringify([offered.map(d => d.key), hostTabs.version()]);
-    const hostSame = hostState === state.hostState;
+    const hostState = JSON.stringify(offered.map(d => d.key));
+    const hostSame = hostState === state.hostState && prior === hostTabs.run();
     state.hostState = hostState;
     if (hostSame && content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
       state.lastModel = model;
