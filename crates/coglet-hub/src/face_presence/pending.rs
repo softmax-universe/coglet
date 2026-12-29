@@ -15,7 +15,10 @@ impl FaceHandle {
     ) -> Result<bool> {
         // Inline icons are optional. Bound their aggregate, not just each icon.
         let mut budget = 64 * 1024usize;
-        for place in &mut places {
+        // The place in front is the one drawn, so it claims the budget first.
+        let mut ordered: Vec<_> = places.iter_mut().collect();
+        ordered.sort_by_key(|place| !place.in_front);
+        for place in ordered {
             if let Some(icon) = &place.icon {
                 if icon.len() > budget {
                     place.icon = None;
