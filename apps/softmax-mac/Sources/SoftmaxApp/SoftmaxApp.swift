@@ -471,6 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func quit() {
         if [.listening, .thinking, .speaking].contains(model.state) {
+            unhideForRequest() // the question must be seen
             let alert = NSAlert()
             alert.messageText = "Quit and stop this conversation?"
             alert.informativeText = "Unsent audio will be discarded and speech will stop."
