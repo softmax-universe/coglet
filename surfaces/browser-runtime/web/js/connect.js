@@ -35,7 +35,8 @@
   }
   let icon, since, last, timer;
   function report() {
-    const focused = document.hasFocus(); // Also while a frame in the page has the focus.
+    // `hasFocus` is true also while a frame in the page has the focus.
+    const focused = !document.hidden && document.hasFocus();
     since = focused ? since ?? Date.now() : undefined;
     const state = {
       cogent: "page", visible: !document.hidden, focused, icon,

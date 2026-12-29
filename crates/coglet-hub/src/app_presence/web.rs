@@ -152,7 +152,13 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
             () = tokio::time::sleep_until(not_before) => {}
         }
         match follow(&backend, &mut source, &mut browsing).await {
-            Ok(()) => pause = Duration::from_secs(1),
+            Ok(()) => {
+                pause = Duration::from_secs(1);
+                // A stream that ended by itself is not asked for again at once.
+                if *browsing.borrow() {
+                    not_before = Instant::now() + pause;
+                }
+            }
             Err(long) => {
                 pause = if long {
                     LONG_PAUSE
