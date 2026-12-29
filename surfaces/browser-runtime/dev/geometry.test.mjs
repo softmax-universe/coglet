@@ -137,6 +137,57 @@ try {
       const cycle = !w.state.resting.star && !w.state.resting.honey;
       return { moved, sized, legacy, filtered, unverified, cycle };
     });
+    // Mutating a support invalidates direct and transitive dependents immediately.
+    // Their coordinates must not jump back on a later layout change or reload.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const mutation of ['move', 'size', 'wear', 'key', 'drag', 'place']) {
+      const before = await page.evaluate(async mutation => {
+        const w = window.room;
+        w.guest(true, true); w.load({ place: 'den' });
+        const missed = await w.act(['move honey 50 65', 'place star on honey', 'place crown beside star', 'place ball on player']);
+        if (missed.length) throw new Error(JSON.stringify(missed));
+        if (!w.state.resting.star || !w.state.resting.crown) throw new Error('setup contact missing');
+        const honey = document.querySelector('[data-thing=honey]');
+        if (mutation === 'key') honey.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        else if (mutation === 'drag') {
+          // Exercise the actual pointer path without requiring a trusted pointer capture.
+          honey.setPointerCapture = () => {};
+          const r = honey.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          honey.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: x, clientY: y }));
+          honey.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: x + 20, clientY: y }));
+          honey.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: x + 20, clientY: y }));
+        } else {
+          if (mutation === 'wear') w.guest(false, true);
+          const command = { move: 'move honey 60 70', size: 'size honey big', wear: 'wear honey', place: 'place honey beside lamp' }[mutation];
+          const failed = await w.act([command]);
+          if (failed.length) throw new Error(JSON.stringify(failed));
+        }
+        const check = () => ['star', 'crown'].every(id => !w.state.resting[id] && !w.state.placements[id] &&
+          !document.querySelector(`[data-thing=${id}]`).classList.contains('resting'));
+        const copy = JSON.parse(w.copy(1));
+        return { cleared: check(), unrelated: w.state.resting.ball,
+          cleanSave: ['star', 'crown'].every(id => !copy.resting[id] && !copy.placements[id]),
+          at: ['star', 'crown'].map(id => w.state.things[id]) };
+      }, mutation);
+      assert.equal(before.cleared, true, mutation);
+      assert.equal(before.cleanSave, true, mutation);
+      assert.equal(before.unrelated, true, mutation);
+      await page.setViewportSize({ width, height: mutation === 'size' ? 850 : 900 });
+      await page.waitForTimeout(100);
+      const after = await page.evaluate(() => {
+        const w = window.room;
+        const read = () => ({ at: ['star', 'crown'].map(id => w.state.things[id]),
+          clean: ['star', 'crown'].every(id => !w.state.resting[id] && !w.state.placements[id] &&
+            !document.querySelector(`[data-thing=${id}]`).classList.contains('resting')) });
+        const resized = read();
+        w.load(JSON.parse(w.copy(2)));
+        return { resized, restored: read() };
+      });
+      for (const state of Object.values(after)) {
+        assert.equal(state.clean, true, mutation);
+        assert.deepEqual(state.at, before.at, mutation);
+      }
+    }
     await page.evaluate(() => room.load({ place: 'field' }));
     assert.ok(!await page.evaluate(() => room.snapshot().includes('window landmark')));
     assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true, unverified: true, cycle: true });
