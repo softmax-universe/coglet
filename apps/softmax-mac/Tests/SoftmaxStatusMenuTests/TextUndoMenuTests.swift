@@ -44,6 +44,18 @@ final class TextUndoMenuTests: XCTestCase {
         XCTAssertNil(EditMenu.action("z"))
         XCTAssertFalse(try menu.performKeyEquivalent(with: key(window: window)))
         XCTAssertFalse(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
+        let editMenu = try XCTUnwrap(menu.items.first?.submenu)
+        XCTAssertFalse(try editMenu.performKeyEquivalent(with: key(window: window)))
+        XCTAssertFalse(try editMenu.performKeyEquivalent(with: key(shift: true, window: window)))
+        // Refocusing must restore shortcuts without opening/updating the menu.
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let refocusedEditor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        refocusedEditor.insertText("again", replacementRange: NSRange(location: 0, length: 0))
+        refocusedEditor.breakUndoCoalescing()
+        XCTAssertTrue(try menu.performKeyEquivalent(with: key(window: window)))
+        XCTAssertEqual(refocusedEditor.string, "")
+        XCTAssertTrue(try menu.performKeyEquivalent(with: key(shift: true, window: window)))
+        XCTAssertEqual(refocusedEditor.string, "again")
     }
 
     func testDraftKeepsItsOwnKeyEquivalents() throws {
