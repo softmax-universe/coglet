@@ -86,9 +86,12 @@ import SoftmaxCore
                 for query in ["", "microphone", "no-such-command"] {
                     let name = query.isEmpty ? "commands" : query == "microphone" ? "commands-filtered" : "commands-empty"
                     try capture(name, NSSize(width: 460, height: 480), CommandPaletteView(commands: commands, dismiss: {}, query: query))
-                    let largeSize = CommandPaletteMetrics.size(textScale: 1.6,
-                        available: CommandPaletteMetrics.availableSize())
-                    try capture(name + "-large", largeSize, CommandPaletteView(commands: commands, dismiss: {}, query: query).environment(\.softmaxTextScale, 1.6))
+                    // A fixed screen area (that of the 1024x768 runner), so the
+                    // references do not depend on the capturing Mac's display.
+                    let available = CGSize(width: 984, height: 606)
+                    let largeSize = CommandPaletteMetrics.size(textScale: 1.6, available: available)
+                    try capture(name + "-large", largeSize, CommandPaletteView(commands: commands, dismiss: {}, query: query,
+                        availableSize: available).environment(\.softmaxTextScale, 1.6))
                 }
                 for step in 0..<3 {
                     model.onboardingStep = step
