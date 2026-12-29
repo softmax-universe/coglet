@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     override init() {
         model = ShellModel()
         super.init()
+        observeDisplayWindows()
     }
 
     init(model: ShellModel) {
