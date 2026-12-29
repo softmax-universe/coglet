@@ -354,12 +354,12 @@ shows the answers on the page.
 
 ### Live room geometry
 
-`World.describe()` starts with a bounded live DOM snapshot in world X Y (left,
-top, right, bottom). It reads only named room landmarks, toys, photos and signs,
-not arbitrary selectors, descendant text or input values. Sign text uses the same
-privacy-filtered source as the rest of `describe(more, own=false)`; the extension's
-existing page/action exchange is unchanged. The geometry and action guide precede
-reading material within the existing 12 KiB page allowance.
+`World.describe()` has a bounded live DOM snapshot: `name role left top right bottom
+state` for the named room landmarks, toys, photos and signs, in whole world X Y. It reads
+no arbitrary selectors, descendant text or input values. The words of signs stay in the
+description's list of signs, which `describe(more, own=false)` filters. The extension's
+existing page/action exchange is unchanged. The snapshot and the guide are kept short,
+because they share the 12 KiB page allowance with the text that is open.
 
 The room's placement skill prefers `place star on player` and `place PHOTO on string`
 to guessed coordinates. `on` aligns the bottom to a target's top; `beside` puts the
