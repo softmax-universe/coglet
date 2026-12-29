@@ -118,7 +118,6 @@ final class AppInventoryTests: XCTestCase {
         let game = try fixtureApp(), opened = Opened()
         let steamGame = InstalledApp(name: "Wombat", bundleID: game.bundleID, path: game.path, steamAppID: "123")
         let steam = FakeScan(inline: [], background: [steamGame], holdBackground: true)
-        // One signal for the first scan, one for the revalidation before dispatch.
         defer { steam.gate?.signal() }
         let model = ShellModel(testing: true)
         model.defaultAppLauncher = WorkspaceAppLauncher(scan: { [] }, opener: { url in
