@@ -349,7 +349,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += "\n\n";
                     }
                     let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
-                    (turn.text, tasks, id)
+                    let said = match picture {
+                        true => format!("{SHOWN}{}", turn.text),
+                        false => turn.text,
+                    };
+                    (said, tasks, id)
                 } else {
                     continue;
                 };
