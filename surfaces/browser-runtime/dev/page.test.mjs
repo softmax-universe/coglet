@@ -84,8 +84,15 @@ test("the script on a site tells its frame what it is and whether the person is 
   assert.equal(last().focused_ms, 0, "it has the focus anew");
   listeners.message({ source: frame.contentWindow, origin: "https://cogora.test", data: { cogent: "page?" } });
   const stopped = told.length;
+  focused = false;
   listeners.blur(); ticks[0]();
   assert.equal(told.length, stopped, "last listener loss stops reports");
+  now = 90_000;
+  focused = true;
+  listeners.focus();
+  now = 95_000;
+  ask("https://cogora.test", "s4");
+  assert.equal(last().focused_ms, 5000, "focus acquired without a listener is tracked too");
 });
 
 const parent = { asked: [], postMessage(data) { this.asked.push(data); } };
