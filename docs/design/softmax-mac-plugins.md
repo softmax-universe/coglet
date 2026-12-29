@@ -55,7 +55,8 @@ Settings → Plugins (`SettingsTab.plugins`, route `plugins`, symbol
 **Accounts** have one button each (connecting also switches the plugin on).
 **On this Mac** plugins and external adapters have a switch. Errors and setup steps
 show in the row. Google's permission shows next to the button that can open its
-sign-in page. The full descriptions, and the switches that stop using an account on
+sign-in page, and a connected account says beside **Disconnect** that it also
+signs out your other Macs. The full descriptions, and the switches that stop using an account on
 this Mac only, are under **Privacy and access**. The External Adapters block that previously lived under Connections &
 Advanced moved here, including the refresh button.
 
