@@ -113,8 +113,8 @@ impl Projection {
             let Some(id) = event.payload.get("id").and_then(|v| v.as_text()) else {
                 continue;
             };
-            if let Some(session) = self.injections.remove(id) {
-                if event.payload.get("error").and_then(|v| v.as_text()) == Some("not_found")
+            if let Some(session) = self.injections.remove(id)
+                && (event.payload.get("error").and_then(|v| v.as_text()) == Some("not_found")
                     || event
                         .payload
                         .get("error")
@@ -123,10 +123,9 @@ impl Projection {
                             m.iter().any(|(k, v)| {
                                 k.as_text() == Some("code") && v.as_text() == Some("not_found")
                             })
-                        })
-                {
-                    dead.push(session);
-                }
+                        }))
+            {
+                dead.push(session);
             }
         }
         dead
@@ -509,8 +508,8 @@ pub(crate) fn route<H: Host>(
                         )
                     })
             });
-            if let Some(summary) = summary {
-                if s.injections.len() < 16 {
+            if let Some(summary) = summary
+                && s.injections.len() < 16 {
                     let event_id = ctx.next_id()?;
                     let action_id = ctx.next_id()?;
                     let args = serde_json::from_value(json!({"session":session, "event_id":event_id,
@@ -525,7 +524,6 @@ pub(crate) fn route<H: Host>(
                         correlation_id: e.correlation_id.clone(),
                     })?;
                     s.injections.insert(action_id, session.into());
-                }
             }
         }
         if let Some(text) = &chat {
