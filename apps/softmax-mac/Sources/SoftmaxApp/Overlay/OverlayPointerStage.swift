@@ -678,7 +678,8 @@ public final class OverlayPointerStage {
         textLayer.alignmentMode = .center
         textLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2.0
         textLayer.truncationMode = .end
-        textLayer.frame = CGRect(x: 6, y: 4, width: 220, height: 16)
+        textLayer.isWrapped = false
+        textLayer.frame = pill.bounds.insetBy(dx: 8, dy: 4)
         pill.addSublayer(textLayer)
         return pill
     }
