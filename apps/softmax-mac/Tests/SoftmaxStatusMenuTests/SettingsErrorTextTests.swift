@@ -69,7 +69,8 @@ final class SettingsErrorTextTests: XCTestCase {
                 window.display()
 
                 let frame = try XCTUnwrap(reported, label)
-                XCTAssertTrue(host.bounds.contains(frame), "\(label): \(frame) in \(host.bounds)")
+                // Inside the 20 pt padding, not merely inside the window.
+                XCTAssertTrue(host.bounds.insetBy(dx: 19.5, dy: 19.5).contains(frame), "\(label): \(frame) in \(host.bounds)")
                 let font = NSFont.systemFont(ofSize: SettingsTypography.subtitleSize * scale, weight: .semibold)
                 let line = NSLayoutManager().defaultLineHeight(for: font)
                 let needed = (longError as NSString).boundingRect(
