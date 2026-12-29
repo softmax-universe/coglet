@@ -457,6 +457,22 @@ A built-in plugin, **off by default**, so that "copy that" works. It needs no ma
   what the person said and what was answered, as for any turn.
 - The clipboard is the usual one, so Universal Clipboard and clipboard history apps see the text.
 
+## Windows (`window-arrange`, kind `adapter`)
+
+A built-in plugin, **off by default**, for "put this on the left". It gives the existing Accessibility
+permission a new use: moving and resizing another app's window. No new entitlement or permission is asked.
+
+- **One window, found by the Mac.** The focused window of the frontmost app, or of the app just behind
+  Softmax when Softmax is in front. The model gives only one of six placements: no coordinates, app
+  or window names, scripts or keystrokes.
+- **Its own screen.** The frame comes from the visible area (without menu bar and Dock) of the screen that
+  shows most of the window. `centre` keeps the size, shrinking a resizable window that is too large.
+- **Refused.** Softmax's own windows, full-screen windows, windows that cannot be moved and, for all but
+  `centre`, windows that cannot be resized. Without the Accessibility grant the answer says so, and the
+  tool never prompts for it.
+- **After strangers' words.** Once a turn has read a web page, private app data, the calendar or an
+  account, the hub refuses the call, as it does for every tool that changes the Mac.
+
 ## Non-goals
 
 - **No in-process third-party code loading.** Softmax never `dlopen`s or links
