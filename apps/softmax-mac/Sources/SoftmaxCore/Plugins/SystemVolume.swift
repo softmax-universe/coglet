@@ -81,7 +81,7 @@ public enum VolumeOutcome: Equatable, Sendable {
     }
 
     var toolSet: PluginToolSet {
-        PluginToolSet(pluginID: Self.pluginID, tools: [
+        var tools = [
             PluginTool(
                 name: Self.volumeTool,
                 description: "This Mac's own output volume (0-100) and mute, for all its sound. With no arguments it only reads them. Set level, muted or both; the result is the state afterwards. Read first to turn it up or down by a step. To make a muted Mac audible, also set muted to false. For the volume inside Spotify or Apple Music only, use music_control.",
