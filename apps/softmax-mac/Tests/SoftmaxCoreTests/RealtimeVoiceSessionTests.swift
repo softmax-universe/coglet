@@ -410,13 +410,13 @@ import FoundationNetworking
         let truncate = h.socket.sent.last { $0["type"] as? String == "conversation.item.truncate" }
         XCTAssertEqual(truncate?["audio_end_ms"] as? Int, 600, "rendered, not received (2000 ms) or earlier sampled (500 ms)")
         XCTAssertEqual(truncate?["item_id"] as? String, "item-1")
-        XCTAssertTrue(h.socket.drained, "queued cancel/truncate drain before socket close")
+        XCTAssertFalse(h.socket.closed, "cancel/truncate must not retire the live socket")
         XCTAssertEqual(order.first, "stop_audio", "renderer stops/samples before any provider cancellation event")
-        XCTAssertTrue(order.contains("fence"))
+        XCTAssertFalse(order.contains("fence"), "turn cancellation preserves session custody")
         let count = h.socket.sent.count, events = order.count
         callback?(String(decoding: received, as: UTF8.self))
         callback?("{\"type\":\"response.done\"}")
-        XCTAssertEqual(h.socket.sent.count, count); XCTAssertEqual(order.count, events, "old generation is fenced")
+        XCTAssertEqual(h.socket.sent.count, count); XCTAssertEqual(order.count, events, "cancelled response is discarded until response.done")
         // The next press reports start, then barge_in(played_ms), then stopped position, in that order.
         order = []; voice.onStopAudio = nil
         voice.begin(operation: 2)

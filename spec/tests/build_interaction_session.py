@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """ADR-0022 interaction extension artifacts; no frozen speech edits."""
 import hashlib
+import copy
+import cbor2
 from build_companion import BINDINGS, ROOT, catalog, dump, fixtures, rules_for, schema
 
 FAMILY = 'interaction_session'
@@ -16,7 +18,6 @@ def outputs():
     cases = fixtures(FAMILY, rules)
     for field, value in [('summary', ''), ('summary', 'x' * 2049), ('urgency', 'now'), ('source_kind', 'tool'), ('session', 'stale')]:
         case = next(c for c in cases if c['valid'] and c['type'] == 'interaction-inject-context')
-        import copy, cbor2
         body = copy.deepcopy(case['value']); body[field] = value
         cases.append({'name': 'invalid-' + field + '-' + str(len(str(value))), 'type': case['type'], 'valid': False,
                       'value': body, 'cbor_hex': cbor2.dumps(body, canonical=True).hex()})
