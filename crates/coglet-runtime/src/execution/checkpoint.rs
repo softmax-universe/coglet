@@ -320,4 +320,4 @@ impl RuntimeService {
 
 #[cfg(test)]
 #[path = "checkpoint_tests.rs"]
-mod tests;
+pub(super) mod tests;

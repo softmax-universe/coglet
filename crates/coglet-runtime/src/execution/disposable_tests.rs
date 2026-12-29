@@ -1,5 +1,5 @@
 //! Fileless custody exercises the same busy history as checkpoint recovery.
-use super::checkpoint_tests::*;
+use super::checkpoint::tests::*;
 use super::*;
 use std::sync::Arc;
 
@@ -81,7 +81,7 @@ fn disposable_bootstrap_matches_durable_and_refuses_torn_forged_or_wrong_setup()
     // Abort an attempt and retain/export it just like a durable runtime.
     observe(&mut memory, 0);
     let mut script = setup["guest_script"].clone();
-    script["trap"] = json!(true);
+    script["trap"] = json!("unreachable");
     let result = memory.run_next(&setup["inputs"], &mut MockEngine::new(script));
     assert!(result.is_ok());
     let exported = bytes(&memory);
