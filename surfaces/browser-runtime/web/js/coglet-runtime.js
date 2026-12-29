@@ -86,6 +86,7 @@ function render({ target, text }) {
 }
 
 function pageReporting(session) {
+  if (!session && !pageSession) return;
   pageSession = session;
   parent.postMessage({ cogent: "page?", session }, "*");
 }
