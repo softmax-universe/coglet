@@ -32,7 +32,7 @@ public enum VolumeOutcome: Equatable, Sendable {
     public nonisolated static let volumeTool = "system.volume"
     public nonisolated static let descriptor = PluginDescriptor(
         id: SystemVolumeCore.pluginID, name: "System",
-        summary: "Ask how loud this Mac is, or to turn its volume up or down, mute it or unmute it.",
+        summary: "Control this Mac's volume and mute, or ask a running app to quit normally.",
         kinds: [.adapter], enabledByDefault: false)
     /// Kept in the controller contract for bounded implementations.
     static let wait: Duration = .seconds(5)
