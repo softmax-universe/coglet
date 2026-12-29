@@ -84,7 +84,7 @@ and the other ADR status decisions remain separate.
 | 0077 | [Detached mission admission receipt on `speech.work_result`](0077-detached-mission-admission-receipt.md) | Accepted; amends ADR-0051 so durably admitted detached work completes `speech.work_result` once with `{accepted: true, request}` and moves to `s.detached` |
 | 0078 | [Opt-in single-window live visual stream for visual proactivity](0078-live-window-visual-stream.md) | Proposed; amends ADR-0049 for opt-in single-window `SCStream` → `GeminiLiveTransport.sendScreenFrame` with per-frame privacy/revocation gates |
 | 0079 | [A web page with a runtime is part of the cogent's presence](0079-web-pages-in-presence.md) | Accepted for live-listener-only reporting, with no saved visit history; builds on ADR-0036 and ADR-0072 |
-| 0080 | [One picture of the tab after a page edit](0080-a-picture-after-a-page-edit.md) | Proposed; amends the private-frame rule of ADR-0049 so the router's model may see an edited tab, never on sensitive, password or payment pages |
+| 0080 | [One picture of the tab after a page edit](0080-a-picture-after-a-page-edit.md) | Proposed; amends the private-frame rule of ADR-0049 so the router's model may see an edited tab, including password, payment and sensitive pages |
 
 0002 belongs to common conventions; the platform findings retain their evidence
 unchanged under 0008. After `spec-v0`, changes to frozen contracts require an ADR,
