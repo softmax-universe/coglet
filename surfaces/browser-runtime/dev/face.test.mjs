@@ -26,7 +26,7 @@ globalThis.cogora = { speaks: true, hears: true };
 const tell = () => globalThis.dispatchEvent(new Event("babybear-voice"));
 stand("babybear/stream.js", `export const offer = async () => {}, ready = () => false, giveUp = () => {},
   streams = () => globalThis.cogora.hears === true, hears = () => globalThis.cogora.hears,
-  talk = () => { throw new Error("nobody talks here"); };`);
+  talk = (...args) => globalThis.talkStream(...args);`);
 stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => {}, warm = () => {},
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
   held = () => Boolean(globalThis.cogora.held),
