@@ -541,7 +541,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
         const value = c.key === 'word' ? word : c.value(r, v);
         let text = value === null && r.silent && !r.container ? '' : c.show(value, v);
         if (fleet) {
-          if (c.key === 'word' && !whole) text = fleet.words?.[r.status] ?? text;
+          if (c.key === 'word') text = fleet.words?.[whole ? group : r.status] ?? text;
           const lacks = c.number && whole && (r.partial.has(c.key) || (c.key === 'cost' && r.partial.has('cost')));
           if (lacks && value !== null) text = `≥${text}`;
           if (c.number) cell.title = value === null ? 'Not known' : lacks ? 'At least: not all below report this' : '';
