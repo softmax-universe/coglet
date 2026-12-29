@@ -277,6 +277,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `apps.quit` | `name` (<= 200 B) | `{quit}` after exit; `{error: "Ambiguous", candidates}`, `"NotRunning"`, `"Denied"`, `"Refused"` or `"StillRunning"` |
+| `system.battery_disk` | none | `{battery_percent, charging, on_mains, minutes_left` or `minutes_to_full, disk_free_bytes, disk_total_bytes}`; no battery fields without a battery; `unreadable: [names]`; nothing readable: `{error: "Unavailable"}` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
 | `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
