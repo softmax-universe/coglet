@@ -88,7 +88,9 @@ struct ExternalAdapterNotices: View {
         SettingsSectionFooter("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
             .pluginSettingsFrame("external.help", report: frameChanged)
         if discoveryFailed {
-            SettingsSectionFooter("Some installations could not be verified. Check ownership, private permissions, and Developer ID signing.")
+            Text("Some installations could not be verified. Check ownership, private permissions, and Developer ID signing.")
+                .softmaxFont(SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight)
+                .fixedSize(horizontal: false, vertical: true)
                 .modifier(SoftmaxErrorText())
                 .pluginSettingsFrame("external.error", report: frameChanged)
         }

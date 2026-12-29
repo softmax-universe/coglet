@@ -46,7 +46,8 @@ struct ScreenSharingSettings: View {
             ForEach($computers) { $computer in editor($computer) }
             addRow
             if let failure {
-                SettingsSectionFooter(failure).modifier(SoftmaxErrorText())
+                Text(failure).softmaxFont(SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight)
+                    .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
                     .pluginSettingsFrame("error", report: frameChanged)
             }
         }
@@ -67,7 +68,8 @@ struct ScreenSharingSettings: View {
                 }
             }
             if let failure = importFailure ?? discoverer.tailscaleImportFailure {
-                SettingsSectionFooter(failure).modifier(SoftmaxErrorText())
+                Text(failure).softmaxFont(SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight)
+                    .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
                     .pluginSettingsFrame("discovered.error", report: frameChanged)
             }
             if discoverer.tailscaleAvailable {
@@ -98,16 +100,16 @@ struct ScreenSharingSettings: View {
                         route: "plugins", role: "text_field", label: "Computer host", failure: model.appControlFailure)
                     .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).host", report: frameChanged)
                 HStack(spacing: 8) {
-                Button("Save") { persist() }
-                    .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).save", registry: model.appControls,
-                        route: "plugins", label: "Save computer", failure: model.appControlFailure)
-                    .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).save", report: frameChanged)
-                Button("Remove", role: .destructive) {
-                    computers.removeAll { $0.id == id }; persist()
-                }
-                .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).remove", registry: model.appControls,
-                    route: "plugins", label: "Remove computer", failure: model.appControlFailure)
-                    .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).remove", report: frameChanged)
+                    Button("Save") { persist() }
+                        .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).save", registry: model.appControls,
+                            route: "plugins", label: "Save computer", failure: model.appControlFailure)
+                        .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).save", report: frameChanged)
+                    Button("Remove", role: .destructive) {
+                        computers.removeAll { $0.id == id }; persist()
+                    }
+                    .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).remove", registry: model.appControls,
+                        route: "plugins", label: "Remove computer", failure: model.appControlFailure)
+                        .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).remove", report: frameChanged)
                 }
             }
         }
@@ -158,7 +160,7 @@ struct ScreenSharingSettings: View {
     }
 }
 
-/// Fields share the row's width. Fixed widths made the whole page wider than its window.
+/// Stacked fields use the detail width at every text size. Fixed widths made the whole page wider than its window.
 /// The border is needed because a form draws a plain field with no edge.
 @MainActor private func field(_ title: String, label: String, text: Binding<String>) -> some View {
     TextField(title, text: text, prompt: Text(title)).labelsHidden()
