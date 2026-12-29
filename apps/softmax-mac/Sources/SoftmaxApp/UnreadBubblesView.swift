@@ -26,6 +26,7 @@ struct UnreadBubblesView: View {
     var visibleHeight = UnreadBubblesView.maxHeight
     let actions: UnreadBubblesActions
     var bubbleWidth = UnreadBubblesView.width
+    var onElementFrame: ((String, CGRect) -> Void)?
 
     var body: some View {
         if contentHeight > visibleHeight {
@@ -38,7 +39,7 @@ struct UnreadBubblesView: View {
     }
 
     private var list: some View {
-        UnreadBubbleList(unread: unread, isBelowHead: isBelowHead, actions: actions, width: bubbleWidth)
+        UnreadBubbleList(unread: unread, isBelowHead: isBelowHead, actions: actions, width: bubbleWidth, onElementFrame: onElementFrame)
     }
 
     @MainActor static func naturalHeight(_ unread: UnreadBubbles, width: CGFloat = Self.width,
@@ -55,19 +56,22 @@ private struct UnreadBubbleList: View {
     let isBelowHead: Bool
     let actions: UnreadBubblesActions
     let width: CGFloat
+    var onElementFrame: ((String, CGRect) -> Void)?
 
     var body: some View {
         VStack(spacing: 6) {
             if !isBelowHead { stack }
             ForEach(isBelowHead ? unread.shown : unread.shown.reversed()) { update in
                 UnreadBubble(label: unread.label, update: update, open: actions.open,
-                             dismiss: { actions.dismiss(update.id) })
+                             dismiss: { actions.dismiss(update.id) }, onElementFrame: onElementFrame)
+                    .reportUnreadFrame("bubble.\(update.id)", to: onElementFrame)
             }
             if isBelowHead { stack }
         }
         .frame(width: width)
         .padding(UnreadBubblesView.margin)
         .fixedSize()
+        .coordinateSpace(name: "unread.bubbles")
     }
 
     @ViewBuilder private var stack: some View {
@@ -84,6 +88,7 @@ private struct UnreadBubbleList: View {
                         id: "update_bubbles.stack", isBelowHead: isBelowHead) {
                 if unread.canExpand { actions.setExpanded(true) } else { actions.open() }
             }
+            .reportUnreadFrame("stack", to: onElementFrame)
         }
     }
 }
@@ -93,6 +98,7 @@ private struct UnreadBubble: View {
     let update: HubUnreadUpdate
     let open: () -> Void
     let dismiss: () -> Void
+    var onElementFrame: ((String, CGRect) -> Void)?
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
@@ -106,6 +112,7 @@ private struct UnreadBubble: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
+                    .reportUnreadFrame("text.\(update.id)", to: onElementFrame)
             }
             .buttonStyle(.plain)
             .help(update.text)
@@ -119,6 +126,7 @@ private struct UnreadBubble: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss \(label) update")
             .accessibilityIdentifier("update_bubble.dismiss")
+            .reportUnreadFrame("dismiss.\(update.id)", to: onElementFrame)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -170,5 +178,19 @@ private struct BubbleCard: View {
         shape.fill(Color(nsColor: .windowBackgroundColor))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
             .shadow(color: .black.opacity(0.18), radius: 3, x: 0, y: 1)
+    }
+}
+
+/// Native layout tests can observe the actual SwiftUI controls without replacing their layout.
+private extension View {
+    func reportUnreadFrame(_ id: String, to report: ((String, CGRect) -> Void)?) -> some View {
+        background {
+            if let report {
+                GeometryReader { proxy in
+                    Color.clear.onAppear { report(id, proxy.frame(in: .named("unread.bubbles"))) }
+                        .onChange(of: proxy.frame(in: .named("unread.bubbles"))) { _, frame in report(id, frame) }
+                }
+            }
+        }
     }
 }
