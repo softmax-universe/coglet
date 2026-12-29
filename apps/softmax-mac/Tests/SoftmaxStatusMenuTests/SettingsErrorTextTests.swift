@@ -73,7 +73,7 @@ final class SettingsErrorTextTests: XCTestCase {
                 let font = NSFont.systemFont(ofSize: SettingsTypography.subtitleSize * scale, weight: .semibold)
                 let line = NSLayoutManager().defaultLineHeight(for: font)
                 let needed = (longError as NSString).boundingRect(
-                    with: NSSize(width: frame.width + 1, height: .greatestFiniteMagnitude),
+                    with: NSSize(width: size.width - 40, height: .greatestFiniteMagnitude),
                     options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
                 XCTAssertGreaterThan(needed, line * 2.5, "\(label): the fixture must wrap")
                 // Half a line of tolerance for AppKit/SwiftUI line metrics; a lost line still fails.
