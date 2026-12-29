@@ -12,8 +12,15 @@ fn attached(fs: &[&str]) -> (Fake, Vec<Value>) {
     assert!(f.start(form(fs)).is_null());
     let mut queries: Vec<_> = f.messages().into_iter().map(|(_, b)| b).collect();
     let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-    let aid = &state.pending[0].queries.iter().find(|q| q.path == A).unwrap().id;
-    if queries[0]["id"] != *aid { queries.reverse(); }
+    let aid = &state.pending[0]
+        .queries
+        .iter()
+        .find(|q| q.path == A)
+        .unwrap()
+        .id;
+    if queries[0]["id"] != *aid {
+        queries.reverse();
+    }
     assert_eq!(queries.len(), 2);
     for q in &queries {
         assert_eq!(q["purpose"], "form");

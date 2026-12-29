@@ -213,7 +213,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 // Attached stores have no owner-input authority, even if they spoof a kind.
-                if crate::attached_stores::configured(ctx)?.iter().any(|s| s.path == from) {
+                if crate::attached_stores::configured(ctx)?
+                    .iter()
+                    .any(|s| s.path == from)
+                {
                     continue;
                 }
                 // A helper only answers. Whatever else it sends is not from the owner.
