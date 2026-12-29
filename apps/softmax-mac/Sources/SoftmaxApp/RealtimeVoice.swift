@@ -161,7 +161,7 @@ import SoftmaxCore
         else if retired { warm.close(); activity() }
     }
     private var canPrewarmCloudVoice: Bool {
-        enabled && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
+        enabled && !sleeping && session.manager.networkReachable && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
             && shell?.hubConnection?.state == .connected
     }
     private func refreshPreferredRoute() {
