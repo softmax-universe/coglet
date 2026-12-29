@@ -5,6 +5,7 @@ import SoftmaxAppSurface
 /// Off until they choose it, and `.localOnlySetting`, so the app surface refuses to turn it for a cogent.
 struct CogentSharingRow: View {
     @AppStorage(CogentHubSupervisor.shareConversation) private var shares = false
+    @ObservedObject var connection: CogentConnection
     let availability: Availability
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
