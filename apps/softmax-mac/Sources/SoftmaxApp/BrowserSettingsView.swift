@@ -79,6 +79,13 @@ struct BrowserSettingsView: View {
             Text(service.wholeTasks ? "Softmax can send, buy or delete, and asks you each time."
                     : "Softmax gets the page ready, and you press the last button.")
                 .modifier(SettingsBodyText())
+            Toggle(isOn: Binding(get: { service.checksEdits }, set: { service.checksEdits = $0 })) {
+                Text("Check page changes with a picture").modifier(SettingsBodyText())
+            }
+            .nativeBrowserSetting(id: "settings.connectedapps.check_edits", registry: registry,
+                role: "toggle", label: "Check page changes with a picture", verbs: ["toggle"], failure: failure)
+            Text("After some changes to a page, Softmax sends a small picture of the tab to its AI model provider. Never for sensitive sites, or password or payment pages.")
+                .modifier(SettingsBodyText())
             sites
             // Only offered while a browser is actually connected.
             if service.connectedBrowser != nil {
