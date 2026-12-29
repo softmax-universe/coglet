@@ -48,9 +48,8 @@ extension AppNameResolver {
             }
             return row.last ?? 0
         }
-        return Array(Set(apps.map(\.name))).sorted {
-            let a = distance(query, Self.normalize($0)), b = distance(query, Self.normalize($1))
-            return a == b ? $0 < $1 : a < b
-        }.prefix(5).map { $0 }
+        return Set(apps.map(\.name)).map { (name: $0, distance: distance(query, Self.normalize($0))) }
+            .sorted { $0.distance == $1.distance ? $0.name < $1.name : $0.distance < $1.distance }
+            .prefix(5).map(\.name)
     }
 }
