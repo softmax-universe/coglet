@@ -130,6 +130,48 @@ try {
   assert.equal(await racing.locator("coglet-babybear #bubble").textContent(), "It costs 23.");
   console.log("ok delayed questions cannot supersede newer questions");
 
+  // An answer to A cannot settle B while B is still waiting for its page.
+  const pending = await visit(`${host.url}/plain`);
+  await pending.locator("coglet-babybear #bear").click();
+  await pending.evaluate(() => { window.holdAnswers = true; });
+  await pending.locator("coglet-babybear input").fill("Question A");
+  await pending.locator("coglet-babybear input").press("Enter");
+  await pending.waitForFunction(() => submitted.length === 1);
+  await pending.evaluate(() => {
+    document.querySelector("coglet-babybear").page = () => new Promise((resolve) => { window.finishLook = resolve; });
+  });
+  await pending.locator("coglet-babybear input").fill("Question B");
+  await pending.locator("coglet-babybear input").press("Enter");
+  await pending.evaluate(() => { document.querySelector("coglet-babybear").textContent = JSON.stringify({ say: "Old answer A" }); });
+  await pending.waitForTimeout(50); // Let the answer's MutationObserver run before the look.
+  assert.notEqual(await pending.locator("coglet-babybear #bubble").textContent(), "Old answer A");
+  await pending.evaluate(() => { window.holdAnswers = false; finishLook("Honey costs 31"); });
+  await pending.waitForFunction(() => submitted.length === 2);
+  assert.deepEqual(await pending.evaluate(() => submitted.map(({ text }) => text)), ["Question A", "Question B"]);
+  assert.equal(await pending.locator("coglet-babybear #bubble").textContent(), "It costs 31.");
+  console.log("ok an older answer cannot cancel a pending question");
+
+  // Optional page providers can fail without swallowing a question or reviving an old one.
+  const failing = await visit(`${host.url}/plain`);
+  await failing.locator("coglet-babybear #bear").click();
+  await failing.evaluate(() => {
+    window.rejectLooks = [];
+    document.querySelector("coglet-babybear").page = () => new Promise((_, reject) => rejectLooks.push(reject));
+  });
+  for (const text of ["Question A", "Question B"]) {
+    await failing.locator("coglet-babybear input").fill(text);
+    await failing.locator("coglet-babybear input").press("Enter");
+  }
+  await failing.evaluate(() => { rejectLooks[0](new Error("stale look failed")); });
+  await failing.waitForTimeout(50);
+  assert.equal(await failing.evaluate(() => submitted.length), 0);
+  await failing.evaluate(() => { rejectLooks[1](new Error("current look failed")); });
+  await failing.waitForFunction(() => submitted.length === 1);
+  assert.deepEqual(await failing.evaluate(() => submitted.map(({ text, page }) => ({ text, page }))),
+    [{ text: "Question B", page: undefined }]);
+  assert.equal(await failing.locator("coglet-babybear #bubble").textContent(), "I cannot see that.");
+  console.log("ok rejected looks fall back only for the current question");
+
   // Empty descendants must spend the same work budget as the outer page walk.
   for (const referenced of [false, true]) {
     const bounded = await visit(`${host.url}/unread`);
