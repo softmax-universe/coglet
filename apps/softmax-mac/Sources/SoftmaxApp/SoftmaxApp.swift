@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             catch { print("Native snapshot render failed: \(error)"); exit(1) }
         }
         if model.testing && arguments.contains("--contrast-calibration") {
-            let probe = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 760, height: 620), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let probe = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 760, height: 700), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             probe.title = "Contrast calibration"
             probe.isReleasedWhenClosed = false
             probe.contentView = NSHostingView(rootView: ContrastCalibrationView(
