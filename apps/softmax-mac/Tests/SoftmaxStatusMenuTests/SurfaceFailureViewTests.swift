@@ -37,8 +37,10 @@ final class SurfaceFailureViewTests: XCTestCase {
                         XCTAssertEqual(window.appearance?.name, appearance == "Dark" ? .aqua : .darkAqua,
                                        "\(label): the window, and so a web page, is left alone")
                         XCTAssertEqual(controls.message.stringValue, surface.message, label)
-                        XCTAssertEqual(controls.message.accessibilityIdentifier(), "\(surface.source).failure", label)
-                        XCTAssertEqual(controls.button.accessibilityIdentifier(), "\(surface.source).try-again", label)
+                        XCTAssertEqual(controls.message.accessibilityIdentifier(),
+                                       surface.source == "web" ? "webFailureMessage" : "image.failure", label)
+                        XCTAssertEqual(controls.button.accessibilityIdentifier(),
+                                       surface.source == "web" ? "webFailureRetry" : "image.try-again", label)
                         let expected = SoftmaxDesignTokens.fontBody * CGFloat(scale)
                         XCTAssertEqual(try XCTUnwrap(controls.message.font).pointSize, expected, accuracy: 0.01, label)
                         XCTAssertEqual(try XCTUnwrap(controls.button.font).pointSize, expected, accuracy: 0.01, label)

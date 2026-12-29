@@ -123,7 +123,7 @@ final class ImageSurfaceRecovery: ObservableObject {
 /// Appearance. Not `SoftmaxWindowRoot`: its `preferredColorScheme` would restyle the whole window,
 /// and with it what a web page sees.
 struct SurfaceFailureView: View {
-    /// Prefix of the accessibility identifiers.
+    /// Which surface failed; names the accessibility identifiers.
     let source: String
     let message: String
     var retry: () -> Void
@@ -182,8 +182,9 @@ struct SurfaceFailureControls: NSViewRepresentable {
             message.stringValue = text
             message.font = font
             button.font = font
-            message.setAccessibilityIdentifier("\(source).failure")
-            button.setAccessibilityIdentifier("\(source).try-again")
+            let web = source == "web" // The web notice had these names first.
+            message.setAccessibilityIdentifier(web ? "webFailureMessage" : "\(source).failure")
+            button.setAccessibilityIdentifier(web ? "webFailureRetry" : "\(source).try-again")
             needsLayout = true
         }
 
