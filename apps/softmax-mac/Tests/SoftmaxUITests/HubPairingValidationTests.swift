@@ -90,6 +90,15 @@ final class HubPairingValidationTests: XCTestCase {
         replace(relay, with: "")
         XCTAssertTrue(feedback.waitForNonExistence(timeout: 5))
         XCTAssertTrue(connect.isEnabled)
+        let invitation = sheet.secureTextFields["settings.hub.pairing.invitation"]
+        replace(invitation, with: "invalid-invitation")
+        XCTAssertTrue(feedback.waitForExistence(timeout: 5))
+        XCTAssertTrue(feedback.label.hasPrefix("Invitation:"))
+        XCTAssertFalse(feedback.label.contains("invalid-invitation"))
+        XCTAssertFalse(connect.isEnabled)
+        replace(invitation, with: "")
+        XCTAssertTrue(feedback.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(connect.isEnabled)
         replace(addresses, with: "invalid-address")
         sheet.buttons["settings.hub.pairing.cancel"].click()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
@@ -116,11 +125,50 @@ final class HubPairingValidationTests: XCTestCase {
         let connect = sheet.buttons["settings.hub.pairing.connect"]
         XCTAssertTrue(sheet.frame.contains(connect.frame))
         XCTAssertLessThanOrEqual(feedback.frame.maxY, connect.frame.minY)
+        try assertOneXContrast(feedback)
         // Native contrast / text-clipping audits use the actual rendered sheet.
         try app.performAccessibilityAudit(for: [.contrast, .textClipped])
         let attachment = XCTAttachment(screenshot: sheet.screenshot())
         attachment.name = "pairing-validation-" + tag
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Sample the rendered validation crop at one pixel per point, not Retina
+    /// density. Require repeated ink pixels, rather than a single outlier.
+    @MainActor
+    private func assertOneXContrast(_ text: XCUIElement) throws {
+        let source = try XCTUnwrap(NSBitmapImageRep(data: text.screenshot().pngRepresentation)?.cgImage)
+        let width = Int(ceil(text.frame.width)), height = Int(ceil(text.frame.height))
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let image = try XCTUnwrap(context.makeImage())
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        var counts: [Int: Int] = [:]
+        for y in 0..<height {
+            for x in 0..<width {
+                let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+                let rgb = [color.redComponent, color.greenComponent, color.blueComponent]
+                    .reduce(0) { ($0 << 8) | Int(($1 * 255).rounded()) }
+                counts[rgb, default: 0] += 1
+            }
+        }
+        let background = try XCTUnwrap(counts.max { $0.value < $1.value }?.key)
+        func luminance(_ rgb: Int) -> Double {
+            let values = [rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255].map { value -> Double in
+                let v = Double(value) / 255
+                return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722
+        }
+        let bg = luminance(background)
+        let ratios = counts.filter { $0.value >= 8 }.map { color, _ -> Double in
+            let ink = luminance(color)
+            return (max(bg, ink) + 0.05) / (min(bg, ink) + 0.05)
+        }
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(ratios.max()), 4.5, "Validation ink must meet WCAG AA at 1x")
     }
 }
