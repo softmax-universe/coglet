@@ -52,8 +52,6 @@
   function reports() {
     last = undefined;
     if (!timer) {
-      for (const type of ["focus", "blur"]) addEventListener(type, () => setTimeout(report));
-      document.addEventListener("visibilitychange", report);
       // Nothing tells a page that its window lost the focus while a frame in it had it.
       timer = setInterval(report, 1000);
       const mine = session;
@@ -61,6 +59,8 @@
     }
     report();
   }
+  for (const type of ["focus", "blur"]) addEventListener(type, () => setTimeout(report));
+  document.addEventListener("visibilitychange", report);
   addEventListener("message", ({ source, origin, data }) => {
     if (source !== frame.contentWindow || origin !== page.origin) return;
     if (data?.cogent === "page?") {
