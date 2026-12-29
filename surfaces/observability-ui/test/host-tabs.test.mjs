@@ -137,7 +137,7 @@ test('each retirement refuses pending results and late cleanup, even if abort is
     assert.equal(old.textContent, 'Loading…');
     if (reason === 'selection') h.select('n2');
     if (reason === 'scope') { h.model.scope = 'other'; h.select(); }
-    if (reason === 'model') h.panel.render({ ...h.model }, new Set(['n1']));
+    if (reason === 'model') h.panel.render({ ...h.model, nodes: new Map([['n1', { ...makeNode(1), status: 'changed' }]]) }, new Set(['n1']));
     if (reason === 'destroy') h.panel.destroy();
     if (reason === 'reset') h.panel.resetState();
     if (reason === 'answers') h.panel.dropAnswers();
@@ -202,4 +202,32 @@ test('non-array render results fail without exposing host data', async () => {
     h.select(); h.tab('host').click(); await tick();
     assert.equal(h.body.textContent, 'Host tab failed');
   }
+});
+
+
+test('equivalent replacement keeps pending run; explicit revision fences external dependencies', async () => {
+  let revision = 0, context, resolve, count = 0;
+  const h = setup([makeNode(1)], { inspectorTabs: [tabDef({
+    revision: () => revision,
+    render: c => { context = c; count++; return new Promise(yes => { resolve = yes; }); },
+  })] });
+  h.select(); h.tab('host').click();
+  const old = context;
+  for (let i = 0; i < 3; i++) h.panel.render({ ...h.model }, new Set(['n1']));
+  assert.equal(old.signal.aborted, false); assert.equal(count, 1);
+  resolve(sections('Current')); await tick(); assert.match(h.body.textContent, /Current/);
+  revision++; h.panel.render({ ...h.model }, new Set(['n1']));
+  assert.equal(old.signal.aborted, true); assert.equal(count, 2);
+  h.panel.destroy();
+});
+
+test('configured unavailable tabs keep built-in DOM and update reported numbers in place', () => {
+  const n = { ...makeNode(1), stats: { tokensIn: 1 } };
+  const h = setup([n], { inspectorTabs: [tabDef({ available: () => false })] });
+  h.select();
+  const io = h.body.children[0], dl = h.body.querySelector('dl');
+  h.select();
+  h.panel.render({ ...h.model, nodes: new Map([['n1', { ...n, stats: { tokensIn: 2 } }]]) }, new Set(['n1']));
+  assert.equal(h.body.children[0], io); assert.equal(h.body.querySelector('dl'), dl);
+  assert.match(dl.textContent, /Tokens in2/);
 });

@@ -928,16 +928,16 @@ function createHostTabs(definitions = []) {
     };
     const fail = () => { if (current()) run.box.textContent = 'Host tab failed'; };
     try {
-      Promise.resolve(def.render(Object.freeze({ ...context, signal: run.controller.signal, onCleanup })))
+      Promise.resolve(def.render(Object.freeze({ ...captured, signal: run.controller.signal, onCleanup })))
         .then(sections => {
           if (!current()) return;
           if (!Array.isArray(sections)) throw new TypeError('Host tab must return descriptors');
-          const single = context.nodes.length === 1;
-          run.box.replaceChildren(renderDescriptors(sections, single ? context.nodes[0] : { address: '', id: '' },
+          const single = captured.nodes.length === 1;
+          run.box.replaceChildren(renderDescriptors(sections, single ? captured.nodes[0] : { address: '', id: '' },
             single ? options : { ...options, onViewAction: undefined }));
         }).catch(fail);
     } catch { fail(); }
     return run.box;
   }
-  return { entries, offer, show, stop, destroy() { destroyed = true; stop(); context = null; } };
+  return { entries, offer, show, stop, run: () => active, destroy() { destroyed = true; stop(); context = null; } };
 }
