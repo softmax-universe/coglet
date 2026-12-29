@@ -118,6 +118,26 @@ final class HubPairingValidationTests: XCTestCase {
     }
 
     @MainActor
+    private func expandManual(_ triangle: XCUIElement, in sheet: XCUIElement) throws {
+        let scroll = sheet.scrollViews.firstMatch
+        // Clearing long code feedback changes the scroll document height. At
+        // Largest the header can still exist in AX below the visible viewport;
+        // coordinate clicks do not perform XCTest's automatic scroll-to-visible.
+        for _ in 0..<12 {
+            if triangle.isHittable && scroll.frame.contains(triangle.frame) { break }
+            let delta: CGFloat = triangle.frame.minY < scroll.frame.minY ? 80 : -80
+            scroll.scroll(byDeltaX: 0, deltaY: delta)
+        }
+        XCTAssertTrue(scroll.frame.contains(triangle.frame), "Manual header must be fully visible before clicking")
+        triangle.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: 0.5)).click()
+        let name = sheet.textFields["settings.hub.pairing.router_name"]
+        guard name.waitForExistence(timeout: 5) else {
+            XCTFail("Native manual disclosure must expand")
+            throw NSError(domain: "PairingValidationDisclosure", code: 1)
+        }
+    }
+
+    @MainActor
     private func text(_ element: XCUIElement) -> String {
         // AppKit static text exposes its content as AXValue, not necessarily
         // AXTitle (XCUIElement.label). Never include field values in failures.
