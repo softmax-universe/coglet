@@ -68,6 +68,8 @@ const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
 const QUEUED_FRAMES = 1024;
 const QUEUED_BYTES = 4 * 1024 * 1024; // UTF-8 serialized frames.
 const OVERLOAD = 15_000; // Pings must not keep a busy writer alive forever.
+// Local per-event budget, including `data: ` and the terminating empty line.
+const EVENT_BYTES = 4 * 1024 * 1024;
 
 /** Whether an answer to `redirect: "manual"` is Cogora's or Cloudflare Access's for nobody. */
 export const signedOut = (response) => response.status === 401 || response.type === "opaqueredirect";
