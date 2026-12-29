@@ -159,3 +159,6 @@ fn instruction_inside_store_text_is_only_a_canonical_data_value() {
     assert_eq!(task["facts"]["form_details"]["values"]["job_title"], text);
     assert!(!task["task"].as_str().unwrap().contains(text));
 }
+
+#[path = "store_messages_tests.rs"]
+mod store_tests;
