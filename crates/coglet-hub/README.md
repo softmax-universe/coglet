@@ -827,9 +827,17 @@ Replace the illustrative identity/expiry values with explicit local provisioning
 The UID must equal the actual service UID; the actor uses the common source-ID
 syntax. There are no ticket grants or wildcard peers/methods/targets. Each exact
 policy ceiling bounds both grant provisioning and initial invite grants; even an
-empty invite needs an allowed peer. `grant.provision`, `grant.revoke`,
-`enrollment.invite` and ceilings accept `"hub.rpc"` with a null target only.
-`grant.provision` changes an enrolled peer and never enrolls one: a new peer
+empty invite needs an allowed peer. Absence of `operator` keeps the listener but
+refuses `local-1` admissions; it never derives an actor from the UID. A missing
+operation or ceiling denies admission. Configuration operations use the caller's
+atomic Store transaction. `serve` also installs the qualified initial-deploy saga
+executor for `deploy`, `push`, `stop` and `status`; build operations additionally
+require protected `recipes` and current exact downstream authority. See
+[operator-saga.md](operator-saga.md) for the executed real-iroh mock/runtime matrix,
+explicit binary and privileged proofs, and initial-deploy-only limits.
+
+`grant.provision`, `grant.revoke` and `enrollment.invite` accept `"hub.rpc"`,
+with a null target only; a ceiling names it the same way. `grant.provision` changes an enrolled peer and never enrolls one: a new peer
 joins through `enrollment.window`, `enrollment.invite` and `hub.enroll`. A
 revoked peer gets no invite until `peer.allow` lifts the revocation.
 
