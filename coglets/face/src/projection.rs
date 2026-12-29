@@ -237,10 +237,9 @@ pub(crate) fn route<H: Host>(
     s: &mut Projection,
     words: &mut super::words::Words,
     events: &[Event],
-    awake: bool,
-    room: bool,
-    live_session: Option<&str>,
+    mode: (bool, bool, Option<&str>),
 ) -> Result<(), HostError> {
+    let (awake, room, live_session) = mode;
     let Some(raw) = ctx.read_file(CONFIG)? else {
         if s.config.is_some() {
             return Err(HostError::Conflict);
