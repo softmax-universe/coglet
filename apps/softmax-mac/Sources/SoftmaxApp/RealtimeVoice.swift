@@ -37,6 +37,10 @@ import SoftmaxCore
     private let deliver: @MainActor (String) async throws -> Void
     var isOpen: Bool { shell?.ptt.state == .listening }
     private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
+        canReconnect: { [weak self] in
+            guard let self else { return false }
+            return canPrewarmCloudVoice && !session.isTurnActive
+        },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
     init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
          deliver: (@MainActor (String) async throws -> Void)? = nil) {
