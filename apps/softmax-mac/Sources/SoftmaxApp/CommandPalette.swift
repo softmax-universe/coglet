@@ -16,6 +16,10 @@ struct SoftmaxCommand: Identifiable {
     let title: String
     let keywords: String
     let action: () -> Void
+    static func matching(_ query: String, in commands: [Self]) -> [Self] {
+        commands.filter { SearchMatch.matches(query, title: $0.title, keywords: $0.keywords) }
+    }
+
     static func catalog(settings: @escaping (SettingsTab) -> Void, summonCoglet: @escaping () -> Void,
                         about: @escaping () -> Void, openConsole: @escaping () -> Void = {},
                         hideFace: (() -> Void)? = nil) -> [Self] {
@@ -98,9 +102,14 @@ private struct PaletteSearchRegistration: ViewModifier {
 }
 
 func highlightedMatch(_ text: String, query: String) -> Text {
-    guard !query.isEmpty, let range = text.range(of: query, options: .caseInsensitive) else { return Text(text) }
-    return Text(String(text[..<range.lowerBound])) + Text(String(text[range])).bold().underline()
-        + Text(String(text[range.upperBound...]))
+    var result = Text("")
+    var start = text.startIndex
+    for range in SearchMatch.ranges(in: text, query: query) {
+        result = result + Text(String(text[start..<range.lowerBound]))
+            + Text(String(text[range])).bold().underline()
+        start = range.upperBound
+    }
+    return result + Text(String(text[start...]))
 }
 
 enum CommandPaletteMetrics {
@@ -131,7 +140,7 @@ struct CommandPaletteView: View {
     @Environment(\.colorScheme) private var scheme
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var matches: [SoftmaxCommand] {
-        commands.filter { query.isEmpty || ($0.title + " " + $0.keywords).localizedCaseInsensitiveContains(query) }
+        SoftmaxCommand.matching(query, in: commands)
     }
     private func open(_ command: SoftmaxCommand) { dismiss(); command.action() }
     private func revealSelection(using proxy: ScrollViewProxy) {
