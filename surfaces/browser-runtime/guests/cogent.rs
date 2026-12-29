@@ -425,7 +425,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             )?;
                         }
                         if !body.is_null() {
-                            answers.push((to, number, body));
+                            answers.push((to, number, body, older));
                         }
                     }
                 }
