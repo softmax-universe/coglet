@@ -228,6 +228,7 @@ final class ShellModel: ObservableObject {
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     func hubConnectionChanged(_ connection: HubConnection?) {
+        configureCogentConnection()
         // The router retries by itself, so a failed Reconnect router is over once it connects.
         if connection?.state == .connected, message == Self.routerReconnectionFailure { message = nil }
         objectWillChange.send()
