@@ -60,6 +60,9 @@ fn named_find_read_save_use_store_kind_and_display_text_without_execution() {
 #[test]
 fn ambiguous_save_and_details_operations_never_send_to_store_or_model() {
     let (mut f, _) = attached(&["birthday"]);
+    f.owner(json!({"number":2,"ask":{"text":"Cancel"}}));
+    f.messages();
+    f.files.remove(STATE);
     for request in [
         json!({"op":"save","text":"note"}),
         json!({"name":"notes","op":"details","text":"birthday"}),
