@@ -112,7 +112,7 @@ import SoftmaxCore
         NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
     }
 
-    /// Shared by the launcher and Computer-domain discovery. Softmax itself is never offered.
+    /// Application roots plus the same Steam inventory used by Computer-domain discovery.
     nonisolated static func scan() -> [InstalledApp] {
         let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
                      URL(fileURLWithPath: "/System/Library/CoreServices"),
