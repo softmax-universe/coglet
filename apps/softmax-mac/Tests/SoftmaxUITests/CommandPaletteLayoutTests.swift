@@ -2,6 +2,22 @@ import AppKit
 import XCTest
 
 final class CommandPaletteLayoutTests: XCTestCase {
+    /// Measure full, untruncated text against the exposed content region. This
+    /// complements containment/hittability, which can pass for clipped glyphs.
+    private func assertTextFits(_ text: String, in frame: CGRect, fontSize: CGFloat,
+                                file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(text.isEmpty, file: file, line: line)
+        XCTAssertGreaterThan(frame.width, 0, file: file, line: line)
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize)]
+        let required = (text as NSString).boundingRect(
+            with: CGSize(width: max(1, frame.width), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+        XCTAssertLessThanOrEqual(ceil(required.width), frame.width + 1,
+                                 "Text overflows horizontally: \(text)", file: file, line: line)
+        XCTAssertLessThanOrEqual(ceil(required.height), frame.height + 1,
+                                 "Text overflows vertically: \(text)", file: file, line: line)
+    }
+
     @MainActor
     func testPaletteGeometryContrastAndFreshSearch() throws {
         let display = CGMainDisplayID()
