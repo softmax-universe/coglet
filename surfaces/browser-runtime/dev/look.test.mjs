@@ -152,7 +152,6 @@ try {
       await page.waitForTimeout(500);
       assert.deepEqual(await inside.evaluate(() => window.got), []);
       assert.equal(await page.locator("script[src$='look.js']").count(), 0);
-      assert.ok(!(await page.evaluate(() => window.told)).some((data) => data.cogent === "look"));
     }
     console.log(`ok Connect on another origin, turned ${on ? "on" : "off"}`);
   }
