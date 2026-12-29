@@ -46,6 +46,8 @@ final class CommandPaletteLayoutTests: XCTestCase {
                     let row = rows.element(boundBy: index)
                     XCTAssertTrue(scroll.frame.contains(row.frame), "Selected row must be fully visible: \(row.label)")
                     XCTAssertTrue(row.isHittable)
+                    assertTextFits(row.label, in: row.frame.insetBy(dx: 8, dy: 8),
+                                   fontSize: 14 * CGFloat(Double(scale)!))
                     palette.typeKey(.downArrow, modifierFlags: [])
                 }
                 XCTAssertTrue(scroll.frame.contains(palette.buttons["About Softmax"].frame))
