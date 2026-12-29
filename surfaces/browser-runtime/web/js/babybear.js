@@ -33,6 +33,8 @@
 //
 // For a page that plays along with its cogent:
 //
+// - With the attribute `look` the cogent gets a read-only look at the page with each
+//   question (look.js), so that the page need not describe itself. A `page` function goes first.
 // - With the attribute `early` the bear shows before its coglet runs, for somebody who has
 //   no session yet. What they say then waits, and the element fires `cogent-wanted`, so
 //   that the page can get them one.
@@ -68,6 +70,7 @@ import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
 import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
 import { check, cogora, emit, watch } from "./coglet-runtime.js";
+import "./look.js"; // softmaxLook
 import { watchSoftmaxApp } from "./softmax-app.js";
 
 const seconds = () => performance.now() / 1000;
@@ -479,16 +482,33 @@ class Babybear extends HTMLElement {
       this.#asked = { text, voice, since, timer, image };
     }
     this.#pictured = Boolean(image);
-    // More than one submit takes, so it goes first, in pieces.
-    for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
-      const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
-      emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
-    }
-    this.#submit({ text, voice, time, seen, page: this.page?.(seen, voice), news: true, ...(image && { image: { type: image.type } }) });
-    if (seen) return;
-    check(); // Else nobody would know that it went nowhere.
-    // An answer about a picture is not read early: an older cogent's is not to be heard.
-    if (!image && this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
+    const asked = this.#asked;
+    const send = (page) => {
+      // More than one submit takes, so it goes first, in pieces.
+      for (let at = 0; at * PIECE < (image?.data.length ?? 0); at++) {
+        const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
+        emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
+      }
+      if (!seen && asked) asked.sent = true;
+      this.#submit({ text, voice, time, seen, page, news: true, ...(image && { image: { type: image.type } }) });
+      if (seen) return;
+      check(); // Else nobody would know that it went nowhere.
+      // An answer about a picture is not read early: an older cogent's is not to be heard.
+      // Nor if something else was asked while the page was looked at.
+      if (!image && asked === this.#asked && this.#cogent && speaks()) this.#read({ said: text.trim().toWellFormed(), time });
+    };
+    const page = this.page ? this.page(seen, voice) : this.#see(seen);
+    if (!page?.then) return send(page);
+    // The page around a frame takes a moment. Another coglet asks again, with a new look.
+    const { id } = this.#coglet;
+    const ready = (there) => { if (this.#coglet?.id === id && (seen || asked === this.#asked)) send(there); };
+    Promise.resolve(page).then(ready, () => ready(undefined));
+  }
+
+  /** With the attribute `look`, a page that has no words of its own is read when somebody
+   *  asks something. Not while another face is there, which has tools of its own. */
+  #see(seen) {
+    return !seen && this.hasAttribute("look") && !this.#onlyWords ? softmaxLook(document.body, this) : undefined;
   }
 
   /** Shows and says the answer while the model writes it. What the coglet renders at the end
@@ -571,6 +591,9 @@ class Babybear extends HTMLElement {
     if (typeof told?.news === "string") return this.#news(told.news);
     let text = told?.say ?? told?.trouble;
     if (typeof text !== "string") return;
+    // Until this question is sent, any answer belongs to an earlier submission.
+    // It must not clear the pending look, its timeout, or its picture tracking.
+    if (this.#asked && !this.#asked.sent) return;
     // A late form notification does not answer the current question or stop its tracking.
     const speech = told.late ? undefined : this.#reading?.speech;
     const pictured = !told.late && this.#pictured;
