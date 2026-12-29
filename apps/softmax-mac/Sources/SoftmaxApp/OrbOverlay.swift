@@ -343,7 +343,8 @@ final class BubbleHostingView<Content: View>: NSHostingView<Content> {
 
 @MainActor
 final class BabybearBubblePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    var allowsKeyboardFocus: () -> Bool = { true }
+    override var canBecomeKey: Bool { allowsKeyboardFocus() }
     override var canBecomeMain: Bool { false }
     override func performClose(_ sender: Any?) { close() }
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
