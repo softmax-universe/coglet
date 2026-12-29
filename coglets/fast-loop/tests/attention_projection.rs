@@ -5,10 +5,6 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest, Ope
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-
-
-
-
 const MEMORY: &str = "surface:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 fn f(s: &str) -> Fragment {
     Fragment {
@@ -45,7 +41,6 @@ struct Rig {
     refuse: bool,
     requests: Vec<LlmRequest>,
     trace: Vec<(u64, String, String, Value, String)>,
-
 }
 impl Host for Rig {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
@@ -195,24 +190,60 @@ impl Rig {
 fn heard_only_notes_presence_bounds_and_frozen_actions() {
     fn trace() -> Rig {
         let mut r = Rig::new(false);
-        r.files.insert("/code/attention-face.json".into(), br#"{"enabled":true}"#.to_vec());
+        r.files.insert(
+            "/code/attention-face.json".into(),
+            br#"{"enabled":true}"#.to_vec(),
+        );
         r.event(1, "RAW PRIVATE CANARY");
-        let first = r.effects.clone(); assert_eq!(first.len(), 1);
-        r.command(2, Input::Prompt); assert!(r.effects.is_empty());
+        let first = r.effects.clone();
+        assert_eq!(first.len(), 1);
+        r.command(2, Input::Prompt);
+        assert!(r.effects.is_empty());
         let g = r.begin(3);
-        r.command(4, Input::Note {generation:g, fragment:f("PRIVATE THOUGHT")}); assert!(r.effects.is_empty());
-        r.event(5, "heard"); let g = r.begin(6);
-        r.command(7, Input::HeardNote {generation:g, fragment:f("PUBLIC NOTE")});
-        let a = r.effects.last().unwrap(); assert_eq!(a.capability, "face.attention_summary");
-        let text = a.args["summary"].as_text().unwrap(); assert!(text.contains("PUBLIC NOTE"));
-        assert!(!text.contains("PRIVATE")); assert!(!text.contains("SYSTEM"));
-        r.command(8, Input::Presence {fragment:Fragment{text:"é\"".repeat(2000), tokens:100}});
+        r.command(
+            4,
+            Input::Note {
+                generation: g,
+                fragment: f("PRIVATE THOUGHT"),
+            },
+        );
+        assert!(r.effects.is_empty());
+        r.event(5, "heard");
+        let g = r.begin(6);
+        r.command(
+            7,
+            Input::HeardNote {
+                generation: g,
+                fragment: f("PUBLIC NOTE"),
+            },
+        );
+        let a = r.effects.last().unwrap();
+        assert_eq!(a.capability, "face.attention_summary");
+        let text = a.args["summary"].as_text().unwrap();
+        assert!(text.contains("PUBLIC NOTE"));
+        assert!(!text.contains("PRIVATE"));
+        assert!(!text.contains("SYSTEM"));
+        r.command(
+            8,
+            Input::Presence {
+                fragment: Fragment {
+                    text: "é\"".repeat(2000),
+                    tokens: 100,
+                },
+            },
+        );
         let text = r.effects[0].args["summary"].as_text().unwrap();
-        assert!(text.len() <= 2048); serde_json::from_str::<Value>(text).unwrap();
-        r.command(9, Input::Prompt); assert!(r.effects.is_empty());
+        assert!(text.len() <= 2048);
+        serde_json::from_str::<Value>(text).unwrap();
+        r.command(9, Input::Prompt);
+        assert!(r.effects.is_empty());
         r
     }
-    let a = trace(); let b = trace(); assert_eq!(a.files, b.files);
+    let a = trace();
+    let b = trace();
+    assert_eq!(a.files, b.files);
     assert_eq!(format!("{:?}", a.effects), format!("{:?}", b.effects));
-    let mut disabled = Rig::new(false); disabled.event(1, "heard"); assert!(disabled.effects.is_empty());
+    let mut disabled = Rig::new(false);
+    disabled.event(1, "heard");
+    assert!(disabled.effects.is_empty());
 }
