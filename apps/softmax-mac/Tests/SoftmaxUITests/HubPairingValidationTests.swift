@@ -42,6 +42,9 @@ final class HubPairingValidationTests: XCTestCase {
         pair.click()
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let content = sheet.descendants(matching: .any).matching(identifier: "hub.pairing.sheet").firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 5))
+        XCTAssertEqual(content.label, "Pair router", "The sheet content needs a useful native description")
         let feedback = sheet.staticTexts["hub.pairing.validation"]
         let connect = sheet.buttons["settings.hub.pairing.connect"]
         XCTAssertFalse(feedback.exists, "Untouched input must be quiet")
