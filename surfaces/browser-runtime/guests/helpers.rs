@@ -61,6 +61,13 @@ struct State {
     face: Option<String>,
 }
 
+/// An unanswered request. Keep at most the latest MAX_KEPT, independently of errands.
+#[derive(Deserialize, Serialize)]
+struct Pending {
+    id: String,
+    helper: String,
+}
+
 /// A request that a helper was sent, until it got it and nobody waits for the answer.
 #[derive(Deserialize, Serialize)]
 struct Errand {
