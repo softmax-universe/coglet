@@ -270,7 +270,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         && said["number"].as_u64().is_some_and(|n| n < asked)
                         && let Some(news) = said["helper_news"].as_str()
                     {
-                        let shown = json!({"say": news, "do": null});
+                        let shown = json!({"news": news});
                         if shown.to_string().len() <= MAX_SHOWN {
                             render(ctx, &manifest, shown, event)?;
                         }
