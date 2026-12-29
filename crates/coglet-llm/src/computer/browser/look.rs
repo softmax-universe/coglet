@@ -36,7 +36,10 @@ impl Check {
                 let changed = result["changed"]
                     .as_u64()
                     .is_some_and(|changed| changed > 0);
-                if !plain && changed && result["stop"] != "navigated" {
+                // A picture of another page would be taken for the outcome of an earlier edit.
+                if result["stop"] == "navigated" || result["error"] == "conflict" {
+                    self.tab = None;
+                } else if !plain && changed {
                     self.tab = result["tab_id"].as_u64();
                 }
             }
