@@ -714,6 +714,8 @@ public actor BrowserBridgeAdapter {
         let timeout: UInt64
         switch operation {
         case "browser.tabs": timeout = min(requestTimeoutNs, 500_000_000)
+        // The answer waits for this picture, so it gives up early (ADR-0080).
+        case "task.look": timeout = min(requestTimeoutNs, 3_000_000_000)
         // The person looks for a file while this waits (ADR-0075).
         case "task.attach_file": timeout = requestTimeoutNs + fileCardNs
         default: timeout = requestTimeoutNs
