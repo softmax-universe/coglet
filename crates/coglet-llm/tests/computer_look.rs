@@ -192,7 +192,7 @@ fn a_refusal_gives_the_model_no_picture() {
 }
 
 #[test]
-fn a_plain_edit_a_miss_and_a_private_page_are_not_looked_at() {
+fn a_plain_edit_and_a_miss_are_not_looked_at() {
     let picture = json!({"tab_id":7,"data":PICTURE});
     let dark = edit(json!([{"kind":"look","look":"dark"}]));
     let words = edit(json!([{"kind":"replace","find":"a","with":"b"}]));
