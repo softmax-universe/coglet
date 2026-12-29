@@ -461,11 +461,11 @@ impl FaceHandle {
     pub async fn foreground_changed(
         &self,
         backend: &crate::app_presence::AppPresenceBackend,
-        generation: u64,
-        seq: u64,
-        bundle: String,
-        name: String,
+        event: FaceInbound,
     ) -> Result<()> {
+        let FaceInbound::ForegroundChanged { generation, seq, app_bundle_id, app_name, .. } = event else {
+            return Ok(());
+        };
         let _transition = self.shared.transition.lock().await;
         let current = self
             .shared
