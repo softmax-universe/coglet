@@ -319,7 +319,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// Something the user asked for must not open unseen in a hidden app.
+    private func unhideForRequest() { if NSApp.isHidden { NSApp.unhide(nil) } }
+
     func showSettings(tab: SettingsTab? = nil) {
+        unhideForRequest()
         // Preserve the unfinished chapter, but never leave it occluded behind Settings.
         do { try nativeWindowControls["onboarding"]?.invalidate() }
         catch { model.appControlFailure(.exhausted) }
