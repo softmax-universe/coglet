@@ -433,6 +433,7 @@ impl Planner {
             ""
         };
         let mut chrome = String::new();
+        let mut skill_index = None;
         if self.context.is_some() {
             chrome += context::INSTRUCTIONS;
         }
