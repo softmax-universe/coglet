@@ -101,7 +101,7 @@ public struct FileSearchHits: Sendable {
             guard parts.count > 1, folders.contains(parts[0]), !parts.contains(where: { $0.hasPrefix(".") }),
                   // A line break or other control character would not survive being repeated.
                   !url.path.unicodeScalars.contains(where: {
-                      CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
+                      $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0)
                   }),
                   parts.joined(separator: "/").utf8.count <= 512,
                   let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isHiddenKey, .contentModificationDateKey]),
