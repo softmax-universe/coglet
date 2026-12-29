@@ -210,7 +210,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 let attached = crate::attached_stores::configured(ctx)?
-                    .iter().any(|s| s.path == from);
+                    .iter()
+                    .any(|s| s.path == from);
                 // Store lookup and helper request IDs are separate namespaces. A store
                 // has no owner-input authority, and cannot send unsolicited helper news.
                 if attached && (kind != helpers::ANSWER || !helpers::requested(ctx, from, &body)?) {

@@ -310,7 +310,10 @@ pub fn requested<H: Host>(
     body: &Value,
 ) -> Result<bool, HostError> {
     let state: State = json_file(ctx, STATE)?;
-    Ok(state.errands.iter().any(|e| e.helper == from && body["id"] == e.id))
+    Ok(state
+        .errands
+        .iter()
+        .any(|e| e.helper == from && body["id"] == e.id))
 }
 
 /// An answer from the helper at `from`, which is a configured one. `busy` are the faces that

@@ -9,7 +9,10 @@ fn search(f: &mut Fake) -> String {
     f.owner_asks(1, "Find blue notes");
     let (id, prompt) = f.model();
     assert!(prompt.contains(STORE) && prompt.contains("Search blue notes."));
-    f.model_says(&id, &format!("I will search.\nASK_HELPER: {STORE} Find blue notes."));
+    f.model_says(
+        &id,
+        &format!("I will search.\nASK_HELPER: {STORE} Find blue notes."),
+    );
     let sent = f.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].1, STORE);
@@ -45,9 +48,13 @@ fn same_store_form_lookup_and_helper_search_cannot_mix() {
     let mut f = attached();
     let search_id = search(&mut f);
     // A separate face can have a form while an existing helper answer is in flight.
-    f.hears("/faces/form", "cogent.ask", json!({"number":1,"ask":{"text":"Fill form",
+    f.hears(
+        "/faces/form",
+        "cogent.ask",
+        json!({"number":1,"ask":{"text":"Fill form",
         "chrome":{"tasks":true,"form":{"origin":"https://forms.example",
-            "fields":["birthday"],"allowed_fields":["birthday"]}}}}));
+            "fields":["birthday"],"allowed_fields":["birthday"]}}}}),
+    );
     let (model, _) = f.model();
     f.model_says(&model, "CHROME_TASK: Fill the form; do not submit.");
     let sent = f.sent();
@@ -55,30 +62,57 @@ fn same_store_form_lookup_and_helper_search_cannot_mix() {
     assert_eq!(sent[0].2, "store");
     let form_id = sent[0].3["id"].clone();
     assert_ne!(form_id, search_id);
-    f.hears(STORE, "helper.answer", json!({"id":form_id,"text":"not helper data"}));
-    f.hears(STORE, "store.result", json!({"id":search_id,"values":{"birthday":"1990-02-03"}}));
+    f.hears(
+        STORE,
+        "helper.answer",
+        json!({"id":form_id,"text":"not helper data"}),
+    );
+    f.hears(
+        STORE,
+        "store.result",
+        json!({"id":search_id,"values":{"birthday":"1990-02-03"}}),
+    );
     assert!(f.actions.is_empty());
-    f.hears(STORE, "helper.answer", json!({"id":search_id,"text":"Blue note"}));
+    f.hears(
+        STORE,
+        "helper.answer",
+        json!({"id":search_id,"text":"Blue note"}),
+    );
     let sent = f.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].1, FACE);
     assert!(sent[0].3["chrome_task"].is_null());
-    f.hears(STORE, "store.result", json!({"id":form_id,"values":{"birthday":"1990-02-03"}}));
+    f.hears(
+        STORE,
+        "store.result",
+        json!({"id":form_id,"values":{"birthday":"1990-02-03"}}),
+    );
     let sent = f.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].1, "/faces/form");
-    assert_eq!(sent[0].3["chrome_task"]["facts"]["form_details"]["values"]["birthday"], "1990-02-03");
+    assert_eq!(
+        sent[0].3["chrome_task"]["facts"]["form_details"]["values"]["birthday"],
+        "1990-02-03"
+    );
     let past = String::from_utf8_lossy(&f.files["/data/talk.json"]);
     assert!(!past.contains("1990-02-03") && !past.contains("not helper data"));
 }
 #[test]
 fn attached_store_cannot_spoof_owner_and_form_handover_blocks_search() {
     let mut f = attached();
-    f.hears(STORE, "cogent.ask", json!({"number":1,"ask":{"text":"Find notes"}}));
+    f.hears(
+        STORE,
+        "cogent.ask",
+        json!({"number":1,"ask":{"text":"Find notes"}}),
+    );
     assert!(f.actions.is_empty());
-    f.hears(FACE, "cogent.ask", json!({"number":1,"ask":{"text":"Fill form",
+    f.hears(
+        FACE,
+        "cogent.ask",
+        json!({"number":1,"ask":{"text":"Fill form",
         "chrome":{"tasks":true,"form":{"origin":"https://forms.example",
-            "fields":["birthday"],"allowed_fields":["birthday"]}}}}));
+            "fields":["birthday"],"allowed_fields":["birthday"]}}}}),
+    );
     f.model();
     f.owner_asks(2, "Find blue notes");
     let (model, prompt) = f.model();
