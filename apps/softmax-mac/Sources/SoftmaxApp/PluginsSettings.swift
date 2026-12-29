@@ -24,10 +24,28 @@ struct PluginsSettings: View {
     private var builtIn: [PluginDescriptor] { model.plugins.descriptors.filter { $0.source == .builtIn } }
     private var external: [PluginDescriptor] { model.plugins.descriptors.filter { $0.source != .builtIn } }
 
+    @State private var showsPrivacy = false
+    private static let accounts: [AccountService] = [.gmail, .slack, .github]
+    private var onThisMac: [PluginDescriptor] {
+        builtIn.filter { AccountService(rawValue: $0.id) == nil }
+            .sorted { PluginPresentation.order($0.id) < PluginPresentation.order($1.id) }
+    }
+
     var body: some View {
-        Section("Built-in") {
-            ForEach(builtIn) { descriptor in
-                row(descriptor, subtitle: descriptor.summary)
+        Section {
+            ForEach(Self.accounts, id: \.self) { service in
+                AccountRow(accounts: model.accounts, plugins: model.plugins, service: service,
+                           registry: model.appControls, failure: model.appControlFailure)
+            }
+            if model.plugins.isEnabled(MusicControlCore.pluginID) {
+                SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
+                                  registry: model.appControls, failure: model.appControlFailure)
+            }
+        } header: { heading("Accounts") }
+        Section {
+            ForEach(onThisMac) { descriptor in
+                let text = PluginPresentation(descriptor)
+                PluginRow(symbol: text.symbol, title: text.title, summary: text.line) { toggle(descriptor) }
                 if descriptor.id == SystemVolumeCore.pluginID, model.plugins.isEnabled(descriptor.id) {
                     AppQuitConsentRow(plugins: model.plugins, registry: model.appControls, failure: model.appControlFailure)
                 }
