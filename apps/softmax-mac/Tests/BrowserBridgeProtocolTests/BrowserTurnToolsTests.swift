@@ -128,6 +128,84 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertTrue(ready(chrome.log.value), "\(chrome.log.value)")
     }
 
+    func testQuitBrowserLaunchesOnceAndProceedsAfterConnection() async throws {
+        let (_, adapter, chrome) = await rig(connected: false)
+        var launches = 0
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+            launchBrowser: {
+                launches += 1
+                Task {
+                    try? await Task.sleep(for: .milliseconds(30))
+                    await chrome.inbox.set(adapter, await adapter.attach(chrome))
+                }
+                return true
+            })
+        turn = "a"
+        let result = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertNil(code(result))
+        XCTAssertEqual(launches, 1)
+        XCTAssertEqual(chrome.log.value, ["task.begin", "browser.open"])
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertEqual(launches, 1)
+    }
+
+    func testNoLaunchCandidateAndOtherOperationsStayNotConnected() async {
+        let (_, adapter, _) = await rig(connected: false)
+        // The injected launcher returns false both when an enabled browser is already
+        // running and when Settings has none enabled. Neither condition starts a wait.
+        for candidate in ["already running", "none enabled"] {
+            var checks = 0
+            let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                launchBrowser: { checks += 1; return false })
+            turn = candidate
+            let snapshot = await tools.perform("browser.snapshot", ["tab_id": 7], turn: turn)
+            XCTAssertEqual(code(snapshot), "not_connected")
+            XCTAssertEqual(checks, 0)
+            let opened = await tools.perform("browser.open", lamp, turn: turn)
+            XCTAssertEqual(code(opened), "not_connected")
+            let repeated = await tools.perform("browser.open", lamp, turn: turn)
+            XCTAssertEqual(code(repeated), "not_connected")
+            XCTAssertEqual(checks, 1)
+        }
+    }
+
+    func testStartupTimeoutDoesNotLaunchAgainInTurn() async {
+        let (_, adapter, _) = await rig(connected: false)
+        var launches = 0
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+            launchBrowser: { launches += 1; return true }, connectionWait: .milliseconds(30))
+        turn = "a"
+        let first = await tools.perform("browser.open", lamp, turn: "a")
+        let again = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertEqual(code(first), "not_connected")
+        XCTAssertEqual(code(again), "not_connected")
+        XCTAssertEqual(launches, 1)
+    }
+
+    func testStartupEndsOnStopCancelReplacementAndSwiftCancellation() async throws {
+        for action in ["stop", "cancel", "replace", "swift"] {
+            let (_, adapter, chrome) = await rig(connected: false)
+            var launched = false
+            let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                launchBrowser: { launched = true; return true })
+            turn = "a"
+            let call = Task { await tools.perform("browser.open", self.lamp, turn: "a") }
+            for _ in 0..<100 where !launched { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertTrue(launched)
+            let start = ContinuousClock.now
+            switch action {
+            case "stop": _ = tools.personStopped()
+            case "cancel": tools.turnCancelled()
+            case "replace": turn = "b"; tools.turnChanged()
+            default: call.cancel()
+            }
+            let result = await call.value
+            XCTAssertEqual(code(result), "cancelled", action)
+            XCTAssertLessThan(start.duration(to: .now), .seconds(1), action)
+            XCTAssertTrue(chrome.log.value.isEmpty)
+        }
+    }
+
     func testOneTurnIsOneTaskAndEndsWithIt() async throws {
         let (tools, _, chrome) = await rig()
         turn = "a"
