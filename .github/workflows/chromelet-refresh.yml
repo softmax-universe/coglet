@@ -58,7 +58,10 @@ jobs:
           git add -A
           git commit -qm "$title"
           pushed=false
+          # The commit that was looked at. Empty: the branch must still not exist at the push.
+          inspected=
           if git fetch -q --depth=1 origin "$BRANCH"; then
+            inspected="$(git rev-parse FETCH_HEAD)"
             # Only the copies count: another commit with the same files changes nothing.
             old="$(git show FETCH_HEAD:scripts/chromelet.lock.json | jq -S .copies)"
             if [[ "$old" == "$(jq -S .copies scripts/chromelet.lock.json)" ]]; then
