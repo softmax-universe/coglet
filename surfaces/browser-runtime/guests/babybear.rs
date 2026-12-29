@@ -357,6 +357,36 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     Ok(())
 }
 
+/// Keeps a piece of a picture. One that does not follow the last, or makes it too long, drops
+/// it all, and then the question finds no picture.
+fn collect<H: Host>(ctx: &mut Context<'_, H>, part: Part) -> Result<(), HostError> {
+    let file = ctx.read_file(PICTURE)?.unwrap_or_default();
+    let file = String::from_utf8(file).unwrap_or_default();
+    let (count, mut data) = match file.split_once('\n') {
+        Some((count, data)) if part.at > 0 => (count.parse().unwrap_or(0), data.to_owned()),
+        _ => (0u32, String::new()),
+    };
+    let follows = part.at == count && data.len() + part.data.len() <= MAX_IMAGE;
+    let kept = if follows {
+        data.push_str(&part.data);
+        format!("{}\n{data}", count + 1)
+    } else {
+        String::new()
+    };
+    ctx.write_file(PICTURE, kept.as_bytes())
+}
+
+/// The picture's base64, which is then gone.
+fn collected<H: Host>(ctx: &mut Context<'_, H>) -> Result<String, HostError> {
+    let file = ctx.read_file(PICTURE)?.unwrap_or_default();
+    ctx.write_file(PICTURE, b"")?;
+    let file = String::from_utf8(file).unwrap_or_default();
+    Ok(file
+        .split_once('\n')
+        .map(|(_, data)| data.to_owned())
+        .unwrap_or_default())
+}
+
 fn render<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
