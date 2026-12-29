@@ -180,11 +180,7 @@ struct WebSurfaceView: View {
         ZStack {
             WebSurfaceContent(url: url, coordinator: coordinator)
             if let failure = coordinator.failure {
-<<<<<<< 1949ae507459dca1968bb800e279ffe20ed3e51e
                 SurfaceFailureView(source: "web", message: failure) { coordinator.retry() }
-=======
-                WebSurfaceFailureNotice(message: failure, retry: coordinator.retry)
->>>>>>> 7a70821915b2bbf388255a050a37e2d2f9cd44ff
             }
         }
     }
