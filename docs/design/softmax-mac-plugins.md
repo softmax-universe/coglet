@@ -282,14 +282,15 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `slack.search` | `query` (<= 500 characters), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
+| `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
 - **Plugins own their tools.** Each plugin declares a `PluginToolSet` (`SoftmaxCore/Plugins/PluginTool.swift`):
   its plugin id and, for each `PluginTool`, the name, description, closed argument schema and `perform`.
   The declaration sits with the plugin: `display.*` in `DisplayTools`, the others as `toolSet` on
-  `AppLauncherCore`, `ScreenSharingCore`, `MusicControlCore`, `RemindersCore`, `CalendarCore` and
-  `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
+  `AppLauncherCore`, `ScreenSharingCore`, `MusicControlCore`, `RemindersCore`, `CalendarCore`,
+  `ClipboardCore` and `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
 - **Routing and gating.** `AgentToolDispatcher` only routes. `catalog()` offers a tool only while its plugin is
   enabled, and a call reaches only an enabled owner; otherwise it returns `Unavailable`. A tool name has one
   owner: `register` rejects a set with a taken name. Switching a plugin off
@@ -427,6 +428,20 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   only the hub's code keeps it to reading: it sends nothing but `GET` for a search and for the sender, subject and
   first words of at most 10 mails. The project key at Composio is not limited in that way: whoever has it can also
   send and delete mail while the person is signed in.
+
+## Clipboard (`clipboard`, kind `adapter`)
+
+A built-in plugin, **off by default**, so that "copy that" works. It needs no macOS permission or entitlement.
+
+- **Write only.** `clipboard.write` replaces what is on the clipboard with plain text. Nothing reads the
+  clipboard: the app's seam (`ClipboardWriting`) has no way to.
+- **After strangers' words.** Once a turn has read a web page, private app data, the calendar or an
+  account, the hub refuses the call, so none of those can choose what the person pastes. Later turns are
+  not covered: words that stayed in the short conversation history can be copied when the person asks.
+- **Not repeated.** The result never holds the text, and the call's step in the conversation log keeps only
+  the size of its arguments. The model is told not to repeat the text in its reply. The log still has
+  what the person said and what was answered, as for any turn.
+- The clipboard is the usual one, so Universal Clipboard and clipboard history apps see the text.
 
 ## Non-goals
 

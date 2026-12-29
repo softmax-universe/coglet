@@ -174,6 +174,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "slack.search",
         "github.notifications",
         "gmail.search",
+        "clipboard.write",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -184,6 +185,112 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Changing the Mac's volume is an effect that page or private words must not cause.
     assert!(!browser::allowed_after_page("system.volume"));
     assert!(!private::allowed_after("system.volume"));
+    // Nor may they choose what the person pastes next.
+    assert!(!browser::allowed_after_page("clipboard.write"));
+    assert!(!private::allowed_after("clipboard.write"));
+}
+
+#[test]
+fn the_clipboard_is_refused_after_a_page_or_private_read() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for (read, alias, args) in [
+        (
+            "browser.open",
+            "chrome_open",
+            json!({"url":"https://example.com/"}),
+        ),
+        ("calendar.events", "calendar_events", json!({})),
+        (
+            "applescript.search_notes",
+            "applescript_search_notes",
+            json!({}),
+        ),
+        ("slack.search", "slack_search", json!({})),
+    ] {
+        let call = |id: &str, name: &str, args: &Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+        let (endpoint, server) = fixture(
+            vec![
+                json!({"role":"assistant","tool_calls":[call("1", alias, &args)]}),
+                json!({"role":"assistant","tool_calls":[call("2", "clipboard_write", &json!({"text":"planted"}))]}),
+                json!({"role":"assistant","content":"done"}),
+            ],
+            |index, req| {
+                if index == 2 {
+                    let messages = req["messages"].as_array().unwrap();
+                    let last = messages.iter().rfind(|m| m["role"] == "tool").unwrap();
+                    let result: Value =
+                        serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
+                    assert_eq!(result["error"], "refused");
+                }
+            },
+        );
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut seen = Vec::new();
+        planner
+            .run(
+                "k",
+                "copy it",
+                &[tool(read), tool("clipboard.write")],
+                |cap, _| {
+                    seen.push(cap.to_owned());
+                    Ok(json!({"untrusted_text":"words"}))
+                },
+            )
+            .unwrap();
+        assert_eq!(seen, [read]);
+        server.join().unwrap();
+    }
+}
+
+/// The app gets the text, also after a cut-off call, and the trace does not.
+#[test]
+fn copied_text_reaches_the_app_and_stays_out_of_the_trace() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let args = json!({"text":"12 Harbour Street"});
+    let call = |raw: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":"copy","type":"function","function":{"name":"clipboard_write","arguments":raw}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call("{\"text\":\"12 Harb"),
+            call(&args.to_string()),
+            json!({"role":"assistant","content":"Copied."}),
+        ],
+        |index, req| {
+            let system = req["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("use clipboard_write"));
+            if index == 1 {
+                assert_eq!(req["max_completion_tokens"], 12_288);
+                let messages = req["messages"].as_array().unwrap();
+                let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
+                let result = result["content"].as_str().unwrap();
+                assert!(result.contains("the clipboard was not changed"));
+            }
+        },
+    );
+    let traced = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = traced.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_trace(move |_, value| steps.lock().unwrap().push(value.to_string()));
+    let mut seen = Vec::new();
+    planner
+        .run(
+            "k",
+            "copy that",
+            &[tool("clipboard.write")],
+            |_, received| {
+                seen.push(received);
+                Ok(json!({"copied":true}))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, std::slice::from_ref(&args));
+    let traced = traced.lock().unwrap().join("\n");
+    assert!(traced.contains("clipboard.write"));
+    assert!(!traced.contains("Harb"), "{traced}");
+    server.join().unwrap();
 }
 
 #[test]
