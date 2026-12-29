@@ -24,13 +24,6 @@ import XCTest
         func open(_ url: URL) async -> Bool { opened.append(url); return true }
     }
 
-    private final class FakeQuitter: AppQuitting {
-        func runningApps() -> [QuitApp] { [] }
-        func terminate(_ app: QuitApp) -> Bool { false }
-        func isRunning(_ app: QuitApp) -> Bool { false }
-        func waitForExit(_ app: QuitApp) async {}
-    }
-
     private final class FakeClipboard: ClipboardWriting {
         private(set) var written: [String] = []
         func write(_ text: String) -> Bool { written.append(text); return true }
@@ -125,6 +118,33 @@ import XCTest
         XCTAssertEqual(names(rig), ["screen_share.connect"])
         rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)
         XCTAssertTrue(names(rig).isEmpty)
+    }
+
+    func testQuitRequiresSeparateConsentAndSystemEnablement() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(SystemVolumeCore.descriptor.enabledByDefault)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let off = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        rig.registry.setEnabled(true, id: SystemVolumeCore.pluginID)
+        XCTAssertTrue(names(rig).contains("system.volume"))
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let volumeOnly = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(volumeOnly["error"] as? String, "Unavailable")
+        rig.registry.setAppQuittingEnabled(true)
+        XCTAssertTrue(names(rig).contains("apps.quit"))
+        let on = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(on["error"] as? String, "NotRunning")
+        rig.registry.setAppQuittingEnabled(false)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let revoked = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(revoked["error"] as? String, "Unavailable")
+        XCTAssertTrue(names(rig).contains("system.volume"))
+        rig.registry.setAppQuittingEnabled(true)
+        rig.registry.setEnabled(false, id: SystemVolumeCore.pluginID)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let systemOff = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(systemOff["error"] as? String, "Unavailable")
     }
 
     func testCatalogSchemasAreClosedObjects() throws {
