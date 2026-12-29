@@ -54,7 +54,9 @@ final class PluginRowTests: XCTestCase {
         for state: ConnectedAccounts.State in [.noKey, .failed, .forgotten] {
             XCTAssertTrue(AccountRow.notes(.slack, state).contains { $0.isError }, "\(state)")
         }
-        XCTAssertEqual(AccountRow.notes(.github, .connected), [])
+        for service in AccountService.allCases {
+            XCTAssertEqual(AccountRow.notes(service, .connected), [PluginNote(text: AccountRow.disconnectReach)])
+        }
         XCTAssertEqual(AccountRow.shown(.connected, enabled: false), .notConnected)
         XCTAssertEqual(AccountRow.shown(.forgotten, enabled: false), .forgotten)
         XCTAssertEqual(AccountRow.shown(.connected, enabled: true), .connected)
