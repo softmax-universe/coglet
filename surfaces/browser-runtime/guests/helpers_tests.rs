@@ -373,7 +373,11 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
             json!({"target": "babybear", "text": page.to_string()}),
         );
         let args = serde_json::to_value(&actions[0].args).unwrap();
-        cogent.hears(FACE, "cogent.ask", serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap());
+        cogent.hears(
+            FACE,
+            "cogent.ask",
+            serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap(),
+        );
         let (model, _) = cogent.model();
         if number == 1 {
             // All three arrive while the model is busy, so they wait for its answer.
@@ -382,7 +386,11 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
             }
             assert!(cogent.actions.is_empty());
         }
-        let answer = if number == 1 { "\"\\\u{1}".repeat(850) } else { "Hi.".into() };
+        let answer = if number == 1 {
+            "\"\\\u{1}".repeat(850)
+        } else {
+            "Hi.".into()
+        };
         cogent.model_says(&model, &answer);
         let sent = cogent.sent();
         assert_eq!(sent.len(), 1);
@@ -397,7 +405,10 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
         let text = args["text"].as_str().unwrap();
         assert!(text.len() <= crate::talk::MAX_SHOWN);
         let shown: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(shown["say"], sent[0].3["say"], "Babybear must not truncate joined news");
+        assert_eq!(
+            shown["say"], sent[0].3["say"],
+            "Babybear must not truncate joined news"
+        );
         let say = shown["say"].as_str().unwrap();
         match number {
             1 => {
