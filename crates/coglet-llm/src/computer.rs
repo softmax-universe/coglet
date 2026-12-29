@@ -666,7 +666,10 @@ impl Planner {
             }
             for call in pending {
                 let refused = |reason: &str| {
-                    self.trace("tool_refused", || json!({"tool":call["function"]["name"],"reason":reason}));
+                    self.trace(
+                        "tool_refused",
+                        || json!({"tool":call["function"]["name"],"reason":reason}),
+                    );
                     reason.to_owned()
                 };
                 let name = call["function"]["name"]
@@ -761,9 +764,16 @@ impl Planner {
                         }
                         near_end().then_some(browser::code::Stop::Time)
                     };
-                    browser::code::run_traced(&args, &mut session, &mut code_calls, stop, &mut execute, |tool, reason| {
-                        self.trace("tool_refused", || json!({"tool":tool,"reason":reason}));
-                    })?
+                    browser::code::run_traced(
+                        &args,
+                        &mut session,
+                        &mut code_calls,
+                        stop,
+                        &mut execute,
+                        |tool, reason| {
+                            self.trace("tool_refused", || json!({"tool":tool,"reason":reason}));
+                        },
+                    )?
                 } else if cap.is_empty() {
                     json!({"error":"unknown_tool","note":"Use only the offered tools. Chrome tools start with chrome_. There is no commit: keep the tab as waiting and name the button to press."})
                 } else if session.read_page() && !browser::allowed_after_page(cap) {
@@ -796,7 +806,10 @@ impl Planner {
                 {
                     pages.push(messages.len());
                 }
-                if !dispatched && !code && let Some(error) = result["error"].as_str() {
+                if !dispatched
+                    && !code
+                    && let Some(error) = result["error"].as_str()
+                {
                     refused(result["note"].as_str().unwrap_or(error));
                 }
                 self.trace("tool", || {
