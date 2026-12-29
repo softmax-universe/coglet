@@ -226,6 +226,12 @@ Everywhere else the element is hidden and its coglet is stopped.
   `chrome_task_result` when it is over. One submit takes 16,000 bytes of JSON, so cut the
   answer to that; a longer one is only `refused`. A new submit replaces a question that is
   still open, so send the result once there is none.
+- **Pictures**: a PNG, JPEG, WebP or GIF pasted into the field shows there as a thumbnail
+  with a remove button, and goes with the next question, with words or without. The page draws
+  it again as a smaller JPEG, which drops its metadata. Only a cogent looks at it, with
+  `chat.step`, so its adapter is registered with `--steps` and its model has to take pictures.
+  A visitor's cogent has no `chat.step` and says that it did not see it, and so does the page
+  if the stored coglets are older. To update those, store Babybear and the cogent again.
 - **For a Primer**, the book at `daveey-dev/primer`, the same cogent also keeps what its reader
   did and its own notes, and writes changes to the book, when the Primer's server asks it.
   `guests/primer/mod.rs` lists the messages. It then uses `chat.step`, with an adapter
