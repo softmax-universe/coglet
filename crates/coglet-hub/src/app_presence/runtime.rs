@@ -784,7 +784,7 @@ async fn run_turn(
                                 let result = perform(cap, args.clone())?;
                                 let took = called.elapsed().as_millis() as u64;
                                 let mut kept = result.clone();
-                                let pictured = ["browser.picture", coglet_llm::computer::browser::look::CAPABILITY].contains(&cap);
+                                let pictured = ["browser.picture", LOOK].contains(&cap);
                                 if pictured && let Some(data) = kept.get_mut("data") {
                                     // The model sees it, but no log holds it.
                                     *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
