@@ -399,7 +399,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         None => {
                             let why = said["trouble"].as_str();
-                            json!({"trouble": why.unwrap_or("I got an answer that I cannot use.")})
+                            let why = why.unwrap_or("I got an answer that I cannot use.");
+                            let mut shown = json!({"trouble": why});
+                            if late {
+                                shown["late"] = true.into();
+                            }
+                            shown
                         }
                     }
                 }
