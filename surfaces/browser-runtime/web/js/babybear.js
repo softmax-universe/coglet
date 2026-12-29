@@ -502,12 +502,8 @@ class Babybear extends HTMLElement {
       catch { text = "I could not check the result. Please try again."; }
     }
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
-<<<<<<< a27e2db18df105f275b9de187bbbe7b3566cda6f
     if (answer !== this.#answer) return; // Asked again, stopped or gone meanwhile.
     this.#checking = false;
-    this.#bubble.textContent = text;
-=======
->>>>>>> 7e31da603f7b1747ca317d4bac4a5a335a3499a5
     if (this.#listening) { // The person has the word.
       if (told.news_tail) this.#untold.push(text.slice(-told.news_tail));
       this.#bubble.textContent = this.#meanwhile = text;
