@@ -24,6 +24,11 @@ import XCTest
         func open(_ url: URL) async -> Bool { opened.append(url); return true }
     }
 
+    private final class FakeClipboard: ClipboardWriting {
+        private(set) var written: [String] = []
+        func write(_ text: String) -> Bool { written.append(text); return true }
+    }
+
     private struct Rig {
         let tools: AgentToolDispatcher
         let host: FakeHost
@@ -32,6 +37,7 @@ import XCTest
         let opener: FakeOpener
         let music: FakeMusicPlayers
         let volume: FakeVolume
+        let clipboard: FakeClipboard
         let registry: PluginRegistry
         let cleanup: () -> Void
     }
@@ -45,17 +51,21 @@ import XCTest
         let host = FakeHost()
         let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers(), volume = FakeVolume()
+        let clipboard = FakeClipboard()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
-                           CalendarCore.descriptor, AppleScriptTools.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           CalendarCore.descriptor, AppleScriptTools.descriptor,
+                           ClipboardCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
-                                        calendar: CalendarCore(reader: FakeCalendar()), volume: volume, appleScript: FakeAppleScripts(),
+                                        calendar: CalendarCore(reader: FakeCalendar()), volume: volume, clipboard: clipboard,
+                                        appleScript: FakeAppleScripts(),
                                         computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
+                   clipboard: clipboard,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
 
@@ -66,7 +76,9 @@ import XCTest
     /// Name, argument names and required ones, in the offered order.
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
-        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail"] { rig.registry.setEnabled(true, id: id) }
+        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID] {
+            rig.registry.setEnabled(true, id: id)
+        }
         rig.registry.setAppQuittingEnabled(true)
         let offered = rig.tools.catalog().map { entry -> String in
             let parameters = entry["parameters"] as? [String: Any]
@@ -80,16 +92,18 @@ import XCTest
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
-            "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query"
+            "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
+            "clipboard.write text;text"
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
-        let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
-                       "volume, calendar, accounts and AppleScript are off until the person turns them on")
+        let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
+                        ClipboardCore.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write"] + AppleScriptTools.toolNames),
+                       "volume, calendar, accounts, AppleScript and the clipboard are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
@@ -168,6 +182,33 @@ import XCTest
         rig.registry.setEnabled(false, id: AppleScriptTools.pluginID)
         let off = await rig.tools.perform("applescript.create_note", ["title": "x", "body": "y"])
         XCTAssertEqual(off["error"] as? String, "Unavailable")
+    }
+
+    // MARK: clipboard.write
+
+    func testClipboardIsWrittenOnlyWhileOnAndOnlyByABoundedClosedCall() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(names(rig).contains("clipboard.write"))
+        let off = await rig.tools.perform("clipboard.write", ["text": "1 Infinite Loop"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        rig.registry.setEnabled(true, id: ClipboardCore.pluginID)
+        XCTAssertTrue(names(rig).contains("clipboard.write"))
+        let bad: [[String: Any]] = [
+            [:], ["text": ""], ["text": " \n"], ["text": 5], ["text": true], ["text": "a", "type": "html"],
+            ["text": String(repeating: "a", count: 8193)], ["text": String(repeating: "\u{754C}", count: 2731)]
+        ]
+        for args in bad {
+            let result = await rig.tools.perform("clipboard.write", args)
+            XCTAssertEqual(result["error"] as? String, "Denied")
+        }
+        XCTAssertTrue(rig.clipboard.written.isEmpty)
+        let longest = String(repeating: "a", count: 8192), spaced = "  two\nlines\n"
+        for text in [longest, spaced] {
+            let result = await rig.tools.perform("clipboard.write", ["text": text])
+            XCTAssertEqual(result.keys.sorted(), ["copied"], "the answer never repeats the text")
+            XCTAssertEqual(result["copied"] as? Bool, true)
+        }
+        XCTAssertEqual(rig.clipboard.written, [longest, spaced])
     }
 
     // MARK: display.show
