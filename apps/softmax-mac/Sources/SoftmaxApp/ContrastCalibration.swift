@@ -38,9 +38,9 @@ struct ContrastCalibrationView: View {
             }
             .formStyle(.grouped)
             .environment(\.groupedSettingsText, true)
-            .frame(height: 440)
+            .frame(height: 520)
         }
-        .padding(24).frame(width: 760, height: 620, alignment: .topLeading)
+        .padding(24).frame(width: 760, height: 700, alignment: .topLeading)
         .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
         .environment(\.colorScheme, scheme)
         .preferredColorScheme(scheme)
