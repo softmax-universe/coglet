@@ -94,7 +94,8 @@ import SoftmaxCore
             AppLaunchDispatch.observer?()
             if let opener { return await opener(steamURL) ? .launched : .failed }
             do {
-                _ = try await workspace.open(steamURL, configuration: NSWorkspace.OpenConfiguration())
+                guard let steam = workspace.urlForApplication(withBundleIdentifier: "com.valvesoftware.steam") else { return .failed }
+                _ = try await workspace.open([steamURL], withApplicationAt: steam, configuration: NSWorkspace.OpenConfiguration())
                 return .launched
             } catch { return AppLaunchOutcome.failure(error as NSError) }
         }
