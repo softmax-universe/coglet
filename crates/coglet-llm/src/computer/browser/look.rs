@@ -27,7 +27,7 @@ impl Check {
             "browser.open" | "browser.batch" => self.tab = None,
             "browser.edit" => {
                 let edits = edits.as_array().map_or(&[][..], Vec::as_slice);
-                if private(&result["snapshot"]) || edits.iter().any(|edit| edit["kind"] == "undo") {
+                if edits.iter().any(|edit| edit["kind"] == "undo") {
                     self.tab = None;
                 }
                 let plain = edits
