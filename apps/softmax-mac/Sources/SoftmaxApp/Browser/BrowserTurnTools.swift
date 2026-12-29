@@ -115,7 +115,7 @@ public final class BrowserTurnTools {
     }
 
     /// The router's picture of an edited tab (ADR-0080). In no catalog, so no model can call it.
-    public nonisolated static let look = "browser.look"
+    public nonisolated static let lookCapability = "browser.look"
 
     private let adapter: @MainActor () -> BrowserBridgeAdapter
     private let checksEdits: @MainActor () -> Bool
