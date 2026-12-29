@@ -96,7 +96,8 @@ struct AccountRow: View {
     static func notes(_ service: AccountService, _ state: ConnectedAccounts.State) -> [PluginNote] {
         let permission = service == .gmail ? [PluginNote(text: googlePermission)] : []
         switch state {
-        case .connected: return []
+        // Said beside the button, before it is pressed: it reaches beyond this Mac.
+        case .connected: return [PluginNote(text: disconnectReach)]
         case .notConnected: return permission
         case .signingIn: return [PluginNote(text: "Finish signing in to \(service.name) in your browser.")] + permission
         case .unknown, .asking: return [PluginNote(text: "Asking \(service.name)\u{2026}")] + permission
