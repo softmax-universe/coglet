@@ -74,7 +74,9 @@ jobs:
               exit 1
             fi
           fi
-          if [[ $pushed == false ]]; then git push --force origin "$BRANCH"; fi
+          if [[ $pushed == false ]]; then
+            git push --force-with-lease="refs/heads/$BRANCH:$inspected" origin "$BRANCH"
+          fi
           if [[ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" == 0 ]]; then
             gh pr create --base main --head "$BRANCH" --title "$title" \
               --body "Made by the chromelet refresh workflow with \`scripts/chromelet.py sync\`. The commit is in \`scripts/chromelet.lock.json\`. If a check fails, the change needs matching code here."
