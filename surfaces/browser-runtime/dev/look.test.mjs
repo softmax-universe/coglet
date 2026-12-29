@@ -146,6 +146,7 @@ try {
       assert.equal(seen.said, "It costs 12.");
     } else {
       assert.equal(seen.question.page, undefined);
+      assert.ok(!(await page.evaluate(() => window.told)).some((data) => data.cogent === "look"), "the frame asks for none");
       // Nor if it is asked for all the same, by the frame itself.
       await inside.evaluate(() => parent.postMessage({ cogent: "look", id: "x" }, "*"));
       await page.waitForTimeout(500);
