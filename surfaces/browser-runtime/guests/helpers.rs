@@ -240,6 +240,14 @@ pub fn reply_with_news<H: Host>(
             }
         }
         if !joins.is_empty() {
+            // A numbered answer may become stale in transit. Give the face the joined
+            // news separately too, so it can show just that without reviving the answer.
+            body["helper_news"] = joins
+                .iter()
+                .map(|&at| state.news[at].text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+                .into();
             body["say"] = all.into();
         }
     }
