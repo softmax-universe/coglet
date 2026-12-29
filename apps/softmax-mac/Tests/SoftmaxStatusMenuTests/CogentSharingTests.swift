@@ -21,7 +21,7 @@ final class CogentSharingTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "connectedapps" }
         var changes = 0
-        let row = CogentSharingRow(availability: .ready, registry: registry,
+        let row = CogentSharingRow(connection: CogentConnection(), availability: .ready, registry: registry,
                                    failure: { XCTFail("Registration failed: \($0)") }, changed: { changes += 1 })
             .defaultAppStorage(defaults)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 200),

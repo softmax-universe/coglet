@@ -4,6 +4,8 @@
 
 /** For one turn of the Worker, which can hold many steps with their own limits. */
 const LONGEST_TURN = 30_000;
+/** Includes fetching/compiling the core and opening the graph, before any poll. */
+const LONGEST_STARTUP = 30_000;
 
 /** What `call` may throw. `retryable` says that nothing happened. */
 export class CallFailure extends Error {
@@ -23,11 +25,16 @@ export class CallFailure extends Error {
  */
 export function openGraph({ wasm, members }) {
   const worker = new Worker(new URL("./graph-worker.js", import.meta.url), { type: "module", name: "coglet-graph" });
-  let turn, used = false, call = () => { throw new CallFailure("unavailable"); };
+  let turn, startup, removeAbort, ended = false, used = false, call = () => { throw new CallFailure("unavailable"); };
   const { promise, resolve, reject } = Promise.withResolvers();
   promise.catch(() => {}); // Whoever calls `run` hears of it.
   const end = (settle, value) => {
+    if (ended) return;
+    ended = true;
+    clearTimeout(startup);
     clearTimeout(turn);
+    removeAbort?.();
+    worker.onmessage = worker.onerror = null;
     worker.terminate();
     settle(value);
   };
@@ -40,16 +47,22 @@ export function openGraph({ wasm, members }) {
         : new CallFailure("internal", "the call failed");
       failure = { code, message, retryable };
     }
+    if (ended) return; // Calls remain the page's to cancel.
     worker.postMessage({ answer: { call: number, result, failure } });
   };
-  worker.onerror = (event) => end(reject, new Error(event.message || "the graph can't start"));
+  worker.onerror = (event) => {
+    if (!ended) end(reject, new Error(event.message || "the graph can't start"));
+  };
   worker.onmessage = ({ data }) => {
+    if (ended) return;
+    if (data.opened) clearTimeout(startup);
     if (data.begin) turn = setTimeout(() => end(reject, new Error("a coglet took too long")), LONGEST_TURN);
     if (data.end) clearTimeout(turn);
     if (data.call) answer(data.call);
     if (data.message) end(resolve, data.message);
     if (data.error) end(reject, new Error(data.error));
   };
+  startup = setTimeout(() => end(reject, new Error("the graph took too long to start")), LONGEST_STARTUP);
   worker.postMessage({ open: { wasm, members } });
   return {
     /**
@@ -65,10 +78,15 @@ export function openGraph({ wasm, members }) {
       if (used) throw new Error("a graph runs once");
       used = true;
       const abort = () => end(reject, signal.reason);
-      if (signal?.aborted) abort();
-      signal?.addEventListener("abort", abort);
-      call = answers;
-      worker.postMessage({ send: message });
+      if (!ended) {
+        removeAbort = () => signal?.removeEventListener("abort", abort);
+        signal?.addEventListener("abort", abort);
+        if (signal?.aborted) abort();
+      }
+      if (!ended) {
+        call = answers;
+        worker.postMessage({ send: message });
+      }
       try {
         return await promise;
       } finally {

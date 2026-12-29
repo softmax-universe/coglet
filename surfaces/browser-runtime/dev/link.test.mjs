@@ -309,14 +309,15 @@ async function connection(t, answer = () => new Response(null, { status: 503 }))
   const send = openStream("https://cogora.invalid", { type: "register" }, {
     frame: (message) => received.push(message), closed: (reason) => closed.push(reason),
   });
-  const feed = async (message) => {
-    input.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(message)}\n\n`));
+  const raw = async (bytes) => {
+    input.enqueue(typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes);
     await settle();
   };
+  const feed = (message) => raw(`data: ${JSON.stringify(message)}\n\n`);
   await feed({ type: "registered", runtime_id: "r1" });
   t.after(() => send.end());
   return {
-    send, feed, posts, closed, received, timers,
+    send, feed, raw, posts, closed, received, timers,
     get aborted() { return signal.aborted; },
     async tick(ms) {
       const stop = now + ms;
@@ -346,6 +347,84 @@ async function ended(it) {
   assert.equal(it.timers.size, 0);
   assert.deepEqual(it.closed, ["lost"]);
 }
+
+// The inbound budget counts all wire bytes, including the prefix and delimiter.
+const EVENT_BYTES = 4 * 1024 * 1024;
+const event = (bytes) => {
+  const overhead = Buffer.byteLength('data: {"value":""}\n\n');
+  const payload = "é".repeat(Math.floor((bytes - overhead) / 2))
+    + "x".repeat((bytes - overhead) % 2);
+  return `data: ${JSON.stringify({ value: payload })}\n\n`;
+};
+
+test("unfinished inbound events overflow despite traffic and abort held writes once", async (t) => {
+  let writeAborted = false;
+  const it = await connection(t, (_n, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => {
+      writeAborted = true;
+      reject(new Error("aborted"));
+    }, { once: true });
+  }));
+  it.send({ result: 1 });
+  await settle();
+  it.send({ result: 2 }); // Queued behind the held write.
+  for (let n = 0; n < 4; n++) {
+    await it.raw("x".repeat(EVENT_BYTES / 4));
+    await it.tick(20_000); // Each chunk arrives before the silence deadline.
+    assert.deepEqual(it.closed, []);
+  }
+  await it.raw("x");
+  assert.equal(writeAborted, true);
+  assert.equal(it.received.length, 1, "no partial event delivered");
+  assert.equal(it.posts.length, 1);
+  await ended(it);
+});
+
+test("exact-limit UTF-8 event works without imposing a lifetime limit", async (t) => {
+  const it = await connection(t);
+  const wire = event(EVENT_BYTES);
+  assert.equal(Buffer.byteLength(wire), EVENT_BYTES);
+  await it.raw(wire);
+  await it.raw(wire);
+  assert.equal(it.received.length, 3);
+  assert.deepEqual(it.received[1], it.received[2]);
+  assert.deepEqual(it.closed, []);
+});
+
+test("over-limit terminated event fails without delivering truncated data", async (t) => {
+  const it = await connection(t);
+  await it.raw(event(EVENT_BYTES + 1));
+  assert.equal(it.received.length, 1);
+  await ended(it);
+});
+
+test("large chunks account separately for complete events and trailing partial bytes", async (t) => {
+  const it = await connection(t);
+  const wire = event(EVENT_BYTES);
+  await it.raw(wire + wire + wire.slice(0, 100));
+  assert.equal(it.received.length, 3);
+  assert.deepEqual(it.closed, []);
+  await it.raw(wire.slice(100));
+  assert.equal(it.received.length, 4);
+  // A complete event must not hide an oversized trailing partial event.
+  await it.raw(wire + "x".repeat(EVENT_BYTES + 1));
+  assert.equal(it.received.length, 5);
+  await ended(it);
+});
+
+test("split delimiters and multibyte UTF-8 preserve exact-limit decoding", async (t) => {
+  const it = await connection(t);
+  const wire = Buffer.from(event(EVENT_BYTES));
+  const split = wire.indexOf(Buffer.from("é")) + 1;
+  await it.raw(wire.subarray(0, split)); // Inside a UTF-8 sequence.
+  await it.raw(wire.subarray(split, wire.length - 1)); // Between delimiter LFs.
+  assert.equal(it.received.length, 1);
+  await it.raw(wire.subarray(-1));
+  assert.deepEqual(it.received[1], JSON.parse(wire.toString().slice(6, -2)));
+  await it.feed({ value: "🙂é" });
+  assert.deepEqual(it.received[2], { value: "🙂é" });
+  assert.deepEqual(it.closed, []);
+});
 
 test("pings cannot hide an overflowing frame queue, including its in-flight batch", async (t) => {
   const it = await connection(t);

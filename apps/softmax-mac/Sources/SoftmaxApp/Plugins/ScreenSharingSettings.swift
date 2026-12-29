@@ -24,16 +24,32 @@ struct ScreenSharingSettings: View {
     @State private var newAliases = ""
     @State private var newHost = ""
     @State private var failure: String?
-    private let store = RemoteComputerStore()
+    var store = RemoteComputerStore()
+    var importFailure: String? = nil
+    var frameChanged: ((String, CGRect) -> Void)? = nil
+
+    init(model: ShellModel, store: RemoteComputerStore = RemoteComputerStore(),
+         failure: String? = nil, importFailure: String? = nil,
+         frameChanged: ((String, CGRect) -> Void)? = nil) {
+        self.model = model
+        self.store = store
+        self.importFailure = importFailure
+        self.frameChanged = frameChanged
+        _failure = State(initialValue: failure)
+    }
 
     var body: some View {
         Section("Screen Sharing computers") {
-            Text("Say “connect to <name>” to open macOS Screen Sharing. Use a Tailscale name, a .local name or an IP address. Passwords stay in Screen Sharing and your Keychain.")
-                .font(.callout).foregroundStyle(.secondary)
-            if computers.isEmpty { Text("No computers saved.").foregroundStyle(.secondary) }
+            SettingsSectionFooter("Say “connect to <name>” to open macOS Screen Sharing. Use a Tailscale name, a .local name or an IP address. Passwords stay in Screen Sharing and your Keychain.")
+                .pluginSettingsFrame("help", report: frameChanged)
+            if computers.isEmpty { SettingsSectionFooter("No computers saved.").pluginSettingsFrame("empty", report: frameChanged) }
             ForEach($computers) { $computer in editor($computer) }
             addRow
-            if let failure { Text(failure).font(.callout).foregroundStyle(.red) }
+            if let failure {
+                Text(failure).softmaxFont(SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight)
+                    .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+                    .pluginSettingsFrame("error", report: frameChanged)
+            }
         }
         .onAppear {
             computers = store.load()
@@ -43,7 +59,7 @@ struct ScreenSharingSettings: View {
         .onDisappear { discoverer.stopBrowsing() }
         Section("Discovered") {
             let suggestions = screenSharingSuggestions(discoverer.discovered, saved: computers)
-            if suggestions.isEmpty { Text("Nothing new found on this network.").foregroundStyle(.secondary) }
+            if suggestions.isEmpty { SettingsSectionFooter("Nothing new found on this network.").pluginSettingsFrame("discovered.empty", report: frameChanged) }
             ForEach(suggestions) { found in
                 SettingsRow(title: found.name, subtitle: found.host) {
                     Button("Add") { add(name: found.name, aliases: [], host: found.host) }
@@ -51,14 +67,17 @@ struct ScreenSharingSettings: View {
                             route: "plugins", label: "Add discovered computer", failure: model.appControlFailure)
                 }
             }
-            if let failure = discoverer.tailscaleImportFailure {
-                Text(failure).font(.callout).foregroundStyle(.red)
+            if let failure = importFailure ?? discoverer.tailscaleImportFailure {
+                Text(failure).softmaxFont(SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight)
+                    .modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+                    .pluginSettingsFrame("discovered.error", report: frameChanged)
             }
             if discoverer.tailscaleAvailable {
                 Button("Import Tailscale peers") { Task { await discoverer.importTailscalePeers() } }
                     .disabled(discoverer.importingTailscale)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.tailscale_import", registry: model.appControls,
                         route: "plugins", label: "Import Tailscale peers", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.tailscale_import", report: frameChanged)
             }
         }
     }
@@ -67,24 +86,31 @@ struct ScreenSharingSettings: View {
         let id = computer.wrappedValue.id, name = computer.wrappedValue.name
         return VStack(alignment: .leading, spacing: 6) {
             SettingsRow(title: name, subtitle: computer.wrappedValue.host) { EmptyView() }
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 field("Name", label: "Name of \(name)", text: computer.name)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).name", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer name", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).name", report: frameChanged)
                 AliasesField(label: "Aliases of \(name)", aliases: computer.aliases)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).aliases", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer aliases", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).aliases", report: frameChanged)
                 field("Host", label: "Host of \(name)", text: computer.host)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).host", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "Computer host", failure: model.appControlFailure)
-                Button("Save") { persist() }
-                    .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).save", registry: model.appControls,
-                        route: "plugins", label: "Save computer", failure: model.appControlFailure)
-                Button("Remove", role: .destructive) {
-                    computers.removeAll { $0.id == id }; persist()
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).host", report: frameChanged)
+                HStack(spacing: 8) {
+                    Button("Save") { persist() }
+                        .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).save", registry: model.appControls,
+                            route: "plugins", label: "Save computer", failure: model.appControlFailure)
+                        .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).save", report: frameChanged)
+                    Button("Remove", role: .destructive) {
+                        computers.removeAll { $0.id == id }; persist()
+                    }
+                        .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).remove", registry: model.appControls,
+                            route: "plugins", label: "Remove computer", failure: model.appControlFailure)
+                        .pluginSettingsFrame("settings.plugins.screen-sharing.\(id).remove", report: frameChanged)
                 }
-                .localOnlySetting(id: "settings.plugins.screen-sharing.\(id).remove", registry: model.appControls,
-                    route: "plugins", label: "Remove computer", failure: model.appControlFailure)
             }
         }
     }
@@ -92,16 +118,19 @@ struct ScreenSharingSettings: View {
     private var addRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsRow(title: "Add a computer", subtitle: "Host: name, name.local, or an IP address. Put commas between aliases.") { EmptyView() }
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 field("Name", label: "New computer name", text: $newName)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.name", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer name", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.new.name", report: frameChanged)
                 field("Aliases", label: "New computer aliases", text: $newAliases)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.aliases", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer aliases", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.new.aliases", report: frameChanged)
                 field("Host", label: "New computer host", text: $newHost)
                     .localOnlySetting(id: "settings.plugins.screen-sharing.new.host", registry: model.appControls,
                         route: "plugins", role: "text_field", label: "New computer host", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.new.host", report: frameChanged)
                 Button("Add") {
                     if add(name: newName, aliases: splitAliases(newAliases), host: newHost) {
                         newName = ""; newAliases = ""; newHost = ""
@@ -109,6 +138,7 @@ struct ScreenSharingSettings: View {
                 }
                 .localOnlySetting(id: "settings.plugins.screen-sharing.new.add", registry: model.appControls,
                     route: "plugins", label: "Add computer", failure: model.appControlFailure)
+                    .pluginSettingsFrame("settings.plugins.screen-sharing.new.add", report: frameChanged)
             }
         }
     }
@@ -130,7 +160,7 @@ struct ScreenSharingSettings: View {
     }
 }
 
-/// Fields share the row's width. Fixed widths made the whole page wider than its window.
+/// Stacked fields use the detail width at every text size. Fixed widths made the whole page wider than its window.
 /// The border is needed because a form draws a plain field with no edge.
 @MainActor private func field(_ title: String, label: String, text: Binding<String>) -> some View {
     TextField(title, text: text, prompt: Text(title)).labelsHidden()

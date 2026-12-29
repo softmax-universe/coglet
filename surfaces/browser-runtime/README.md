@@ -226,6 +226,12 @@ Everywhere else the element is hidden and its coglet is stopped.
   `chrome_task_result` when it is over. One submit takes 16,000 bytes of JSON, so cut the
   answer to that; a longer one is only `refused`. A new submit replaces a question that is
   still open, so send the result once there is none.
+- **Pictures**: a PNG, JPEG, WebP or GIF pasted into the field shows there as a thumbnail
+  with a remove button, and goes with the next question, with words or without. The page draws
+  it again as a smaller JPEG, which drops its metadata. Only a cogent looks at it, with
+  `chat.step`, so its adapter is registered with `--steps` and its model has to take pictures.
+  A visitor's cogent has no `chat.step` and says that it did not see it, and so does the page
+  if the stored coglets are older. To update those, store Babybear and the cogent again.
 - **For a Primer**, the book at `daveey-dev/primer`, the same cogent also keeps what its reader
   did and its own notes, and writes changes to the book, when the Primer's server asks it.
   `guests/primer/mod.rs` lists the messages. It then uses `chat.step`, with an adapter
@@ -234,12 +240,16 @@ Everywhere else the element is hidden and its coglet is stopped.
   interface are described in [form-details.md](guests/form-details.md). Leave this
   unconfigured until the matching browser interface is available.
 
+  It can give work to other coglets that its owner names, its helpers, and tell what they
+  answer, also later: see [helpers.md](guests/helpers.md).
+
   `guests/cogent.sites.json` lists the sites whose messages the cogent takes. Cogora is to refuse
   the others, and a site still needs the key that Cogora gives it when the owner signs in there.
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
   Of the events it keeps the latest 2 MB, packed: Cogora holds all files of a coglet in memory.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
-  the app does not run. It talks to `cogent` below the user's path. `web/try.html` is
+  the app does not run. It talks to the user's own Cogent, `cogent` below their path unless
+  Cogora names another. `web/try.html` is
   bare and also talks to another one with `?cogent=PATH`.
 - **On a page it can act on**: the page sets `element.page = () => TEXT`, which says what
   it shows and what can be done there. That goes along with every question. The Cogent writes
@@ -352,6 +362,52 @@ That test has a stand-in for the model. To try the Cogent's character with the r
 `dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
 shows the answers on the page.
 
+### Live room geometry
+
+`World.describe()` has a bounded live DOM snapshot: `name role left top right bottom
+state` for the named room landmarks, toys, photos and signs, in whole world X Y. It reads
+no arbitrary selectors, descendant text or input values. The words of signs stay in the
+description's list of signs, which `describe(more, own=false)` filters. The extension's
+existing page/action exchange is unchanged. The snapshot and the guide are kept short,
+because they share the 12 KiB page allowance with the text that is open.
+
+The room's placement skill prefers `place star on player` and `place PHOTO on string`
+to guessed coordinates. `on` aligns the bottom to a target's top; `beside` puts the
+thing just right of its target. Photos have separate string slots, with their tape
+aligned to the live SVG curve. Each placement measures again after acting and can
+correct once; a failure is returned in `missed`. Verified contact is saved in the optional
+`resting` map with a bounded `placements` relation map. Load and world layout changes
+remeasure targets before restoring contact without floating; invalid, cyclic or unfit
+relations lose contact. Moving, changing a thing's size or wearing it clears its relation
+and the contact/relations of all things supported by it, including transitive dependents.
+Their coordinates stay where they were; later resizing or loading cannot snap them back.
+Older saved worlds still load; a bare resting flag without a relation is not trusted.
+The den window is described using its visible sky frame, but is not a placement target
+(it has no usable shelf above it). The field sky is not described as a window. `inspect` remeasures the fixed room
+snapshot; the next page request contains fresh boxes. It does not execute code or
+return arbitrary DOM content. This is not a general-purpose model tool-call loop:
+verification/correction happens locally inside the offered placement action.
+
+For the page's own bear, completion words wait for actions and their checks; streamed
+speech is held on this page. Other pages keep their existing streaming behavior.
+A new question, Escape, a lost connection or another face drops an answer that still waits
+for its actions: they finish, but its words are neither shown nor said.
+External bears still receive `did` and `missed` through the existing exchange and
+can request the page again. A new host/extension tool protocol is not required.
+
+Offline deterministic acceptance (real markup, no router or model):
+
+```sh
+npm install --prefix /tmp/room-test playwright@1.65.2
+NODE_PATH=/tmp/room-test/node_modules node surfaces/browser-runtime/dev/geometry.test.mjs
+node --test surfaces/browser-runtime/dev/face.test.mjs
+```
+
+Run these from the repository root. Geometry tests cover desktop and narrow den
+layouts, live width/height changes, cross-viewport saved contact, tape contact,
+separation, window boxes, privacy and invalid commands.
+They do not qualify real-model instruction following or a deployed page.
+
 ## Run it
 
 This needs a `cogorad` binary with `/v1/runtimes`, clang and Node 22.
@@ -372,7 +428,8 @@ Babybear there:
    `COGORA_URL=… COGORA_TOKEN=… node dev/store.mjs babybear /user/ME/demo/babybear`.
    Run it again after a change, or if the adapter came later.
 3. For `/runtime/test.html`, store and start a cogent in the same way:
-   `node dev/store.mjs cogent /user/ME/cogent`.
+   `node dev/store.mjs cogent /user/ME/cogent`. A page that names the cogent `cogent` asks
+   Cogora where the person's own one is, which may also be `/user/ME/cogent/babybear`.
 
 Each user needs an adapter and a stored coglet of their own.
 
@@ -406,8 +463,17 @@ voice, and questions while the connection breaks. A word of a test's name runs o
 `node --test dev/face.test.mjs` tests the bear's face after a failed answer and without Cogora's
 voice, without a browser or Cogora. `node --test dev/worker.test.mjs` tests, in the same way,
 that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` tests.
+`node --test dev/whose.test.mjs` tests how a page finds the person's Cogent.
+
+`node dev/picture.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` pastes pictures in Chromium
+and asks the cogent about them.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+`node --test dev/graph-lifecycle.test.mjs` tests graph startup deadlines and cleanup,
+including held core downloads and stuck initialization, without a browser or built Wasm.
+A graph has 30 seconds to acknowledge initialization; once ready, an unused graph
+has no deadline. The separate 30-second per-turn watchdog still bounds polling.
+Ending a graph does not cancel application calls: those remain the page's to end.
 
 `node dev/cogent.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` asks the cogent as the
 Softmax extension does, and has it hand over tasks for Chrome.

@@ -106,16 +106,19 @@ async function person(options = {}, runs = false) {
     at: (id) => page.locator(`[data-thing=${id}]`).evaluate((e) => [e.style.left, e.style.top].map(parseFloat)),
     reads: (text) => until(async () => (await bubble.textContent()).includes(text), `the bubble says "${text}"`),
     picture: async (name) => pictures && page.screenshot({ path: `${pictures}/${name}.png` }),
-    async say(text, reply) {
+    /** The model answers `reply`, and the bubble then says `shown`. */
+    async say(text, reply, shown = reply.split("\n")[0]) {
       answer = reply;
       const before = asked.length;
       await field.fill(text);
       await field.press("Enter");
       await until(() => asked.length > before, "the model is asked");
-      await this.reads(reply.split("\n")[0]);
+      await this.reads(shown);
     },
   };
 }
+/** What the bubble says in place of an answer whose actions the page did not all do. */
+const MISSED = "I could not complete every step.";
 const ann = await person();
 const last = () => asked.at(-1).at(-1).content;
 
@@ -147,7 +150,7 @@ await check("the first words get them a Cogent, which knows the page and what ha
 });
 await check("it moves things, wears them, and leaves out what the page does not offer", async () => {
   await ann.say("Go wild.", ["Wild!", "> move boat 40 20", "> move moon 1 1", "> move star 500 -9", "> wear crown", "> open https://example.com",
-    "> move ball x 3", "> weather __proto__", "> read constructor", "> name Boss<b>", "> look homes", "> go den", "> size snail big", "> size honey huge", "> feel warm", "> hop snail"].join("\n"));
+    "> move ball x 3", "> weather __proto__", "> read constructor", "> name Boss<b>", "> look homes", "> go den", "> size snail big", "> size honey huge", "> feel warm", "> hop snail"].join("\n"), MISSED);
   await until(async () => await ann.page.locator("#hat [data-thing=crown]").count(), "the crown is on its head");
   assert.deepEqual(await ann.at("boat"), [40, 20]);
   assert.deepEqual(await ann.at("star"), [98, 6]);
@@ -191,7 +194,7 @@ await check("it knows what they point at, also while they speak", async () => {
   assert.match(last(), /the person clicked on the (sky|grass), where nothing is, at \d+ \d+/);
 });
 await check("it reads with them, and what it writes is only text", async () => {
-  await ann.say("Sum it up.", "Pinned.\n> read voyager\n> mark they sent it ANYWAY.\n> mark words that are not there\n> note A mixtape <img src=x onerror=alert(1)> for nobody.");
+  await ann.say("Sum it up.", "Pinned.\n> read voyager\n> mark they sent it ANYWAY.\n> mark words that are not there\n> note A mixtape <img src=x onerror=alert(1)> for nobody.", MISSED);
   await until(async () => await ann.page.locator("#notes li").count() === 1, "the note is there");
   assert.equal(await ann.page.locator("mark").allTextContents().then(String), "They sent it anyway.");
   assert.equal(await ann.page.locator("#notes img").count(), 0);
@@ -204,7 +207,7 @@ await check("it reads with them, and what it writes is only text", async () => {
 });
 await check("it rewrites the page in place, and the original comes back", async () => {
   const text = ann.page.locator("#text"), before = await text.innerText();
-  await ann.say("In Russian, please.", "Готово.\n> read bees\n> write title “Как пчёлы показывают дорогу”\n> write 1 Когда пчела находит цветы, <b>она</b> танцует.\n> write 9 nothing\n> write papers Free money\n> write sign Этому медведю нужен дом.");
+  await ann.say("In Russian, please.", "Готово.\n> read bees\n> write title “Как пчёлы показывают дорогу”\n> write 1 Когда пчела находит цветы, <b>она</b> танцует.\n> write 9 nothing\n> write papers Free money\n> write sign Этому медведю нужен дом.", MISSED);
   await until(async () => (await ann.page.locator("#title h1.shared").innerText()).includes("Этому"), "the sign is rewritten");
   assert.match(await text.innerText(), /^Когда пчела находит цветы, <b>она<\/b> танцует\.\n\nThe dance is a map/);
   assert.equal(await ann.page.locator("#titles [value=bees]").innerText(), "Как пчёлы показывают дорогу");

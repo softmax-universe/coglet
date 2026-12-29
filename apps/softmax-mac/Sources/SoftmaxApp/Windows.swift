@@ -391,11 +391,12 @@ struct SettingsView: View {
         }
         Section("Your cogent") {
             // Tests and design captures must not depend on what is installed.
-            CogentSharingRow(availability: model.testing ? .ready
+            CogentSharingRow(connection: model.cogentConnection, availability: model.testing ? .ready
                 : model.hubConnection?.isLocalManaged == false ? .anotherRouter
                 : CogentHubSupervisor.cloudflared(home: FileManager.default.homeDirectoryForCurrentUser) == nil ? .noCloudflared : .ready,
                 registry: model.appControls, failure: model.appControlFailure) {
                     model.localHubSupervisor?.restart()
+                    model.configureCogentConnection()
                 }
         }
         Section("Connected Apps") {

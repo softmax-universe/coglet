@@ -212,7 +212,10 @@ impl Cogent {
                 // One that has answered before is only busy or away for a while.
                 let long = talk.known.is_none()
                     && matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
-                talk.paused = Some((Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
+                // A sign-in can finish between turns. Never hide that recovery behind
+                // a failure backoff: the next turn must read cloudflared's new token.
+                talk.paused = (why != "signed_out")
+                    .then(|| (Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
                 Err(why)
             }
         }
@@ -376,10 +379,13 @@ fn refused(status: u16) -> &'static str {
 fn valid_home(path: &str) -> bool {
     path.strip_prefix("/user/").is_some_and(valid_name)
 }
-/// `/user/NAME/NAME`, in the same way.
+/// `/user/NAME/NAME` or `/user/NAME/cogent/babybear`, in the same way.
 fn valid_cogent(path: &str) -> bool {
-    path.rsplit_once('/')
-        .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
+    path.strip_suffix("/cogent/babybear")
+        .is_some_and(valid_home)
+        || path
+            .rsplit_once('/')
+            .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
 }
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
@@ -556,6 +562,29 @@ mod tests {
         assert_eq!(missing.catch_up(), Err("no_tool"));
     }
 
+    #[test]
+    fn signing_in_recovers_on_the_very_next_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _told) = cogora(vec![
+            whose(),
+            past(json!([["From Chrome", "Shared reply"]])),
+        ]);
+        let ready = dir.path().join("signed-in");
+        let script = format!("test -f '{}' && echo aa.bb.cc", ready.display());
+        let cogent = Cogent::new(Settings {
+            cloudflared: tool(&dir, &script),
+            url,
+        });
+        assert_eq!(cogent.catch_up(), Err("signed_out"));
+        assert!(cogent.talk.lock().unwrap().paused.is_none());
+        std::fs::write(ready, "").unwrap();
+        cogent.catch_up().unwrap();
+        assert_eq!(
+            cogent.joined(vec![], vec![], &[]).0,
+            [pair("From Chrome", "Shared reply")]
+        );
+    }
+
     /// A cogent that said `known`, and has not heard `waiting` yet.
     fn cogent(known: Past, waiting: &[(&str, &str)]) -> Cogent {
         let cogent = Cogent::new(Settings {
@@ -674,6 +703,18 @@ mod tests {
         cogent.catch_up().unwrap();
         assert_eq!(cogent.catch_up(), Err("nobody"));
         assert!(cogent.state.lock().unwrap().path.is_none());
+    }
+
+    #[test]
+    fn a_cogent_may_be_one_level_further_down() {
+        assert!(valid_cogent("/user/dana/cogent/babybear"));
+        for path in [
+            "/user/dana/x/babybear",
+            "/user/../cogent/babybear",
+            "/user/dana/cogent/x",
+        ] {
+            assert!(!valid_cogent(path), "{path}");
+        }
     }
 
     #[test]

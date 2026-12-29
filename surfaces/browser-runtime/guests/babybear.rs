@@ -5,15 +5,27 @@
 //! - `{"show": NAME}` shows an expression. A poke when clicked, and whatever
 //!   another coglet asks for with a `{"line": NAME}` message, as page-chat sends.
 //! - `{"say": TEXT, "do": [ACTION, ...]}` is the answer, and what to do on the page.
-//!   `{"trouble": TEXT}` says why there is none.
+//!   `{"trouble": TEXT}` says why there is none. `news_tail` says how long the news at
+//!   the end of `say` is, which the page tells later if somebody has the word.
 //! - `{"chrome_task": {"id": ID, "task": TEXT}}` is what the cogent wants done in Chrome,
 //!   if the question held `chrome`. The page submits `chrome_task_result` when it is over,
 //!   to this Babybear or one launched later. That is a question too, and only the newest
 //!   question gets its answer.
+//! - `{"news": TEXT}` is what the cogent tells without a question, such as what a helper of
+//!   it wrote late.
 //! - `{"place": TEXT}` is what the cogent keeps for the page, once the page asked for it.
 //!
+//! A picture is more than one submit takes, so its base64 comes first, in pieces:
+//! `{"image_part": {"at": N, "data": TEXT}}`, where `at` counts from 0. The question then
+//! holds `"image": {"type": MIME}`. Only a cogent looks at pictures, see `cogent.rs`, and
+//! the answer to such a question has `"saw": true`. A page takes an answer without it to be
+//! from a coglet that did not see the picture, unless it has `"late": true`: that one is to
+//! an earlier question, as a form's can be. The pieces are dropped with the question.
+//!
 //! `cogent.rs` says what it exchanges with a cogent.
-use crate::talk::{Past, Turn, answer, ask_model, cut, keep, read, split};
+use crate::talk::{
+    MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, read, split,
+};
 use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
@@ -22,9 +34,14 @@ use serde_json::{Value, json};
 /// Exchanges the model is reminded of.
 const HISTORY: usize = 8;
 /// The most bytes of JSON for the page. The runtime takes 16 KiB for a text.
-const MAX_SHOWN: usize = 16_000;
+const MAX_SHOWN: usize = crate::talk::MAX_SHOWN;
 /// Of these, what the words get at least if there is also a lot to do.
 const MIN_SAY: usize = 1_000;
+/// The pieces of the picture for the next question: their number, a newline, their text.
+const PICTURE: &str = "/data/picture";
+const NEEDS_COGENT: &str = "I can look at pictures only with my Cogent, so I did not see yours.";
+/// The most bytes of news. Escaped as JSON they still fit for the page.
+const MAX_NEWS: usize = 2_500;
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
@@ -38,6 +55,9 @@ struct Talk {
     /// The cogent that was asked what it keeps for the page.
     #[serde(default)]
     recalls: Option<String>,
+    /// The cogent that was asked last, which may send news.
+    #[serde(default)]
+    news_from: Option<String>,
     /// Cogent currently asking for structured form details (not ordinary chat).
     #[serde(default)]
     details_from: Option<(String, u64)>,
@@ -62,6 +82,13 @@ struct Open {
     chrome: bool,
 }
 
+/// A piece of a picture.
+#[derive(Deserialize)]
+struct Part {
+    at: u32,
+    data: String,
+}
+
 /// What the page submits as JSON.
 #[derive(Deserialize)]
 struct Submitted {
@@ -75,6 +102,11 @@ struct Submitted {
     keep: Option<String>,
     #[serde(default)]
     recall: bool,
+    /// Asks nothing either.
+    image_part: Option<Part>,
+    /// Whether the page shows `news`. Not every page that runs this coglet does.
+    #[serde(default)]
+    news: bool,
 }
 
 #[coglet]
@@ -105,7 +137,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome_task_result,
                     keep: kept,
                     recall,
+                    image_part,
+                    news,
                 } = submitted;
+                if let Some(part) = image_part {
+                    collect(ctx, part)?;
+                    continue;
+                }
                 if let (Some(path), true) = (&cogent, recall || kept.is_some()) {
                     let place = match kept {
                         Some(text) => json!({"keep": text}),
@@ -121,24 +159,38 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     continue;
                 }
+                // Classify before cut(): even after a form closes or its wait expires,
+                // truncation must not turn private details into a pictured model question.
                 let waiting: Talk = read(ctx)?;
+                let had_form = cogent.as_ref().is_some_and(|path| {
+                    waiting.form_from.as_ref() == Some(path)
+                        || waiting
+                            .details_from
+                            .as_ref()
+                            .is_some_and(|(from, _)| from == path)
+                });
+                let pictured_details = turn.image.is_some()
+                    && chrome_task_result.is_none()
+                    && had_form
+                    && crate::talk::detail_answer(&turn.text);
                 let details = cogent.is_some()
                     && waiting.details_from.as_ref().is_some_and(|(from, until)| {
                         Some(from) == cogent.as_ref() && ctx.logical_time < *until
                     })
                     && !turn.seen
                     && crate::talk::detail_answer(&turn.text);
-                if details && turn.text.len() > crate::talk::MAX_DETAILS {
+                if pictured_details || (details && turn.text.len() > crate::talk::MAX_DETAILS) {
+                    let why = if pictured_details {
+                        collected(ctx)?;
+                        "Please send form details without a picture. Nothing was sent."
+                    } else {
+                        "Those details must fit within 8 KiB. Nothing was sent."
+                    };
                     let mut talk: Talk = read(ctx)?;
                     talk.asked += 1;
                     talk.open = None;
                     keep(ctx, &talk)?;
-                    render(
-                        ctx,
-                        &manifest,
-                        json!({"trouble":"Those details must fit within 8 KiB. Nothing was sent."}),
-                        event,
-                    )?;
+                    render(ctx, &manifest, json!({"trouble": why}), event)?;
                     continue;
                 }
                 turn.text = if details {
@@ -150,9 +202,35 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if chrome_task_result.is_some() && cogent.is_none() {
                     continue;
                 }
-                if turn.text.is_empty() && chrome_task_result.is_none() {
+                let picture = turn.image.is_some() && chrome_task_result.is_none();
+                if turn.text.is_empty() && chrome_task_result.is_none() && !picture {
                     continue;
                 }
+                if picture {
+                    let data = collected(ctx)?;
+                    if let Some(image) = &mut turn.image
+                        && image.is_object()
+                    {
+                        image["data"] = data.into();
+                    }
+                    let why = match &cogent {
+                        None => Some(NEEDS_COGENT),
+                        Some(_) => (turn.image.as_ref().and_then(data_url))
+                            .is_none()
+                            .then_some(NOT_A_PICTURE),
+                    };
+                    if let Some(why) = why {
+                        // The newest question, so no older answer stands for it.
+                        let mut talk: Talk = read(ctx)?;
+                        talk.asked += 1;
+                        talk.open = None;
+                        keep(ctx, &talk)?;
+                        render(ctx, &manifest, json!({"trouble": why}), event)?;
+                        continue;
+                    }
+                }
+                // Even an older cogent must not turn pictured words into a Chrome task.
+                let chrome = chrome.filter(|_| !picture);
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
                 talk.asked += 1;
@@ -166,6 +244,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             ask["chrome_task_result"] = done;
                         } else {
                             ask["ask"] = json!(turn);
+                            if news {
+                                ask["ask"]["news"] = json!(true);
+                            }
                             if let Some(chrome) = chrome {
                                 ask["ask"]["chrome"] = chrome;
                             }
@@ -176,6 +257,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     None => ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?,
                 };
+                talk.news_from.clone_from(&cogent);
                 // A cogent's answer is not paired with the words here, so details are not kept.
                 let private = cogent.is_some() && crate::talk::detail_answer(&turn.text);
                 talk.open = Some(Open {
@@ -232,6 +314,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     talk.recalls = None;
                     keep(ctx, &talk)?;
                     json!({"place": place})
+                } else if let Some(news) = said["news"].as_str() {
+                    let talk: Talk = read(ctx)?;
+                    let from = payload["sender_path"].as_str();
+                    if from.is_none() || talk.news_from.as_deref() != from {
+                        continue;
+                    }
+                    json!({"news": crate::talk::start(news, MAX_NEWS)})
                 } else {
                     let mut talk: Talk = read(ctx)?;
                     let asked = talk.asked;
@@ -239,6 +328,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let answers = |open: &mut Open| {
                         from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
                     };
+                    // Superseding a question must not discard helper news already on
+                    // its way. Show only the news, never the stale answer or its actions,
+                    // and leave the newest question open. The cogent budgets whole items
+                    // against this same render shape before adding `helper_news`.
+                    if from.is_some()
+                        && talk.news_from.as_deref() == from
+                        && said["number"].as_u64().is_some_and(|n| n < asked)
+                        && let Some(news) = said["helper_news"].as_str()
+                    {
+                        let shown = json!({"news": news});
+                        if shown.to_string().len() <= MAX_SHOWN {
+                            render(ctx, &manifest, shown, event)?;
+                        }
+                        continue;
+                    }
                     let delivery = said["form_details_delivery"].as_str().map(str::to_owned);
                     if delivery
                         .as_ref()
@@ -248,6 +352,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     let open = talk.open.take_if(answers);
                     let waits = said["form_details_waiting"].as_bool();
+                    // One that answers no open question says nothing about a picture in it.
+                    let late = open.is_none();
                     // A form's answer comes once, also after later questions, which stay open.
                     let chrome = match open {
                         Some(open) => open.chrome,
@@ -274,13 +380,31 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     keep(ctx, &talk)?;
                     match said["say"].as_str() {
-                        Some(text) => json!({"say": text, "do": said["do"]}),
+                        Some(text) => {
+                            let mut shown = json!({"say": text, "do": said["do"]});
+                            if late {
+                                shown["late"] = true.into();
+                            } else if said["saw"] == true {
+                                shown["saw"] = true.into();
+                            }
+                            if let Some(news) = said["helper_news"].as_str()
+                                && text.ends_with(news)
+                            {
+                                shown["news_tail"] = news.encode_utf16().count().into();
+                            }
+                            shown
+                        }
                         None if chrome && said["chrome_task"].is_object() => {
                             json!({"chrome_task": said["chrome_task"]})
                         }
                         None => {
                             let why = said["trouble"].as_str();
-                            json!({"trouble": why.unwrap_or("I got an answer that I cannot use.")})
+                            let why = why.unwrap_or("I got an answer that I cannot use.");
+                            let mut shown = json!({"trouble": why});
+                            if late {
+                                shown["late"] = true.into();
+                            }
+                            shown
                         }
                     }
                 }
@@ -290,6 +414,36 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         render(ctx, &manifest, shown, event)?;
     }
     Ok(())
+}
+
+/// Keeps a piece of a picture. One that does not follow the last, or makes it too long, drops
+/// it all, and then the question finds no picture.
+fn collect<H: Host>(ctx: &mut Context<'_, H>, part: Part) -> Result<(), HostError> {
+    let file = ctx.read_file(PICTURE)?.unwrap_or_default();
+    let file = String::from_utf8(file).unwrap_or_default();
+    let (count, mut data) = match file.split_once('\n') {
+        Some((count, data)) if part.at > 0 => (count.parse().unwrap_or(0), data.to_owned()),
+        _ => (0u32, String::new()),
+    };
+    let follows = part.at == count && data.len() + part.data.len() <= MAX_IMAGE;
+    let kept = if follows {
+        data.push_str(&part.data);
+        format!("{}\n{data}", count + 1)
+    } else {
+        String::new()
+    };
+    ctx.write_file(PICTURE, kept.as_bytes())
+}
+
+/// The picture's base64, which is then gone.
+fn collected<H: Host>(ctx: &mut Context<'_, H>) -> Result<String, HostError> {
+    let file = ctx.read_file(PICTURE)?.unwrap_or_default();
+    ctx.write_file(PICTURE, b"")?;
+    let file = String::from_utf8(file).unwrap_or_default();
+    Ok(file
+        .split_once('\n')
+        .map(|(_, data)| data.to_owned())
+        .unwrap_or_default())
 }
 
 fn render<H: Host>(

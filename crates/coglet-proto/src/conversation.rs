@@ -12,6 +12,9 @@
 //! the audio chunk that follows, and `ReplyMode` says whether audio is wanted.
 //! v6 lets the device show unread updates themselves: `pending_updates` entries
 //! carry `items`, and `DismissDomainUpdates` clears single ones without speech.
+//! v7 adds `ConversationImageTurn`. Its frame length sets bit 31; the remaining
+//! bits hold the JSON length (at most 192 KiB). Ordinary frames retain 16 KiB.
+//! Send image turns only after negotiating v7. Images live for one model turn.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
@@ -29,8 +32,15 @@ pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
 pub const VERSION_V5: u32 = 5;
 pub const VERSION_V6: u32 = 6;
+<<<<<<< 05291b86eacfcf856ce6de31934d879afff610cc
 /// v7 adds `SitePresence`: the web page the person is on (ADR-0079).
 pub const VERSION_V7: u32 = 7;
+=======
+/// v7 carries one transient pasted image to the app-owned model.
+pub const VERSION_V7: u32 = 7;
+pub const OFFER_V7: [u32; 7] = [1, 2, 3, 4, 5, 6, 7];
+pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
+>>>>>>> 34d30b4973ad6c60db982cb141e4fed83316dc2c
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -75,6 +85,12 @@ pub enum Message {
         /// v3: latest `ForegroundChanged.seq` the device had observed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         focus_seq: Option<u64>,
+    },
+    /// v7 only. Separate from text turns so older peers cannot silently ignore an image.
+    ConversationImageTurn {
+        text: String,
+        turn_id: String,
+        image: ConversationImage,
     },
     ConversationCancel {
         turn_id: String,
@@ -343,6 +359,11 @@ impl Message {
                     && !text.trim().is_empty()
                     && text.len() <= 4096
             }
+            Self::ConversationImageTurn {
+                text,
+                turn_id,
+                image,
+            } => id(turn_id) && !text.trim().is_empty() && text.len() <= 4096 && image.valid(),
             Self::ConversationCancel { turn_id }
             | Self::ConversationError { turn_id }
             | Self::TurnDone { turn_id } => id(turn_id),
@@ -473,14 +494,19 @@ pub fn decode_base64_pcm_len(text: &str) -> Option<usize> {
 }
 
 pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message> {
-    let size = r.read_u32().await? as usize;
-    if !(1..=MAX_FRAME).contains(&size) {
+    // High bit marks the v7 image frame. Ordinary frames keep their original
+    // pre-allocation cap, including on peers that never negotiated images.
+    let header = r.read_u32().await?;
+    let picture = header & 0x8000_0000 != 0;
+    let size = (header & 0x7fff_ffff) as usize;
+    let cap = if picture { MAX_IMAGE_FRAME } else { MAX_FRAME };
+    if !(1..=cap).contains(&size) {
         return Err("invalid conversation size".into());
     }
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid() {
+    if !message.valid() || (picture != matches!(message, Message::ConversationImageTurn { .. })) {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -490,11 +516,21 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation message".into());
     }
     let bytes = serde_json::to_vec(message)?;
-    if bytes.len() > MAX_FRAME {
+    let cap = if matches!(message, Message::ConversationImageTurn { .. }) {
+        MAX_IMAGE_FRAME
+    } else {
+        MAX_FRAME
+    };
+    if bytes.len() > cap {
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());
-    frame.extend((bytes.len() as u32).to_be_bytes());
+    let marker = if matches!(message, Message::ConversationImageTurn { .. }) {
+        0x8000_0000
+    } else {
+        0
+    };
+    frame.extend(((bytes.len() as u32) | marker).to_be_bytes());
     frame.extend(bytes);
     w.write_all(&frame).await?;
     w.flush().await?;
@@ -513,7 +549,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=6).
+    /// Negotiated version (1..=7).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,

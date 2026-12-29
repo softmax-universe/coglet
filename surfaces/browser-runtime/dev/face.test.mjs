@@ -26,12 +26,13 @@ globalThis.cogora = { speaks: true, hears: true };
 const tell = () => globalThis.dispatchEvent(new Event("babybear-voice"));
 stand("babybear/stream.js", `export const offer = async () => {}, ready = () => false, giveUp = () => {},
   streams = () => globalThis.cogora.hears === true, hears = () => globalThis.cogora.hears,
-  talk = () => { throw new Error("nobody talks here"); };`);
+  talk = (...args) => globalThis.talkStream(...args);`);
 stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => {}, warm = () => {},
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
   held = () => Boolean(globalThis.cogora.held),
   utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
-stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid", emit = () => {},
+stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
+  emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; };`);
 stand("softmax-app.js", "export const watchSoftmaxApp = () => {};");
 
@@ -149,6 +150,113 @@ function recovers({ looks }) {
   pass(3000);
   looks("idle");
 }
+
+test("checked page actions finish before completion words, and failures replace them", async () => {
+  const it = await bear();
+  let finish;
+  it.element.beforeAnswer = actions => {
+    assert.deepEqual(actions, ['place star on player']);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  it.told({ say: 'Done.', do: ['place star on player'] });
+  assert.notEqual(it.part('#bubble').textContent, 'Done.');
+  finish('Placement could not be verified.');
+  await settle();
+  it.says('Placement could not be verified.');
+});
+
+test("news survives a checked answer without bypassing its completion gate", async () => {
+  const it = await bear();
+  let finish, checks = 0;
+  it.element.beforeAnswer = () => {
+    checks += 1;
+    return new Promise(resolve => { finish = resolve; });
+  };
+  it.element.ask("tidy up");
+  it.told({ news: "A new note arrived." });
+  it.says("A new note arrived.");
+  assert.equal(checks, 0, "news is not an action-bearing answer");
+  it.told({ say: "Done.", do: ["place star on player"] });
+  it.says("A new note arrived.");
+  assert.equal(checks, 1);
+  finish("Placement could not be verified.");
+  await settle();
+  it.says("Placement could not be verified.\n\nA new note arrived.");
+});
+
+for (const replacement of [undefined, "Placement could not be verified."]) {
+  test(`news received during checked actions survives their ${replacement ? "failure" : "success"}`, async () => {
+    const it = await bear();
+    let finish, checks = 0;
+    it.element.beforeAnswer = () => {
+      checks += 1;
+      return new Promise(resolve => { finish = resolve; });
+    };
+    it.element.ask("tidy up");
+    it.told({ say: "Done.", do: ["place star on player"] });
+    assert.ok(it.element.engaged);
+    it.told({ news: "A new note arrived." });
+    it.says("A new note arrived.");
+    it.told({ news: "Another note arrived." });
+    it.says("Another note arrived.");
+    assert.equal(checks, 1, "news does not invoke or finish the action check");
+    assert.ok(it.element.engaged);
+    finish(replacement);
+    await settle();
+    it.says(`${replacement ?? "Done."}\n\nA new note arrived.\n\nAnother note arrived.`);
+    // Once shown with the answer, the news is not pending any more.
+    it.element.beforeAnswer = undefined;
+    it.element.ask("anything else?");
+    it.told({ say: "Nothing else." });
+    it.says("Nothing else.");
+  });
+}
+
+/** A bear whose page is still busy with an answer's actions. `finish` ends that. */
+async function checking() {
+  const it = await bear(), held = [];
+  it.element.beforeAnswer = () => new Promise((resolve) => held.push(resolve));
+  it.element.ask("tidy up");
+  it.told({ show: "thinking" });
+  it.told({ say: "Old.", do: ["hop ball"] });
+  assert.ok(it.element.engaged, "it is not done yet");
+  return Object.assign(it, { held, async finish(at = 0) { held[at](); await settle(); } });
+}
+const escape = (it) => it.element.shadowRoot.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+for (const [name, interrupt] of [
+  ["a new question", (it) => it.element.ask("something else")],
+  ["Escape", escape],
+  ["a lost connection", () => globalThis.runtime({ event: "disconnected" })],
+  ["signing out", () => globalThis.runtime({ event: "signed-out" })],
+  ["a terminal connection failure", () => globalThis.runtime({ event: "failed" })],
+  ["a failed step of the coglet", () => globalThis.runtime({ event: "fault", coglet: "c1" })],
+  ["another face", (it) => { it.element.setAttribute("words", ""); it.element.attributeChangedCallback(); }],
+]) {
+  test(`after ${name} an answer that waited for its page is neither shown nor said`, async () => {
+    const it = await checking();
+    interrupt(it);
+    await settle();
+    const before = it.part("#bubble").textContent;
+    globalThis.uttered = globalThis.stopped = undefined;
+    await it.finish();
+    it.says(before);
+    assert.deepEqual([globalThis.uttered, globalThis.stopped], [undefined, undefined]);
+  });
+}
+
+test("an old completion does not stop the speech of a newer answer", async () => {
+  const it = await checking();
+  it.element.ask("something else");
+  it.told({ say: "New.", do: [] });
+  await it.finish(1);
+  it.says("New.");
+  globalThis.uttered.heard(true);
+  globalThis.stopped = undefined;
+  await it.finish(0);
+  it.says("New.");
+  it.looks("speaking");
+  assert.equal(globalThis.stopped, undefined);
+});
 
 test("the coglet says what went wrong", async () => {
   const it = await bear();
@@ -327,4 +435,213 @@ test("a bear for the device only does not listen, and sends nothing to Cogora", 
   await it.open();
   it.voice(false, NO_HEARING, { mic: false });
   assert.deepEqual(browsers, []);
+});
+
+// Pasted pictures. What decodes and encodes them is a stand-in: `encoded` says how many
+// characters of base64 a canvas of some width gives.
+let encoded = () => 100;
+let pixels = { width: 800, height: 600 };
+const drawn = [];
+globalThis.createImageBitmap = async () => ({ ...pixels, close() {} });
+globalThis.document = {
+  createElement: () => ({
+    getContext: () => ({ fillRect() {}, drawImage() {} }),
+    toDataURL(type, quality) { drawn.push([this.width, this.height, quality]); return `data:${type};base64,${"A".repeat(encoded(this.width))}`; },
+  }),
+};
+const file = (type = "image/png", size = 1000) => ({ type, size, name: "shot.png" });
+
+/** Pastes into the field, and returns whether the browser was kept from pasting by itself. */
+async function paste(it, files, data = {}) {
+  const event = new Event("paste", { cancelable: true });
+  event.clipboardData = { files, getData: (type) => data[type] ?? "" };
+  it.part("form").dispatchEvent(event);
+  await settle();
+  return event.defaultPrevented;
+}
+async function pasting(t) {
+  [encoded, pixels, drawn.length] = [() => 100, { width: 800, height: 600 }, 0];
+  globalThis.emitted = [];
+  t.after(() => { globalThis.emitted = undefined; });
+  const it = await bear();
+  it.part("#picture canvas").getContext = () => ({ drawImage() {} });
+  it.part("#picture").hidden = true; // As in its template.
+  await it.open();
+  it.shows = () => !it.part("#picture").hidden;
+  it.send = async (text = "") => {
+    it.part("input").value = text;
+    it.part("form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
+  };
+  return it;
+}
+
+test("a pasted picture shows, can be removed, and goes before its question in pieces", async (t) => {
+  const it = await pasting(t);
+  encoded = () => 40_000;
+  assert.ok(await paste(it, [file()]));
+  assert.ok(it.shows());
+  assert.ok(it.element.engaged);
+  it.part("#remove").dispatchEvent(new Event("click"));
+  assert.ok(!it.shows());
+  await it.send("Without it");
+  assert.deepEqual(globalThis.emitted.map((sent) => [sent.text, sent.image]), [["Without it", undefined]]);
+  it.told({ say: "Fine." });
+  it.says("Fine.");
+
+  globalThis.emitted.length = 0;
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  assert.ok(!it.shows(), "it went");
+  const question = globalThis.emitted.pop();
+  assert.deepEqual([question.text, question.image], ["What is this?", { type: "image/jpeg" }]);
+  assert.deepEqual(globalThis.emitted.map(({ image_part }) => [image_part.at, image_part.data.length]), [[0, 15_000], [1, 15_000], [2, 10_000]]);
+  it.told({ say: "A cat.", saw: true });
+  it.says("A cat.");
+
+  globalThis.emitted.length = 0;
+  await it.send("And now?");
+  assert.equal(globalThis.emitted.length, 1, "a picture goes once");
+});
+
+test("a picture can go without words, also right after it was pasted", async (t) => {
+  const it = await pasting(t);
+  const event = new Event("paste", { cancelable: true });
+  event.clipboardData = { files: [file("image/gif")], getData: () => "" };
+  it.part("form").dispatchEvent(event);
+  await it.send(); // It is still being made ready.
+  assert.equal(globalThis.emitted.at(-1).text, "What is in this picture?");
+  assert.equal(globalThis.emitted.length, 2);
+});
+
+test("a spoken question waits for picture preparation and takes it only once", async (t) => {
+  const it = await pasting(t);
+  const bitmap = globalThis.createImageBitmap;
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => {
+    globalThis.createImageBitmap = bitmap;
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else delete globalThis.navigator;
+    delete globalThis.talkStream;
+  });
+  Object.defineProperty(globalThis, "navigator", { configurable: true,
+    value: { permissions: { query: async () => ({ state: "granted" }) } } });
+  let release, heard;
+  globalThis.createImageBitmap = () => new Promise((resolve) => { release = () => resolve({ ...pixels, close() {} }); });
+  globalThis.talkStream = (_, callbacks) => {
+    heard = callbacks;
+    return { began: Promise.resolve(), sound: true, end: async () => {}, cancel() {} };
+  };
+  await paste(it, [file()]);
+  it.part("#mic").dispatchEvent(new Event("click"));
+  await settle();
+  heard.text("What is this?");
+  heard.full();
+  await settle();
+  assert.equal(globalThis.emitted.length, 0, "words must not go without the pending picture");
+  release();
+  await settle();
+  assert.equal(globalThis.emitted.length, 2);
+  assert.ok(globalThis.emitted[0].image_part);
+  assert.deepEqual([globalThis.emitted[1].text, globalThis.emitted[1].voice,
+    globalThis.emitted[1].image], ["What is this?", true, { type: "image/jpeg" }]);
+  assert.ok(!it.shows());
+  globalThis.emitted.length = 0;
+  await it.send("Next question");
+  assert.deepEqual(globalThis.emitted.map(({ text, image }) => [text, image]), [["Next question", undefined]]);
+});
+
+test("an answer that did not see the picture is not taken for one that did", async (t) => {
+  const it = await pasting(t);
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  const answers = [];
+  it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
+  it.told({ say: "I guess.", do: ["hop"] });
+  it.says("I cannot look at pictures yet, so I did not see yours.");
+  assert.deepEqual(answers[0].do, []);
+});
+
+test("an answer after the wait ran out is still checked for the picture", async (t) => {
+  const it = await pasting(t);
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  const answers = [];
+  it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
+  pass(60_000);
+  it.says("I got no answer. Please ask me again.");
+  it.told({ say: "I guess.", do: ["hop"] });
+  it.says("I cannot look at pictures yet, so I did not see yours.");
+  assert.deepEqual([answers.at(-1).say, answers.at(-1).do], [undefined, []]);
+
+  // It was answered, so what comes after, as for a task in Chrome, is not about it.
+  it.told({ say: "The task is done." });
+  it.says("The task is done.");
+
+  await paste(it, [file()]);
+  await it.send("And this?");
+  pass(60_000);
+  await it.send("Without one");
+  it.told({ say: "Fine.", do: ["hop"] });
+  it.says("Fine.");
+  assert.deepEqual(answers.at(-1).do, ["hop"]);
+});
+
+test("a late form answer leaves the picture question and its timeout pending", async (t) => {
+  const it = await pasting(t);
+  await paste(it, [file()]);
+  await it.send("What is this?");
+  const answers = [];
+  it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
+  const pending = [...timers];
+  it.told({ say: "The earlier form was saved.", late: true });
+  it.says("The earlier form was saved.");
+  for (const timer of pending) assert.ok(timers.includes(timer), "pending timers remain");
+  it.told({ say: "I guess.", do: ["hop"] });
+  it.says("I cannot look at pictures yet, so I did not see yours.");
+  assert.deepEqual(answers.at(-1).do, []);
+  assert.equal(answers.at(-1).say, undefined);
+
+  await paste(it, [file()]);
+  await it.send("And this?");
+  pass(30_000);
+  it.told({ say: "Another earlier form was saved.", late: true });
+  pass(30_000);
+  it.says("I got no answer. Please ask me again.");
+});
+
+test("text is pasted as ever", async (t) => {
+  const it = await pasting(t);
+  assert.ok(!await paste(it, [], { "text/plain": "words" }));
+  assert.ok(!await paste(it, [file()], { "text/plain": "a\tb", "text/html": "<table>" }), "cells of a table");
+  assert.ok(!it.shows());
+  assert.ok(!await paste(it, [file()], { "text/plain": "see this" }), "both");
+  assert.ok(it.shows());
+  assert.ok(await paste(it, [file()], { "text/plain": "shot.png" }), "a copied file, not its name");
+});
+
+test("a picture of another kind, or too large, is refused with words", async (t) => {
+  const it = await pasting(t);
+  const kinds = "I can only look at PNG, JPEG, WebP and GIF pictures.";
+  const large = "That picture is too large for me. Please paste a smaller one, or a part of it.";
+  await paste(it, [file("image/svg+xml")]);
+  it.says(kinds);
+  await paste(it, [file("image/png", 21 * 1024 * 1024)]);
+  it.says(large);
+  pixels = { width: 10_000, height: 10_000 };
+  await paste(it, [file()]);
+  it.says(large);
+  pixels = { width: 4000, height: 3000 };
+  encoded = () => 200_000;
+  drawn.length = 0;
+  await paste(it, [file()]);
+  it.says(large);
+  assert.equal(drawn.length, 15);
+  assert.ok(!it.shows());
+  // It is made smaller until it fits.
+  encoded = (width) => (width > 1280 ? 200_000 : 100);
+  drawn.length = 0;
+  await paste(it, [file()]);
+  assert.ok(it.shows());
+  assert.deepEqual(drawn.at(-1), [1280, 960, 0.85]);
 });
