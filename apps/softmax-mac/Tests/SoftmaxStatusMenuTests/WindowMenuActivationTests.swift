@@ -17,7 +17,10 @@ final class WindowMenuActivationTests: XCTestCase {
         app.setActivationPolicy(.accessory)
         defer {
             app.unhideWithoutActivation()
-            for window in app.windows where !earlier.contains(ObjectIdentifier(window)) { window.close() }
+            for window in app.windows
+            where !earlier.contains(ObjectIdentifier(window)) && window.styleMask.contains(.miniaturizable) {
+                window.close()
+            }
             app.mainMenu = menu
             app.windowsMenu = windowsMenu
             app.setActivationPolicy(policy)
