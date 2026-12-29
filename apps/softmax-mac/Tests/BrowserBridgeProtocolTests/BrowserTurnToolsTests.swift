@@ -98,6 +98,7 @@ final class BrowserTurnToolsTests: XCTestCase {
                 return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"),
                                               "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
             case "task.look":
+                onLook.value?()
                 return ["tab_id": .int(3), "url": .string(seenURL.value), "data": .string("cGljdHVyZQ"), "extra": .string("x")]
             case "browser.edit":
                 return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1),
