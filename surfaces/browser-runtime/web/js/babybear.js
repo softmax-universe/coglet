@@ -400,6 +400,8 @@ class Babybear extends HTMLElement {
   /** Shows and says the answer while the model writes it. What the coglet renders at the end
    *  is the one that counts. */
   #read(question) {
+    // Pages with checked actions release speech only after their completion hook.
+    if (this.beforeAnswer) return;
     if (this.#aloud) warm();
     const mine = this.#reading = { stop: follow(question, (now) => {
       if (this.#reading !== mine || this.#listening) return;
