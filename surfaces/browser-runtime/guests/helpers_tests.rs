@@ -266,7 +266,6 @@ fn a_newer_question_or_an_unreachable_helper() {
     let (id, send) = f.errand();
     f.owner_asks(2, "Never mind, what is new?");
     let (model, _) = f.model();
-    // The face waits for the model, so the answer joins that one.
     f.hears(HELPER, ANSWER, json!({"id": id, "text": "Lanes: garden."}));
     assert!(f.actions.is_empty());
     f.model_says(&model, "Not much.");
