@@ -65,8 +65,22 @@ import SwiftUI
     }
 }
 
+/// Parts of the failure column, reported for native layout tests.
+enum MovieRecoveryElement: Hashable { case content, message, retry }
+
+/// Mounted without `SoftmaxWindowRoot`, so it reads Text size itself. The canvas and the failure
+/// treatment stay black with white content in every Appearance.
 struct MovieSurfaceView: View {
     @ObservedObject var session: MoviePlayerSession
+    @AppStorage private var textScale: Double
+    private let onRecoveryFrame: ((MovieRecoveryElement, CGRect) -> Void)?
+
+    init(session: MoviePlayerSession, defaults: UserDefaults = .standard,
+         onRecoveryFrame: ((MovieRecoveryElement, CGRect) -> Void)? = nil) {
+        self.session = session
+        _textScale = AppStorage(wrappedValue: 1.0, "textScale", store: defaults)
+        self.onRecoveryFrame = onRecoveryFrame
+    }
 
     var body: some View {
         Group {
@@ -79,15 +93,55 @@ struct MovieSurfaceView: View {
         .background(Color.black)
         .overlay {
             if let failure = session.failure {
-                VStack(spacing: 12) {
-                    Text(verbatim: failure)
-                    Button("Try again") { session.retry() }
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
+                recovery(failure)
             }
         }
+    }
+
+    /// Centred while it fits; a long source name at a large Text size scrolls instead of clipping.
+    private func recovery(_ failure: String) -> some View {
+        GeometryReader { viewport in
+            ScrollView {
+                VStack(spacing: SoftmaxDesignTokens.spacing[2]) {
+                    Text(verbatim: failure)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .background { frameReporter(.message) }
+                    Button("Try again") { session.retry() }
+                        .buttonStyle(MovieRetryButtonStyle())
+                        .background { frameReporter(.retry) }
+                }
+                .padding(SoftmaxDesignTokens.spacing[3])
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                .background { frameReporter(.content) }
+            }
+        }
+        .softmaxFont(SoftmaxDesignTokens.fontBody)
+        .environment(\.softmaxTextScale, textScale)
+        .foregroundStyle(.white)
+        .background(Color.black)
+        .environment(\.colorScheme, .dark) // Dark scroller styling on the black canvas.
+    }
+
+    @ViewBuilder private func frameReporter(_ element: MovieRecoveryElement) -> some View {
+        if let onRecoveryFrame {
+            Color.clear.onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .global)
+            } action: { onRecoveryFrame(element, $0) }
+        }
+    }
+}
+
+/// Black on white whatever the Appearance or window focus; a native bordered button follows
+/// both and can put white text on a light bezel over the black canvas.
+private struct MovieRetryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.black)
+            .padding(.horizontal, SoftmaxDesignTokens.spacing[2])
+            .padding(.vertical, SoftmaxDesignTokens.spacing[1])
+            .background(configuration.isPressed ? Color(white: 0.75) : Color.white,
+                        in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl))
     }
 }
 
