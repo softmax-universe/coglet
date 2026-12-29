@@ -292,5 +292,31 @@ struct UpdatesView: View {
                 window: window, route: route, showsLabel: false, isOn: $updates.automaticallyChecks, failure: failure)
                 .toggleStyle(.switch).disabled(!updates.enabled)
         }
+        AutomaticInstallRow(updates: updates, registry: registry, failure: failure, route: route,
+            id: "\(idPrefix).automatic_installs")
+    }
+}
+
+/// Installing and restarting unasked is the person's own choice: `.localOnlySetting`,
+/// so the app surface refuses to turn it on for an adapter. Off is Sparkle's default.
+struct AutomaticInstallRow: View {
+    static let title = "Install updates automatically"
+    static let subtitle = "Softmax restarts to install a new version once you stop using it."
+    @ObservedObject var updates: UpdateController
+    let registry: ControlRegistry
+    let failure: (ControlRegistryFailure) -> Void
+    var route = "general"
+    var id = "settings.updates.automatic_installs"
+    var body: some View {
+        SettingsRow(title: Self.title, subtitle: Self.subtitle) {
+            LocalSettingsSwitch(Self.title, isOn: $updates.automaticallyInstalls)
+                .localOnlySetting(id: id, registry: registry, route: route, role: "toggle",
+                    label: Self.title, verbs: ["toggle"], failure: failure)
+                // Outside the registration, so the catalog reports it as disabled too.
+                .disabled(!updates.canChooseAutomaticInstall)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            updates.refreshPreferences()
+        }
     }
 }
