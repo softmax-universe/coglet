@@ -392,6 +392,12 @@ class MacPathsTests(unittest.TestCase):
             self.assertNotIn('restore-keys', step)
             self.assertIn('steps.rust-inputs.outputs.hash', step)
             self.assertIn('steps.toolchain.outputs.swift_xcode_hash', step)
+        # A file that survived another cache must not pass for an exact hit.
+        for before, after in zip(workflow.split('      - name: Restore prebuilt Rust binaries\n'), restores):
+            removed = before.rsplit('          rm -rf ', 1)[1].split('\n', 1)[0]
+            paths = after.split('          path: |\n', 1)[1].split('          key: ', 1)[0].split('\n')
+            for path in filter(None, (p.strip() for p in paths)):
+                self.assertIn('"' + path.replace('${{ runner.temp }}', '$RUNNER_TEMP') + '"', removed)
         # Reuse is decided inside build steps only, never as a step condition.
         self.assertNotRegex(workflow, r'(?m)^        if: .*steps\.rust-bins\.outputs\.cache-hit')
 

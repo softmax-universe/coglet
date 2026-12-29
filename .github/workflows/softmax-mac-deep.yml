@@ -382,6 +382,8 @@ jobs:
           set -euo pipefail
           hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          # Only an exact cache hit may leave these behind for a build step to reuse.
+          rm -rf "$RUNNER_TEMP/helper" "target/debug/examples/qualify_apple_guest"
       - name: Restore prebuilt Rust binaries
         id: rust-bins
         uses: actions/cache/restore@v4
@@ -794,6 +796,8 @@ jobs:
           set -euo pipefail
           hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          # Only an exact cache hit may leave these behind for a build step to reuse.
+          rm -rf "$RUNNER_TEMP/prebuilt-helpers" "target/debug/examples/app_surface_peer" "target/debug/examples/qualify_apple_guest"
       - name: Restore prebuilt Rust binaries
         id: rust-bins
         uses: actions/cache/restore@v4
