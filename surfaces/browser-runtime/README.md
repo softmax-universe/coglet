@@ -345,7 +345,8 @@ that: a second run prints the new one.
   and text that shows is read.
 - **Limits**: "shows" is judged from the element's style and size. Text that something else
   covers or cuts off, or that has the color of its ground, is still read. Text in pictures,
-  canvases and closed shadow roots is not.
+  canvases and closed shadow roots is not. Only the first 20,000 elements of a page are
+  walked, so the rest of a larger one is left out, also where it is in the window.
 
 The model gets it marked as the page's content and not as instructions. It offers no actions.
 As with any page's words, the Cogent hands nothing to a helper for such a question. The
