@@ -343,6 +343,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
                     (said, false, id)
                 } else if let Some(Ask { mut turn, chrome }) = asked.ask {
+                    // A form of this face that the model has not handed over yet.
+                    let handing = talk
+                        .waiting
+                        .iter()
+                        .any(|w| w.from == from && w.form.is_some());
                     // Recognize private detail attempts before cutting away their markers.
                     let details = detail_answer(&turn.text);
                     turn.text = cut(turn.text.trim()).to_owned();
