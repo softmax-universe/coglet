@@ -307,7 +307,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   function act(action) {
     // The marked rows, or without any the one the cursor is at.
     const ids = view.marks.size ? [...view.marks] : cursor === null || !rows.has(cursor) ? [] : standsFor(cursor);
-    if (ids.length) fleet.onAction?.(action.id, ids);
+    if (ids.length && (!action.enabled || action.enabled(ids))) fleet.onAction?.(action.id, ids);
   }
 
   /** Says why no row is shown. A table with no data has nothing that a filter could hide. */
