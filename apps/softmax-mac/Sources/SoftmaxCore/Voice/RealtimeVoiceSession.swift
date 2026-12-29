@@ -343,7 +343,7 @@ import FoundationNetworking
         }
         if output.outputFinished {
             answered = true; responseActive = false; onAudioEnd?(); onTurnFinished?()
-            if !rendering { flushInjections() }
+            if !rendering { injectionPlayback = false; flushInjections() }
         }
     }
     /// Absolute source-frame position from the existing native renderer.
@@ -361,7 +361,7 @@ import FoundationNetworking
         if !cancelled, rendering { mark(.playbackEnd) }
         if !cancelled { openai?.playbackFinished(); gemini?.playbackFinished() }
         rendering = false; outputItem = nil
-        if !cancelled { flushInjections() }
+        if !cancelled { injectionPlayback = false; flushInjections() }
     }
     private func position(state: String) {
         guard let ledger = openai?.ledger ?? gemini?.ledger, let item = ledger.nativeItem else { return }

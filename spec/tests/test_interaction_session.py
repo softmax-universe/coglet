@@ -24,13 +24,6 @@ class InteractionSessionTests(unittest.TestCase):
         cases = json.loads((ROOT / f'spec/fixtures/{FAMILY}/cases.json').read_text())
         for case in cases:
             with self.subTest(case=case['name']):
-                oracle = Schema('test-root = ' + case['type'] + '\n' + text)
-                try:
-                    oracle.validate_cbor(cbor2.dumps(case['value']))
-                    accepted = True
-                except ValidationError:
-                    accepted = False
-                self.assertEqual(accepted, case['valid'], 'CDDL')
                 selected = dict(schema, **{'$ref': '#/$defs/' + case['type']})
                 self.assertEqual(Draft202012Validator(selected).is_valid(case['value']), case['valid'], 'schema')
                 if case['type'] in catalog.artifact['rules']:
@@ -40,6 +33,18 @@ class InteractionSessionTests(unittest.TestCase):
                     except ValueError:
                         accepted = False
                     self.assertEqual(accepted, case['valid'], 'catalog')
+    def test_independent_cddl(self):
+        text = (ROOT / f'spec/messages/{FAMILY}.cddl').read_text()
+        cases = json.loads((ROOT / f'spec/fixtures/{FAMILY}/cases.json').read_text())
+        for case in cases:
+            with self.subTest(case=case['name']):
+                oracle = Schema('test-root = ' + case['type'] + '\n' + text)
+                try:
+                    oracle.validate_cbor(cbor2.dumps(case['value']))
+                    accepted = True
+                except ValidationError:
+                    accepted = False
+                self.assertEqual(accepted, case['valid'], 'CDDL')
     def test_operations_are_exact_and_not_frozen(self):
         catalog = json.loads((ROOT / f'spec/catalogs/{FAMILY}.catalog.v1.json').read_text())
         self.assertEqual(set(catalog['operations']), {'interaction.inject_context', 'interaction.session_closed'})

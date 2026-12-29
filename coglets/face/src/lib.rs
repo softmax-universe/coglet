@@ -484,6 +484,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     {
         return Err(HostError::InvalidArgument);
     }
+    for dead in state.projection.dead_sessions(events) {
+        state.sessions.retain(|_, live| live.session != dead);
+    }
     for event in events
         .iter()
         .filter(|event| event.kind == "action.outcome" && valid_source(&event.source))
@@ -752,9 +755,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
     }
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
-    for dead in state.projection.dead_sessions(events) {
-        state.sessions.retain(|_, live| live.session != dead);
-    }
     let live_session = state
         .sessions
         .values()
