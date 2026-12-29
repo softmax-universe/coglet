@@ -35,9 +35,10 @@ final class SteamAppInventoryTests: XCTestCase {
     }
 
     func testVDFEscapesAndLegacyLibraries() {
-        let fields = SteamAppInventory.pairs(#""libraryfolders" { "1" "/Volumes/Games" "2" { "path" "/Volumes/With \\"quote" } }"#)
+        let fields = SteamAppInventory.pairs(#""libraryfolders" { "1" "/Volumes/Games" "2" { "path" "/Volumes/With \"quote\"" } }"#)
         XCTAssertTrue(fields.contains(where: { $0 == ("1", "/Volumes/Games") }))
-        XCTAssertTrue(fields.contains(where: { $0.0 == "path" }))
+        XCTAssertTrue(fields.contains(where: { $0 == ("path", "/Volumes/With \"quote\"") }))
+
     }
 
     @MainActor func testErrorsAndExplanations() async throws {
