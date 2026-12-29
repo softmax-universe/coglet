@@ -51,8 +51,9 @@ final class CommandPaletteLayoutTests: XCTestCase {
                     palette.typeKey(.downArrow, modifierFlags: [])
                 }
                 XCTAssertTrue(scroll.frame.contains(palette.buttons["About Softmax"].frame))
-                // Audit actual text rendering, not just design token arithmetic.
-                try app.performAccessibilityAudit(for: [.contrast, .textClipped]) { issue in
+                // macOS exposes contrast auditing, but not the iOS/Catalyst
+                // textClipped audit. Check text geometry with AppKit below.
+                try app.performAccessibilityAudit(for: .contrast) { issue in
                     XCTFail("\(appearance) / \(scale): \(issue.detailedDescription)")
                     return false
                 }
