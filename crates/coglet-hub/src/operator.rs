@@ -300,10 +300,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
                     && s.bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             }),
-            "grants" => {
-                validate_grants(&p[field], &p["expected_device"])?;
-                true
-            }
+            "grants" => validate_grants(&p[field], &p["expected_device"]).is_ok(),
             _ => false,
         };
         if !ok {
