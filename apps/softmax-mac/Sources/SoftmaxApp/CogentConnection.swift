@@ -20,7 +20,7 @@ final class CogentConnection: ObservableObject {
             return
         }
         reader.changed = { [weak self] in self?.readChanged() }
-        reader.start(hubRoot: { nil }, isWatched: { [weak self] in self?.watching == true })
+        reader.startCloudOnly()
     }
 
     private func readChanged() {
