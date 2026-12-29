@@ -63,6 +63,15 @@ final class TypeToBabybearTests: XCTestCase {
                 func expectComposer() async throws {
                     try await Task.sleep(for: .milliseconds(20))
                     for _ in 0..<200 {
+                        // Hosted XCTest does not run NSApplication's event loop.
+                        // Deliver pending activation/key events, but do not focus
+                        // the editor here: that is the command's responsibility.
+                        if let event = NSApp.nextEvent(matching: .any, until: nil,
+                                                       inMode: .default, dequeue: true) {
+                            NSApp.sendEvent(event)
+                        }
+                        NSApp.windows.filter { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible }
+                            .forEach { $0.contentView?.layoutSubtreeIfNeeded() }
                         if ConversationDraftEditor.draftIsFirstResponder() { break }
                         try await Task.sleep(for: .milliseconds(10))
                     }
