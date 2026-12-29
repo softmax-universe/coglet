@@ -66,6 +66,16 @@ private actor RenewalTokens: RealtimeTokenSource {
             warm.close()
         }
     }
+    func testExpiredTokenWithinActivityTTLReachesReadyWithoutPress() async {
+        let clock = WarmClock(), h = RenewalSockets()
+        let (session, warm) = fixture(clock, h)
+        warm.userActive(); await settle(h, count: 1); ready(h)
+        clock.time = 100; session.tick(); warm.tick()
+        clock.time = 101; warm.tick(); await settle(h, count: 2); ready(h)
+        XCTAssertTrue(session.isReady); XCTAssertEqual(warm.state, .warm)
+        XCTAssertFalse(session.isTurnActive)
+        warm.close()
+    }
     func testExpiryAfterIdleTTLDoesNotReplaceEvenWhenSessionTicksFirst() async {
         let clock = WarmClock(), h = RenewalSockets()
         let (session, warm) = fixture(clock, h)
