@@ -54,7 +54,7 @@ test("superseded helper news preserves the current question, timer and streaming
       window.answers = []; bear.addEventListener("cogent-answer", e => answers.push(e.detail));
       window.runtime({ event: "connected", runtime: "r1", path: "/user/test/runtimes/tab" });
     });
-    await page.waitForFunction(() => window.launched);
+    await page.waitForFunction(() => window.launched, undefined, { polling: 20, timeout: 5000 });
     const result = await page.evaluate(async () => {
       bear.ask("first"); bear.ask("second");
       const reader = readers.at(-1), timer = questionTimers.at(-1);
