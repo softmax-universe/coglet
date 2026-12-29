@@ -5,7 +5,8 @@
 //! - `{"show": NAME}` shows an expression. A poke when clicked, and whatever
 //!   another coglet asks for with a `{"line": NAME}` message, as page-chat sends.
 //! - `{"say": TEXT, "do": [ACTION, ...]}` is the answer, and what to do on the page.
-//!   `{"trouble": TEXT}` says why there is none.
+//!   `{"trouble": TEXT}` says why there is none. `news_tail` says how long the news at
+//!   the end of `say` is, which the page tells later if somebody has the word.
 //! - `{"chrome_task": {"id": ID, "task": TEXT}}` is what the cogent wants done in Chrome,
 //!   if the question held `chrome`. The page submits `chrome_task_result` when it is over,
 //!   to this Babybear or one launched later. That is a question too, and only the newest
