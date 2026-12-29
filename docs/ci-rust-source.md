@@ -4,11 +4,22 @@ The required `rust` check runs on the PR head or merge-group SHA. It checks
 workspace metadata and formatting and runs the wire type and filesystem tests.
 Run affected crates locally as described in [AGENTS.md](../AGENTS.md).
 
-Request `rust-deep` by adding `full-ci` to a ready PR or dispatch it for the
-revision that needs full qualification. The daily `rust-deep-daily` schedule
+Dispatch `rust-deep.yml` for the revision that needs full qualification;
+`full-ci` no longer starts it from a PR label. The daily `rust-deep-daily` schedule
 also calls it on `main`; that run is not a required check and files no card when
 it fails. It selects the immutable event PR head for pull requests and the event
 SHA for dispatch, schedule and reusable workflow runs.
+For browser or full pre-merge Mac qualification, dispatch `docs-browser.yml` or
+`softmax-mac-deep.yml` on the branch revision and record the run URL and qualified
+SHA in the PR. The `full-ci` and `mac-ci` labels do not start these workflows.
+Softmax Mac deep retains automatic `main` push qualification: finish the active
+run, keep the latest pending push, and inspect the full diff since the last
+successful main run. Relevant or uncertain changes still select all four native
+jobs. This scheduling change does not replace the newest-main invariant in
+AGENTS.md or OPTIMIZE.md. PR/merge-group selector and attestation compatibility
+logic remains for existing evidence consumers; those events no longer start
+these deep workflows.
+
 Every native producer and aggregate checks out that same SHA. Required inputs
 fail closed except for the explicitly versioned recall addition: a PR head that
 is not descended from executable recall commit
