@@ -100,7 +100,8 @@ public final class BrowserTurnTools {
         var generation: UInt64?
         var callsInFlight = 0
         var launchAttempted = false
-        var startup: Task<Bool, Never>?
+        /// Until when calls wait for the extension of a browser that this turn started.
+        var connectBy: ContinuousClock.Instant?
         /// What the person said no to. Asking again would only wear them down.
         var declined: Set<String> = []
         /// Set once Chrome has answered with anything a page or site could have written.
