@@ -308,6 +308,20 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     Ok(())
 }
 
+fn validate_grants(value: &Value, expected_peer: &Value) -> Result<()> {
+    let grants = value.as_array().ok_or(Error::Invalid)?;
+    if grants.len() > 64 {
+        return Err(Error::Invalid);
+    }
+    for (i, grant) in grants.iter().enumerate() {
+        validate_params("grant.provision", grant)?;
+        if grant["peer"] != *expected_peer || grants[..i].contains(grant) {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
         coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
