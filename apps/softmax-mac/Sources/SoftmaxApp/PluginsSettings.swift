@@ -92,12 +92,14 @@ struct PluginsSettings: View {
     }
 
     private func toggle(_ descriptor: PluginDescriptor) -> some View {
-        LocalSettingsSwitch(descriptor.name, isOn: Binding(
+        // VoiceOver says the name that the row shows.
+        let name = PluginPresentation(descriptor).title
+        return LocalSettingsSwitch(name, isOn: Binding(
             get: { model.plugins.isEnabled(descriptor.id) },
             set: { model.plugins.setEnabled($0, id: descriptor.id) }))
             .labelsHidden().toggleStyle(.switch)
             .localOnlySetting(id: "settings.plugins.\(descriptor.id).enabled", registry: model.appControls,
-                route: "plugins", role: "toggle", label: descriptor.name,
+                route: "plugins", role: "toggle", label: name,
                 verbs: ["toggle"], failure: model.appControlFailure)
     }
 
