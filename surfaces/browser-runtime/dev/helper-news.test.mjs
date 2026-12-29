@@ -48,7 +48,8 @@ test("superseded helper news preserves the current question, timer and streaming
     await page.evaluate(async () => {
       await customElements.whenDefined("coglet-babybear");
       const bear = window.bear = document.createElement("coglet-babybear");
-      bear.setAttribute("always", ""); bear.setAttribute("cogent", "/user/test/cogent/babybear");
+      bear.setAttribute("always", ""); bear.setAttribute("cogent", "cogent");
+      bear.addEventListener("cogent-ready", () => { window.launched = true; });
       document.body.append(bear);
       window.answers = []; bear.addEventListener("cogent-answer", e => answers.push(e.detail));
       window.runtime({ event: "connected", runtime: "r1", path: "/user/test/runtimes/tab" });
