@@ -114,7 +114,11 @@ public final class BrowserTurnTools {
         init(turn: String) { self.turn = turn }
     }
 
+    /// The router's picture of an edited tab (ADR-0080). In no catalog, so no model can call it.
+    public nonisolated static let look = "browser.look"
+
     private let adapter: @MainActor () -> BrowserBridgeAdapter
+    private let checksEdits: @MainActor () -> Bool
     private let currentTurn: @MainActor () -> String?
     private let wholeTasks: @MainActor () -> Bool
     /// Starts at most one enabled, non-running browser; false means no suitable browser.
