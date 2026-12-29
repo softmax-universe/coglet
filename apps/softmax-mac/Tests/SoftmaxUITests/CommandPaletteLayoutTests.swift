@@ -66,6 +66,8 @@ final class CommandPaletteLayoutTests: XCTestCase {
                     let row = rows.element(boundBy: index)
                     XCTAssertTrue(scroll.frame.contains(row.frame), "Selected row must be fully visible: \(row.label)")
                     XCTAssertTrue(row.isHittable)
+                    // Only the selected row's frame includes its 8pt padding.
+                    XCTAssertTrue(row.isSelected, "Arrow keys must select each row in turn: \(row.label)")
                     assertTextFits(row.label, in: row.frame.insetBy(dx: 8, dy: 8),
                                    fontSize: 14 * CGFloat(Double(scale)!))
                     palette.typeKey(.downArrow, modifierFlags: [])
