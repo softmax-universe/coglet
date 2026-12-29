@@ -257,27 +257,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
     .unwrap();
     let handle = face.handle();
     // Both stale and current events take exactly the production consumer path.
-    async fn apply(
-        handle: &coglet_hub::face_presence::FaceHandle,
-        backend: &AppPresenceBackend,
-        event: coglet_hub::face_presence::FaceInbound,
-    ) {
-        let coglet_hub::face_presence::FaceInbound::ForegroundChanged {
-            generation,
-            seq,
-            app_bundle_id,
-            app_name,
-            ..
-        } = event
-        else {
-            panic!("foreground event")
-        };
-        handle
-            .foreground_changed(backend, generation, seq, app_bundle_id, app_name)
-            .await
-            .unwrap();
-    }
-    apply(&handle, &backend, queued).await;
+    handle.foreground_changed(&backend, queued).await.unwrap();
     assert!(
         tokio::time::timeout(Duration::from_millis(200), requests.recv())
             .await
