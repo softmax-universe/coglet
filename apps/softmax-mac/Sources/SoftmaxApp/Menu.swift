@@ -303,6 +303,26 @@ extension ShellModel {
     }
 }
 
+/// Keep the accessory app's menu scoped to the active text editor, not the
+/// window's unrelated undo history. Key equivalents still reach the draft first.
+@MainActor
+private final class TextUndoActions: NSObject, NSMenuItemValidation {
+    static let shared = TextUndoActions()
+
+    private var manager: UndoManager? {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+              editor.isEditable else { return nil }
+        return editor.undoManager
+    }
+
+    @objc func undo(_ sender: Any?) { manager?.undo() }
+    @objc func redo(_ sender: Any?) { manager?.redo() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action == #selector(redo(_:)) ? manager?.canRedo == true : manager?.canUndo == true
+    }
+}
+
 @MainActor enum EditMenu {
     static func action(_ key: String) -> Selector? {
         switch key {
