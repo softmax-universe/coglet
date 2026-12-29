@@ -40,6 +40,7 @@ pub const CAPABILITIES: &[&str] = &[
     private::GITHUB,
     private::GMAIL,
     CLIPBOARD,
+    private::FILES,
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",

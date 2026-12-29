@@ -297,6 +297,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
+| `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
 
 Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
 
@@ -304,7 +305,7 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
   its plugin id and, for each `PluginTool`, the name, description, closed argument schema and `perform`.
   The declaration sits with the plugin: `display.*` in `DisplayTools`, the others as `toolSet` on
   `AppLauncherCore`, `ScreenSharingCore`, `MusicControlCore`, `RemindersCore`, `CalendarCore`,
-  `ClipboardCore` and `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
+  `ClipboardCore`, `FileFindCore` and `AccountService`. Nothing in it knows the hub bridge, so a runtime handler can use it later.
 - **Routing and gating.** `AgentToolDispatcher` only routes. `catalog()` offers a tool only while its plugin is
   enabled, and a call reaches only an enabled owner; otherwise it returns `Unavailable`. A tool name has one
   owner: `register` rejects a set with a taken name. Switching a plugin off
@@ -468,6 +469,30 @@ A built-in plugin, **off by default**, so that "copy that" works. It needs no ma
   the size of its arguments. The model is told not to repeat the text in its reply. The log still has
   what the person said and what was answered, as for any turn.
 - The clipboard is the usual one, so Universal Clipboard and clipboard history apps see the text.
+
+## Find files (`files`, kind `adapter`)
+
+A built-in plugin, **off by default**, that answers "where is the invoice I downloaded". It only reads names and dates.
+
+- **Names only.** `files.find` asks Spotlight (`NSMetadataQuery`) for file names that contain the query, ignoring case
+  and accents, in Desktop, Documents, Downloads and Pictures, the folders `macos.open_file` allows. No file is opened
+  and no contents are searched or read. A Mac or folder that Spotlight does not index gives no results.
+- **What leaves the Mac.** The names of the files, their folders (relative to home) and their modification times go to
+  the model that answers, at most 20 of them.
+- **Left out.** Hidden items, the insides of packages, folders, links that lead outside the four folders, and paths with
+  control characters or over 512 bytes. A link that stays inside counts as the file it leads to.
+- **Bounded.** The answer comes within 5 seconds, else `TimedOut`. At most 1,000 matches are looked at, and `more`
+  says that there are others.
+- **Folder access.** Before a search the app opens each of the four folders (it lists nothing), so that macOS asks for
+  access to Desktop, Documents and Downloads where it has not yet. A refused folder is named in `not_searched`, and
+  with all four closed the answer is `NotAllowed`. No new entitlement is requested.
+- **Strangers can write a name**, by sending or publishing a file. The keys start with `untrusted_`, and once a turn
+  has found files the hub refuses the web, cards, apps and opening files (`private::allowed_after`). The person asks to
+  open a result in the next turn. That turn knows the name from the short conversation history, so, as for the
+  calendar, later turns are not covered.
+- **The conversation log** keeps only the size of the query, the results and what follows from them.
+- **Shared conversations.** If the person shares conversations with their cogent, an answer after a search is not sent
+  there.
 
 ## Non-goals
 
