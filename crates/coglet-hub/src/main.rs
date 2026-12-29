@@ -130,6 +130,9 @@ struct Config {
     presence: Option<PresenceStartupConfig>,
     #[serde(default)]
     allow_dynamic_enrollment: bool,
+    /// Bounds dynamic enrollment to these methods and targets; absent = any.
+    #[serde(default)]
+    dynamic_enrollment_grants: Option<Vec<coglet_hub::operator::service::DynamicGrant>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -761,6 +764,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if config.allow_dynamic_enrollment {
         service = service.with_dynamic_enrollment(true);
+    }
+    if let Some(grants) = config.dynamic_enrollment_grants {
+        service = service.with_dynamic_enrollment_grants(grants)?;
     }
     // Registrations must exist before exact scope provisioning. Complete policy
     // replacement/retirement BEFORE exposing the socket. Service admission

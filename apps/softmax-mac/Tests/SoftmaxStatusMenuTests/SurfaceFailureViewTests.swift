@@ -114,7 +114,8 @@ final class SurfaceFailureViewTests: XCTestCase {
         controls.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         window.display()
-        XCTAssertEqual(controls.bounds.size, size)
+        // A web surface's bar takes its height from the top; nothing else does.
+        XCTAssertEqual(controls.bounds.size, NSSize(width: size.width, height: size.height - barHeight(in: host)))
         try check(window, controls)
     }
 
@@ -132,6 +133,7 @@ final class SurfaceFailureViewTests: XCTestCase {
 
     /// One pixel per point, whatever the display of the host.
     private func assertContrast(_ controls: Controls, dark: Bool, label: String) throws {
+        let size = controls.bounds.size
         let bitmap = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -150,7 +152,7 @@ final class SurfaceFailureViewTests: XCTestCase {
 
     /// `point` is in the unflipped coordinates of the drawn view; bitmap rows count from the top.
     private func luminance(_ bitmap: NSBitmapImageRep, _ point: NSPoint) throws -> Double {
-        let color = try XCTUnwrap(bitmap.colorAt(x: Int(point.x), y: Int(size.height - point.y))?.usingColorSpace(.sRGB))
+        let color = try XCTUnwrap(bitmap.colorAt(x: Int(point.x), y: Int(bitmap.size.height - point.y))?.usingColorSpace(.sRGB))
         func linear(_ value: CGFloat) -> Double {
             value <= 0.04045 ? Double(value) / 12.92 : pow((Double(value) + 0.055) / 1.055, 2.4)
         }
@@ -167,6 +169,11 @@ final class SurfaceFailureViewTests: XCTestCase {
             }
         }
         return best
+    }
+
+    private func barHeight(in view: NSView) -> CGFloat {
+        if view is WebSurfaceBarControls.Bar { return view.frame.height }
+        return view.subviews.map { barHeight(in: $0) }.max() ?? 0
     }
 
     private func find(in view: NSView) -> Controls? {

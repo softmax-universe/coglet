@@ -25,8 +25,9 @@ final class LocalCommandReplyTests: XCTestCase {
         let presenter = model.replies.presenter
 
         try await model.deliverConversation("open Safari", source: .voice, generation: model.runtime.generation)
-        XCTAssertEqual(model.localReply, "I couldn't open Safari.")
-        XCTAssertEqual(presenter.visibleText, "I couldn't open Safari.")
+        let failure = "The app was found, but the launch request failed. It may need to be opened manually."
+        XCTAssertEqual(model.localReply, failure)
+        XCTAssertEqual(presenter.visibleText, failure)
 
         launcher.opens = true
         try await model.deliverConversation("open Safari", source: .voice, generation: model.runtime.generation)

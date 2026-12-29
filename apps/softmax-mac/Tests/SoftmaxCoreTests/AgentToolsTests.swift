@@ -310,7 +310,7 @@ import XCTest
         XCTAssertLessThanOrEqual((ambiguous["candidates"] as? [String])?.count ?? 99, 5)
         XCTAssertTrue(rig.launcher.launched.isEmpty, "ambiguous never launches")
         let unknown = await rig.tools.perform("apps.launch", ["name": "definitely not installed"])
-        XCTAssertEqual(unknown["error"] as? String, "Unknown")
+        XCTAssertEqual(unknown["error"] as? String, "NotFound")
         let ok = await rig.tools.perform("apps.launch", ["name": "Notes"])
         XCTAssertEqual(ok["launched"] as? String, "Notes")
         XCTAssertEqual(rig.launcher.launched, ["com.apple.Notes"])

@@ -486,7 +486,7 @@ A voice command handled on this Mac is never spoken. Its confirmation follows th
 switches, but when it fails (no single match, or the app or computer would not open) the
 answer shows even with text replies off.
 
-The **System** plugin (Settings → Plugins, off by default) gives Babybear `system.volume`:
+The **System** plugin (Settings → Plugins → Volume and quitting apps, off by default) gives Babybear `system.volume`:
 the Mac's own output volume and mute, for sound from any app. With no arguments it reads
 `level` (0–100) and `muted`; either argument sets that value, and the answer is the state
 afterwards. An output without software volume, as with many HDMI and display speakers,

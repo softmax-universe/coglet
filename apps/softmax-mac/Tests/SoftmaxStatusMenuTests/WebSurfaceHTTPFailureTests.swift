@@ -207,7 +207,7 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
 
 /// Real loopback HTTP, including HTML error bodies and a held response; no external service.
 @MainActor
-private final class HTTPFixture {
+final class HTTPFixture {
     private let listener: NWListener
     private var connections: [NWConnection] = []
     var status = 200

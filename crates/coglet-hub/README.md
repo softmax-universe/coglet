@@ -836,6 +836,30 @@ require protected `recipes` and current exact downstream authority. See
 [operator-saga.md](operator-saga.md) for the executed real-iroh mock/runtime matrix,
 explicit binary and privileged proofs, and initial-deploy-only limits.
 
+`grant.provision`, `grant.revoke` and `enrollment.invite` accept `"hub.rpc"`,
+with a null target only; a ceiling names it the same way. `grant.provision` changes an enrolled peer and never enrolls one: a new peer
+joins through `enrollment.window`, `enrollment.invite` and `hub.enroll`. A
+revoked peer gets no invite until `peer.allow` lifts the revocation.
+
+The top-level `"allow_dynamic_enrollment": true` lifts the peer and method
+ceilings for every operation above. To bound it, also set the top-level
+`dynamic_enrollment_grants`, at most 64 exact entries:
+
+```json
+{
+  "allow_dynamic_enrollment": true,
+  "dynamic_enrollment_grants": [
+    {"method": "device.register", "target": null},
+    {"method": "hub.rpc", "target": null}
+  ]
+}
+```
+
+Peers that no `operator.grants` ceiling names can then get only these grants;
+named peers keep exactly their own ceilings. An empty list allows no grant, and
+without `allow_dynamic_enrollment` the list has no effect. `grant.revoke` is not
+bounded by it.
+
 To allow whole-peer retirement, explicitly include `"peer.revoke"` in
 `operator.operations`. This authorizes the configured service UID to revoke any
 peer, independently of the exact grant ceilings above; existing configurations
@@ -853,8 +877,8 @@ To recover a revoked peer, explicitly include `"peer.allow"` in
 `"params":{"peer":"RUNTIME_NODE_ID","grants":[...]}`, with at most 64 grants of
 the `grant.provision` shape for that same peer. Every grant must be within an exact
 policy ceiling, and the peer must be named by one even when `grants` is `[]`
-(dynamic enrollment lifts both limits). `peer.allow` also accepts `"hub.rpc"`
-with a null target, in the request and in a ceiling.
+(dynamic enrollment changes both limits, as described above). `peer.allow` also
+accepts `"hub.rpc"` with a null target, in the request and in a ceiling.
 
 An applied receipt means the revocation fence is cleared, the peer is enrolled
 again and holds the listed grants. Scopes, delegations, invites, mail routing,

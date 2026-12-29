@@ -199,6 +199,32 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testPlainPageCommandsNeverReachRouterButQualifiedRequestsDo() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, _ in true }
+        model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
+        model.pttFocusSeq = 42
+        for text in ["dark mode", "turn off dark mode", "undo the last change", "larger text", "smaller text"] {
+            for source in [ConversationSource.text, .voice] {
+                try await model.deliverConversation(text, source: source, generation: model.runtime.generation)
+                await model.localBrowserScroll?.task?.value
+                XCTAssertEqual(link.turns, 0, "even a disconnected adapter must not fall back to a model")
+            }
+        }
+        for text in ["make only the sidebar dark", "dark mode always", "dark mode and send it", "remove ads"] {
+            try await model.deliverConversation(text, source: .text, generation: model.runtime.generation)
+        }
+        XCTAssertEqual(link.turns, 4)
+    }
+
+    @MainActor
     func testLocalScrollReplacementRetiresBeforeOldCallback() async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
@@ -279,6 +305,16 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testLocalTranscriptionFailureDoesNotBlameConnectedManagedRouter() async throws {
+        try await assertLocalFailure(NSError(domain: "recognition", code: 1), notice: VoiceNotices.speech)
+    }
+
+    @MainActor
+    func testDeniedSpeechNamesPermissionInsteadOfAskingToRetry() async throws {
+        try await assertLocalFailure(LocalSpeechInput.Failure.permissionDenied, notice: VoiceNotices.speechPermission)
+    }
+
+    @MainActor
+    private func assertLocalFailure(_ error: any Error, notice: String) async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
         let pairing = try HubPairing.parse("""
@@ -294,11 +330,10 @@ final class ConversationTests: XCTestCase {
         let status = model.hubStatus
 
         model.preferredVoiceRoute = .localMac
-        enum RecognitionFailure: Error { case noSpeech }
         var recognitionAttempts = 0
         let voice = AppRealtimeVoice(shell: model, transcribe: { _ in
             recognitionAttempts += 1
-            throw RecognitionFailure.noSpeech
+            throw error
         })
         defer { voice.close() }
         voice.session.manager.localSpeechAvailable = true
@@ -315,7 +350,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(model.ptt.state, .idle)
         XCTAssertEqual(model.activeVoiceRoute, .text)
         XCTAssertEqual(model.voiceRouteReason, "local_speech_unavailable")
-        XCTAssertEqual([model.voiceTurn.failure, model.replies.presenter.visibleText], [VoiceNotices.speech, VoiceNotices.speech])
+        XCTAssertEqual([model.voiceTurn.failure, model.replies.presenter.visibleText], [notice, notice])
         XCTAssertEqual(link.turns, 0)
         XCTAssertTrue(model.routerConnected)
         XCTAssertEqual(model.hubStatus, status)

@@ -1,11 +1,14 @@
 //! Written guidance for Chrome tasks, kept in the skill library (`coglet-skills`).
 //! The prompt lists the skills that fit the request. The model reads one in full with
-//! `read_skill` and looks for others with `find_skill`. Both are answered here and
+//! `read_skill` and looks for others with `find_skill`. The best page-edit skill
+//! is included up front. Both tools are answered here and
 //! never reach the app. Skills are text: they hold no code and grant nothing.
 //!
 //! `browser.pack.json` is a generated copy. Edit the skills in
 //! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
 //! here. Base copy: chromelet a36e29bf31faa9285b3812cdb22a3214b7d333a7.
+//! Public-copy amendment: page-edit recovery and narrow-target rules are authored
+//! here; this is not a refresh from an externally maintained pack.
 //! Local correction: `browser/select-items` reconciles existing selections for
 //! exact requests and preserves them for explicitly additive requests; Gmail
 //! delegates to it with the same rules. Keep these corrections when refreshing
@@ -148,11 +151,28 @@ impl Skills {
             Some(before) => format!("{before} {request}"),
             None => request.to_owned(),
         };
-        self.list(&request)
+        let list = self.list(&request);
+        let ready = list.first().and_then(|(path, _)| {
+            matches!(
+                path.as_str(),
+                "browser/edit-page" | "browser/clear-page" | "browser/annotate-page"
+            )
+            .then(|| self.record(path))
+            .flatten()
+        });
+        let mut index = list
             .iter()
             .fold(INTRO.to_owned(), |index, (path, description)| {
                 index + format!("\n  {path}: {description}").as_str()
-            })
+            });
+        if let Some(record) = ready {
+            index += &format!(
+                "\n\nSkill supplied for this request (no read_skill needed): {}\n{}",
+                record.path,
+                record.inline_payload.as_deref().unwrap_or("")
+            );
+        }
+        index
     }
     pub fn used(&self) -> bool {
         self.reads > 0
@@ -183,4 +203,11 @@ impl Skills {
             }
         }
     }
+}
+
+/// Only lookup metadata goes into turn logs, never the guidance text.
+pub fn trace_result(tool: &str, args: &Value, result: &Value) -> Value {
+    json!({"path":args.get("path"),"query":args.get("query"),
+        "found": if tool == FIND { result["skills"].as_array().is_some_and(|hits| !hits.is_empty()) } else { result.get("skill").is_some() },
+        "error":result.get("error")})
 }

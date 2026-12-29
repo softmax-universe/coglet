@@ -61,6 +61,80 @@ final class AppInventoryTests: XCTestCase {
         XCTAssertFalse(launcher.isScanning)
     }
 
+    func testComputerDiscoveryReturnsWhileSteamScanIsHeldAndThenUsesCache() async throws {
+        let app = try fixtureApp()
+        let scan = FakeScan(inline: [], background: [app], holdBackground: true)
+        defer { scan.gate?.signal() }
+        let discovery = MacOSAppDiscovery(scanSteam: { scan.scan() })
+        _ = discovery.snapshot()
+        for _ in 0..<500 where scan.backgroundScans == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(scan.backgroundScans, 1)
+        XCTAssertTrue(discovery.isScanningSteam)
+        // The gate is still held: a synchronous Steam scan would hang this request.
+        let held = discovery.snapshot()
+        XCTAssertFalse(String(describing: held).contains(app.bundleID))
+        XCTAssertEqual(scan.inlineScans, 0)
+        XCTAssertEqual(scan.backgroundScans, 1)
+        scan.gate?.signal()
+        for _ in 0..<500 where discovery.isScanningSteam { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(discovery.isScanningSteam)
+        XCTAssertTrue(String(describing: discovery.snapshot()).contains(app.bundleID))
+        XCTAssertEqual(scan.backgroundScans, 1)
+        XCTAssertEqual(scan.inlineScans, 0)
+    }
+
+    func testHeldSteamScanNeverDelaysAnEarlyOrdinaryApp() async throws {
+        let app = try fixtureApp(), game = try fixtureApp(), opened = Opened()
+        let steamGame = InstalledApp(name: "Wombat", bundleID: game.bundleID, path: game.path, steamAppID: "123")
+        let steam = FakeScan(inline: [], background: [steamGame], holdBackground: true)
+        defer { steam.gate?.signal(); steam.gate?.signal() }
+        let model = ShellModel(testing: true)
+        let shared = WorkspaceAppLauncher(scan: { [app] }, opener: { url in
+            opened.urls.append(url); return true
+        }, scanSteam: { steam.scan() })
+        model.defaultAppLauncher = shared
+
+        // The gate stays held: waiting for Steam anywhere on this path would hang it.
+        try await model.deliverConversation("open Quokka", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(model.localReply, "Opening Quokka")
+        XCTAssertEqual(opened.urls.count, 1)
+        XCTAssertTrue(shared.isScanningSteam)
+        XCTAssertEqual(steam.inlineScans, 0)
+
+        let missing = await model.agentTools.perform(AppLauncherCore.launchTool, ["name": "Wombat"])
+        XCTAssertEqual(missing["error"] as? String, "NotFound")
+        XCTAssertEqual(missing["message"] as? String,
+            "I haven't found that app, but I'm still reading your Steam libraries. Try again in a moment.")
+        XCTAssertEqual(opened.urls.count, 1)
+
+        steam.gate?.signal()
+        for _ in 0..<500 where shared.isScanningSteam { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(Set(shared.installedApps().map(\.name)), ["Quokka", "Wombat"])
+        XCTAssertEqual(steam.backgroundScans, 1)
+        XCTAssertEqual(steam.inlineScans, 0)
+    }
+
+    func testEarlySteamGameRequestWaitsForTheFirstSteamScan() async throws {
+        let game = try fixtureApp(), opened = Opened()
+        let steamGame = InstalledApp(name: "Wombat", bundleID: game.bundleID, path: game.path, steamAppID: "123")
+        let steam = FakeScan(inline: [], background: [steamGame], holdBackground: true)
+        defer { steam.gate?.signal() }
+        let model = ShellModel(testing: true)
+        model.defaultAppLauncher = WorkspaceAppLauncher(scan: { [] }, opener: { url in
+            opened.urls.append(url); return true
+        }, scanSteam: { steam.scan() })
+        // One signal for the first scan, one for the revalidation before dispatch. Sent from
+        // outside the cooperative pool, because the held scan occupies one of its threads.
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(100)) {
+            steam.gate?.signal(); steam.gate?.signal()
+        }
+
+        let result = await model.agentTools.perform(AppLauncherCore.launchTool, ["name": "Wombat"])
+        XCTAssertEqual(result["launched"] as? String, "Wombat")
+        XCTAssertEqual(opened.urls.map(\.absoluteString), ["steam://rungameid/123"])
+        XCTAssertEqual(steam.inlineScans, 0)
+    }
+
     func testWarmInventoryIsSharedByVoiceAndToolLaunches() async throws {
         let app = try fixtureApp(), opened = Opened()
         let scan = FakeScan(inline: [], background: [app])
@@ -112,6 +186,44 @@ final class AppInventoryTests: XCTestCase {
         let launched = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launch(app) }
         XCTAssertTrue(launched)
         XCTAssertEqual(opened.events, ["dispatch", "open"])
+    }
+
+    func testSteamLaunchRevalidatesMetadataAndDispatchesOnlyTheNumericURL() async throws {
+        let bundle = try fixtureApp(), opened = Opened()
+        let app = InstalledApp(name: bundle.name, bundleID: bundle.bundleID, path: bundle.path, steamAppID: "123")
+        let shared = WorkspaceAppLauncher(scan: { [app] }, opener: { url in
+            opened.urls.append(url); opened.events.append("open"); return true
+        }, scanSteam: { [app] })
+        let observer: @MainActor @Sendable () -> Void = { opened.events.append("dispatch") }
+        let outcome = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launchOutcome(app) }
+        XCTAssertEqual(outcome, .launched)
+        XCTAssertEqual(opened.urls.map(\.absoluteString), ["steam://rungameid/123"])
+        XCTAssertEqual(opened.events, ["dispatch", "open"])
+
+        let failed = WorkspaceAppLauncher(scan: { [app] }, opener: { _ in false }, scanSteam: { [app] })
+        let failedOutcome = await failed.launchOutcome(app)
+        XCTAssertEqual(failedOutcome, .failed)
+    }
+
+    func testSteamStaleMismatchedAndInvalidRecordsNeverDispatch() async throws {
+        let bundle = try fixtureApp(), opened = Opened()
+        let app = InstalledApp(name: bundle.name, bundleID: bundle.bundleID, path: bundle.path, steamAppID: "123")
+        let wrongID = InstalledApp(name: app.name, bundleID: app.bundleID, path: app.path, steamAppID: "456")
+        let wrongBundle = InstalledApp(name: app.name, bundleID: "test.other", path: app.path, steamAppID: "123")
+        let missing = InstalledApp(name: app.name, bundleID: app.bundleID, path: app.path + "/Missing.app", steamAppID: "123")
+        let invalid = InstalledApp(name: app.name, bundleID: app.bundleID, path: app.path, steamAppID: "123?other")
+        // Even an injected inventory cannot turn an invalid ID into a URL.
+        for (candidate, inventory) in [(app, []), (wrongID, [app]), (wrongBundle, [app]),
+                                       (missing, [app]), (invalid, [invalid])] {
+            let shared = WorkspaceAppLauncher(scan: { [candidate] }, opener: { url in
+                opened.urls.append(url); return true
+            }, scanSteam: { inventory })
+            let observer: @MainActor @Sendable () -> Void = { opened.events.append("dispatch") }
+            let outcome = await AppLaunchDispatch.$observer.withValue(observer) { await shared.launchOutcome(candidate) }
+            XCTAssertEqual(outcome, .notFound)
+        }
+        XCTAssertTrue(opened.urls.isEmpty)
+        XCTAssertTrue(opened.events.isEmpty)
     }
 
     func testLaunchTimingBelongsToTheCurrentVoiceTurnOnly() async throws {
