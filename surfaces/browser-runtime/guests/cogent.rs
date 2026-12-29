@@ -206,9 +206,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
                 let kind = payload["kind"].as_str().unwrap_or_default();
-                if kind == "store.result"
-                    && crate::store_messages::heard(ctx, &manifest, from, kind, &body, event)?
-                {
+                if kind == "store.result" {
+                    if !crate::store_messages::heard(ctx, &manifest, from, kind, &body, event)? {
+                        form_details::heard(ctx, &manifest, from, kind, &body, event)?;
+                    }
+                    continue;
+                }
+                // Attached stores have no owner-input authority, even if they spoof a kind.
+                if crate::attached_stores::configured(ctx)?.iter().any(|s| s.path == from) {
                     continue;
                 }
                 // A helper only answers. Whatever else it sends is not from the owner.
