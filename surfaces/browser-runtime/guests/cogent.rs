@@ -298,6 +298,23 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     (said, false, id)
                 } else if let Some(Ask { mut turn, chrome }) = asked.ask {
                     turn.text = cut(turn.text.trim()).to_owned();
+                    picture = turn.image.is_some();
+                    if let Some(image) = &turn.image {
+                        let why = if data_url(image).is_none() {
+                            Some(NOT_A_PICTURE)
+                        } else if !can(&manifest, "chat.step") {
+                            Some(NO_EYES)
+                        } else {
+                            detail_answer(&turn.text).then_some(NO_PICTURED_DETAILS)
+                        };
+                        if let Some(why) = why {
+                            reply(ctx, &manifest, from, number, json!({"trouble": why}), event)?;
+                            continue;
+                        }
+                        if turn.text.is_empty() {
+                            turn.text = WHAT_IS_IT.to_owned();
+                        }
+                    }
                     if turn.text.is_empty() {
                         continue;
                     }
