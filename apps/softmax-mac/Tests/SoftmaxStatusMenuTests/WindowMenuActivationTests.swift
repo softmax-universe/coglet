@@ -5,7 +5,7 @@ import XCTest
 /// The menu bar of Softmax's real windows, and the activation policy while one is minimised or hidden.
 @MainActor
 final class WindowMenuActivationTests: XCTestCase {
-    private func withWindowApp(_ body: (AppDelegate) async throws -> Void) async throws {
+    private func withWindowApp(_ body: @MainActor (AppDelegate) async throws -> Void) async throws {
         let app = NSApplication.shared
         let policy = app.activationPolicy()
         let menu = app.mainMenu
