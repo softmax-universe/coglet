@@ -182,16 +182,24 @@ final class HubPairingValidationTests: XCTestCase {
         try assertOneXContrast(feedback)
         if native {
             app.activate()
-            // XCTest audits the whole application, including obscured Settings
-            // and OS window chrome. Scope this new audit to actual sheet
-            // descendants, not a blanket issue-type or disabled-control waiver.
-            let elements = sheet.descendants(matching: .any).allElementsBoundByIndex
+            // XCTest audits obscured Settings and system chrome too. Capture
+            // the sheet viewport before auditing: audit traversal can invalidate
+            // live descendant handles. Re-resolving that retained array inside
+            // the callback caused Parent/Child mismatch / missing-description
+            // XCTest failures, independent of any product audit finding.
+            let sheetFrame = sheet.frame
             try app.performAccessibilityAudit { issue in
-                guard let element = issue.element else { return false }
-                return !elements.contains {
-                    $0.elementType == element.elementType && $0.identifier == element.identifier
-                        && $0.frame == element.frame
+                guard let element = issue.element,
+                      let snapshot = try? element.snapshot() else { return false }
+                // Keep every issue on sheet pixels, plus offscreen pairing
+                // controls. Unknown or empty geometry fails closed. No audit
+                // type, disabled control or in-sheet issue is exempted.
+                if snapshot.identifier.hasPrefix("settings.hub.pairing.")
+                    || snapshot.identifier == "hub.pairing.validation"
+                    || snapshot.frame.isEmpty || snapshot.frame.intersects(sheetFrame) {
+                    return false
                 }
+                return true
             }
         }
         let attachment = XCTAttachment(screenshot: sheet.screenshot())
