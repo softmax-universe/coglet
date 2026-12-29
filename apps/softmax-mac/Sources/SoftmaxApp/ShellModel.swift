@@ -283,8 +283,9 @@ final class ShellModel: ObservableObject {
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
-    let displaySurfaces: DisplaySurfaceManager = {
-        let host = AppKitDisplaySurfaceHost()
+    let displaySurfaceHost = AppKitDisplaySurfaceHost()
+    lazy var displaySurfaces: DisplaySurfaceManager = {
+        let host = displaySurfaceHost
         let manager = DisplaySurfaceManager(host: host)
         host.policyProvider = { [unowned manager] in manager.policy }
         return manager
