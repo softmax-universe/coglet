@@ -202,13 +202,8 @@ impl Runtime {
                         }
                     },
                     event=inbound.recv()=>match event {
-<<<<<<< 05291b86eacfcf856ce6de31934d879afff610cc
                         Some(event @ FaceInbound::ForegroundChanged {..})=>{let _=handle.foreground_changed(&backend,event).await;},
-                        Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
-=======
-                        Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,image,focus_seq,generation})=>{
->>>>>>> 34d30b4973ad6c60db982cb141e4fed83316dc2c
                             // Counts if the request ends without an answer, however it does.
                             let unheard = quiet.unheard(&text);
                             let log = logs.begin(&turn_id);
