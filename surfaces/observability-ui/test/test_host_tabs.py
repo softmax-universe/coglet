@@ -46,7 +46,7 @@ def main():
               window.anchor = getSelection().anchorNode;
               ui.update(structuredClone(snapshot)); ui.update(snapshot);
             }''')
-            assert page.evaluate('selectedText.length > 0 && getSelection().toString() === selectedText && getSelection().anchorNode === anchor')
+            assert page.evaluate('selectedText.length > 0 && getSelection().toString() === selectedText && getSelection().anchorNode === anchor'), page.evaluate('({selectedText, now:getSelection().toString(), kept:kept.map((e,i)=>e===document.querySelector(".sp-body").children[i])})')
             assert page.evaluate('kept.every((e, i) => e === document.querySelector(".sp-body").children[i])')
             page.evaluate('visible = true; ui.update(snapshot)')
             overview.focus()
