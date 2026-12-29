@@ -92,15 +92,35 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         let scroll = ConversationDraftEditor.makeScrollView(textScale: 1)
         chat.contentView?.addSubview(scroll)
         let editor = try XCTUnwrap(scroll.documentView as? ConversationDraftEditor.DraftTextView)
+        // AppKit may select the first text view automatically when ordering a
+        // window. Establish a distinct responder before testing our focus request.
+        let chatInput = NSTextField(string: "Other input")
+        chat.contentView?.addSubview(chatInput)
         chat.orderFrontRegardless()
-        welcome.makeKeyAndOrderFront(nil)
+        XCTAssertTrue(chat.makeFirstResponder(chatInput))
+        let chatResponder = try XCTUnwrap(chat.firstResponder)
+        XCTAssertFalse(chatResponder === editor)
+        waitUntilKey(welcome)
+        XCTAssertTrue(app.keyWindow === welcome)
         XCTAssertTrue(welcome.makeFirstResponder(setup))
         let responder = welcome.firstResponder
         editor.wantsDraftFocus = true
         editor.allowsDraftFocus = { false }
         editor.focusDraftIfRequested()
         XCTAssertTrue(welcome.firstResponder === responder)
+        XCTAssertTrue(chat.firstResponder === chatResponder)
         XCTAssertFalse(chat.firstResponder === editor)
-        _ = app
+    }
+
+    private func waitUntilKey(_ window: NSWindow) {
+        let deadline = Date(timeIntervalSinceNow: 5)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        while !window.isKeyWindow && Date() < deadline {
+            if let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05),
+                                           inMode: .default, dequeue: true) {
+                NSApp.sendEvent(event)
+            }
+        }
     }
 }
