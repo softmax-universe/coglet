@@ -46,7 +46,7 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
     for p in state
         .pending
         .iter()
-        .filter(|p| ctx.logical_time >= p.at.saturating_add(WAIT))
+        .filter(|p| now >= p.at.saturating_add(WAIT))
     {
         tell(
             ctx,
