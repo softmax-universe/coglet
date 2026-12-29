@@ -1,0 +1,76 @@
+import AppKit
+import XCTest
+
+final class CommandPaletteLayoutTests: XCTestCase {
+    @MainActor
+    func testPaletteGeometryContrastAndFreshSearch() throws {
+        let display = CGMainDisplayID()
+        let original = try XCTUnwrap(CGDisplayCopyDisplayMode(display))
+        let modes = CGDisplayCopyAllDisplayModes(display, nil) as? [CGDisplayMode] ?? []
+        let mode = try XCTUnwrap(modes.filter {
+            $0.isUsableForDesktopGUI() && $0.pixelWidth == $0.width && $0.pixelHeight == $0.height
+                && $0.width >= 1024 && $0.height >= 768
+        }.min { $0.width * $0.height < $1.width * $1.height }, "A real 1x display is required")
+        XCTAssertEqual(CGDisplaySetDisplayMode(display, mode, nil), .success)
+        defer { XCTAssertEqual(CGDisplaySetDisplayMode(display, original, nil), .success) }
+        XCTAssertEqual(try XCTUnwrap(NSScreen.main).backingScaleFactor, 1)
+
+        for appearance in ["Light", "Dark"] {
+            for scale in ["1.0", "1.3", "1.6"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["--ui-testing", "-appearance", appearance, "-textScale", scale]
+                app.launch()
+                defer { app.terminate() }
+                let welcome = app.windows["Welcome to Softmax"]
+                XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+                welcome.typeKey("k", modifierFlags: .command)
+                let palette = app.descendants(matching: .any).matching(identifier: "Softmax Commands").firstMatch
+                XCTAssertTrue(palette.waitForExistence(timeout: 5))
+                app.activate()
+                let search = palette.textFields["Search commands and settings"]
+                XCTAssertTrue(search.exists)
+                XCTAssertTrue(palette.frame.contains(search.frame))
+                XCTAssertEqual(search.frame.height, 27 + 10 * (Double(scale)! - 1) / 0.6, accuracy: 0.5)
+                let hint = palette.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "results ·")).firstMatch
+                XCTAssertTrue(hint.exists)
+                XCTAssertTrue(palette.frame.contains(hint.frame), "The complete hint must fit")
+                let scroll = palette.scrollViews.firstMatch
+                XCTAssertTrue(scroll.exists)
+                let rows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
+                XCTAssertGreaterThan(rows.count, 0)
+                for _ in 0..<rows.count {
+                    let selected = palette.buttons.matching(NSPredicate(format: "selected == YES")).firstMatch
+                    // The bottom row is also checked explicitly after keyboard scrolling.
+                    if selected.exists { XCTAssertTrue(scroll.frame.contains(selected.frame)) }
+                    palette.typeKey(.downArrow, modifierFlags: [])
+                }
+                XCTAssertTrue(scroll.frame.contains(palette.buttons["About Softmax"].frame))
+                // Audit actual text rendering, not just design token arithmetic.
+                try app.performAccessibilityAudit(for: [.contrast, .textClipped]) { issue in
+                    XCTFail("\(appearance) / \(scale): \(issue.detailedDescription)")
+                    return false
+                }
+                let image = XCTAttachment(screenshot: palette.screenshot())
+                image.name = "palette-1x-\(appearance)-\(scale)"
+                image.lifetime = .keepAlways
+                add(image)
+                palette.typeText("privacy")
+                palette.typeKey(.escape, modifierFlags: [])
+                XCTAssertTrue(palette.waitForNonExistence(timeout: 5))
+                welcome.typeKey("k", modifierFlags: .command)
+                XCTAssertTrue(palette.waitForExistence(timeout: 5))
+                XCTAssertEqual(search.value as? String, "", "Every opening starts with an empty search")
+                palette.typeText("about")
+                palette.typeKey(.return, modifierFlags: [])
+                let about = app.windows["About Softmax"]
+                XCTAssertTrue(about.waitForExistence(timeout: 5))
+                // Keyboard routing proves that the command target received focus.
+                about.typeKey("k", modifierFlags: .command)
+                XCTAssertTrue(palette.waitForExistence(timeout: 5))
+                palette.typeKey(.escape, modifierFlags: [])
+                XCTAssertTrue(palette.waitForNonExistence(timeout: 5))
+                app.terminate()
+            }
+        }
+    }
+}
