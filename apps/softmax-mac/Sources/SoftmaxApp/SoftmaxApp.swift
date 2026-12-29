@@ -454,6 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showAbout() {
+        unhideForRequest()
         if aboutWindow == nil {
             aboutWindow = window(title: "About Softmax", size: NSSize(width: 420, height: 420), view: AboutView(model: model))
             aboutWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.about")
