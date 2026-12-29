@@ -29,6 +29,7 @@ import SoftmaxCore
     private var previous: AppState = .idle
     private var localTask: Task<Void, Never>?
     private var enabled = true
+    private var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
     private var replyTurn: String?
@@ -36,6 +37,10 @@ import SoftmaxCore
     private let deliver: @MainActor (String) async throws -> Void
     var isOpen: Bool { shell?.ptt.state == .listening }
     private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
+        canReconnect: { [weak self] in
+            guard let self else { return false }
+            return canPrewarmCloudVoice && !session.isTurnActive
+        },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
     init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
          deliver: (@MainActor (String) async throws -> Void)? = nil) {
@@ -127,11 +132,14 @@ import SoftmaxCore
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification,
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self else { return }; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
+                    guard let self else { return }
+                    self.sleeping = true; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
                 }
             }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
-            object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.activity() } }
+            object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.sleeping = false; self?.activity() }
+            }
         let monitor = NWPathMonitor(); pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
             let report = VoiceNetworkPath(satisfied: path.status == .satisfied,
@@ -153,7 +161,7 @@ import SoftmaxCore
         else if retired { warm.close(); activity() }
     }
     private var canPrewarmCloudVoice: Bool {
-        enabled && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
+        enabled && !sleeping && session.manager.networkReachable && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
             && shell?.hubConnection?.state == .connected
     }
     private func refreshPreferredRoute() {

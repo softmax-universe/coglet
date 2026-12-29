@@ -11,11 +11,11 @@ const OPEN: &str = "4444444444444444444444444444444c";
 const ANSWERED: &str = "4444444444444444444444444444444a";
 const CONSUMED: &str = "4444444444444444444444444444444b";
 
-fn catalog() -> TrustedExtensionCatalog {
+pub(in crate::execution) fn catalog() -> TrustedExtensionCatalog {
     TrustedExtensionCatalog::from_pinned_bytes(RAW.as_bytes(), &digest(RAW.as_bytes())).unwrap()
 }
 
-fn fixture() -> Value {
+pub(in crate::execution) fn fixture() -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
     let mut s = cases
@@ -33,11 +33,11 @@ fn fixture() -> Value {
     s
 }
 
-fn open(path: &Path, setup: &Value) -> Result<RuntimeService> {
+pub(in crate::execution) fn open(path: &Path, setup: &Value) -> Result<RuntimeService> {
     RuntimeService::open_with_catalog(path, setup, 128, catalog())
 }
 
-fn observe(service: &mut RuntimeService, seq: u64) {
+pub(in crate::execution) fn observe(service: &mut RuntimeService, seq: u64) {
     let surface = format!(
         "surface:{}",
         digest(format!("coglet-hosted-surface-v1:{OWNER}").as_bytes())
@@ -62,7 +62,12 @@ fn timer(id: &str, at: u64) -> Value {
 }
 
 /// One step that makes `calls` and appends to a log and a data file.
-fn step(service: &mut RuntimeService, trace: &str, now: u64, calls: Value) -> Result<Value> {
+pub(in crate::execution) fn step(
+    service: &mut RuntimeService,
+    trace: &str,
+    now: u64,
+    calls: Value,
+) -> Result<Value> {
     let fixture = fixture();
     let mut script = fixture["guest_script"].clone();
     script["calls"] = calls;
@@ -85,7 +90,7 @@ fn outcome(id: &str) -> Value {
 /// A service with one of everything a checkpoint must carry: an open dispatch,
 /// an answered one whose outcome is not consumed, a consumed one, a timer that
 /// is queued, a timer that is not due, and a queued event.
-fn busy(path: &Path) -> RuntimeService {
+pub(in crate::execution) fn busy(path: &Path) -> RuntimeService {
     let mut s = open(path, &fixture()).unwrap();
     observe(&mut s, 0);
     let calls = json!([
@@ -117,7 +122,7 @@ fn seen(record: &Value) -> Value {
 }
 
 /// Answers, fires and consumes everything that is left.
-fn finish(s: &mut RuntimeService, trace: &str) -> Vec<Value> {
+pub(in crate::execution) fn finish(s: &mut RuntimeService, trace: &str) -> Vec<Value> {
     let mut out = vec![];
     while s.queued() > 0 {
         out.push(seen(&step(s, trace, 4000, json!([])).unwrap()));

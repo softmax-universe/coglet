@@ -330,6 +330,7 @@ final class ShellModel: ObservableObject {
         volume: SystemVolumeController(),
         clipboard: PasteboardClipboard(),
         appleScript: appleScript,
+        quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()

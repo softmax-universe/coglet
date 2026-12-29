@@ -53,6 +53,8 @@ fn act<H: Host>(
 }
 
 // Here, so that the lines above keep their numbers.
+#[cfg(feature = "cogent")]
+mod form_details;
 #[cfg(all(test, any(feature = "babybear", feature = "chat")))]
 mod long_inbox_tests;
 #[cfg(feature = "cogent")]

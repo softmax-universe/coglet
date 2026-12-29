@@ -5,8 +5,12 @@ import Foundation
 /// See docs/design/softmax-mac-plugins.md ("Agent tools").
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
+<<<<<<< 0d1e3e5b5bb896e50cc36bcb15168dc7ae885c00
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool]
+=======
+        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+>>>>>>> 80fbb4c70b0ec5e94d40c2f282d55a8f93831ade
         + AppleScriptTools.toolNames
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
@@ -27,10 +31,10 @@ public enum AgentToolName {
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore, volume: VolumeControlling, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
-                resolver: AppNameResolver = AppNameResolver(), plugins: PluginRegistry) {
+                resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
         // The order here is the order of the offered catalog.
-        let builtIn: [PluginToolSet] = [
+        var builtIn: [PluginToolSet] = [
             DisplayTools(surfaces: surfaces).toolSet,
             AppLauncherCore.toolSet(launcher: launcher, resolver: resolver),
             ScreenSharingCore.toolSet(opener: opener, computers: computers),
@@ -38,7 +42,12 @@ public enum AgentToolName {
             SystemVolumeCore(controller: volume).toolSet,
             reminders.toolSet,
             calendar.toolSet
+<<<<<<< 0d1e3e5b5bb896e50cc36bcb15168dc7ae885c00
         ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
+=======
+        ] + AccountService.allCases.map { $0.toolSet }
+        if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
+>>>>>>> 80fbb4c70b0ec5e94d40c2f282d55a8f93831ade
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
         }
@@ -62,17 +71,21 @@ public enum AgentToolName {
 
     /// The catalog to offer: only tools whose plugin is currently enabled.
     public func catalog() -> [[String: Any]] {
-        sets.filter { plugins.isEnabled($0.pluginID) }.flatMap { $0.tools.map { $0.entry } }
+        sets.filter { plugins.isEnabled($0.pluginID) }.flatMap {
+            $0.tools.filter { isAllowed($0.name) }.map { $0.entry }
+        }
     }
 
     /// Runs a call for an enabled owner. Switching that plugin off cancels it, and so does cancelling the caller.
     public func perform(_ name: String, _ args: [String: Any]) async -> [String: Any] {
         guard let owner = owners[name] else { return ["error": "Unsupported"] }
-        guard plugins.isEnabled(owner.pluginID) else { return ["error": "Unavailable"] }
+        guard plugins.isEnabled(owner.pluginID), isAllowed(name) else { return ["error": "Unavailable"] }
         let tool = owner.tool, input = Values(value: args), id = UUID()
         let call = Task { @MainActor () -> Values in
             // Switched off before the call could start: it must have no effect.
-            guard !Task.isCancelled else { return Values(value: ["error": "Unavailable"]) }
+            guard !Task.isCancelled, self.isAllowed(name), self.plugins.isEnabled(owner.pluginID) else {
+                return Values(value: ["error": "Unavailable"])
+            }
             do { return Values(value: try await tool.perform(input.value)) }
             catch { return Values(value: ["error": "Denied"]) }
         }
@@ -81,6 +94,10 @@ public enum AgentToolName {
         // Gone from the list means that the plugin was switched off meanwhile.
         guard running[owner.pluginID]?.removeValue(forKey: id) != nil else { return ["error": "Unavailable"] }
         return result.value
+    }
+
+    private func isAllowed(_ name: String) -> Bool {
+        name != AppQuitCore.quitTool || plugins.isAppQuittingEnabled
     }
 
     private func cancel(pluginID: String) {

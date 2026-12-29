@@ -61,9 +61,14 @@ import XCTest
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
+<<<<<<< 0d1e3e5b5bb896e50cc36bcb15168dc7ae885c00
                                         calendar: CalendarCore(reader: FakeCalendar()), volume: volume, clipboard: clipboard,
                                         appleScript: FakeAppleScripts(),
                                         computers: store, plugins: registry)
+=======
+                                        calendar: CalendarCore(reader: FakeCalendar()), volume: volume, appleScript: FakeAppleScripts(),
+                                        computers: store, quitter: FakeQuitter(), plugins: registry)
+>>>>>>> 80fbb4c70b0ec5e94d40c2f282d55a8f93831ade
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
@@ -76,9 +81,14 @@ import XCTest
     /// Name, argument names and required ones, in the offered order.
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
+<<<<<<< 0d1e3e5b5bb896e50cc36bcb15168dc7ae885c00
         for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID] {
             rig.registry.setEnabled(true, id: id)
         }
+=======
+        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail"] { rig.registry.setEnabled(true, id: id) }
+        rig.registry.setAppQuittingEnabled(true)
+>>>>>>> 80fbb4c70b0ec5e94d40c2f282d55a8f93831ade
         let offered = rig.tools.catalog().map { entry -> String in
             let parameters = entry["parameters"] as? [String: Any]
             let properties = (parameters?["properties"] as? [String: Any])?.keys.sorted() ?? []
@@ -89,7 +99,7 @@ import XCTest
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
-            "system.volume level,muted;",
+            "system.volume level,muted;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
             "clipboard.write text;text"
@@ -99,11 +109,18 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
+<<<<<<< 0d1e3e5b5bb896e50cc36bcb15168dc7ae885c00
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
                         ClipboardCore.pluginID]
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts, AppleScript and the clipboard are off until the person turns them on")
+=======
+        let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search"] + AppleScriptTools.toolNames),
+                       "volume, calendar, accounts and AppleScript are off until the person turns them on")
+>>>>>>> 80fbb4c70b0ec5e94d40c2f282d55a8f93831ade
         for id in optional { rig.registry.setEnabled(true, id: id) }
+        rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
         for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
@@ -116,6 +133,33 @@ import XCTest
         XCTAssertEqual(names(rig), ["screen_share.connect"])
         rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)
         XCTAssertTrue(names(rig).isEmpty)
+    }
+
+    func testQuitRequiresSeparateConsentAndSystemEnablement() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(SystemVolumeCore.descriptor.enabledByDefault)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let off = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        rig.registry.setEnabled(true, id: SystemVolumeCore.pluginID)
+        XCTAssertTrue(names(rig).contains("system.volume"))
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let volumeOnly = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(volumeOnly["error"] as? String, "Unavailable")
+        rig.registry.setAppQuittingEnabled(true)
+        XCTAssertTrue(names(rig).contains("apps.quit"))
+        let on = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(on["error"] as? String, "NotRunning")
+        rig.registry.setAppQuittingEnabled(false)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let revoked = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(revoked["error"] as? String, "Unavailable")
+        XCTAssertTrue(names(rig).contains("system.volume"))
+        rig.registry.setAppQuittingEnabled(true)
+        rig.registry.setEnabled(false, id: SystemVolumeCore.pluginID)
+        XCTAssertFalse(names(rig).contains("apps.quit"))
+        let systemOff = await rig.tools.perform("apps.quit", ["name": "Editor"])
+        XCTAssertEqual(systemOff["error"] as? String, "Unavailable")
     }
 
     func testCatalogSchemasAreClosedObjects() throws {

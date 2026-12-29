@@ -271,6 +271,7 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
+| `apps.quit` | `name` (<= 200 B) | `{quit}` after exit; `{error: "Ambiguous", candidates}`, `"NotRunning"`, `"Denied"`, `"Refused"` or `"StillRunning"` |
 | `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
 | `music.now_playing` | optional `player` (`spotify`\|`music`) | `{player, state, volume, untrusted_title, untrusted_artist, untrusted_album}`, without fields that are empty |
 | `music.control` | `action` (`play`\|`pause`\|`next`\|`previous`\|`set_volume`), `volume` (0-100, only with `set_volume`), optional `player` | the same, half a second after the action |
@@ -318,6 +319,18 @@ Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
   local JSON check (closed objects, string types, byte limits) before any native effect, and
   `performComputerCall` dispatches them ahead of the CBOR path, which is unchanged. If they
   later move into the surface contract that needs an ADR (`docs/adr/`).
+
+## System (`system`, kind `adapter`)
+
+Off by default. The switch offers volume control and normal app quitting. `apps.quit`
+uses `AppNameResolver` against running regular apps only, without installed-app or
+LaunchServices lookup. It refuses Softmax and Finder, excludes non-regular system
+processes, and reports ambiguity rather than choosing between processes. The native
+controller rechecks the PID, bundle identity, path and exclusions before calling
+`NSRunningApplication.terminate()`. It never forces termination. After a bounded
+one-second wait, an app that remains open returns `StillRunning`, since a save
+question or the app's refusal can keep it open. Disabling System removes both tools.
+No new entitlement is requested.
 
 ## Music (`music-control`, kind `adapter`)
 

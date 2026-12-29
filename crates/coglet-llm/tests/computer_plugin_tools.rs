@@ -158,6 +158,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.close",
         "display.list",
         "apps.launch",
+        "apps.quit",
         "screen_share.connect",
         "music.now_playing",
         "music.control",
@@ -185,6 +186,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Changing the Mac's volume is an effect that page or private words must not cause.
     assert!(!browser::allowed_after_page("system.volume"));
     assert!(!private::allowed_after("system.volume"));
+<<<<<<< 0d1e3e5b5bb896e50cc36bcb15168dc7ae885c00
     // Nor may they choose what the person pastes next.
     assert!(!browser::allowed_after_page("clipboard.write"));
     assert!(!private::allowed_after("clipboard.write"));
@@ -291,6 +293,10 @@ fn copied_text_reaches_the_app_and_stays_out_of_the_trace() {
     assert!(traced.contains("clipboard.write"));
     assert!(!traced.contains("Harb"), "{traced}");
     server.join().unwrap();
+=======
+    assert!(!browser::allowed_after_page("apps.quit"));
+    assert!(!private::allowed_after("apps.quit"));
+>>>>>>> 80fbb4c70b0ec5e94d40c2f282d55a8f93831ade
 }
 
 #[test]

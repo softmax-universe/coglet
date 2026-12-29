@@ -28,6 +28,9 @@ struct PluginsSettings: View {
         Section("Built-in") {
             ForEach(builtIn) { descriptor in
                 row(descriptor, subtitle: descriptor.summary)
+                if descriptor.id == SystemVolumeCore.pluginID, model.plugins.isEnabled(descriptor.id) {
+                    AppQuitConsentRow(plugins: model.plugins, registry: model.appControls, failure: model.appControlFailure)
+                }
                 if descriptor.id == MusicControlCore.pluginID, model.plugins.isEnabled(descriptor.id) {
                     MusicAccessRow(music: model.music, registry: model.appControls, failure: model.appControlFailure) {
                         model.openPrivacy("Privacy_Automation")
