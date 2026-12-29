@@ -353,6 +353,9 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
+            SpeechRecognitionSettings(readStatus: {
+                model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
+            }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
             if let notice = model.voiceRouteNotice {
                 Text(notice)
             }
