@@ -217,11 +217,7 @@ public enum BrowserOperationPolicy {
         "task.begin", "task.end", "policy.configure", "browser.prepare_commit", "browser.prepare_read",
         "task.join_active", "task.join_earlier", "task.list_tabs", "task.arrange_tabs",
         "task.media", "task.picture", "task.save_text", "task.watch", "task.watches", "task.print", "task.aloud", "task.load_more",
-<<<<<<< a513671b41866057b191a5fbb8dcaaa331762a8e
-        "task.attach_file", "task.look"
-=======
-        "task.attach_file", "extension.status", "extension.enable"
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
+        "task.attach_file", "task.look", "extension.status", "extension.enable"
     ]
 
     public static let outboundOperations: Set<String> = guestOperations.union(hostOnlyOperations)
