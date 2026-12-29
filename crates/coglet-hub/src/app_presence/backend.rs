@@ -171,7 +171,7 @@ impl AppPresenceBackend {
             .map(|(name, d)| {
                 json!({
                     "domain": name,
-                    "label": display(name),
+                    "label": d.description.name,
                     "coglet": d.id,
                     "device": d.device.to_string(),
                     "in_front": *name == active,
