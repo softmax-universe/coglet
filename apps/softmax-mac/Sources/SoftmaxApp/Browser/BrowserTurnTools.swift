@@ -339,7 +339,8 @@ public final class BrowserTurnTools {
                                                     unlessStoppedSince: generation, authorized: { fence.isOpen })
             // The turn, the setting or the site rules may have changed meanwhile.
             guard fence.isOpen, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
-            guard let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
+            guard result["tab_id"] == .int(Int64(tab)),
+                  let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
                   let data = result["data"]?.stringValue else { return Self.failure("permission_denied") }
             task.hasRead = true
             task.hasReadPage = true
