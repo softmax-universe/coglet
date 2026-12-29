@@ -52,6 +52,7 @@
       "swift"
     ]
   },
+  "interaction_session": "draft-validated",
   "policy": "draft-validated",
   "promotion": "draft-validated",
   "tickets": "draft-validated",

@@ -164,6 +164,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "music.control",
         "music.play",
         "system.volume",
+        "system.battery_disk",
         "applescript.search_notes",
         "applescript.create_note",
         "applescript.finder_selection",
@@ -187,6 +188,10 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Changing the Mac's volume is an effect that page or private words must not cause.
     assert!(!browser::allowed_after_page("system.volume"));
     assert!(!private::allowed_after("system.volume"));
+    // Facts about the Mac stay out of turns that hold a stranger's words, like every
+    // tool that is not listed as safe there.
+    assert!(!browser::allowed_after_page("system.battery_disk"));
+    assert!(!private::allowed_after("system.battery_disk"));
     assert!(!browser::allowed_after_page("apps.quit"));
     assert!(!private::allowed_after("apps.quit"));
     // A page's words must not send a search for the person's files.
@@ -194,6 +199,47 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Nor may they choose what the person pastes next.
     assert!(!browser::allowed_after_page("clipboard.write"));
     assert!(!private::allowed_after("clipboard.write"));
+}
+
+#[test]
+fn the_model_is_offered_the_battery_and_disk_reader_and_hears_its_answer() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let answer = json!({"battery_percent":57,"charging":false,"on_mains":false,
+        "disk_free_bytes":120_000_000_000_u64,"disk_total_bytes":500_000_000_000_u64});
+    let expected = answer.clone();
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function",
+                "function":{"name":"system_battery_disk","arguments":"{}"}}]}),
+            json!({"role":"assistant","content":"57 percent."}),
+        ],
+        move |index, req| {
+            assert_eq!(req["tools"][0]["function"]["name"], "system_battery_disk");
+            if index == 1 {
+                let messages = req["messages"].as_array().unwrap();
+                let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
+                let result: Value =
+                    serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+                assert_eq!(result, expected);
+            }
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    let reply = planner
+        .run(
+            "k",
+            "how much battery is left?",
+            &[tool("system.battery_disk")],
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(answer.clone())
+            },
+        )
+        .unwrap();
+    assert_eq!(reply, "57 percent.");
+    assert_eq!(seen, ["system.battery_disk"]);
+    server.join().unwrap();
 }
 
 #[test]

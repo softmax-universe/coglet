@@ -61,8 +61,14 @@ import XCTest
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
+<<<<<<< f78852d3358f46c53c0212d44a9fff0a5252050a
                                         calendar: CalendarCore(reader: FakeCalendar()), volume: volume, clipboard: clipboard,
                                         files: FakeFileSearch(), appleScript: FakeAppleScripts(),
+=======
+                                        calendar: CalendarCore(reader: FakeCalendar()), volume: volume, batteryDisk: FakeBatteryDisk(),
+                                        clipboard: clipboard,
+                                        appleScript: FakeAppleScripts(),
+>>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
                                         computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
@@ -90,7 +96,7 @@ import XCTest
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
-            "system.volume level,muted;", "apps.quit name;name",
+            "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
             "clipboard.write text;text", "files.find query;query"
@@ -101,9 +107,15 @@ import XCTest
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
+<<<<<<< f78852d3358f46c53c0212d44a9fff0a5252050a
                         ClipboardCore.pluginID, FileFindCore.pluginID]
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts, AppleScript, the clipboard and file search are off until the person turns them on")
+=======
+                        ClipboardCore.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write"] + AppleScriptTools.toolNames),
+                       "volume, calendar, accounts, AppleScript and the clipboard are off until the person turns them on")
+>>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
@@ -118,6 +130,21 @@ import XCTest
         XCTAssertEqual(names(rig), ["screen_share.connect"])
         rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)
         XCTAssertTrue(names(rig).isEmpty)
+    }
+
+    func testBatteryAndDiskFollowTheSystemSwitch() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertFalse(names(rig).contains("system.battery_disk"))
+        let off = await rig.tools.perform("system.battery_disk", [:])
+        XCTAssertEqual(off["error"] as? String, "Unavailable")
+        XCTAssertNil(off["disk_free_bytes"])
+        rig.registry.setEnabled(true, id: SystemVolumeCore.pluginID)
+        let on = await rig.tools.perform("system.battery_disk", [:])
+        XCTAssertEqual(on["battery_percent"] as? Int, 57)
+        let denied = await rig.tools.perform("system.battery_disk", ["path": "/"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        rig.registry.setEnabled(false, id: SystemVolumeCore.pluginID)
+        XCTAssertFalse(names(rig).contains("system.battery_disk"))
     }
 
     func testQuitRequiresSeparateConsentAndSystemEnablement() async throws {

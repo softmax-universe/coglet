@@ -488,8 +488,14 @@ A voice command handled on this Mac is never spoken. Its confirmation follows th
 switches, but when it fails (no single match, or the app or computer would not open) the
 answer shows even with text replies off.
 
-The **System** plugin (Settings → Plugins → Volume and quitting apps, off by default) gives Babybear `system.volume`:
-the Mac's own output volume and mute, for sound from any app. With no arguments it reads
+The **System** plugin (Settings → Plugins → Volume and quitting apps, off by default) gives Babybear two tools.
+`system.battery_disk` takes no arguments and only reads: `battery_percent`, `charging`, `on_mains`,
+`minutes_left` or `minutes_to_full` when macOS has an estimate, and `disk_free_bytes` and
+`disk_total_bytes` of the startup disk. A Mac without a battery has no battery fields, and
+`unreadable` names what macOS did not say. It uses IOKit power sources and URL volume capacity,
+needs no permission or entitlement, and returns no names, paths or serial numbers.
+
+`system.volume` is the Mac's own output volume and mute, for sound from any app. With no arguments it reads
 `level` (0–100) and `muted`; either argument sets that value, and the answer is the state
 afterwards. An output without software volume, as with many HDMI and display speakers,
 answers `NoVolumeControl` and nothing is changed. It checks CoreAudio for writable output controls before applying either requested
@@ -497,7 +503,7 @@ setting, and reads the resulting state from the same captured output device. Rea
 or absent controls are refused even when the device reports ordinary numeric settings.
 It asks no other app and captures no audio, so it needs no new macOS
 permission or entitlement. A turn that has read a web page, the calendar or an account
-cannot use it.
+can use neither tool.
 
 The hub side is `coglet_hub::face_presence`: `FacePresenceService` serves the one
 paired device on any caller-owned iroh endpoint, and `FacePresenceHost` is the

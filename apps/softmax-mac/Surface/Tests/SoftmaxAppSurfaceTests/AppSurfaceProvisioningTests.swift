@@ -112,4 +112,20 @@ final class AppSurfaceProvisioningTests: XCTestCase {
         duplicate["trusted_extension_catalog"] = catalogs[0]
         XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: try JSONSerialization.data(withJSONObject: duplicate)))
     }
+    func testInteractionCatalogIsOptInAndPinned() throws {
+        let surfaceDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let path = surfaceDir.deletingLastPathComponent().appendingPathComponent("../../spec/catalogs/interaction_session.catalog.v1.json")
+        let json = try String(contentsOf: path, encoding: .utf8)
+        let manifest: [String: Any] = ["subscriptions": ["interaction.session_closed"],
+            "required_capabilities": ["interaction.inject_context"], "exclusive_outputs": []]
+        var root: [String: Any] = ["setup": ["manifest": manifest]]
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: JSONSerialization.data(withJSONObject: root)))
+        root["trusted_extension_catalog"] = ["json": json, "sha256": AppSurfaceProvisioning.interactionSessionCatalogPin]
+        let provision = try AppSurfaceProvisioning(configuration: JSONSerialization.data(withJSONObject: root))
+        XCTAssertTrue(provision.operationNames.contains("interaction.inject_context"))
+        XCTAssertTrue(provision.operationNames.contains("interaction.session_closed"))
+        root["trusted_extension_catalog"] = ["json": json + " ", "sha256": AppSurfaceProvisioning.interactionSessionCatalogPin]
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: JSONSerialization.data(withJSONObject: root)))
+    }
+
 }
