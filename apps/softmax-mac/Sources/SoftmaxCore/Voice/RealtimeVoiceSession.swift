@@ -301,6 +301,15 @@ import FoundationNetworking
         }
     }
     private func receive(_ text: String) {
+        // Cancelled response fragments are drained before any item-overlap checks.
+        if discardingResponse {
+            let output = openai?.receive(text) ?? gemini?.receive(text) ?? ProviderOutput()
+            if output.failed { failed(reason: "provider_error"); return }
+            if output.outputFinished || output.providerInterrupted {
+                discardingResponse = false; responseActive = false; flushInjections()
+            }
+            return
+        }
         // Do not attribute a previous item's queued audio to a new item.
         // This bounded S1 renderer supports one provider item at a time.
         if rendering, let event = jsonObject(text),
@@ -315,12 +324,6 @@ import FoundationNetworking
             onRoute?(route, nil); onReady?()
             let completion = openCompletion; openCompletion = nil; completion?(true)
             beginProviderTurn(); flushLive(); sendPending()
-        }
-        if discardingResponse {
-            if output.outputFinished || output.providerInterrupted {
-                discardingResponse = false; responseActive = false; flushInjections()
-            }
-            return
         }
         guard turn != nil || (admittedSession != nil && injectionPlayback) else { return } // No unsolicited prewarm output.
         if transcriptionOnly {
@@ -345,7 +348,7 @@ import FoundationNetworking
             catch { failed(reason: "playback_unavailable"); return }
         }
         if output.outputFinished {
-            answered = true; responseActive = false; onAudioEnd?(); onTurnFinished?()
+            answered = true; submitted = false; responseActive = false; onAudioEnd?(); onTurnFinished?()
             if !rendering { injectionPlayback = false; flushInjections() }
         }
     }
