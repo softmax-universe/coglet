@@ -8,6 +8,7 @@ final class ConversationImageTests: XCTestCase {
         let bytes = Data(header + Array(repeating: 0, count: 122_880 - header.count))
         let image = try ConversationImage(type: "image/png", bytes: bytes)
         XCTAssertEqual(image.data.count, ConversationImage.maximumBase64Bytes)
+        XCTAssertFalse(image.debugDescription.contains(image.data))
         let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(image)) as? [String: String])
         XCTAssertEqual(Set(wire.keys), ["type", "data"])
         XCTAssertEqual(wire, image.wire)
