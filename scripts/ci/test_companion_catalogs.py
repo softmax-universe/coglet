@@ -18,7 +18,7 @@ class CompanionCatalogTests(unittest.TestCase):
         expected = {name: int(count) for name, count in re.findall(r'\("(\w+)", (\d+)\)', families[1])}
         actual = {path.name.split(".")[0]: len(json.loads(path.read_bytes())["operations"])
                   for path in CATALOGS.glob("*.catalog.v1.json")
-                  if not path.name.startswith("intent.")}  # not a companion; see intent_catalog.rs
+                  if not path.name.startswith(("intent.", "interaction_session."))}  # not ADR-0049 companions; see intent_catalog.rs / test_interaction_session.py
         self.assertEqual(expected, actual, "update FAMILIES in companion_catalogs.rs")
 
     def test_pins_match_the_exact_bytes(self):

@@ -5,7 +5,7 @@ import Foundation
 /// See docs/design/softmax-mac-plugins.md ("Agent tools").
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
-        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool]
         + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
@@ -25,8 +25,12 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
+<<<<<<< d99515a1764e4a3d9938ce65a2dfc4019d83f220
                 calendar: CalendarCore, volume: VolumeControlling, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
                 windows: WindowArranging? = nil,
+=======
+                calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
+>>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -36,7 +40,7 @@ public enum AgentToolName {
             AppLauncherCore.toolSet(launcher: launcher, resolver: resolver),
             ScreenSharingCore.toolSet(opener: opener, computers: computers),
             MusicControlCore(controller: music, spotify: spotify).toolSet,
-            SystemVolumeCore(controller: volume).toolSet,
+            SystemVolumeCore(controller: volume, batteryDisk: batteryDisk).toolSet,
             reminders.toolSet,
             calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]

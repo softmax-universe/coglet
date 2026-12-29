@@ -28,7 +28,11 @@ pub const CAPABILITIES: &[&str] = &[
     "music.control",
     "music.play",
     "system.volume",
+<<<<<<< d99515a1764e4a3d9938ce65a2dfc4019d83f220
     "window.arrange",
+=======
+    "system.battery_disk",
+>>>>>>> d2c904a84ed8d316c19b14aba6c33994bbaea132
     "applescript.search_notes",
     "applescript.create_note",
     "applescript.finder_selection",

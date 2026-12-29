@@ -41,6 +41,78 @@ import FoundationNetworking
         XCTFail("provider setup did not install its deterministic socket callback")
     }
 
+    func testConversationModeRequiresExplicitDelegation() {
+        XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
+        XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
+        XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: false, delegatesLiveVoiceToFace: false))
+    }
+    func testAdmittedInjectionModesStableSessionAndCloseForBothProviders() async {
+        for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+            let h = SessionSocketHarness(), voice = session(h, route: route)
+            voice.requiresSessionAdmission = true
+            voice.warm(); await settle(h)
+            h.receive?(route == .openaiRealtime ? "{\"type\":\"session.updated\"}" : "{\"setupComplete\":{}}")
+            let id = String(repeating: "a", count: 32)
+            voice.openSpeechSession(id: id, route: route.rawValue) { XCTAssertTrue($0) }
+            var closed: [String] = [], audio = 0
+            voice.onSessionClosed = { closed.append($0) }
+            voice.onAudio = { _ in audio += 1 }
+            let before = h.socket.sent.count
+            XCTAssertFalse(voice.injectContext(session: "stale", eventID: "0", text: "No", mode: .passive))
+            XCTAssertEqual(h.socket.sent.count, before)
+            XCTAssertTrue(voice.injectContext(session: id, eventID: "1", text: "Context", mode: .passive))
+            if route == .openaiRealtime { XCTAssertEqual(h.socket.types.last, "conversation.item.create") }
+            else { XCTAssertEqual((h.socket.sent.last?["clientContent"] as? [String: Any])?["turnComplete"] as? Bool, false) }
+            XCTAssertTrue(voice.injectContext(session: id, eventID: "2", text: "Speak", mode: .whenIdle))
+            let count = h.socket.sent.count
+            XCTAssertTrue(voice.injectContext(session: id, eventID: "3", text: "Later", mode: .whenIdle))
+            XCTAssertEqual(h.socket.sent.count, count)
+            h.receive?(route == .openaiRealtime ? "{\"type\":\"response.done\"}" : "{\"serverContent\":{\"turnComplete\":true}}")
+            XCTAssertGreaterThan(h.socket.sent.count, count)
+            XCTAssertTrue(voice.injectContext(session: id, eventID: "4", text: "Interrupt", mode: .interrupt))
+            XCTAssertEqual(voice.admittedSession, id)
+            XCTAssertFalse(h.socket.closed)
+            if route == .openaiRealtime { XCTAssertTrue(h.socket.types.contains("response.cancel")) }
+            let terminal = route == .openaiRealtime ? "{\"type\":\"response.done\"}" : "{\"serverContent\":{\"interrupted\":true}}"
+            h.receive?(terminal)
+            let delta = route == .openaiRealtime
+                ? "{\"type\":\"response.output_audio.delta\",\"item_id\":\"injected\",\"delta\":\"AAA=\"}"
+                : "{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"AAA=\"}}]}}}"
+            h.receive?(delta)
+            XCTAssertEqual(audio, 1, "admitted injection plays without a PTT turn")
+            voice.playbackEnded(cancelled: false)
+            voice.begin(operation: 1); voice.cancelTurn()
+            XCTAssertEqual(voice.admittedSession, id)
+            XCTAssertFalse(h.socket.closed)
+            voice.begin(operation: 2); voice.interrupt()
+            XCTAssertEqual(voice.admittedSession, id)
+            h.disconnected?()
+            XCTAssertEqual(closed, [id])
+            voice.close(); XCTAssertEqual(closed, [id])
+            XCTAssertFalse(voice.injectContext(session: id, eventID: "5", text: "Stale", mode: .whenIdle))
+        }
+    }
+
+    func testInjectionQueueIsBoundedAndDoesNotPlayPrewarmOutput() async {
+        let h = SessionSocketHarness(), voice = session(h)
+        voice.warm(); await settle(h); h.receive?("{\"type\":\"session.updated\"}")
+        var audio = 0
+        voice.onAudio = { _ in audio += 1 }
+        h.receive?("{\"type\":\"response.output_audio.delta\",\"item_id\":\"unsolicited\",\"delta\":\"AAA=\"}")
+        XCTAssertEqual(audio, 0)
+        let id = String(repeating: "c", count: 32)
+        voice.openSpeechSession(id: id, route: VoiceRoute.openaiRealtime.rawValue) { XCTAssertTrue($0) }
+        XCTAssertTrue(voice.injectContext(session: id, eventID: "first", text: "First", mode: .whenIdle))
+        for n in 0..<16 {
+            XCTAssertTrue(voice.injectContext(session: id, eventID: "queued-\(n)", text: "Later", mode: .whenIdle))
+        }
+        XCTAssertFalse(voice.injectContext(session: id, eventID: "overflow", text: "No", mode: .whenIdle))
+        let before = h.socket.sent.count
+        XCTAssertTrue(voice.injectContext(session: id, eventID: "first", text: "First", mode: .whenIdle))
+        XCTAssertEqual(h.socket.sent.count, before)
+        voice.close()
+    }
+
     func testReadyProviderCannotReceiveAudioUntilSDKAdmittedSessionOpen() async {
         let h = SessionSocketHarness(), voice = session(h)
         voice.requiresSessionAdmission = true
@@ -363,13 +435,13 @@ import FoundationNetworking
         let truncate = h.socket.sent.last { $0["type"] as? String == "conversation.item.truncate" }
         XCTAssertEqual(truncate?["audio_end_ms"] as? Int, 600, "rendered, not received (2000 ms) or earlier sampled (500 ms)")
         XCTAssertEqual(truncate?["item_id"] as? String, "item-1")
-        XCTAssertTrue(h.socket.drained, "queued cancel/truncate drain before socket close")
+        XCTAssertFalse(h.socket.closed, "cancel/truncate must not retire the live socket")
         XCTAssertEqual(order.first, "stop_audio", "renderer stops/samples before any provider cancellation event")
-        XCTAssertTrue(order.contains("fence"))
+        XCTAssertFalse(order.contains("fence"), "turn cancellation preserves session custody")
         let count = h.socket.sent.count, events = order.count
         callback?(String(decoding: received, as: UTF8.self))
         callback?("{\"type\":\"response.done\"}")
-        XCTAssertEqual(h.socket.sent.count, count); XCTAssertEqual(order.count, events, "old generation is fenced")
+        XCTAssertEqual(h.socket.sent.count, count); XCTAssertEqual(order.count, events, "cancelled response is discarded until response.done")
         // The next press reports start, then barge_in(played_ms), then stopped position, in that order.
         order = []; voice.onStopAudio = nil
         voice.begin(operation: 2)

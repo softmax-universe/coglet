@@ -1,8 +1,6 @@
 name: docs-browser
 # On-demand Playwright Chromium browser smoke tests for GitHub Pages and Flightdeck UI.
 on:
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
