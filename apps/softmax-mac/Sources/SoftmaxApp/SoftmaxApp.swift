@@ -479,11 +479,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateActivationPolicy(activating: Bool = true) {
         guard !model.testing || activatesWindowsDuringTesting else { return }
-        // A hidden app reports none of its windows visible, so keep the policy until it is unhidden.
-        if NSApp.isHidden {
-            if activating { NSApp.unhideWithoutActivation(); activateApp() } // a window was asked for
-            return
-        }
+        // A hidden app reports none of its windows visible. applicationDidUnhide settles the policy.
+        guard !NSApp.isHidden else { return }
         // A minimised window is still open: becoming an accessory would remove its Dock tile.
         let hasProductWindow = model.displaySurfaceHost.hasOpenWindows ||
             [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window]
