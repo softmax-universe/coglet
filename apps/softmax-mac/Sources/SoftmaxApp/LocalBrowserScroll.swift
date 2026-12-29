@@ -23,7 +23,7 @@ final class LocalBrowserScroll {
         let ms = min(120_000, max(0, Int(elapsed.components.seconds * 1_000
             + elapsed.components.attoseconds / 1_000_000_000_000_000)))
         Logger(subsystem: "com.softmax.app", category: "local-scroll").info(
-            "route=local-scroll direction=\(self.direction.rawValue, privacy: .public) stage=\(stage, privacy: .public) outcome=\(outcome, privacy: .public) elapsed_ms=\(ms)")
+            "route=local-scroll direction=\(self.pageCommand?.rawValue ?? self.direction?.rawValue ?? "unknown", privacy: .public) stage=\(stage, privacy: .public) outcome=\(outcome, privacy: .public) elapsed_ms=\(ms)")
     }
 }
 
@@ -48,13 +48,15 @@ extension ShellModel {
     }
 
     func routeLocalScroll(_ text: String, source: ConversationSource) -> LocalScrollDisposition {
-        guard let direction = LocalBrowserScrollIntent.parse(text),
+        let direction = LocalBrowserScrollIntent.parse(text)
+        let pageCommand = LocalPageCommand.parse(text)
+        guard direction != nil || pageCommand != nil,
               hasWorkingRouter, hubConnection?.conversationSupported == true,
               hubConnection?.conversationDestination == .remote,
               let focus = source == .voice ? pttFocusSeq : foregroundObserver.snapshot?.seq,
               localScrollEligible(source: source, focus: focus) else { return .notApplicable }
         cancelHubConversation()
-        let operation = LocalBrowserScroll(direction, source: source, focus: focus)
+        let operation = LocalBrowserScroll(direction, pageCommand: pageCommand, source: source, focus: focus)
         operation.mark("admission")
         faceHost.hubConversation.begin(operation.turn)
         localBrowserScroll = operation
@@ -65,17 +67,32 @@ extension ShellModel {
         operation.task = Task { [weak self, weak operation] in
             guard let self, let operation else { return }
             operation.mark("task_begin")
-            let outcome = await self.browserTurnTools.scroll(dy: direction.dy, turn: operation.turn,
-                eligible: { [weak self, weak operation] in
-                    guard let self, let operation, self.localBrowserScroll === operation else { return false }
-                    return self.localScrollEligible(source: source, focus: focus)
-                }, milestone: { stage, outcome in operation.mark(stage, outcome) })
+            let eligible: @MainActor () -> Bool = { [weak self, weak operation] in
+                guard let self, let operation, self.localBrowserScroll === operation else { return false }
+                return self.localScrollEligible(source: source, focus: focus)
+            }
+            let outcome: String
+            if let command = operation.pageCommand {
+                outcome = await self.browserTurnTools.pageEdit(command.edit, turn: operation.turn,
+                    eligible: eligible, milestone: { stage, outcome in operation.mark(stage, outcome) })
+            } else if let direction = operation.direction {
+                outcome = await self.browserTurnTools.scroll(dy: direction.dy, turn: operation.turn,
+                    eligible: eligible, milestone: { stage, outcome in operation.mark(stage, outcome) })
+            } else { outcome = "uncertain" }
             guard localBrowserScroll === operation, faceHost.hubConversation.turn == operation.turn else { return }
             // Retire before stop invokes callbacks or starts asynchronous task.end.
             localBrowserScroll = nil
             operation.mark("lifecycle_retired", outcome == "returned" ? "returned" : "not_confirmed")
             faceHost.hubConversation.stop()
-            if outcome != "returned" {
+            if operation.pageCommand != nil {
+                let reply: String
+                switch outcome {
+                case "changed": reply = "The page edit was applied."
+                case "unchanged": reply = "The page did not need a change."
+                default: reply = "The page edit was not confirmed. It will not be repeated automatically."
+                }
+                replies.presenter.notice(reply)
+            } else if outcome != "returned" {
                 replies.presenter.notice("The browser scroll was not confirmed. It will not be repeated automatically.")
             }
         }
