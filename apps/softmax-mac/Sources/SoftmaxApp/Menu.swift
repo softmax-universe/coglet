@@ -332,6 +332,12 @@ private final class TextUndoActions: NSObject, NSMenuItemValidation, NSMenuDeleg
     }
 }
 
+extension NSTextView {
+    /// The key monitor's Command-Z: undo in this editor's own history, which
+    /// need not be the window's.
+    @objc fileprivate func softmaxUndoText(_ sender: Any?) { undoManager?.undo() }
+}
+
 @MainActor enum EditMenu {
     static func action(_ key: String) -> Selector? {
         switch key {
