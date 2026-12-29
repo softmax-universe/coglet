@@ -34,6 +34,10 @@ final class CommandPaletteLayoutTests: XCTestCase {
                 let hint = palette.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "results ·")).firstMatch
                 XCTAssertTrue(hint.exists)
                 XCTAssertTrue(palette.frame.contains(hint.frame), "The complete hint must fit")
+                assertTextFits(hint.label, in: hint.frame, fontSize: 11 * CGFloat(Double(scale)!))
+                // Reserve the native field's horizontal chrome around its placeholder.
+                assertTextFits("Search commands and settings", in: search.frame.insetBy(dx: 6, dy: 0),
+                               fontSize: 14 * CGFloat(Double(scale)!))
                 let scroll = palette.scrollViews.firstMatch
                 XCTAssertTrue(scroll.exists)
                 let rows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
