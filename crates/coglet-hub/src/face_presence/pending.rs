@@ -1,11 +1,40 @@
 //! Active-app presence and the unread updates shown with it.
-use super::{FaceHandle, FacePresenceError, Result, send};
+use super::{FaceInbound, FaceHandle, FacePresenceError, Result, send};
 use coglet_proto::conversation::{
     Message, PendingDomainUpdate, PresenceBadge, PresenceSite, VERSION_V3, VERSION_V4, VERSION_V6,
     VERSION_V8,
 };
 
 impl FaceHandle {
+    /// Apply a queued foreground observation only to its originating attachment.
+    /// Hold the same lock as attach/detach through the backend mutation: a
+    /// generation check alone would race a replacement while awaiting its writer.
+    pub async fn foreground_changed(
+        &self,
+        backend: &crate::app_presence::AppPresenceBackend,
+        event: FaceInbound,
+    ) -> Result<()> {
+        let FaceInbound::ForegroundChanged {
+            generation,
+            seq,
+            app_bundle_id,
+            app_name,
+            ..
+        } = event
+        else {
+            return Ok(());
+        };
+        let _transition = self.shared.transition.lock().await;
+        let current = generation == self.generation() && self.is_face_present();
+        if current {
+            backend
+                .foreground_with_name(seq, app_bundle_id, app_name)
+                .await?;
+        }
+        Ok(())
+    }
+
+
     /// Publish active-app presence (and v4 pending bubbles); replayed on attach.
     pub async fn send_presence_update(
         &self,

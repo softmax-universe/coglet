@@ -478,34 +478,6 @@ impl FacePresenceService {
 }
 
 impl FaceHandle {
-    /// Apply a queued foreground observation only to its originating attachment.
-    /// Hold the same lock as attach/detach through the backend mutation: a
-    /// generation check alone would race a replacement while awaiting its writer.
-    pub async fn foreground_changed(
-        &self,
-        backend: &crate::app_presence::AppPresenceBackend,
-        event: FaceInbound,
-    ) -> Result<()> {
-        let FaceInbound::ForegroundChanged {
-            generation,
-            seq,
-            app_bundle_id,
-            app_name,
-            ..
-        } = event
-        else {
-            return Ok(());
-        };
-        let _transition = self.shared.transition.lock().await;
-        let current = generation == self.generation() && self.is_face_present();
-        if current {
-            backend
-                .foreground_with_name(seq, app_bundle_id, app_name)
-                .await?;
-        }
-        Ok(())
-    }
-
     /// Identifies the connection that originated an inbound turn.
     pub fn generation(&self) -> u64 {
         self.shared.generation.load(Ordering::SeqCst)
