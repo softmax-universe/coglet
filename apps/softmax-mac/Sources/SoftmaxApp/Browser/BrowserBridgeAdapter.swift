@@ -839,7 +839,8 @@ public actor BrowserBridgeAdapter {
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "extension.status" {
+        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "task.look" || pendingOperation[id] == "extension.status" {
+            // Cancelling an optional picture read must not revoke the live task.
             resume(id, .failure(.cancelled))
             return
         }
