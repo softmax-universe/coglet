@@ -112,7 +112,6 @@ final class ShellModel: ObservableObject {
                 }
             } else { blockedNotices.show(notice, turn: turn) }
         }
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
     )
     let blockedNotices = BlockedNoticePresenter()
     lazy var extensionRecovery = BrowserExtensionRecovery(notices: blockedNotices)
