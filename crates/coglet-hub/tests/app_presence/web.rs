@@ -188,6 +188,7 @@ async fn the_device_hears_of_the_site_from_cogoras_stream_until_the_page_closes(
             .unwrap()
     };
     let (host, device) = (endpoint().await, endpoint().await);
+    host.set_alpns(vec![conversation::ALPN.to_vec()]);
     let pairing = FacePairing {
         hub: host.id().to_string(),
         device: device.id().to_string(),
