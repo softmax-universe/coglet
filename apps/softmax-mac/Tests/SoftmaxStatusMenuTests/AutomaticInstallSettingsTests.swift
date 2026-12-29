@@ -18,7 +18,7 @@ import XCTest
 
 @MainActor final class AutomaticInstallSettingsTests: XCTestCase {
     private let checksTitle = "Automatically check for updates"
-    private let installsTitle = AutomaticInstallRow.title
+    private var installsTitle: String { AutomaticInstallRow.title }
 
     func testBindingReadsAndWritesTheUpdaterAndStaysOffByDefault() {
         let fake = FakeUpdatePreferences()
