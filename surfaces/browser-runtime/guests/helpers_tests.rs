@@ -290,3 +290,34 @@ fn pages_and_form_details_give_no_way_to_a_helper() {
         assert!(f.sent().iter().all(|sent| sent.1 == FACE));
     }
 }
+
+#[cfg(feature = "babybear")]
+#[test]
+fn babybear_shows_news_only_from_the_cogent_that_it_asked() {
+    let mut f = Fake::new(None);
+    let submit = json!({"text": "Hi", "cogent": "/user/alex/cogent/babybear"});
+    let wake = |f: &mut Fake, kind: &str, payload: Value| {
+        f.step += 1;
+        let event: Event = serde_json::from_value(json!({
+            "source": format!("coglet:{}", "1".repeat(64)), "kind": kind, "seq": f.step,
+            "logical_time": 1, "payload": payload, "correlation_id": "2".repeat(32),
+        }))
+        .unwrap();
+        let step = f.step;
+        crate::babybear::wake(&mut Context::new(f, step, 1, 7), &[event]).unwrap();
+        std::mem::take(&mut f.actions)
+            .into_iter()
+            .map(|a| serde_json::to_value(a.args).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let page = json!({"target": "babybear", "text": submit.to_string()});
+    let asked = wake(&mut f, "page.submit", page);
+    let body = asked[0]["payload_json"].as_str().unwrap();
+    assert!(body.contains(r#""news":true"#));
+    let news = json!({"news": "From my helper cards: Done.", "number": 0}).to_string();
+    let from = |path: &str| json!({"sender_path": path, "payload_json": news});
+    assert!(wake(&mut f, "router.message", from(HELPER)).is_empty());
+    let shown = wake(&mut f, "router.message", from("/user/alex/cogent/babybear"));
+    let text: Value = serde_json::from_str(shown[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text, json!({"news": "From my helper cards: Done."}));
+}
