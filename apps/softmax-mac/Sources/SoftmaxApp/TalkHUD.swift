@@ -112,7 +112,7 @@ enum HUDPresentation: String, CaseIterable {
                 self?.onChange?()
             }
         }
-        if changed || copyChanged { announce(presentation.announcement) }
+        if changed || (copyChanged && state == .listening) { announce(presentation.announcement) }
     }
 }
 
@@ -126,7 +126,10 @@ enum HUDPresentation: String, CaseIterable {
 }
 private struct LiveTalkHUDView: View {
     @ObservedObject var model: HUDModel
-    var body: some View { TalkHUDView(state: model.state, level: model.level, elapsed: model.elapsed, hotkey: model.hotkey, toggleMode: model.toggleMode) }
+    var body: some View {
+        TalkHUDView(state: model.state, level: model.level, elapsed: model.elapsed, hotkey: model.hotkey,
+            toggleMode: model.toggleMode)
+    }
 }
 
 struct TalkHUDView: View {
@@ -145,7 +148,8 @@ struct TalkHUDView: View {
                     .background(measure("title"))
                 Spacer(minLength: 4)
                 if state == .listening {
-                    Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60)).monospacedDigit().fixedSize().background(measure("timer"))
+                    Text(String(format: "%02d:%02d", Int(elapsed) / 60, Int(elapsed) % 60)).monospacedDigit()
+                        .fixedSize().background(measure("timer"))
                 }
             }
             if state == .idle || state == .listening {
@@ -180,7 +184,8 @@ extension HUDPresentation {
         }
     }
     func announcement(toggleMode: Bool, hotkey: String) -> String {
-        let detail = instruction(toggleMode: toggleMode, hotkey: hotkey)
-        return detail.isEmpty ? title : "\(title). \(detail)"
+        // Other titles already say what there is to do.
+        guard self == .idle || self == .listening else { return title }
+        return "\(title). \(instruction(toggleMode: toggleMode, hotkey: hotkey))"
     }
 }
