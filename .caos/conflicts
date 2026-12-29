@@ -1,7 +1,0 @@
-100644 f02fff9869958157ca471bf320ceab9e910f7705 1	surfaces/browser-runtime/web/js/babybear.js
-100644 3f95aeec17ee2b5778ed96439d3215c0b059e223 2	surfaces/browser-runtime/web/js/babybear.js
-100644 43f6f47bff4e11dfd34d5fa5b56944abefd7f8d1 3	surfaces/browser-runtime/web/js/babybear.js
-
-Auto-merging surfaces/browser-runtime/README.md
-Auto-merging surfaces/browser-runtime/web/js/babybear.js
-CONFLICT (content): Merge conflict in surfaces/browser-runtime/web/js/babybear.js
