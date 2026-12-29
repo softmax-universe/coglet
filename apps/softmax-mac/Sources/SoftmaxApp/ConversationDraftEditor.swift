@@ -64,12 +64,12 @@ struct ConversationDraftEditor: NSViewRepresentable {
         scroll.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
         guard let editor = scroll.documentView as? DraftTextView else { return }
         editor.updateDraft(text, textScale: textScale)
-        if focused, editor.window?.firstResponder !== editor {
-            // Transfer focus: no other visible window may keep a competing responder.
-            for window in NSApp.windows where window !== editor.window && window.isVisible {
-                _ = window.makeFirstResponder(nil)
-            }
-            editor.window?.makeFirstResponder(editor)
+        editor.wantsDraftFocus = focused
+        if focused {
+            // SwiftUI can update before the representable joins its window. Retry
+            // after this update as well as on attachment, without losing the request.
+            editor.focusDraftIfRequested()
+            DispatchQueue.main.async { [weak editor] in editor?.focusDraftIfRequested() }
         }
     }
 
