@@ -516,14 +516,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         session.closing = false;
                     }
                 }
-                Some("failed" | "cancelled" | "expired") => {
+                Some("failed" | "cancelled" | "expired")
                     if state
                         .sessions
                         .get(action)
-                        .is_some_and(|session| attention::owns(session, event))
-                    {
-                        state.sessions.remove(action);
-                    }
+                        .is_some_and(|session| attention::owns(session, event)) =>
+                {
+                    state.sessions.remove(action);
                 }
                 _ => {}
             }
