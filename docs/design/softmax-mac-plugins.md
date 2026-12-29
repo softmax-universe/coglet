@@ -489,7 +489,8 @@ A built-in plugin, **off by default**, that answers "where is the invoice I down
 - **Strangers can write a name**, by sending or publishing a file. The keys start with `untrusted_`, and once a turn
   has found files the hub refuses the web, cards, apps and opening files (`private::allowed_after`). The person asks to
   open a result in the next turn. That turn knows the name from the short conversation history, so, as for the
-  calendar, later turns are not covered.
+  calendar, later turns are not covered. `macos.open_file` still refuses some of what can be found, such as archives,
+  installers, scripts and web pages.
 - **The conversation log** keeps only the size of the query, the results and what follows from them.
 - **Shared conversations.** If the person shares conversations with their cogent, an answer after a search is not sent
   there.
