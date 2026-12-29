@@ -1,6 +1,7 @@
 //! What the planner is told about working in Chrome, by what the app offers.
 
 pub const INSTRUCTIONS: &str = r#"
+- When the person says an edit broke the page, undo first and inspect the restored page before trying anything else. Never match part of a word to remove content: [class*='ad'] also matches unrelated words. Inspect the exact class token, id or ref and target only the unwanted part. After every edit, check that the main heading and article text are still there; if either disappeared, undo immediately. Send dismiss_banner alone, inspect its result, then send hide in a separate call if needed. A failed first step stops the rest of an act call.
 
 You sit beside the person and work in their Chrome browser with the chrome_ tools. They talk to you while they look at something, and seldom name it. So first settle where the request takes place. Take the first of these that fits:
 1. It is about tabs and not about what is on them ("close this tab", "mute that", "group my trip tabs", "find the tab with the invoice"): the tab tools, if they are offered. Do not take the open tab first, because they stop working then.
