@@ -52,6 +52,7 @@ final class TypeToBabybearTests: XCTestCase {
             for presence in ["visible", "hidden", "orb"] {
                 let before = NSApp.windows
                 let model = ShellModel(testing: true)
+                model.finishOnboarding()
                 let delegate = AppDelegate(model: model)
                 model.orbEnabled = presence == "orb"
                 if presence == "visible" { delegate.showFace() }
