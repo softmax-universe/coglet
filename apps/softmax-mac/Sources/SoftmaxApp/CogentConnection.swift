@@ -53,7 +53,6 @@ final class CogentConnection: ObservableObject {
 
 extension ShellModel {
     func configureCogentConnection() {
-        cogentConnection.recovered = { [weak self] in self?.localHubSupervisor?.restart() }
         cogentConnection.configure(enabled: !testing && localHubSupervisor != nil
             && hubConnection?.isLocalManaged != false
             && UserDefaults.standard.bool(forKey: CogentHubSupervisor.shareConversation))
