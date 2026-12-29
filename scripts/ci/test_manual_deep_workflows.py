@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Keep expensive qualification off routine PR/main events, not out of reach."""
 import unittest
 
