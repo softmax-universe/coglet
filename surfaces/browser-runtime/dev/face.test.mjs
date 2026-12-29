@@ -407,6 +407,43 @@ test("a picture can go without words, also right after it was pasted", async (t)
   assert.equal(globalThis.emitted.length, 2);
 });
 
+test("a spoken question waits for picture preparation and takes it only once", async (t) => {
+  const it = await pasting(t);
+  const bitmap = globalThis.createImageBitmap;
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => {
+    globalThis.createImageBitmap = bitmap;
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else delete globalThis.navigator;
+    delete globalThis.talkStream;
+  });
+  Object.defineProperty(globalThis, "navigator", { configurable: true,
+    value: { permissions: { query: async () => ({ state: "granted" }) } } });
+  let release, heard;
+  globalThis.createImageBitmap = () => new Promise((resolve) => { release = () => resolve({ ...pixels, close() {} }); });
+  globalThis.talkStream = (_, callbacks) => {
+    heard = callbacks;
+    return { began: Promise.resolve(), sound: true, end: async () => {}, cancel() {} };
+  };
+  await paste(it, [file()]);
+  it.part("#mic").dispatchEvent(new Event("click"));
+  await settle();
+  heard.text("What is this?");
+  heard.full();
+  await settle();
+  assert.equal(globalThis.emitted.length, 0, "words must not go without the pending picture");
+  release();
+  await settle();
+  assert.equal(globalThis.emitted.length, 2);
+  assert.ok(globalThis.emitted[0].image_part);
+  assert.deepEqual([globalThis.emitted[1].text, globalThis.emitted[1].voice,
+    globalThis.emitted[1].image], ["What is this?", true, { type: "image/jpeg" }]);
+  assert.ok(!it.shows());
+  globalThis.emitted.length = 0;
+  await it.send("Next question");
+  assert.deepEqual(globalThis.emitted.map(({ text, image }) => [text, image]), [["Next question", undefined]]);
+});
+
 test("an answer that did not see the picture is not taken for one that did", async (t) => {
   const it = await pasting(t);
   await paste(it, [file()]);
