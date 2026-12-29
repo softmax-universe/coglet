@@ -201,29 +201,31 @@ public final class BrowserTurnTools {
         let adapter = adapter()
         if await !adapter.isConnected {
             guard operation == "browser.open" else { return Self.failure("not_connected") }
+            // Nothing is started for an address that would be refused anyway.
+            if await adapter.needsAllowing(url: args["url"]?.stringValue ?? "") {
+                return Self.failure("site_not_allowed")
+            }
+            do { try await adapter.checkOpen(args) } catch {
+                return Self.failure(Self.code(error, everySite: await adapter.allowsEverySite, joins: false, opens: true))
+            }
             guard turn == currentTurn(), eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
             let task: ActiveTask
             if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
             guard task.turn == turn, task.fence.isOpen, !task.isCancelled else { return Self.failure("cancelled") }
-            guard !task.launchAttempted else { return Self.failure("not_connected") }
-            task.launchAttempted = true
-            guard launchBrowser() else { return Self.failure("not_connected") }
-            // Only startup is retried, never a browser operation. The three-second cap is
-            // separate from the adapter's reply timeout and the router's 75-second browser reply limit.
-            let deadline = ContinuousClock.now.advanced(by: connectionWait)
-            let startup = Task { @MainActor [currentTurn] in
-                while !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
-                      currentTurn() == turn, ContinuousClock.now < deadline {
-                    if await adapter.isConnected { return true }
-                    do { try await Task.sleep(for: .milliseconds(20)) } catch { return false }
-                }
-                return false
+            if !task.launchAttempted {
+                task.launchAttempted = true
+                if launchBrowser() { task.connectBy = ContinuousClock.now.advanced(by: connectionWait) }
             }
-            task.startup = startup
-            let connected = await withTaskCancellationHandler {
-                await startup.value
-            } onCancel: { startup.cancel() }
-            task.startup = nil
+            guard let deadline = task.connectBy else { return Self.failure("not_connected") }
+            // Only startup is waited for, never a browser operation retried. Calls made meanwhile
+            // share the deadline. The three-second cap is separate from the adapter's reply
+            // timeout and the router's 75-second browser reply limit.
+            var connected = await adapter.isConnected
+            while !connected, !Task.isCancelled, task.fence.isOpen, !task.isCancelled,
+                  currentTurn() == turn, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+                connected = await adapter.isConnected
+            }
             guard turn == currentTurn(), task.fence.isOpen, !task.isCancelled,
                   eligible(), !Task.isCancelled else { return Self.failure("cancelled") }
             guard connected else { return Self.failure("not_connected") }
