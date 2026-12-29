@@ -23,13 +23,13 @@ async fn read(input: &mut BufReader<tokio::io::Stdin>) -> Result<Option<Value>> 
     use tokio::io::AsyncReadExt;
     let mut line = Vec::new();
     let count = (&mut *input)
-        .take(16385)
+        .take((conversation::MAX_IMAGE_FRAME + 2) as u64)
         .read_until(b'\n', &mut line)
         .await?;
     if count == 0 {
         return Ok(None);
     }
-    if count > 16384 || line.last() != Some(&b'\n') {
+    if count > conversation::MAX_IMAGE_FRAME + 1 || line.last() != Some(&b'\n') {
         return Err("oversized command".into());
     }
     Ok(Some(serde_json::from_slice(&line)?))
@@ -105,7 +105,7 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
-            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V6).await {
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V7).await {
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {
@@ -218,6 +218,19 @@ async fn run() -> Result<()> {
                                     write(&mut c.send, &message).await?;
                                 }
                                 reply_mode = Some(message);
+                            },
+                            Ok(message @ Message::ConversationImageTurn { .. }) if message.valid() && conversation.is_some() => {
+                                let Message::ConversationImageTurn { turn_id, .. } = &message else { unreachable!() };
+                                let c = conversation.as_mut().unwrap();
+                                if c.version < 7 {
+                                    emit(serde_json::to_value(Message::ConversationError { turn_id: turn_id.clone() })?).await?;
+                                } else {
+                                    if let Some(old) = active.replace(turn_id.clone()) {
+                                        retire(&mut retired, old.clone());
+                                        write(&mut c.send, &Message::ConversationCancel { turn_id: old }).await?;
+                                    }
+                                    write(&mut c.send, &message).await?;
+                                }
                             },
                             Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
                                 if let Message::ConversationTurn { turn_id, .. } = &message

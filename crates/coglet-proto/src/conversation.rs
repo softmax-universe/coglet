@@ -29,6 +29,10 @@ pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
 pub const VERSION_V5: u32 = 5;
 pub const VERSION_V6: u32 = 6;
+/// v7 carries one transient pasted image to the app-owned model.
+pub const VERSION_V7: u32 = 7;
+pub const OFFER_V7: [u32; 7] = [1, 2, 3, 4, 5, 6, 7];
+pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -67,6 +71,12 @@ pub enum Message {
         /// v3: latest `ForegroundChanged.seq` the device had observed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         focus_seq: Option<u64>,
+    },
+    /// v7 only. Separate from text turns so older peers cannot silently ignore an image.
+    ConversationImageTurn {
+        text: String,
+        turn_id: String,
+        image: ConversationImage,
     },
     ConversationCancel {
         turn_id: String,
@@ -239,7 +249,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V6).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V7).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -290,6 +300,9 @@ impl Message {
                     && id(turn_id)
                     && !text.trim().is_empty()
                     && text.len() <= 4096
+            }
+            Self::ConversationImageTurn { text, turn_id, image } => {
+                id(turn_id) && !text.trim().is_empty() && text.len() <= 4096 && image.valid()
             }
             Self::ConversationCancel { turn_id }
             | Self::ConversationError { turn_id }
@@ -422,13 +435,13 @@ pub fn decode_base64_pcm_len(text: &str) -> Option<usize> {
 
 pub async fn read<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Message> {
     let size = r.read_u32().await? as usize;
-    if !(1..=MAX_FRAME).contains(&size) {
+    if !(1..=MAX_IMAGE_FRAME).contains(&size) {
         return Err("invalid conversation size".into());
     }
     let mut bytes = vec![0; size];
     r.read_exact(&mut bytes).await?;
     let message: Message = serde_json::from_slice(&bytes)?;
-    if !message.valid() {
+    if !message.valid() || (size > MAX_FRAME && !matches!(message, Message::ConversationImageTurn { .. })) {
         return Err("invalid conversation message".into());
     }
     Ok(message)
@@ -438,7 +451,8 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
         return Err("invalid conversation message".into());
     }
     let bytes = serde_json::to_vec(message)?;
-    if bytes.len() > MAX_FRAME {
+    let cap = if matches!(message, Message::ConversationImageTurn { .. }) { MAX_IMAGE_FRAME } else { MAX_FRAME };
+    if bytes.len() > cap {
         return Err("invalid conversation size".into());
     }
     let mut frame = Vec::with_capacity(4 + bytes.len());

@@ -200,7 +200,7 @@ impl Runtime {
                     },
                     event=inbound.recv()=>match event {
                         Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
-                        Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
+                        Some(FaceInbound::Turn {text,turn_id,source,image,focus_seq,generation})=>{
                             // Counts if the request ends without an answer, however it does.
                             let unheard = quiet.unheard(&text);
                             let log = logs.begin(&turn_id);
@@ -214,7 +214,7 @@ impl Runtime {
                             if turns.len()>=8 || cancellations.contains_key(&turn_id) {log.set("outcome", json!("too_many_turns"));let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
-                            let mut target=backend.route_with_context(focus_seq);
+                            let mut target=if image.is_some() { Ok(("computer".to_owned(), String::new())) } else { backend.route_with_context(focus_seq) };
                             // Naming Chrome beats the app in front. A turn whose
                             // focus is unknown still fails closed.
                             if let Ok((domain, _)) = &mut target
@@ -320,11 +320,12 @@ impl Runtime {
                                     log.set("cogent", json!(state));
                                     cogent.joined(prior, places, &withheld)
                                 } else { (prior, places) };
+                                let image_shown = image.is_some();
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -333,6 +334,7 @@ impl Runtime {
                                     Ok(Err(error)) => { log.set("outcome", json!("failed")); log.set("error", json!(error)); },
                                     Err(()) => log.set("outcome", json!("timed_out")),
                                 }
+                                let text = if image_shown { format!("(I showed you a picture.) {text}") } else { text };
                                 let completed = match result {
                                     Ok(Ok(reply)) if !*cancelled.borrow() => {
                                         if target != "computer" {
@@ -518,6 +520,7 @@ struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
     text: &'a str,
+    image: Option<coglet_proto::conversation::ConversationImage>,
     modality: TurnModality,
     language: Option<String>,
     history: Vec<(String, String)>,
@@ -575,6 +578,7 @@ async fn run_turn(
         turn,
         text,
         modality,
+        image,
         language,
         history,
         stopped,
@@ -633,6 +637,7 @@ async fn run_turn(
             let _ = coglets;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
+                .with_pasted_image(image.as_ref().map(|i| i.data_url()))
                 .with_domain_updates(domain_updates)
                 .with_context(&context)
                 .with_places(&places)

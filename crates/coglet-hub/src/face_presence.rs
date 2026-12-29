@@ -94,6 +94,7 @@ pub enum FaceInbound {
         turn_id: String,
         text: String,
         source: Source,
+        image: Option<conversation::ConversationImage>,
         /// v3: latest foreground `seq` the device had observed for this turn.
         focus_seq: Option<u64>,
         /// Local connection generation, not a wire field.
@@ -353,6 +354,7 @@ impl FacePresenceService {
                             turn_id,
                             text,
                             source,
+                            image: None,
                             focus_seq,
                             generation,
                         })
@@ -361,6 +363,11 @@ impl FacePresenceService {
                     {
                         break;
                     }
+                }
+                Message::ConversationImageTurn { text, turn_id, image } if version >= 7 => {
+                    if sh.inbound.send(FaceInbound::Turn {
+                        turn_id, text, source: Source::Text, image: Some(image), focus_seq: None, generation,
+                    }).await.is_err() { break; }
                 }
                 Message::ConversationCancel { turn_id } => {
                     if let Ok(turns) = sh.turns.lock()
