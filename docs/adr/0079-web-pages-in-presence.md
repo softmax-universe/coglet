@@ -46,8 +46,10 @@ Cogora accepts reports only on that ready runtime connection, for its current in
 while a same-person listener still exists. On last listener loss it invalidates the interval,
 forgets all reports, and sends `{"type":"page_reporting"}` (no session). A late report is
 ignored, not stored. Disconnect, sign-out and reconnect also invalidate and forget. Connect
-stops parent sampling on stop/disconnect and fences late callbacks and parent replies with
-the interval. No listener means no reports, even with the feature enabled. A new listener
+stops metadata sampling and reports on stop/disconnect and fences late callbacks and parent
+replies with the interval. The embedding script keeps only its current focus-transition
+timestamp locally, including without a listener, so a start cannot renew focus age; this
+is not a visit history and is never sent without an authorized interval. No listener means no reports, even with the feature enabled. A new listener
 gets an empty list until fresh reports arrive. Multiple listeners do not create histories.
 The server must bound and rate-limit reports and retain them **only in memory**: never in
 logs, durable members, grants, receipts, audit or outbox (nor as hashes of sites). A server
