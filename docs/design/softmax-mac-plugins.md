@@ -195,9 +195,10 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
   (the file name for a `file://` page) and, for `http(s)` pages only, Open in
   Browser, which hands the current URL to the default browser on a click. The
   bar follows Text size and Appearance; the page is not restyled. The buttons
-  are not in the app control registry. The host changes only when a page
-  commits. Back is disabled when there is no history or the previous entry
-  would be refused (a file behind a web page).
+  are not in the app control registry. Once a page is shown, the host changes
+  only when another page commits or a load fails. Back is disabled when there
+  is no history or the previous entry would be refused (a file behind a web
+  page).
 - Redirects and local access: image loads use a `URLSessionTaskDelegate` that
   cancels any redirect `DisplayURLPolicy` would not admit, cap the body at
   64 MB and read local files off the main actor. A web surface that is showing
