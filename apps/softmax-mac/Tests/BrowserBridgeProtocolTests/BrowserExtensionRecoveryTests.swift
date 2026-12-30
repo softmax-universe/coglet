@@ -96,6 +96,7 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
             let recovery = BrowserExtensionRecovery(notices: BlockedNoticePresenter())
             recovery.show(adapter: adapter, turn: "old", request: "find a page") { _ in XCTFail("no continuation") }
             for _ in 0..<100 where peer.log.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            if event != "cancel" { _ = try await waitForCard() }
             if event == "cancel" { recovery.dismiss() }
             else if event == "stop" { await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false) }
             else { await adapter.transportClosed(generation: connection) }
