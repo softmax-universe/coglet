@@ -820,7 +820,7 @@ public actor BrowserBridgeAdapter {
         // cannot be undone; cancellation is not a rollback guarantee.
         if let transport, let data = try? BrowserEnvelope.encodeKill(reason: "runtime_kill") { try? transport.send(data) }
         resume(id, .failure(.deadlineExceeded))
-        await kill(reason: "runtime_kill", emitEvent: !cleanup)
+        await kill(reason: "runtime_kill", notifyExtension: true, emitEvent: !cleanup, enableTimedOut: enableTimedOut)
     }
     /// The file card stays open for minutes. A site that the person blocks meanwhile gets no file.
     private func endRequest(_ id: String, unlessPolicyStays snapshot: BrowserPolicySnapshot) async {
