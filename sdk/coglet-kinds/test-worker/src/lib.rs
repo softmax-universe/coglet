@@ -102,6 +102,10 @@ impl Split for Behaviour {
     }
     fn save(&self, state: &State, files: &mut Files) -> Result<Self::Index, HostError> {
         files.put("done", state.done.to_string().as_bytes())?;
+        // Exercise WASI unlink in the same transaction, including a missing file.
+        files.put("retired", b"old")?;
+        files.remove("retired")?;
+        files.remove("retired")?;
         for (stream, items) in &state.streams {
             let bytes =
                 serde_json::to_vec(items).map_err(|e| HostError::Encoding(e.to_string()))?;
