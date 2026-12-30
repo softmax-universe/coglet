@@ -24,6 +24,9 @@ import SoftmaxCore
     private var device: String?
     private var face: String?
     var paired: ((HubPairing?) -> Void)?
+    /// Whether another face has the person, as the hub's face arbitration says.
+    var faceElsewhere: ((Bool) -> Void)?
+    private var awaitingPairing = false
 
     init(executable: URL, root: URL) { self.executable = executable; self.root = root }
 
@@ -76,27 +79,26 @@ import SoftmaxCore
             try? stdinPipe.fileHandleForReading.close()
             lifeline = stdinPipe.fileHandleForWriting
             child = process
-            let handle = output.fileHandleForReading
+            let lines = Self.lines(output.fileHandleForReading)
+            awaitingPairing = true
             reader = Task { [weak self] in
-                let data = await Task.detached { () -> Data? in
-                    var line = Data()
-                    while line.count <= 16384 {
-                        guard let byte = try? handle.read(upToCount: 1), !byte.isEmpty else { return nil }
-                        if byte[0] == 10 { return line }
-                        line.append(byte)
+                for await data in lines {
+                    guard let self, self.generation == current, !Task.isCancelled else { return }
+                    // Face reports share the pipe and may come before the pairing.
+                    if let elsewhere = Self.faceReport(data) { self.faceElsewhere?(elsewhere); continue }
+                    guard self.awaitingPairing else { continue }
+                    guard let pairing = try? Self.bootstrap(data, device: device) else {
+                        self.child?.terminate(); return
                     }
-                    return nil
-                }.value
-                guard let self, self.generation == current, !Task.isCancelled else { return }
-                guard let data, let pairing = try? Self.bootstrap(data, device: device) else {
-                    self.child?.terminate(); return
+                    self.retry?.cancel(); self.retry = nil
+                    self.awaitingPairing = false; self.failures = 0; self.failedStarts = 0; self.paired?(pairing)
                 }
-                self.retry?.cancel(); self.retry = nil
-                self.reader = nil; self.failures = 0; self.failedStarts = 0; self.paired?(pairing)
+                guard let self, self.generation == current, !Task.isCancelled, self.awaitingPairing else { return }
+                self.child?.terminate()
             }
             retry = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(15))
-                guard !Task.isCancelled, let self, self.generation == current, self.reader != nil else { return }
+                guard !Task.isCancelled, let self, self.generation == current, self.awaitingPairing else { return }
                 self.child?.terminate()
             }
         } catch {
@@ -138,13 +140,33 @@ import SoftmaxCore
         if let invite { envelope["invite"] = invite }
         return try HubPairing.parse(String(decoding: JSONSerialization.data(withJSONObject: envelope), as: UTF8.self))
     }
+    /// The child's output, line by line until it closes or a line is too long. It reads on a
+    /// thread of its own, because it waits for as long as the hub runs.
+    nonisolated static func lines(_ handle: FileHandle) -> AsyncStream<Data> {
+        AsyncStream { continuation in
+            Thread.detachNewThread {
+                var line = Data()
+                while line.count <= 16384, let byte = try? handle.read(upToCount: 1), !byte.isEmpty {
+                    if byte[0] == 10 { continuation.yield(line); line = Data() } else { line.append(byte) }
+                }
+                continuation.finish()
+            }
+        }
+    }
+    static func faceReport(_ data: Data) -> Bool? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return nil }
+        switch object["face"] {
+        case "quiet": return true
+        case "local": return false
+        default: return nil
+        }
+    }
     private func exited(_ current: UInt64) {
         guard generation == current else { return }
-        // The reader is dropped on a pairing, so one that is left means this start failed.
-        if reader != nil { failedStarts += 1 }
+        if awaitingPairing { failedStarts += 1; awaitingPairing = false }
         reader?.cancel(); reader = nil; child = nil
         try? lifeline?.close(); lifeline = nil
-        schedule(current); paired?(nil)
+        schedule(current); faceElsewhere?(false); paired?(nil)
     }
     private func schedule(_ current: UInt64) {
         retry?.cancel()
@@ -173,7 +195,8 @@ import SoftmaxCore
         child?.terminationHandler = nil
         if child?.isRunning == true { child?.terminate() }
         try? lifeline?.close(); lifeline = nil
-        child = nil; device = nil; face = nil; failedStarts = 0; paired?(nil)
+        child = nil; device = nil; face = nil; failedStarts = 0; awaitingPairing = false
+        faceElsewhere?(false); paired?(nil)
     }
 
     /// Whether what is said here also goes to the person's cogent on Cogora, and what they said

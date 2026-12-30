@@ -2,7 +2,11 @@
 //! Only the legacy runtime stream and frame POST transport are used.
 use super::cogent::{Cogent, Settings};
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{
+    io::Write,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 use tokio::{sync::oneshot, task::JoinHandle, time::Instant};
 
 const POLL: Duration = Duration::from_secs(4);
@@ -21,7 +25,7 @@ impl Participation {
         let (stop, stopping) = oneshot::channel();
         Self {
             stop: Some(stop),
-            task: tokio::spawn(watch(settings, stopping)),
+            task: tokio::spawn(watch(settings, Face::to_app(), stopping)),
         }
     }
     pub async fn shutdown(mut self) {
@@ -44,7 +48,36 @@ impl Drop for Participation {
     }
 }
 
-async fn watch(settings: Settings, mut stop: oneshot::Receiver<()>) {
+/// Tells the app that runs this hub when another face has the person, so that it stops
+/// drawing, listening and speaking. Only changes are said.
+struct Face {
+    say: Box<dyn FnMut(bool) + Send>,
+    quiet: bool,
+}
+impl Face {
+    fn new(say: impl FnMut(bool) + Send + 'static) -> Self {
+        Self {
+            say: Box::new(say),
+            quiet: false,
+        }
+    }
+    /// One line on stdout, a pipe that only the app holds. `local` leaves the app to itself.
+    fn to_app() -> Self {
+        Self::new(|quiet| {
+            let face = if quiet { "quiet" } else { "local" };
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{}", json!({"face":face})).and_then(|()| out.flush());
+        })
+    }
+    fn quiet(&mut self, quiet: bool) {
+        if self.quiet != quiet {
+            self.quiet = quiet;
+            (self.say)(quiet);
+        }
+    }
+}
+
+async fn watch(settings: Settings, mut face: Face, mut stop: oneshot::Receiver<()>) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -80,10 +113,15 @@ async fn watch(settings: Settings, mut stop: oneshot::Receiver<()>) {
                     response,
                     buffer: Vec::new(),
                 };
-                if session(&client, &settings.url, &token, &mut stream, &mut stop)
-                    .await
-                    .is_ok()
-                {
+                let ended = session(
+                    &client,
+                    &settings.url,
+                    &token,
+                    &mut stream,
+                    &mut face,
+                    &mut stop,
+                );
+                if ended.await.is_ok() {
                     return;
                 }
             }
@@ -167,6 +205,9 @@ struct Lease {
     pending: Option<Instant>,
     revision: u64,
     until: Option<Instant>,
+    /// Wall time of the outstanding poll, and of the one that won the held lease.
+    asked: Option<SystemTime>,
+    held: Option<SystemTime>,
 }
 impl Lease {
     fn poll(&mut self, now: Instant, generation: &str) -> Result<Value, ()> {
@@ -175,6 +216,7 @@ impl Lease {
         }
         self.request += 1;
         self.pending = Some(now);
+        self.asked = Some(SystemTime::now());
         Ok(json!([{"type":"face_poll","generation":generation,"request":self.request}]))
     }
     fn state(&mut self, v: &Value, now: Instant, generation: &str) -> Result<(), ()> {
@@ -206,10 +248,15 @@ impl Lease {
         self.pending = None;
         self.revision = revision;
         self.until = (ms == 15000 && now < sent + LEASE).then_some(sent + LEASE);
+        self.held = self.asked;
         Ok(())
     }
     fn expire(&mut self, now: Instant) {
-        if self.until.is_some_and(|until| now >= until) {
+        // The monotonic clock of a Mac stands still while it sleeps; the wall clock doesn't.
+        let slept = self
+            .held
+            .is_some_and(|at| !at.elapsed().is_ok_and(|gone| gone < LEASE));
+        if slept || self.until.is_some_and(|until| now >= until) {
             self.until = None;
         }
     }
@@ -221,6 +268,7 @@ async fn session(
     base: &str,
     token: &str,
     events: &mut Events,
+    face: &mut Face,
     stop: &mut oneshot::Receiver<()>,
 ) -> Result<(), ()> {
     let registered = tokio::select! {
@@ -250,6 +298,10 @@ async fn session(
     let result = loop {
         let now = Instant::now();
         lease.expire(now);
+        // From the first snapshot on, only a lease of our own lets this Mac's face act.
+        if lease.revision > 0 {
+            face.quiet(lease.until.is_none());
+        }
         if lease.pending.is_some_and(|sent| now >= sent + REPLY)
             || joined_by.is_some_and(|by| now >= by)
             || now >= heard + Duration::from_secs(45)
@@ -286,6 +338,8 @@ async fn session(
             }
         }
     };
+    // Without a connection the app is on its own again.
+    face.quiet(false);
     // Network failures use the same cleanup; a failed leave never keeps a dead
     // connection alive. The next session never reuses this lease or generation.
     if let Some(g) = generation {

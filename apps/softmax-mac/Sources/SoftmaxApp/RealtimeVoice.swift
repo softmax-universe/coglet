@@ -108,7 +108,7 @@ import FaceMac
         }
         session.onAudio = { [weak self, weak shell] frames in
             guard let self, let shell else { return }
-            if !shell.faceHost.speech.active, !shell.replies.modes.speaks { silentReply = true }
+            if !shell.faceHost.speech.active, shell.faceHost.elsewhere.value || !shell.replies.modes.speaks { silentReply = true }
             guard !silentReply else { return }
             if !shell.faceHost.speech.active { session.playbackBegan() }
             try shell.faceHost.enqueueRealtime(frames)

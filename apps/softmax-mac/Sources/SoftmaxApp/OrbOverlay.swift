@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import SoftmaxCore
 import SoftmaxAppSurface
@@ -22,6 +23,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
     private var orb: NSPanel?
     private var chat: NSPanel?
+    private var elsewhere: AnyCancellable?
     private var chatSize = CGSize(width: 320, height: 96)
     let bubble = BubbleState()
     private var screenObserver: NSObjectProtocol?
@@ -67,6 +69,10 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         self.screens = screens
         super.init()
         _ = listeningThought
+        elsewhere = model.faceHost.elsewhere.sink { [weak self] away in
+            self?.orb?.contentView?.isHidden = away
+            self?.onChange?()
+        }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -122,6 +128,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             button.image = nil
             button.addSubview(canvas)
             panel.contentView = button
+            button.isHidden = model.faceHost.elsewhere.value
             if let origin = initialOrigin() { panel.setFrameOrigin(origin) }
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             orb = panel
