@@ -206,11 +206,14 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
             default: break
             }
             if !element.text.isEmpty {
-                let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byCharWrapping
-                let text = WhiteboardExport.lines(element.text).joined(separator: "\n") as NSString
-                text.draw(in: WhiteboardExport.textBounds(element).insetBy(dx: 12, dy: 10), withAttributes: [
-                    .font: NSFont.monospacedSystemFont(ofSize: 16, weight: .regular),
-                    .foregroundColor: ink, .paragraphStyle: paragraph])
+                let textRect = WhiteboardExport.textBounds(element)
+                var top = textRect.minY + 10
+                for line in WhiteboardExport.textLayout(element.text) {
+                    (line.text as NSString).draw(at: CGPoint(x: textRect.minX + 12, y: top), withAttributes: [
+                        .font: NSFont(name: "Menlo", size: 16) ?? NSFont.monospacedSystemFont(ofSize: 16, weight: .regular),
+                        .foregroundColor: ink])
+                    top += line.height
+                }
             }
         }
     }

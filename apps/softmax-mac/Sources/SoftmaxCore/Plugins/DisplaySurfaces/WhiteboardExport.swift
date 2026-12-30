@@ -1,15 +1,49 @@
 import Foundation
+#if canImport(CoreText)
+import CoreText
+#endif
 
 public enum WhiteboardExport {
-    public static func lines(_ text: String) -> [String] {
-        text.components(separatedBy: .newlines).flatMap { line -> [String] in
-            if line.isEmpty { return [""] }
-            let characters = Array(line)
-            return stride(from: 0, to: characters.count, by: 24).map {
-                String(characters[$0..<min($0 + 24, characters.count)])
+    public struct TextLine {
+        public let text: String
+        public let width: Double
+        public let ascent: Double
+        public let height: Double
+    }
+    /// Measure the actual fallback glyph runs, not Character counts. Canvas and SVG
+    /// consume these exact lines and metrics without a second wrapping pass.
+    public static func textLayout(_ text: String) -> [TextLine] {
+        func measure(_ text: String) -> TextLine {
+#if canImport(CoreText)
+            let font = CTFontCreateWithName("Menlo" as CFString, 16, nil)
+            let attributed = NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font])
+            let line = CTLineCreateWithAttributedString(attributed)
+            var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+            let advance = CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+            let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            let width = max(advance, ink.isNull ? 0 : ink.maxX) + max(0, ink.isNull ? 0 : -ink.minX)
+            return TextLine(text: text, width: ceil(width), ascent: ceil(ascent),
+                            height: max(22, ceil(ascent + descent + leading)))
+#else
+            // Non-Apple model tests only; native qualification uses CoreText above.
+            let width = text.reduce(0.0) { $0 + ($1.isASCII ? 10 : 20) }
+            return TextLine(text: text, width: width, ascent: 16, height: 22)
+#endif
+        }
+        return text.components(separatedBy: .newlines).flatMap { paragraph -> [TextLine] in
+            var result: [TextLine] = [], current = ""
+            for character in paragraph {
+                let candidate = current + String(character)
+                if !current.isEmpty && measure(candidate).width > 256 {
+                    result.append(measure(current)); current = String(character)
+                } else { current = candidate }
             }
+            result.append(measure(current))
+            return result
         }
     }
+    public static func lines(_ text: String) -> [String] { textLayout(text).map(\.text) }
     /// The shape as supplied. Text never resizes it, so diagram connections stay attached.
     /// Labels, sticky notes and math have one anchor point, so their shape is the text block.
     public static func shape(_ e: DisplayWhiteboard.Element) -> CGRect {
@@ -24,7 +58,9 @@ public enum WhiteboardExport {
     /// Identical text wrapping and placement for native rendering and SVG export.
     public static func textBounds(_ e: DisplayWhiteboard.Element) -> CGRect {
         let x = e.points.map(\.x).min() ?? 0, y = e.points.map(\.y).min() ?? 0
-        return CGRect(x: x, y: y, width: 280, height: Double(lines(e.text).count) * 22 + 24)
+        let layout = textLayout(e.text)
+        return CGRect(x: x, y: y, width: max(280, (layout.map(\.width).max() ?? 0) + 24),
+                      height: layout.reduce(24) { $0 + $1.height })
     }
     /// Everything an element paints, for highlights and export extents. Not the shape to draw.
     public static func bounds(_ e: DisplayWhiteboard.Element) -> CGRect {
@@ -65,9 +101,13 @@ public enum WhiteboardExport {
             default: break
             }
             if !e.text.isEmpty {
-                body += "<text fill=\"\(color)\" stroke=\"none\" font-family=\"monospace\" font-size=\"16\">"
-                for (index, line) in lines(e.text).enumerated() {
-                    body += "<tspan x=\"\(r.minX + 12)\" y=\"\(r.minY + 28 + Double(index) * 22)\">\(escape(line))</tspan>"
+                body += "<text fill=\"\(color)\" stroke=\"none\" font-family=\"Menlo, monospace\" font-size=\"16\" xml:space=\"preserve\">"
+                let textRect = textBounds(e)
+                var top = textRect.minY + 10
+                for line in textLayout(e.text) {
+                    let length = line.width > 0 ? " textLength=\"\(line.width)\" lengthAdjust=\"spacingAndGlyphs\"" : ""
+                    body += "<tspan x=\"\(textRect.minX + 12)\" y=\"\(top + line.ascent)\"\(length)>\(escape(line.text))</tspan>"
+                    top += line.height
                 }
                 body += "</text>"
             }
