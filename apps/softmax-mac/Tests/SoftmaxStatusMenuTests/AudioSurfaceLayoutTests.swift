@@ -60,6 +60,32 @@ import XCTest
         XCTAssertFalse(session.seek(to: 1))
     }
 
+    private actor HeldLoad {
+        private var continuation: CheckedContinuation<Data, Never>?
+        private var waiting: CheckedContinuation<Void, Never>?
+        func data() async -> Data {
+            await withCheckedContinuation { continuation = $0; waiting?.resume(); waiting = nil }
+        }
+        func started() async {
+            if continuation == nil { await withCheckedContinuation { waiting = $0 } }
+        }
+        func resume(_ data: Data) { continuation?.resume(returning: data); continuation = nil }
+    }
+
+    func testCloseFencesALoaderThatIgnoresCancellation() async throws {
+        let gate = HeldLoad()
+        let session = AudioSurfaceSession(audio: DisplayAudio(url: URL(string: "https://example.com/a.wav")!),
+            policy: .standard(), load: { _, _ in await gate.data() })
+        let loading = session.loading
+        await gate.started()
+        session.stopAndRelease()
+        await gate.resume(wave)
+        await loading?.value
+        XCTAssertTrue(session.released)
+        XCTAssertNil(session.player)
+        XCTAssertTrue(session.peaks.isEmpty)
+    }
+
     func testWindowCloseReleasesAudio() throws {
         let window = AppKitDisplaySurfaceWindow(id: UUID(), content: .audio(DisplayAudio(
             url: FileManager.default.temporaryDirectory.appendingPathComponent("missing.wav"))),
