@@ -33,6 +33,7 @@ struct BearAvatarInput: Equatable {
         guard !receiving else { return }
         appearanceCache.choseLocally()
         preferences.bear = bear
+        preferences.appearanceSync.choose(bear: true)
     } }
     @Published var scheme: String { didSet {
         guard !receiving else { return }
