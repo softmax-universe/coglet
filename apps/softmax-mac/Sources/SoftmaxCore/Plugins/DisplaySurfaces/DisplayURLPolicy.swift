@@ -29,6 +29,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .shelf: return "shelf"
         case .widget: return "widget"
         case .map: return "map"
+        case .whiteboard: return "whiteboard"
         }
     }
 }
