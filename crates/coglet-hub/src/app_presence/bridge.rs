@@ -70,17 +70,29 @@ impl Bridge {
         })
     }
     pub fn catalog(&self) -> Result<Vec<Value>, String> {
-        let mut catalog = self.peers.lock().unwrap().get("computer")
-            .map(|p| p.catalog.clone()).ok_or_else(|| "Computer disconnected".to_owned())?;
+        let mut catalog = self
+            .peers
+            .lock()
+            .unwrap()
+            .get("computer")
+            .map(|p| p.catalog.clone())
+            .ok_or_else(|| "Computer disconnected".to_owned())?;
         // Broker reads can block: never hold the peer lock while resolving a credential.
-        if catalog.iter().any(|e| e["name"].as_str().is_some_and(super::media::handles)) && !self.media.available() {
+        if catalog
+            .iter()
+            .any(|e| e["name"].as_str().is_some_and(super::media::handles))
+            && !self.media.available()
+        {
             catalog.retain(|e| !e["name"].as_str().is_some_and(super::media::handles));
         }
         Ok(catalog)
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
     fn offers(&self, tool: &str) -> bool {
-        self.peers.lock().unwrap().get("computer")
+        self.peers
+            .lock()
+            .unwrap()
+            .get("computer")
             .is_some_and(|p| p.catalog.iter().any(|e| e["name"] == tool))
     }
     /// Reads an account for the planner. The app never sees the answer. Blocks.
