@@ -64,6 +64,28 @@ final class BearChoicesTests: XCTestCase {
         }
     }
 
+    @MainActor func testRepeatedGestureHasFreshIdentityButRedrawAndExpiryDoNot() throws {
+        var time = 0.0
+        let driver = LocalFaceDriver(now: { time })
+        try driver.setExpression("happy", intensity: 1000, durationMS: 10000)
+        let initial = driver.animationSequence
+        try driver.setExpression("yes", intensity: 1000, durationMS: 5000)
+        let first = driver.animationSequence
+        XCTAssertNotEqual(first, initial)
+        time = 0.6
+        try driver.setExpression("yes", intensity: 1000, durationMS: 5000)
+        XCTAssertNotEqual(driver.animationSequence, first)
+        let second = driver.animationSequence
+        time = 1.3; driver.tick()
+        XCTAssertEqual(driver.behaviour, "yes")
+        XCTAssertEqual(driver.animationSequence, second)
+        time = 1.81; driver.tick()
+        XCTAssertEqual(driver.behaviour, "happy")
+        XCTAssertEqual(driver.animationSequence, second)
+        driver.reset()
+        XCTAssertEqual(driver.animationSequence, second, "Reset must not reuse a gesture identity")
+    }
+
     @MainActor func testGestureReturnsToMoodWithoutChangingSpeech() throws {
         var time = 0.0
         let driver = LocalFaceDriver(now: { time })
