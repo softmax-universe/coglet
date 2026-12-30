@@ -165,7 +165,8 @@ final class BrowserBridgeProtocolTests: XCTestCase {
     }
 
     /// Turn Chrome on, let the extension's host connect, turn it off: what Settings shows at
-    /// each step, and the one message that tells the extension it is connected.
+    /// each step, and what a new connection is sent: the read that tells the extension it is
+    /// connected, and the first poll of its switch. The two have no order between them.
     @MainActor
     func testSetupStateFollowsOptInConnectionAndOptOut() async throws {
         let directory = try tempDirectory()
