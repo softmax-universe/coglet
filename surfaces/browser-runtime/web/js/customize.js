@@ -99,9 +99,9 @@ export function customize({ bear, meet, stage }) {
     };
     if (bears.every(b => portraits.has(`${scheme} ${b.id}`))) return bears.forEach(b => put(b.id, portraits.get(`${scheme} ${b.id}`)));
     pictures(scheme, 160, (id, picture, solid) => {
-      if (wanted !== scheme) return false;
+      if (!active()) return false;
       if (solid) { portraits.set(`${scheme} ${id}`, picture); put(id, picture); }
-    });
+    }, active);
   }
   async function load() {
     busy = true; enabled(); say("Loading your Cogent's looks…");
