@@ -31,9 +31,7 @@ struct SoftmaxCommand: Identifiable {
             Self(id: "console", title: "Console…", keywords: "console observatory coglet graph telemetry logs metrics", action: openConsole),
             Self(id: "summon-coglet", title: BabybearCommand.title(visible: hideFace != nil),
                  keywords: "summon babybear bear show hide cogent coglet companion expression conversation voice talk speech",
-                 action: hideFace ?? summonCoglet),
-            Self(id: "type-to-babybear", title: "Type to Babybear",
-                 keywords: "type typing babybear bear chat message draft text", action: typeToBabybear)
+                 action: hideFace ?? summonCoglet)
         ] + ([
             nextBear.map { Self(id: "next-bear", title: "Next bear",
                                 keywords: "babybear bear switch change character avatar", action: $0) },
