@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Make an editable pack from bundled assets, without model/service calls."""
 import argparse
 import json
