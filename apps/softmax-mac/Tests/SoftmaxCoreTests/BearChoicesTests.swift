@@ -96,6 +96,34 @@ final class BearChoicesTests: XCTestCase {
         XCTAssertEqual(driver.behaviour, "neutral")
     }
 
+    @MainActor func testZeroDurationCancelsActiveGestureAndMoodWithoutStoppingSpeech() throws {
+        // The reset applies to mood, gesture and future names alike.
+        for name in ["neutral", "happy", "wave", "future-mood"] {
+            var time = 0.0
+            let driver = LocalFaceDriver(now: { time })
+            driver.setState(.speaking(level: 0.8))
+            try driver.setExpression("happy", intensity: 700, durationMS: 10000)
+            try driver.setExpression("wave", intensity: 1000, durationMS: 5000)
+            XCTAssertEqual(driver.behaviour, "wave")
+            var changes = 0
+            driver.onChange = { changes += 1 }
+            try driver.setExpression(name, intensity: 900, durationMS: 0)
+            XCTAssertEqual(changes, 1)
+            XCTAssertEqual(driver.behaviour, "neutral")
+            XCTAssertEqual(driver.expression, .neutral)
+            XCTAssertEqual(driver.intensity, 0)
+            XCTAssertEqual(driver.state, .speaking(level: 0.8))
+            time = 3; driver.tick()
+            XCTAssertEqual(changes, 1, "cancelled gesture has no delayed expiry")
+            XCTAssertEqual(driver.behaviour, "neutral")
+            try driver.setExpression("love", intensity: 600, durationMS: 20000)
+            XCTAssertEqual(driver.behaviour, "love", "no stale gesture hides a new mood")
+            time = 11; driver.tick()
+            XCTAssertEqual(driver.behaviour, "love", "cancelled mood has no delayed expiry")
+            XCTAssertEqual(driver.intensity, 0.6)
+        }
+    }
+
     @MainActor func testAnUnknownMoodShowsANearFaceAndTheReplyKeepsPlaying() throws {
         let ptt = PushToTalk(keys: BearKeys(), audio: BearCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
