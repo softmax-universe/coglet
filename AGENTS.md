@@ -143,8 +143,8 @@ weaken security, required tests, independent review, or merge-queue gates.
   qualified SHA; after every new push, remove and reapply the label, since a
   synchronize event does not start deep work. An unrelated label or a skipped
   draft run provides no native qualification. Adding
-  `full-ci` to a ready PR requests the conformance, Go and Hub work host
-  workflows. Label runs cover the head at request time. Dispatch `stability` or `surface-readiness`
+  `full-ci` to a ready PR requests the conformance, Go, Hub work host and Softmax
+  Mac deep workflows. Label runs cover the head at request time. Dispatch `stability` or `surface-readiness`
   for repeated stress tests. A green core check does not qualify a release or
   a cross-architecture publication.
 - Optimize CI cost per landed change alongside time to green. Count PR updates,
