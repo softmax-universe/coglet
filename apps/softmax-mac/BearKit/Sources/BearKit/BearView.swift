@@ -59,6 +59,7 @@ import SwiftUI
         self.makeCommandBuffer = makeCommandBuffer
         controller = c; queue = c.renderer.assets.device.makeCommandQueue()
         super.init(frame: .zero, device: c.renderer.assets.device)
+        autoResizeDrawable = false
         colorPixelFormat = .bgra8Unorm; framebufferOnly = true; preferredFramesPerSecond = framesPerSecond; delegate = self; c.view = self
         #if os(macOS)
         layer?.isOpaque = false; (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
