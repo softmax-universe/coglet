@@ -145,7 +145,7 @@ class AuthoringTests(unittest.TestCase):
         response = subprocess.run(command, input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
                                   capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(response.stdout)['result']['tools'], TOOLS)
-        refused = subprocess.run(command + ['--select', token], capture_output=True, text=True)
+        refused = subprocess.run(command + ['--select', token], capture_output=True, text=True, check=False)
         self.assertNotEqual(refused.returncode, 0)
 
     def test_private_store_refusals(self):
