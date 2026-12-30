@@ -30,9 +30,9 @@ import XCTest
         }
     }
 
-    private func check(size: CGSize, point: CGPoint, scale: Double, scheme: ColorScheme) throws {
+    private func check(text: String, size: CGSize, point: CGPoint, scale: Double, scheme: ColorScheme) throws {
         let content = Scene3DCalloutLayout(point: point) {
-            Scene3DCalloutLabel(text: "Upper label\nLower label")
+            Scene3DCalloutLabel(text: text)
                 .background(BoundsProbe())
         }
         .frame(width: size.width, height: size.height)
