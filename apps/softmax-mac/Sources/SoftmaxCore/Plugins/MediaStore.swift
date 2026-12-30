@@ -48,6 +48,11 @@ public struct MediaStore: Sendable {
         return url
     }
 
+    func discard(_ url: URL) throws {
+        guard url.deletingLastPathComponent() == folder else { throw Failure.folder }
+        try FileManager.default.removeItem(at: url)
+    }
+
     /// Only this store's own files; anything the person put there stays.
     private func prune(keeping newest: String) {
         let files = FileManager.default
