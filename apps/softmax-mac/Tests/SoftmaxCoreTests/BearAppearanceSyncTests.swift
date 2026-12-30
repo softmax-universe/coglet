@@ -89,6 +89,10 @@ final class BearAppearanceSyncTests: XCTestCase {
         s.finish(look(1), conflict: false, owner: "b", generation: edit)
         XCTAssertTrue(s.hasPendingChoice)
         XCTAssertEqual(p.bear, "cocoa")
+        s.bind(owner: "a")
+        XCTAssertTrue(s.hasPendingChoice)
+        XCTAssertEqual(p.bear, "nimbus", "Offline choice stays with its original account")
+        XCTAssertNil(s.read(look(2), owner: "a", generation: s.generation))
     }
     func testOldServerAndOfflineRestartKeepPendingChoice() {
         let d = storage()
