@@ -588,7 +588,9 @@ outside the repository. The command exits nonzero for a failed story: currently 
 bundle has no targeted scroll step, so the final `note in view` assertion is expected
 to fail and remains a real failed evaluation. No assertion is disabled and no successful
 show-me behavior is claimed. This opt-in command adds no automatic browser CI or paid
-model run.
+model run. `node --test dev/article-driver.test.mjs` checks that the driver refuses
+non-loopback model endpoints before starting a browser.
+
 `node --test dev/graph-lifecycle.test.mjs` tests graph startup deadlines and cleanup,
 including held core downloads and stuck initialization, without a browser or built Wasm.
 A graph has 30 seconds to acknowledge initialization; once ready, an unused graph
