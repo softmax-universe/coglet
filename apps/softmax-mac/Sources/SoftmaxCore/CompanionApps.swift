@@ -163,8 +163,10 @@ public enum CompanionApps {
             if let app = context.running.first(where: { domain(for: $0) == update.domain }) {
                 add(app, isForeground: false)
             } else {
-                icons.append(.init(id: update.domain, label: update.badge.label, symbol: update.badge.symbol,
-                                   app: nil, pending: update, isForeground: false))
+                let place = context.places.first { $0.id == "app:\(update.domain)" }
+                icons.append(.init(id: update.domain, label: place?.displayName ?? update.badge.label,
+                                   symbol: place.map { symbol($0.name) } ?? update.badge.symbol,
+                                   app: nil, pending: update, isForeground: false, place: place))
             }
         }
         for app in context.running where app != context.foreground && isConnected(app) {

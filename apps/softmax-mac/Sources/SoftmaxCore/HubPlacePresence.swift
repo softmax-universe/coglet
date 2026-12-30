@@ -38,7 +38,7 @@ public struct HubPlace: Equatable, Sendable {
             icon = bytes
         }
         let place = HubPlace(id: id, name: name, icon: icon, inFront: front.boolValue)
-        guard id.hasPrefix("app:") || place.siteHost != nil else { return nil }
+        guard id.hasPrefix("app:") || (place.siteHost != nil && attribution == "inferred") else { return nil }
         return place
     }
 
