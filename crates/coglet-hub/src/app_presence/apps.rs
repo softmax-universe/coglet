@@ -263,9 +263,27 @@ mod tests {
             probed.try_iter().collect::<Vec<_>>(),
             ["/user/a/runtimes/here"]
         );
-        // Signing out or losing the face forgets it.
+        // Losing the face forgets it.
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
+        watching.abort();
+
+        // Signed out, Cogora is not asked and nothing is shown.
+        std::fs::write(root.path().join("signed-out"), "#!/bin/sh\nexit 1\n").unwrap();
+        let tool = root.path().join("signed-out");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        backend.set_face_present(true, "test").await.unwrap();
+        let front = backend.foreground(2, "com.example.Notes".into());
+        front.await.unwrap();
+        let (tell, probed) = std::sync::mpsc::channel();
+        let cogent = Arc::new(Cogent::new(Settings {
+            cloudflared: tool,
+            url: cogora(tell),
+        }));
+        let watching = tokio::spawn(watch(backend.clone(), cogent, "mine".into()));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(!shown());
+        assert!(probed.try_iter().next().is_none());
         watching.abort();
     }
 }
