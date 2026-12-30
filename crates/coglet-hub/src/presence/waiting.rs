@@ -49,7 +49,8 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         "DROP TRIGGER IF EXISTS unread_attach;
          DROP TRIGGER IF EXISTS unread_detach;
          DROP VIEW IF EXISTS presence_holds;
-         CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain
+         DROP INDEX IF EXISTS idx_domain_unread_cogent_domain;
+         CREATE INDEX idx_domain_unread_cogent_domain
            ON presence_waiting(cogent,domain,unread_order);
          CREATE VIEW IF NOT EXISTS domain_unread_updates AS
            SELECT unread_order AS id,cogent,domain,delivery_id,text
