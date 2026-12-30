@@ -248,7 +248,7 @@ class MacPathsTests(unittest.TestCase):
         triggers = workflow.split('permissions:', 1)[0]
         self.assertIn('  workflow_dispatch:', triggers)
         self.assertIn('  push:\n    branches: [main]\n', triggers)
-        self.assertNotIn('  pull_request:', triggers)
+        self.assertIn('  pull_request:\n    types: [labeled]\n', triggers)
         self.assertNotIn('  merge_group:', triggers)
         self.assertNotIn('paths:', triggers)
         self.assertIn('actions: read', workflow)
