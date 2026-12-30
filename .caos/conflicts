@@ -1,0 +1,9 @@
+100644 d4ffa3baf2ceb52e052aa151c38f5765e059d658 1	apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+100644 cd05be63c9af526d4889dabe8d65a1a55508afca 2	apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+100644 c7886d00b76b8f42213891fabd6270a4759a4345 3	apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Windows.swift

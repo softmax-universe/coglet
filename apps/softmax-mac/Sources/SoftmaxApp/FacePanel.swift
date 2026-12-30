@@ -24,7 +24,11 @@ final class FaceHost: ObservableObject {
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }
+<<<<<<< 9604eb1daafdeec928ab7b0fe915ca4a9b3381e6
     @Published var liveMicrophone = false
+=======
+    @Published private(set) var voiceCues = VoiceCues()
+>>>>>>> bf56a22ef88060da90d42c22cc52488c51494f31
     @Published var revision = 0
     @Published var compact = false
     @Published private(set) var voiceStatus: String?
@@ -238,8 +242,16 @@ final class FaceHost: ObservableObject {
     func stepSpeechClock() {
         do { try realtimeAudio.drain() }
         catch { shell?.realtimeVoice?.session.playbackFailed() }
-        guard speech.active || realtimeAudio.active else { speechClock?.invalidate(); speechClock = nil; return }
+        guard speech.active || realtimeAudio.active else {
+            // A short, monotonic settle after completion/cancellation. No mouth tail.
+            voiceCues = VoiceCues(emphasis: voiceCues.emphasis * 0.65)
+            if voiceCues.emphasis < 0.005 {
+                voiceCues = VoiceCues(); speechClock?.invalidate(); speechClock = nil
+            }
+            return
+        }
         observedPlayback.sample(); speech.tick()
+        if speech.active { voiceCues = speech.cues }
     }
     func cancel() { shell?.handsFree = false; shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
