@@ -5,11 +5,11 @@ import hashlib
 import json
 import multiprocessing
 import os
-from pathlib import Path
 import signal
 import socket
 import stat
 import time
+from pathlib import Path
 
 from producer import Producer
 from validate import Invalid, need, obj

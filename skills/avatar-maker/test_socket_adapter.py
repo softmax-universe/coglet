@@ -1,15 +1,15 @@
 """Disposable socket proof; no installed service, credentials or model calls."""
 import json
-from pathlib import Path
 import socket
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from socket_adapter import Adapter, MAX_FRAME, decode
+from socket_adapter import MAX_FRAME, Adapter, decode
 from validate import Invalid
 
 
