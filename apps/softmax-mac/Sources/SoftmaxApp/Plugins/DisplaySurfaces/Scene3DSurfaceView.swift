@@ -140,7 +140,8 @@ import SwiftUI
             for material in node.geometry?.materials ?? [] {
                 let key = ObjectIdentifier(material)
                 if emissions[key] == nil { emissions.updateValue(material.emission.contents, forKey: key) }
-                material.emission.contents = lit ? NSColor.systemOrange : emissions[key] ?? nil
+                let original: Any? = emissions[key] ?? nil
+                material.emission.contents = lit ? NSColor.systemOrange as Any : original
             }
             node.childNodes.forEach { visit($0, lit) }
         }
