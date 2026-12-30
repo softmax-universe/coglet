@@ -12,7 +12,7 @@ pub(super) const PROFILE: &str = "https://gmail.googleapis.com/gmail/v1/users/me
 
 /// What the hub remembers on this Mac. Composio has no default account, and it keeps a
 /// sign-in that was never finished as an expired one, which only memory tells apart.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Kept {
     /// The account that is read.
     chosen: Option<String>,
@@ -31,12 +31,12 @@ pub(super) struct Memory {
 }
 
 impl Memory {
-    fn save(&self) -> Outcome<()> {
+    fn save(&self, kept: &Kept) -> Outcome<()> {
         let Some(file) = &self.file else {
             return Ok(());
         };
         let new = file.with_extension("new");
-        let written = serde_json::to_vec(&self.kept)
+        let written = serde_json::to_vec(kept)
             .map_err(std::io::Error::from)
             .and_then(|bytes| {
                 let mut options = std::fs::OpenOptions::new();
@@ -45,6 +45,16 @@ impl Memory {
                 std::fs::rename(&new, file)
             });
         written.map_err(|_| "unavailable")
+    }
+
+    /// Publish only durable changes, while the caller holds the memory lock.
+    fn commit(&mut self, kept: Kept) -> Outcome<()> {
+        self.save(&kept)?;
+        if self.kept != kept {
+            self.revision += 1;
+        }
+        self.kept = kept;
+        Ok(())
     }
 }
 
@@ -129,9 +139,9 @@ impl Accounts {
                 found.ok_or("unknown_account")?;
                 {
                     let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
-                    memory.kept.chosen = Some(id.into());
-                    memory.revision += 1;
-                    memory.save()?;
+                    let mut kept = memory.kept.clone();
+                    kept.chosen = Some(id.into());
+                    memory.commit(kept)?;
                     memory.load_failed = false;
                 }
                 self.gmail_list(service)
@@ -291,12 +301,13 @@ impl Accounts {
                         let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
                         if memory.kept.chosen.as_deref() == Some(old.id.as_str()) {
                             // Its own change is no reason to read the list again.
-                            if memory.revision == revision {
-                                revision += 1;
+                            let unchanged = memory.revision == revision;
+                            let mut kept = memory.kept.clone();
+                            kept.chosen = Some(new);
+                            memory.commit(kept)?;
+                            if unchanged {
+                                revision = memory.revision;
                             }
-                            memory.kept.chosen = Some(new);
-                            memory.revision += 1;
-                            memory.save()?;
                         }
                         listed.remove(index);
                         continue;
@@ -323,12 +334,10 @@ impl Accounts {
             .iter()
             .map(|a| (a.id.clone(), a.address.clone()))
             .collect();
-        if memory.kept.chosen != chosen || memory.kept.seen != seen {
-            memory.revision += 1;
-        }
-        memory.kept.chosen = chosen.clone();
-        memory.kept.seen = seen;
-        memory.save()?;
+        memory.commit(Kept {
+            chosen: chosen.clone(),
+            seen,
+        })?;
         Ok(Some((listed, chosen)))
     }
 
@@ -360,12 +369,12 @@ impl Accounts {
         }
         {
             let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
-            memory.kept.seen.remove(id);
-            memory.revision += 1;
-            if memory.kept.chosen.as_deref() == Some(id) {
-                memory.kept.chosen = None;
+            let mut kept = memory.kept.clone();
+            kept.seen.remove(id);
+            if kept.chosen.as_deref() == Some(id) {
+                kept.chosen = None;
             }
-            memory.save()?;
+            memory.commit(kept)?;
         }
         let mut answer = self.gmail_list(service)?;
         if !ended {
