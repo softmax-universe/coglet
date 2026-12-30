@@ -18,6 +18,14 @@ final class PDFSearchWorker: @unchecked Sendable {
         let cancellation: Cancellation
         let completion: @Sendable (Result) -> Void
     }
+    // A pathological page cannot create unlimited extraction threads as windows close/reopen.
+    private static let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "PDF text extraction"
+        queue.maxConcurrentOperationCount = 2
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
     private let lock = NSLock()
     private var pending: Request?
     private var running = false
