@@ -34,6 +34,36 @@ import SoftmaxCore
         XCTAssertTrue(model.handsFreeMicLive)
         XCTAssertEqual(model.ptt.operationID, operation, "reply completion must not end continuous input")
     }
+    func testReplyIdentitySurvivesCaptureReenableAndSwitchToPTT() async throws {
+        let presenter = ReplyPresenter(now: { 0 }) // predecessor never expires during this test
+        let model = ShellModel(testing: true)
+        model.replies = ReplyController(defaults: nil, observesOutput: false, presenter: presenter)
+        let voice = AppRealtimeVoice(shell: model)
+        defer { voice.close() }
+        for lifetime in 1...2 {
+            // The real mode transition fences the session even though testing
+            // deliberately refuses to open physical microphone hardware.
+            voice.captureModeChanged()
+            let audio = ReplyIdentityCapture()
+            let capture = HandsFreeCapture { audio }
+            var operation: UInt64?
+            capture.onBegin = { operation = $0 }
+            try capture.start()
+            audio.continuation.yield(PCMFrame(samples: Array(repeating: 0.2, count: 2400),
+                sampleRate: 24000, timestamp: ProcessInfo.processInfo.systemUptime))
+            for _ in 0..<200 where operation == nil { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(operation, 1, "each new capture restarts its local operation counter")
+            voice.session.onReplyText?("Reply \(lifetime)", operation ?? 1)
+            voice.session.onReplyText?(" complete.", operation ?? 1)
+            voice.finishProviderTurn(continuousCaptureOpen: true)
+            XCTAssertEqual(presenter.visibleText, "Reply \(lifetime) complete.")
+            capture.stop()
+            XCTAssertEqual(presenter.visibleText, "Reply \(lifetime) complete.", "stop must not hide the regression")
+        }
+        voice.captureModeChanged()
+        voice.session.onReplyText?("PTT reply.", 1)
+        XCTAssertEqual(presenter.visibleText, "PTT reply.", "PTT and Hands-Free counters may overlap")
+    }
     func testStopIsSynchronousAndNativeToggleDoesNotPersistConsent() {
         let model = ShellModel(testing: true)
         model.handsFree = true
