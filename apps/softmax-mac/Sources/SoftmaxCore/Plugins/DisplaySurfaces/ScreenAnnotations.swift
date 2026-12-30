@@ -73,6 +73,16 @@ extension DisplayTools {
             required: ["marks"], perform: { args in
                 guard Set(args.keys).isSubset(of: ["marks", "ttl", "targetFrame"]),
                       JSONSerialization.isValidJSONObject(args) else { throw AgentToolArguments.Failure.invalid }
+                func closedFrame(_ raw: Any?) -> Bool {
+                    guard let frame = raw as? [String: Any] else { return false }
+                    return Set(frame.keys) == ["x", "y", "width", "height"]
+                }
+                guard let marks = args["marks"] as? [[String: Any]], marks.allSatisfy({ mark in
+                    Set(mark.keys).isSubset(of: ["kind", "frame", "label", "tail"]) && closedFrame(mark["frame"])
+                        && (mark["label"] == nil || mark["label"] is String)
+                        && (mark["tail"] == nil || mark["tail"] is String)
+                }), args["targetFrame"] == nil || closedFrame(args["targetFrame"]),
+                    !(args["ttl"] is NSNull) else { throw AgentToolArguments.Failure.invalid }
                 let data = try JSONSerialization.data(withJSONObject: args)
                 guard data.count <= 32_768 else { throw AgentToolArguments.Failure.invalid }
                 let batch = try JSONDecoder().decode(ScreenAnnotations.self, from: data)
