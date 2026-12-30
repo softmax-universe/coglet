@@ -15,18 +15,24 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             .query_map([], |r| r.get(1))?
             .collect::<std::result::Result<_, _>>()?;
         for (name, ty) in [
-            ("unread_order", "INTEGER"), ("hold_order", "INTEGER"),
-            ("coglet", "TEXT"), ("cbor_bytes", "BLOB"), ("delivery_json", "TEXT"),
+            ("unread_order", "INTEGER"),
+            ("hold_order", "INTEGER"),
+            ("coglet", "TEXT"),
+            ("cbor_bytes", "BLOB"),
+            ("delivery_json", "TEXT"),
         ] {
             if !columns.contains(name) {
-                db.execute_batch(&format!("ALTER TABLE presence_waiting ADD COLUMN {name} {ty}"))?;
+                db.execute_batch(&format!(
+                    "ALTER TABLE presence_waiting ADD COLUMN {name} {ty}"
+                ))?;
             }
         }
         db.execute_batch("UPDATE presence_waiting SET unread_order=id WHERE domain!='';")?;
     }
     let holds: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='presence_holds' AND type='table')",
-        [], |r| r.get(0),
+        [],
+        |r| r.get(0),
     )?;
     if holds {
         db.execute_batch(

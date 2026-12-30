@@ -7,7 +7,9 @@ fn hold(store: &Store, id: u64) {
 }
 
 fn unread(store: &mut Store, domain: &str, id: u64) {
-    store.domain_record_unread_update("c", domain, &format!("{id:032x}"), &format!("update {id}")).unwrap();
+    store
+        .domain_record_unread_update("c", domain, &format!("{id:032x}"), &format!("update {id}"))
+        .unwrap();
 }
 
 #[test]
@@ -17,15 +19,22 @@ fn interleaved_arrivals_keep_unread_order_and_retention_independent_of_holds() {
     unread(&mut store, "app", 2);
     hold(&store, 2);
     unread(&mut store, "app", 1);
-    assert_eq!(store.domain_peek_unread_updates("c").unwrap(),
-        [("app".into(), "update 2".into()), ("app".into(), "update 1".into())]);
+    assert_eq!(
+        store.domain_peek_unread_updates("c").unwrap(),
+        [
+            ("app".into(), "update 2".into()),
+            ("app".into(), "update 1".into())
+        ]
+    );
     // Repeated unread arrival does not move it, including the old INSERT path.
     store.db.execute("INSERT OR IGNORE INTO domain_unread_updates(cogent,domain,delivery_id,text) VALUES('c','app',?1,'duplicate')", [format!("{:032x}",2)]).unwrap();
-    for id in 3..=17 { unread(&mut store, "app", id); }
+    for id in 3..=17 {
+        unread(&mut store, "app", id);
+    }
     let items = store.domain_unread_items("c").unwrap();
     assert_eq!(items.len(), 16);
-    assert!(items.iter().any(|(_, id, _)| id == &format!("{:032x}",1)));
-    assert!(!items.iter().any(|(_, id, _)| id == &format!("{:032x}",2)));
+    assert!(items.iter().any(|(_, id, _)| id == &format!("{:032x}", 1)));
+    assert!(!items.iter().any(|(_, id, _)| id == &format!("{:032x}", 2)));
     assert_eq!(store.presence_hold_counts("c", "sender").unwrap().0, 2);
     // The oldest backing row is the most recently updated domain, not victim.
     hold(&store, 20);
@@ -61,17 +70,31 @@ fn preceding_binary_sql_sees_only_unread_rows_and_remains_writable() {
         CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain ON domain_unread_updates(cogent,domain,id);").unwrap();
     let pending: Vec<(String,i64)> = db.prepare("SELECT domain, COUNT(*) FROM domain_unread_updates WHERE cogent=?1 GROUP BY domain ORDER BY domain ASC LIMIT 8").unwrap()
         .query_map(["c"], |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(Result::unwrap).collect();
-    assert_eq!(pending, [("app".into(),2)]);
-    for limit in [8,128] {
+    assert_eq!(pending, [("app".into(), 2)]);
+    for limit in [8, 128] {
         let items: Vec<String> = db.prepare(&format!("SELECT text FROM domain_unread_updates WHERE cogent=?1 ORDER BY id DESC LIMIT {limit}")).unwrap()
             .query_map(["c"], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(items, ["update 1", "update 2"]);
     }
     db.execute("INSERT OR IGNORE INTO domain_unread_updates(cogent,domain,delivery_id,text) VALUES('c','game',?1,'update 3')",[format!("{:032x}",3)]).unwrap();
-    db.execute("DELETE FROM domain_unread_updates WHERE cogent='c' AND domain='app'",[]).unwrap();
+    db.execute(
+        "DELETE FROM domain_unread_updates WHERE cogent='c' AND domain='app'",
+        [],
+    )
+    .unwrap();
     drop(db);
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.domain_pending_updates("c").unwrap(), [("game".into(),1)]);
+    assert_eq!(
+        store.domain_pending_updates("c").unwrap(),
+        [("game".into(), 1)]
+    );
     assert_eq!(store.presence_hold_counts("c", "sender").unwrap().0, 3);
-    assert_eq!(store.db.query_row("SELECT count(*) FROM presence_waiting", [], |r| r.get::<_,i64>(0)).unwrap(),3);
+    assert_eq!(
+        store
+            .db
+            .query_row("SELECT count(*) FROM presence_waiting", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
 }
