@@ -92,7 +92,7 @@ import SoftmaxCore
             if let base = samples.baseAddress { buffer.floatChannelData?[0].update(from: base, count: samples.count) }
         }
         do {
-            let engine = try audioEngine()
+            let engine = audioEngine()
             if output?.outputFormat(forBus: 0).sampleRate != format.sampleRate { releaseOutput() }
             let player: AVAudioPlayerNode
             if let output { player = output }
