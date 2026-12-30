@@ -194,14 +194,7 @@ impl Accounts {
             let unfinished = self.accounts(&config, false)?;
             accounts.extend(unfinished.into_iter().filter(|a| a["status"] != "ACTIVE"));
             for account in &accounts {
-                let path = format!("/connected_accounts/{}", id_of(account)?);
-                let revoke = [("revoke_on_delete", "true")];
-                // A service can refuse to end a sign-in that has already ended there. Composio
-                // still has to forget it, or the person could never sign in again.
-                if self.call("DELETE", &path, &revoke, None).is_err() {
-                    ended &= account["status"] != "ACTIVE";
-                    let _ = self.call("DELETE", &path, &[], None);
-                }
+                ended &= self.end(account)?;
             }
             if !self.accounts(&config, true)?.is_empty() {
                 return Err("unavailable");
