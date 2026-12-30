@@ -149,6 +149,98 @@ fn a_request_that_no_member_has_heard_of_can_be_cancelled_at_once() {
 }
 
 #[test]
+fn cancellation_at_capacity_follows_a_request_while_members_restart() {
+    let mut state = up();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    state.repeat("a", |_| true);
+    for member in state.members.values_mut() {
+        member.status = Status::Starting;
+    }
+    let mut group = group();
+    group.config.max_bytes = state.bytes();
+    let mut cx = Cx::at(SECOND);
+    group.handle(&mut state, message("/me", "worker.cancel", json!({"id": "x"})), &mut cx).unwrap();
+    assert!(sent(cx.effects).is_empty());
+    // Persistence uses the existing follows array, with no new state fields.
+    let saved = serde_json::to_value(&state).unwrap();
+    let mut state: State = serde_json::from_value(saved).unwrap();
+    state.members.get_mut("b").unwrap().status = Status::Up;
+    let mut cx = Cx::at(SECOND);
+    group.refresh(&mut state, &mut cx);
+    let replay: Vec<_> = sent(cx.effects).into_iter().filter(|m| m.0 == "/b").collect();
+    assert_eq!(replay, [
+        ("/b".into(), "worker.job".into(), json!({"id": "0.1"})),
+        ("/b".into(), "worker.cancel".into(), json!({"id": "0.1"})),
+    ]);
+}
+
+#[test]
+fn cancellation_at_capacity_survives_current_member_failure() {
+    let mut state = up();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    let mut group = group();
+    group.config.max_bytes = state.bytes();
+    group.config.policy.event_failures = 0;
+    let cancel = json!({"id": "x", "moved": false, "extra": "keep when forwarded"});
+    let mut cx = Cx::at(SECOND);
+    group.handle(&mut state, message("/me", "worker.cancel", cancel), &mut cx).unwrap();
+    assert_eq!(sent(cx.effects), [(
+        "/a".into(), "worker.cancel".into(),
+        json!({"id": "0", "moved": false, "extra": "keep when forwarded"}),
+    )]);
+    let mut cx = Cx::at(SECOND);
+    group.handle(&mut state, Input::Fault(failed("e", 0)), &mut cx).unwrap();
+    let replay: Vec<_> = sent(cx.effects).into_iter().filter(|m| m.0 == "/b").collect();
+    assert_eq!(replay, [
+        ("/b".into(), "worker.job".into(), json!({"id": "0.1"})),
+        ("/b".into(), "worker.cancel".into(), json!({"id": "0.1"})),
+    ]);
+}
+
+#[test]
+fn cancellation_at_capacity_is_bounded_and_steering_is_not_retained() {
+    let mut state = up();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    let mut group = group();
+    group.config.max_bytes = state.bytes();
+    for n in 0..100 {
+        let mut cancel = json!({"id": "x", "extra": "x".repeat(n)});
+        if n % 3 != 0 {
+            cancel["moved"] = (n % 3 == 2).into();
+        }
+        group.handle(&mut state, message("/me", "worker.cancel", cancel), &mut Cx::at(SECOND)).unwrap();
+    }
+    assert_eq!(state.requests[&0].follows, [
+        ("worker.cancel".into(), json!({"id": "0"})),
+        ("worker.cancel".into(), json!({"id": "0", "moved": true})),
+    ]);
+    let before = state.bytes();
+    let steer = json!({"id": "x", "message": "left"});
+    let mut cx = Cx::at(SECOND);
+    group.handle(&mut state, message("/me", "worker.steer", steer), &mut cx).unwrap();
+    assert_eq!(state.bytes(), before);
+    assert_eq!(sent(cx.effects), [(
+        "/a".into(), "worker.steer".into(), json!({"id": "0", "message": "left"}),
+    )]);
+}
+
+#[test]
+fn an_untold_request_is_cancelled_at_capacity() {
+    let mut state = State::default();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    let mut group = group();
+    group.config.max_bytes = state.bytes();
+    let mut cx = Cx::at(SECOND);
+    group.handle(&mut state, message("/me", "worker.cancel", json!({"id": "x"})), &mut cx).unwrap();
+    let replies = sent(cx.effects);
+    assert_eq!(replies.len(), 1);
+    assert_eq!((&*replies[0].0, &*replies[0].1), ("/me", "worker.done"));
+    assert_eq!(replies[0].2["id"], "x");
+    assert_eq!(replies[0].2["result"]["error"]["code"], "cancelled");
+    assert!(state.requests.is_empty());
+}
+
+#[test]
 fn a_member_without_good_code_goes_back_to_that_of_another() {
     for (proved, want) in [("old", "old"), ("r", "r")] {
         let mut state = up();
