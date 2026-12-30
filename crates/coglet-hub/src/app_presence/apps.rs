@@ -96,7 +96,9 @@ async fn request(
     mut cancelled: signal::Receiver<bool>,
 ) -> AppReply {
     let current = Arc::new(current);
-    if *cancelled.borrow() || !current() { return AppReply::Stopped; }
+    if *cancelled.borrow() || !current() {
+        return AppReply::Stopped;
+    }
     let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let _guard = super::runtime::CancelOnDrop(stopped.clone());
     let valid = current.clone();
@@ -104,8 +106,9 @@ async fn request(
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
     let destination = app.clone();
     let asking = tokio::task::spawn_blocking(move || {
-        cogent.ask_app(&app.path, Some(&question), voice, APP_TURN, ||
-            !stopped.load(std::sync::atomic::Ordering::SeqCst) && !*stop.borrow() && valid())
+        cogent.ask_app(&app.path, Some(&question), voice, APP_TURN, || {
+            !stopped.load(std::sync::atomic::Ordering::SeqCst) && !*stop.borrow() && valid()
+        })
     });
     let answer = tokio::select! {
         biased;
