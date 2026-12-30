@@ -7,6 +7,16 @@ use tokio::{
 
 #[tokio::test]
 async fn helper_negotiates_v9_and_relays_place_without_active_turn() {
+    // A router without rich moods must keep the Mac on v9, not fall back to v7.
+    relays_place(&conversation::SUPPORTED_V9, 9).await;
+}
+
+#[tokio::test]
+async fn helper_negotiates_v10_and_keeps_place_presence() {
+    relays_place(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 10).await;
+}
+
+async fn relays_place(supported: &'static [u32], expected: u32) {
     tokio::time::timeout(Duration::from_secs(15), async {
         let router = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
             .alpns(vec![conversation::ALPN.to_vec()]).bind().await.unwrap();
