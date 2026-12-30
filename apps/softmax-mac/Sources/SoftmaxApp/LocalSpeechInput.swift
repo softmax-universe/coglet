@@ -2,6 +2,7 @@ import Foundation
 import Speech
 import AVFoundation
 import SoftmaxCore
+import FaceMac
 
 /// Explicit speech permission, on-device only. Never silently uploads PCM.
 @MainActor final class LocalSpeechInput {
@@ -45,6 +46,55 @@ import SoftmaxCore
         if error.domain == "kAFAssistantErrorDomain", error.code == 1110 { return .success("") }
         return .failure(Failure.unavailable)
     }
+    private var streamRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var streamTask: SFSpeechRecognitionTask?
+    private var streamID: UUID?
+    /// Kept for as long as its task, which is not known to retain it.
+    private var streamRecognizer: SFSpeechRecognizer?
+
+    /// Words to show while the key is held; `transcribe` of the whole capture stays authoritative.
+    /// Never prompts: without an earlier grant there are no partials.
+    @discardableResult
+    func startStreaming(hints: [String]? = nil, onPartial: @escaping @MainActor (String) -> Void) -> Bool {
+        finishStreaming()
+        guard Self.authorizationStatus() == .authorized,
+              let recognizer = Self.recognizer(), recognizer.supportsOnDeviceRecognition else { return false }
+        let id = UUID(); streamID = id
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        let bounded = SpeechHints.bounded(hints ?? names())
+        if !bounded.isEmpty { request.contextualStrings = bounded }
+        streamRequest = request; streamRecognizer = recognizer
+        streamTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, _ in
+            guard let text = result?.bestTranscription.formattedString else { return }
+            Task { @MainActor in
+                guard self?.streamID == id else { return }
+                onPartial(text)
+            }
+        }
+        return true
+    }
+    func append(_ frame: PCMFrame) {
+        guard let streamRequest, let buffer = Self.buffer(frame) else { return }
+        streamRequest.append(buffer)
+    }
+    /// Release and cancel alike: later partials are fenced.
+    func finishStreaming() {
+        streamID = nil
+        streamRequest?.endAudio(); streamRequest = nil
+        streamTask?.cancel(); streamTask = nil; streamRecognizer = nil
+    }
+    private static func buffer(_ frame: PCMFrame) -> AVAudioPCMBuffer? {
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: frame.sampleRate, channels: 1, interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frame.samples.count)),
+              let channel = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = AVAudioFrameCount(frame.samples.count)
+        frame.samples.withUnsafeBufferPointer { samples in
+            if let base = samples.baseAddress { channel.update(from: base, count: samples.count) }
+        }
+        return buffer
+    }
     func transcribe(_ utterance: Utterance) async throws -> String {
         let current = UUID(); revision = current
         let status = await withCheckedContinuation { continuation in
@@ -62,13 +112,7 @@ import SoftmaxCore
         let hints = SpeechHints.bounded(names())
         if !hints.isEmpty { request.contextualStrings = hints }
         for frame in utterance.frames {
-            guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: frame.sampleRate, channels: 1, interleaved: false),
-                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frame.samples.count)),
-                  let channel = buffer.floatChannelData?[0] else { throw Failure.unavailable }
-            buffer.frameLength = AVAudioFrameCount(frame.samples.count)
-            frame.samples.withUnsafeBufferPointer { samples in
-                if let base = samples.baseAddress { channel.update(from: base, count: samples.count) }
-            }
+            guard let buffer = Self.buffer(frame) else { throw Failure.unavailable }
             request.append(buffer)
         }
         request.endAudio()
@@ -93,7 +137,7 @@ import SoftmaxCore
             }
         }
     }
-    public func cancel() { revision = UUID(); finish(.failure(Failure.unavailable)) }
+    public func cancel() { finishStreaming(); revision = UUID(); finish(.failure(Failure.unavailable)) }
     private func finish(_ result: Result<String, any Error>) {
         guard let pending else { return }; self.pending = nil
         timeout?.cancel(); timeout = nil; recognition?.cancel(); recognition = nil

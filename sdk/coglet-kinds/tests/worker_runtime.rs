@@ -76,3 +76,61 @@ fn an_aggregator_condenses_streams() {
         [summary, json!({"id": "q", "result": result})]
     );
 }
+
+#[test]
+fn split_state_migrates_and_save_failure_leaves_no_files_or_effects() {
+    fn code(split: bool, fail_save: bool, crash_save: bool) -> Code {
+        Code {
+            wasm: worker_wasm(),
+            files: json!({
+                "contract.json": {"contract": "worker", "version": 1},
+                "worker.json": {"reply": "one", "crash_on": "never", "split": split,
+                    "fail_save": fail_save, "crash_save": crash_save}
+            }),
+        }
+    }
+    for crash in [false, true] {
+        let mut host = Host::new([
+            ("whole", code(false, false, false)),
+            ("split", code(true, false, false)),
+            ("broken", code(true, !crash, crash)),
+        ]);
+        host.restarts = true;
+        host.check_wal = true;
+        let id = host.create("/w", "whole", None);
+        host.start(&id);
+        ask(&mut host, "1", "job");
+        host.until(|h| answers(h).len() == 1);
+        host.set_code(&id, "split");
+        ask(&mut host, "2", "job");
+        host.until(|h| answers(h).len() == 2);
+        host.replay_wal(&id);
+        let files = host.files(&id);
+        let envelope: Value =
+            serde_json::from_slice(&hex::decode(&files["/data/state.json"]).unwrap()).unwrap();
+        assert!(envelope.get("state").is_none());
+        assert_eq!(files["/data/state/done"], hex::encode(b"2"));
+        host.set_code(&id, "broken");
+        ask(&mut host, "3", "job");
+        host.until(|h| !h.faults.is_empty());
+        assert_eq!(answers(&host).len(), 2, "no answer from failed save");
+        host.replay_wal(&id);
+        let failed = host.files(&id);
+        for (path, bytes) in &files {
+            if path.starts_with("/data/state") {
+                assert_eq!(failed[path], *bytes);
+            }
+        }
+        host.set_code(&id, "split");
+        host.start(&id);
+        host.redeliver(&id);
+        host.until(|h| answers(h).len() == 3);
+        assert_eq!(answers(&host)[2]["result"]["ok"]["done"], 3);
+        // The bridge can read split and save whole before older code returns.
+        host.set_code(&id, "whole");
+        ask(&mut host, "4", "job");
+        host.until(|h| answers(h).len() == 4);
+        assert_eq!(host.state("/w")["done"], 4);
+        host.replay_wal(&id);
+    }
+}

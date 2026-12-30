@@ -71,6 +71,8 @@ targets:
       - package: FaceMac
       - package: SoftmaxCore
         product: BabybearFace
+      - package: SoftmaxCore
+        product: BearKit
       - package: Sparkle
       - package: SoftmaxCore
         product: SoftmaxRuntime
@@ -127,7 +129,7 @@ targets:
           set -euo pipefail
           DST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/observability-ui"
           mkdir -p "$DST"
-          for f in index.mjs model.mjs camera-input.mjs canvas.mjs cardtext.mjs descriptors.mjs routing.mjs rows.mjs table.mjs panel.mjs resize.mjs styles.css; do
+          for f in fleet.mjs fleetbar.mjs index.mjs model.mjs camera-input.mjs canvas.mjs cardtext.mjs descriptors.mjs routing.mjs rows.mjs table.mjs panel.mjs resize.mjs styles.css; do
             cp "$SRCROOT/../../surfaces/observability-ui/$f" "$DST/$f"
           done
         inputFiles:
@@ -141,6 +143,8 @@ targets:
           - $(SRCROOT)/../../surfaces/observability-ui/resize.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/routing.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/rows.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/fleet.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/fleetbar.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/table.mjs
           - $(SRCROOT)/../../surfaces/observability-ui/styles.css
         outputFiles:
@@ -154,6 +158,8 @@ targets:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/resize.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/routing.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/rows.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/fleet.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/fleetbar.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/table.mjs
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/styles.css
     settings:
@@ -286,6 +292,8 @@ targets:
     platform: macOS
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
+      - package: SoftmaxCore
+        product: BearKit
       - target: SoftmaxApp
       - package: FaceMac
       - package: SoftmaxCore

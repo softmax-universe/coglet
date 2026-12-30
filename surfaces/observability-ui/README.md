@@ -2,6 +2,17 @@
 
 Read-only by default, framework-free ES module canvas for observing arbitrary-depth `Cogent.Coglet...` hierarchies. Zero build step, zero runtime dependencies, zero `innerHTML` for data, and 120fps-safe vector SVG semantic zoom.
 
+## A fleet host
+
+`createObservabilityUI(el, { fleet })` adds what it takes to run many coglets to the one table: a check box on
+each row (a folder stands for what is below it), `actions` (`{ id, label, key, danger }`) sent to
+`onAction(id, ids)`, filter words such as `state:paused`, `runtime:laptop` or `wait>0` with facets and filters
+saved in the browser, a choice of columns (`hidden` at first), `rowHeight()` in px and `words` for states.
+A node's `fields` (`{ runtime, adapter }`) fill those columns and facets. `viewState` is the state (filter,
+marks, columns, sort, time window) that the host's other views can share through `fleet.state`, and
+`report({ title, lines: [{ id, ok, text }] })` says what came of a command. The tree and the filter are the
+plain functions of `rows.mjs` and `fleet.mjs`. Without `fleet` the table is as before.
+
 ## Mount and update
 
 Serve this directory as static files, link `styles.css`, then:

@@ -5,8 +5,8 @@ final class PluginPresentationTests: XCTestCase {
     func testBuiltInPluginsHaveAShortLineAndUnknownOnesKeepTheirOwnWords() {
         let builtIn = [MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor,
                        AppLauncherCore.descriptor, SystemVolumeCore.descriptor, ScreenSharingCore.descriptor,
-                       AppleScriptTools.descriptor, ClipboardCore.descriptor, WindowArrangeCore.descriptor]
-            + AccountService.allCases.map(\.descriptor)
+                       AppleScriptTools.descriptor, ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor]
+             + [ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor)
         for descriptor in builtIn {
             let text = PluginPresentation(descriptor)
             XCTAssertNotEqual(text.line, descriptor.summary, descriptor.id)

@@ -7,36 +7,40 @@ public final class BearAssets {
     public let device: MTLDevice
     public let behaviors: BearBehaviors, schemes: BearSchemes, props: BearProps
     public let bears: [(file: String, number: Int, name: String)]
+    let allocator: BearMetalAllocator
     let folder: URL
     let propV, propI: MTLBuffer
     let pipes: Pipelines
     private var cache: [Int: BearGPU] = [:]
 
     /// `folder` holds the .bear files, props.bear, behaviors.json and schemes.json.
-    public init(folder: URL, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+    public convenience init(folder: URL, device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+        try self.init(folder: folder, device: device, allocator: BearMetalAllocator())
+    }
+    init(folder: URL, device: MTLDevice?, allocator: BearMetalAllocator) throws {
+        self.allocator = allocator
         guard let d = device else { throw BearError.metal("no GPU") }
         self.device = d; self.folder = folder
         behaviors = try BearBehaviors(url: folder.appending(path: "behaviors.json")); schemes = try BearSchemes(url: folder.appending(path: "schemes.json")); props = try BearProps(url: folder.appending(path: "props.bear"))
-        propV = d.makeBuffer(bytes: [UInt8](props.vertices), length: props.vertices.count)!; propI = d.makeBuffer(bytes: [UInt8](props.indices), length: props.indices.count)!
-        pipes = try Pipelines(d)
+        propV = try allocator.buffer(d, data: props.vertices); propI = try allocator.buffer(d, data: props.indices)
+        pipes = try Pipelines(d, allocator)
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".bear") && $0 != "props.bear" }.sorted()
         bears = files.compactMap { f in let p = f.dropLast(5).split(separator: "-", maxSplits: 1); return p.count == 2 ? Int(p[0]).map { (f, $0, p[1].prefix(1).uppercased() + p[1].dropFirst()) } : nil }
     }
     func bear(_ n: Int) throws -> BearGPU {
         if let b = cache[n] { return b }
         guard let f = bears.first(where: { $0.number == n }) else { throw BearError.missing("bear \(n)") }
-        let b = try BearGPU(BearModel(url: folder.appending(path: f.file)), device); cache[n] = b; return b
+        let b = try BearGPU(BearModel(url: folder.appending(path: f.file)), device, allocator); cache[n] = b; return b
     }
 }
 
 final class BearGPU {
     let model: BearModel, v, i, morph: MTLBuffer, tex: MTLTexture
-    init(_ m: BearModel, _ d: MTLDevice) throws {
+    init(_ m: BearModel, _ d: MTLDevice, _ allocator: BearMetalAllocator) throws {
         model = m
-        func buf(_ x: Data) -> MTLBuffer { x.withUnsafeBytes { d.makeBuffer(bytes: $0.baseAddress!, length: x.count)! } }
-        v = buf(m.vertices); i = buf(m.indices); morph = buf(m.morphs)
+        v = try allocator.buffer(d, data: m.vertices); i = try allocator.buffer(d, data: m.indices); morph = try allocator.buffer(d, data: m.morphs)
         let w = m.h.tex, t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: w, mipmapped: true); t.mipmapLevelCount = 3; t.usage = .shaderRead
-        tex = d.makeTexture(descriptor: t)!
+        tex = try allocator.texture(d, t)
         var px = [UInt8](m.texture), n = w
         for l in 0..<3 {   // box-filtered mips made here, so no command queue is needed to load
             tex.replace(region: MTLRegionMake2D(0, 0, n, n), mipmapLevel: l, withBytes: px, bytesPerRow: n * 4)
@@ -50,7 +54,7 @@ final class BearGPU {
 final class Pipelines {
     let bear, fur, prop, ground, shadow: MTLRenderPipelineState, depth, noDepth: MTLDepthStencilState
     static let color = MTLPixelFormat.bgra8Unorm, z = MTLPixelFormat.depth32Float, samples = 4
-    init(_ d: MTLDevice) throws {
+    init(_ d: MTLDevice, _ allocator: BearMetalAllocator) throws {
         let lib = try d.makeLibrary(source: shaderSource, options: nil)
         func make(_ v: String, _ f: String?, blend: Bool = false, a2c: Bool = false) throws -> MTLRenderPipelineState {
             let p = MTLRenderPipelineDescriptor(); p.label = v; p.vertexFunction = lib.makeFunction(name: v); p.depthAttachmentPixelFormat = Self.z
@@ -62,8 +66,8 @@ final class Pipelines {
             return try d.makeRenderPipelineState(descriptor: p)
         }
         bear = try make("bearVertex", "bearFragment"); fur = try make("furVertex", "furFragment", a2c: true); prop = try make("propVertex", "propFragment"); ground = try make("groundVertex", "groundFragment", blend: true); shadow = try make("shadowVertex", nil)
-        let s = MTLDepthStencilDescriptor(); s.depthCompareFunction = .lessEqual; s.isDepthWriteEnabled = true; depth = d.makeDepthStencilState(descriptor: s)!
-        let q = MTLDepthStencilDescriptor(); q.depthCompareFunction = .always; noDepth = d.makeDepthStencilState(descriptor: q)!
+        let s = MTLDepthStencilDescriptor(); s.depthCompareFunction = .lessEqual; s.isDepthWriteEnabled = true; depth = try allocator.depth(d, s)
+        let q = MTLDepthStencilDescriptor(); q.depthCompareFunction = .always; noDepth = try allocator.depth(d, q)
     }
 }
 
@@ -87,10 +91,10 @@ public final class BearRenderer {
     public init(assets: BearAssets, bear: Int, scheme: String = "original") throws {
         self.assets = assets; bearNumber = bear; gpu = try assets.bear(bear); rig = Rig(gpu.model.h, assets.behaviors)
         player = BearPlayer(assets.behaviors, points: gpu.model.h.points, num: bear, skip: Set(gpu.model.h.skipProps)); pal = Palette(gpu.model.h, nil)
-        let d = assets.device; palBuf = d.makeBuffer(length: 16 * 32)!; propPal = d.makeBuffer(length: 16 * max(1, assets.props.h.palette.count))!
-        ring = (0..<3).map { _ in d.makeBuffer(length: Self.frameBytes + (Rig.nodeCount + Self.propCap) * 256 + 4096, options: .storageModeShared)! }
-        let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Pipelines.z, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false); t.usage = [.renderTarget, .shaderRead]; t.storageMode = .private; shadowMap = d.makeTexture(descriptor: t)!
-        setScheme(scheme)
+        let d = assets.device, a = assets.allocator; palBuf = try a.buffer(d, length: 16 * 32); propPal = try a.buffer(d, length: 16 * max(1, assets.props.h.palette.count))
+        ring = try (0..<3).map { _ in try a.buffer(d, length: Self.frameBytes + (Rig.nodeCount + Self.propCap) * 256 + 4096) }
+        let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Pipelines.z, width: Self.shadowSize, height: Self.shadowSize, mipmapped: false); t.usage = [.renderTarget, .shaderRead]; t.storageMode = .private; shadowMap = try a.texture(d, t)
+        try setScheme(scheme)
     }
     /// Swaps the bear and keeps the scheme and the state it was in.
     public func setBear(_ n: Int) throws {
@@ -98,12 +102,16 @@ public final class BearRenderer {
         let base = player.baseName, level = player.level, gaze = player.gaze
         gpu = try assets.bear(n); bearNumber = n; rig = Rig(gpu.model.h, assets.behaviors)
         player = BearPlayer(assets.behaviors, points: gpu.model.h.points, num: n, skip: Set(gpu.model.h.skipProps), base: base.hasPrefix("thinking") || base == "searching" ? "thinking" : base)
-        player.level = level; player.gaze = gaze; setScheme(schemeName)
+        player.level = level; player.gaze = gaze; try setScheme(schemeName)
     }
-    public func setScheme(_ name: String) {
-        schemeName = name; pal = Palette(gpu.model.h, assets.schemes[name]); let d = assets.device
-        var c = pal.colors.map { SIMD4<Float>($0, 1) }; c += [SIMD4<Float>](repeating: .one, count: 32 - c.count); palBuf = d.makeBuffer(bytes: c, length: 16 * 32)!   // new buffers, so frames in flight keep theirs
-        let q = assets.props.h.palette.map { SIMD4<Float>(Palette.prop($0, mono: pal.mono), 1) }; propPal = d.makeBuffer(bytes: q, length: 16 * q.count)!
+    public func setScheme(_ name: String) throws {
+        let next = Palette(gpu.model.h, assets.schemes[name]), d = assets.device
+        var c = next.colors.map { SIMD4<Float>($0, 1) }; c += [SIMD4<Float>](repeating: .one, count: 32 - c.count)
+        let q = assets.props.h.palette.map { SIMD4<Float>(Palette.prop($0, mono: next.mono), 1) }
+        let colors = try assets.allocator.buffer(d, data: c.withUnsafeBytes { Data($0) })
+        let props = try assets.allocator.buffer(d, data: q.withUnsafeBytes { Data($0) })
+        // Publish together; frames in flight keep the previous buffers.
+        palBuf = colors; propPal = props; pal = next; schemeName = name
     }
     /// The scheme's own backdrop colour, sRGB 0...1, for previews.
     public var backdrop: SIMD3<Double> { pal.backdrop }
@@ -133,15 +141,17 @@ public final class BearRenderer {
     }
     /// Draws the current pose. Call `player.advance` first. The target must be bgra8Unorm; the result is premultiplied, on clear.
     /// `clear` fills the background instead, for previews.
-    public func draw(into target: MTLTexture, commandBuffer cb: MTLCommandBuffer, clear: SIMD3<Double>? = nil) {
-        gate.wait(); let g = gate; cb.addCompletedHandler { _ in g.signal() }
+    public func draw(into target: MTLTexture, commandBuffer cb: MTLCommandBuffer, clear: SIMD3<Double>? = nil) throws {
+        gate.wait(); let g = gate; var encoded = false
+        defer { if !encoded { g.signal() } }
         let P = rig.pose(player.out, props: player.props), h = gpu.model.h, w = target.width, ht = target.height, d = assets.device
         if msaa?.width != w || msaa?.height != ht {
-            func tex(_ f: MTLPixelFormat) -> MTLTexture {
+            func tex(_ f: MTLPixelFormat) throws -> MTLTexture {
                 let t = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: w, height: ht, mipmapped: false); t.textureType = .type2DMultisample; t.sampleCount = Pipelines.samples; t.usage = .renderTarget
-                t.storageMode = d.supportsFamily(.apple1) ? .memoryless : .private; return d.makeTexture(descriptor: t)!
+                t.storageMode = d.supportsFamily(.apple1) ? .memoryless : .private; return try assets.allocator.texture(d, t)
             }
-            msaa = tex(Pipelines.color); zbuf = tex(Pipelines.z)
+            let color = try tex(Pipelines.color), depth = try tex(Pipelines.z)
+            msaa = color; zbuf = depth
         }
         // camera: the framing of lib/stage.py, fitted to the shorter side
         let top = h.rig.top + max(h.camera.headroom, 1), H = max(top + 0.22, h.camera.minw), cz = (top - 0.22) / 2, dist = H * 80 / 36 + 0.9, eye = V3(0, -dist, cz + dist * 0.075), asp = Double(w) / Double(ht), t = 18.0 / 80
@@ -173,10 +183,11 @@ public final class BearRenderer {
         func bind(_ e: MTLRenderCommandEncoder) { e.setVertexBuffer(gpu.v, offset: 0, index: 0); e.setVertexBuffer(buf, offset: 0, index: 1); e.setVertexBuffer(buf, offset: Self.frameBytes, index: 2); e.setVertexBuffer(gpu.morph, offset: 0, index: 3) }
         func group(_ e: MTLRenderCommandEncoder, _ k: String, _ copies: Int = 1) { if let r = h.index[k], r[1] > 0, copies > 0 { e.drawIndexedPrimitives(type: .triangle, indexCount: r[1], indexType: .uint32, indexBuffer: gpu.i, indexBufferOffset: r[0] * 4, instanceCount: copies) } }
         let sd = MTLRenderPassDescriptor(); sd.depthAttachment.texture = shadowMap; sd.depthAttachment.loadAction = .clear; sd.depthAttachment.clearDepth = 1; sd.depthAttachment.storeAction = .store
-        if let e = cb.makeRenderCommandEncoder(descriptor: sd) { e.label = "Bear shadow"; e.setRenderPipelineState(assets.pipes.shadow); e.setDepthStencilState(assets.pipes.depth); bind(e); group(e, "base"); group(e, "fur"); e.endEncoding() }
+        guard let shadowEncoder = cb.makeRenderCommandEncoder(descriptor: sd) else { throw BearError.metal("shadow encoder") }
+        do { let e = shadowEncoder; e.label = "Bear shadow"; e.setRenderPipelineState(assets.pipes.shadow); e.setDepthStencilState(assets.pipes.depth); bind(e); group(e, "base"); group(e, "fur"); e.endEncoding() }
         let rd = MTLRenderPassDescriptor(), c = rd.colorAttachments[0]!; c.texture = msaa; c.resolveTexture = target; c.loadAction = .clear; c.storeAction = .multisampleResolve; c.clearColor = clear.map { MTLClearColor(red: $0.x, green: $0.y, blue: $0.z, alpha: 1) } ?? MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         rd.depthAttachment.texture = zbuf; rd.depthAttachment.loadAction = .clear; rd.depthAttachment.clearDepth = 1; rd.depthAttachment.storeAction = .dontCare
-        guard let e = cb.makeRenderCommandEncoder(descriptor: rd) else { return }
+        guard let e = cb.makeRenderCommandEncoder(descriptor: rd) else { throw BearError.metal("bear encoder") }
         e.label = "Bear"; e.setFrontFacing(.counterClockwise)
         if groundShadow {
             var gd = SIMD4<Float>(Float(P.shiftX), -0.2, Float(1.15 + P.lift * 0.4), Float(0.42 / (1 + P.lift * 3)))
@@ -191,6 +202,7 @@ public final class BearRenderer {
         if shells > 0 { e.setCullMode(.back); e.setRenderPipelineState(assets.pipes.fur); group(e, h.index["shell"].map { $0[1] > 0 } == true ? "shell" : "fur", shells) }
         e.setCullMode(.back); e.setRenderPipelineState(assets.pipes.bear); group(e, "fur"); group(e, "eye"); e.setCullMode(.none); group(e, "base")
         e.endEncoding()
+        cb.addCompletedHandler { _ in g.signal() }; encoded = true
     }
     /// Roughness, coat, sheen and light bleed for each cloth, after lib/mats.py.
     private static func surface(_ kind: String) -> SIMD4<Float> {

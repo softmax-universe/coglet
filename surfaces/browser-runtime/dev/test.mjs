@@ -307,7 +307,9 @@ await check("Babybear on the test page talks to a cogent, which remembers across
   await third.ask("and now?"); await third.says("My model did not accept the key that the chat adapter has.");
   for (const page of [second, third]) await page.close();
   const lost = await visit("demo/nobody");
-  await lost.ask("Anyone?"); await lost.says("I cannot reach your cogent. It may be stopped.");
+  model.answer = () => "Still here!\n> weather snow";
+  await lost.ask("Make it snow");
+  await lost.says("Your Cogent is away; I am answering without its memory. Still here!");
   await lost.close();
   await until(async () => (await runtimes()).length === 1, "the pages are gone");
 });

@@ -1,0 +1,83 @@
+# Opens a pull request when softmax-universe/chromelet changes a part that Coglet copies
+# (scripts/chromelet.py). It does nothing until both secrets exist:
+#   CHROMELET_READ_TOKEN  Contents: read on softmax-universe/chromelet, nothing else
+#   CHROMELET_PR_TOKEN    Contents and Pull requests: write on this repository only. A pull
+#                         request opened with GITHUB_TOKEN would start no checks.
+name: chromelet refresh
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: chromelet-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'softmax-universe/coglet' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      READY: ${{ secrets.CHROMELET_READ_TOKEN != '' && secrets.CHROMELET_PR_TOKEN != '' }}
+    steps:
+      - name: Say what is missing
+        if: env.READY != 'true'
+        run: echo '::notice::No refresh. CHROMELET_READ_TOKEN or CHROMELET_PR_TOKEN is not set.'
+      - uses: actions/checkout@v4
+        if: env.READY == 'true'
+        with:
+          persist-credentials: false
+      # The whole history, so that the recorded commit is there.
+      - uses: actions/checkout@v4
+        if: env.READY == 'true'
+        with:
+          repository: softmax-universe/chromelet
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.CHROMELET_READ_TOKEN }}
+          persist-credentials: false
+          path: .chromelet
+      - name: Open or update the pull request
+        if: env.READY == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CHROMELET_PR_TOKEN }}
+          BRANCH: chromelet-refresh
+          BOT: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          python3 scripts/chromelet.py status .chromelet || true
+          python3 scripts/chromelet.py sync .chromelet
+          rm -rf .chromelet
+          if [[ -z "$(git status --porcelain)" ]]; then exit 0; fi
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email "$BOT"
+          title="Refresh the copies from chromelet"
+          git switch -c "$BRANCH"
+          git add -A
+          git commit -qm "$title"
+          pushed=false
+          # The commit that was looked at. Empty: the branch must still not exist at the push.
+          inspected=
+          if git fetch -q --depth=1 origin "$BRANCH"; then
+            inspected="$(git rev-parse FETCH_HEAD)"
+            # Only the copies count: another commit with the same files changes nothing.
+            old="$(git show FETCH_HEAD:scripts/chromelet.lock.json | jq -S .copies)"
+            if [[ "$old" == "$(jq -S .copies scripts/chromelet.lock.json)" ]]; then
+              pushed=true
+              # A closed pull request for this very commit stays closed.
+              seen="$(gh pr list --head "$BRANCH" --state all --json headRefOid --jq '.[].headRefOid')"
+              if grep -qx "$(git rev-parse FETCH_HEAD)" <<<"$seen"; then exit 0; fi
+            elif [[ "$(git log -1 --format=%ae FETCH_HEAD)" != "$BOT" ]]; then
+              echo "::error::$BRANCH has a commit by hand. Merge or delete that branch first."
+              exit 1
+            fi
+          fi
+          if [[ $pushed == false ]]; then
+            git push --force-with-lease="refs/heads/$BRANCH:$inspected" origin "$BRANCH"
+          fi
+          if [[ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" == 0 ]]; then
+            gh pr create --base main --head "$BRANCH" --title "$title" \
+              --body "Made by the chromelet refresh workflow with \`scripts/chromelet.py sync\`. The commit is in \`scripts/chromelet.lock.json\`. If a check fails, the change needs matching code here."
+          fi

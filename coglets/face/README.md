@@ -23,6 +23,21 @@ delivered rows) fails the step closed. A row that is not a well-formed router
 what to say: the text is the router's. Used by the Mindister lane acceptance
 test (Face → router → avatar).
 
+## Heard context on open and reconnect (opt-in)
+
+`{"router": "hub:<64 hex>"}` in `/code/face/attention.json` makes Face keep the
+latest `face.attention_summary` `{summary}` inbox message from that router, at
+most 2,048 UTF-8 bytes. When a live session is admitted, Face sends it once as
+passive `interaction.inject_context`, labeled as untrusted heard context and
+cut to fit 2,048 bytes. It does not speak, and it is not authority to execute
+or to disclose to a provider. A newer summary waits for the next session.
+
+The deployment needs the interaction session catalog and a grant for
+`interaction.inject_context`. While installed, only the adapter and correlation
+of a `speech.session_open` can settle it. State written with this file is not
+readable by an earlier guest: remove the file and let one wake run before a
+rollback. Mocked replay tests this, not a real provider or native voice.
+
 ## Installed identity
 
 By default the Face's coglet id is the fixed `coglet:ccc…c` (`ID`). A router

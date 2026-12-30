@@ -13,9 +13,9 @@ final class LastReplyMenuTests: XCTestCase {
         let presenter = model.replies.presenter
         func items() throws -> [NSMenuItem] { try XCTUnwrap(button.contextMenu?()).items }
 
-        XCTAssertEqual(try items().map { $0.title }, ["Settings…", "Hide Babybear"])
+        XCTAssertEqual(try items().map { $0.title }, ["Settings…", "Hide Babybear", "Bear"])
         presenter.notice("Not sent.")
-        XCTAssertEqual(try items().count, 2, "a notice is not a reply")
+        XCTAssertEqual(try items().count, 3, "a notice is not a reply")
         presenter.set("Hello.", chunk: 0, turn: "a"); presenter.finish(); presenter.clear()
         let item = try XCTUnwrap(try items().first)
         XCTAssertEqual(item.title, "Show last reply")

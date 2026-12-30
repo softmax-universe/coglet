@@ -246,6 +246,22 @@ Everywhere else the element is hidden and its coglet is stopped.
 
   `guests/cogent.sites.json` lists the sites whose messages the cogent takes. Cogora is to refuse
   the others, and a site still needs the key that Cogora gives it when the owner signs in there.
+  `vulcan.ask` accepts only `ask` (the usual turn, including page descriptions) and an unsigned
+  `number`, and answers with `cogent.answer` and that number. Other top-level operations are
+  ignored, as are Chrome and helper controls inside `ask`. It is not an owner face: it cannot
+  keep or recall a place, catch up app history, return Chrome task results, start helpers or
+  Chrome tasks, or receive queued helper news. Its model request has no owner conversation,
+  Primer notes, or app-context hint, and its exchanges are not added to the owner's history.
+  Each site question stands alone; page action lines still work.
+
+  Updating the source alone does not refresh stored templates. After building with `build.sh`,
+  an authorized operator must store the adopted Connect template again with
+  `node dev/store.mjs connect PATH --only adopted` using their existing adapter bindings and
+  credentials. The store command checks the bindings and limits first and prints the prior
+  revision for rollback. Existing cogents must follow the refreshed revision (or be updated
+  separately if pinned); both the Wasm and `/code/sites.json` must be refreshed. No live
+  template refresh is part of a source change.
+
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
   Of the events it keeps the latest 2 MB, packed: Cogora holds all files of a coglet in memory.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
@@ -482,6 +498,35 @@ Babybear there:
 
 Each user needs an adapter and a stored coglet of their own.
 
+### When the linked Cogent is away
+
+A definite non-delivery of an ordinary page question now uses Babybear's existing
+`chat.complete` binding, with only its page conversation and page actions. It
+explains once per tab that the answer has no Cogent memory. Later questions still
+try the linked Cogent first. Unknown delivery (timeout/disconnect) never starts a
+second model answer; late or superseded answers cannot repeat page actions.
+Pictures, structured private details and submissions with Chrome context/results
+never go to this fallback. The room's three suggestion buttons are literal page
+actions, so they and the direct controls need neither model nor Cogent.
+
+To deliver this change, rebuild with `build.sh`, serve the resulting `build/web`
+(page markup and JavaScript), **and** update the stored Babybear guest from
+`build/babybear.wasm` using the existing installation process. Updating just the
+page files does not fix delivery fallback. No new capability or grant is added:
+`guests/manifests.json` already declares/binds `chat.complete` independently of a
+named Cogent. The ordinary page launch copies the user's existing adapter
+bindings. A deployment that launches the face without such a binding or an
+existing chat mount needs its authorized installer to supply the same chat
+access used by its no-Cogent page; the guest cannot grant that access. It reports
+a clear model failure if the adapter is unavailable. No account/link change or
+Cogent lifecycle operation is part of this fix.
+
+`node dev/away.test.mjs` is the offline Chromium room fixture (real room and face,
+runtime-answer seam); the guest tests under `--features babybear` separately
+exercise delivery failure, privacy, supersession and fallback-model failure.
+The full `dev/test.mjs` and `dev/playground.test.mjs` additionally need disposable
+service binaries; a fixture pass is not evidence of a deployed installation.
+
 ## Test it
 
 The browser test needs Playwright with Chromium. With the last argument it also
@@ -495,7 +540,8 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart. `node --test dev/page.test.mjs`
-tests, without a browser or Cogora, that disabled page reporting exposes no listener state or site metadata (ADR-0079). `node dev/retry.test.mjs`
+tests, without a browser or Cogora, that page reporting exposes no listener state and sends metadata only in an authorized interval (ADR-0079).
+`node dev/page-browser.test.mjs` uses Playwright Chromium (as above) to embed Connect and compare parent messages and icon requests with and without a listener. `node dev/retry.test.mjs`
 tests that its frame gets over failed requests and says when signing out fails, with Playwright's Chromium and without Cogora.
 
 `node dev/store.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` stores its templates again,
@@ -518,6 +564,34 @@ that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` 
 and asks the cogent about them.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+
+### Shared long-article evaluation
+
+After `build.sh`, run `node dev/long-article.mjs PATH/TO/SOURCE /tmp/article-result.json`.
+`SOURCE` is a local checkout containing the existing `evals/` task harness (including
+`stories/long-article.mjs`) and its installed `host/` npm dependencies. Install Playwright
+beside this runtime too (`npm install --no-save --package-lock=false playwright`), with
+Chromium available. `CHROMIUM_PATH` selects an existing Chromium executable.
+
+This uses that harness's task, requests, page probe, assertions, session deadline and
+cleanup unchanged. Four requests use one disposable page: dark mode, highlight, annotate,
+then show the note after the person has scrolled to the end. Each request starts a fresh
+graph as the app does. `article-driver.mjs` loads the bundled Wasm, graph and skill pack
+from the normal app provenance paths, not a new build from the source checkout. It runs
+in Chromium through the existing browser-runtime graph implementation. The source
+checkout supplies only the disposable extension/browser adapter and shared evaluation
+facilities. The model is scripted on loopback; no account, provider key or paid call is
+needed. This is not a native app, WAMR or service-backed qualification.
+
+The result retains the harness's per-request checks, page state, calls and timings, plus
+SHA-256 digests for the bundle, copy record, scenario, task checks and runner. Keep it
+outside the repository. The command exits nonzero for a failed story: currently the
+bundle has no targeted scroll step, so the final `note in view` assertion is expected
+to fail and remains a real failed evaluation. No assertion is disabled and no successful
+show-me behavior is claimed. This opt-in command adds no automatic browser CI or paid
+model run. `node --test dev/article-driver.test.mjs` checks that the driver refuses
+non-loopback model endpoints before starting a browser.
+
 `node --test dev/graph-lifecycle.test.mjs` tests graph startup deadlines and cleanup,
 including held core downloads and stuck initialization, without a browser or built Wasm.
 A graph has 30 seconds to acknowledge initialization; once ready, an unused graph

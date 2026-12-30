@@ -110,6 +110,7 @@ export class Player {
   constructor(library, random = Math.random) { this.#library = library; this.#random = random; }
 
   get showing() { return this.#now?.name ?? this.#state; }
+  get playingBeat() { return this.#beatEnd !== null; }
 
   /** The expression called `name`, or undefined. The name comes from a coglet. */
   #find(name) {

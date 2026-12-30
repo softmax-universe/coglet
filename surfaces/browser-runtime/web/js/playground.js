@@ -205,8 +205,12 @@ bear.addEventListener("cogent-ready", async () => {
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
 watch(({ event }) => { if (event === "disconnected" || event === "terminated") running = false; });
-for (const each of document.querySelectorAll("[data-ask]")) {
-  each.addEventListener("click", () => bear.ask(each.dataset.ask));
+for (const each of document.querySelectorAll("[data-actions]")) {
+  each.addEventListener("click", async () => {
+    touched = true;
+    const missed = await bear.act(each.dataset.actions.split(";"));
+    if (missed.length) tell("I could not complete every step. Please try the page controls.");
+  });
 }
 
 // ----------------------------------------------------------------- what is remembered

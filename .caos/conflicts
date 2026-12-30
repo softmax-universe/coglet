@@ -1,0 +1,10 @@
+100644 a5ddb31de1ffcea7571abbfd81eb95333773f118 1	apps/softmax-mac/try-on-the-mac.md
+100644 949adf28073690f3ab37736dc30315e7710044b3 2	apps/softmax-mac/try-on-the-mac.md
+100644 a35ffbada6d76229891c0a5c17bdc15f4b5d41a8 3	apps/softmax-mac/try-on-the-mac.md
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxStatusMenuTests/PluginRowTests.swift
+Auto-merging apps/softmax-mac/try-on-the-mac.md
+CONFLICT (content): Merge conflict in apps/softmax-mac/try-on-the-mac.md
+Auto-merging crates/coglet-hub/src/app_presence/runtime.rs
+Auto-merging docs/design/softmax-mac-plugins.md

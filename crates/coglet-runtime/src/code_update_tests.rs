@@ -271,7 +271,7 @@ fn installed_code_multiple_stopped_cuts_keep_empty_segments_and_root_pin() {
     assert_eq!(service.state.completed_segments.len(), 3);
     assert_eq!(
         service.managed_setup(),
-        &service.state.completed_segments[0].initial_setup
+        service.state.completed_segments[0].initial_setup.as_ref()
     );
     drop(service);
     let service = RuntimeService::open(&root.path().join("state.wal"), &setup, 8).unwrap();

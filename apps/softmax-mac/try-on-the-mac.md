@@ -13,6 +13,7 @@ A successful request confirms dispatch, not that a game window is visible. Steam
 - Hide Babybear, turn on **Toggle mode** in Settings > Voice, press the talk key and let go. The HUD should say **Listening · press again to send**, also with Text size at its largest, with no clipped text; VoiceOver should announce the same. The next press sends.
 - Turn **Toggle mode** off and hold the key. The HUD should say **Listening · release to send**.
 
+<<<<<<< d84f6e2195b6d7378cb9bcfc4d8be4f3f21ec864
 ## Several Gmail accounts
 
 - With Gmail already connected before the update, open Settings > Plugins: the account is listed as **Default** with its address, without signing in again.
@@ -20,3 +21,18 @@ A successful request confirms dispatch, not that a game window is visible. Steam
 - **Make default** on the second, ask about mail, and check that the answer is from that mailbox. Quit and reopen: the choice stays.
 - **Disconnect** one: the other stays and still answers.
 - Check the account rows in light and dark, at the smallest window and the largest Text size.
+=======
+## Live bears
+
+- In Settings > General, pick **Bramble** and **Tuxedo**. Check the preview and the floating bear: size, framing, fur, and that nothing is clipped.
+- Try each of the ten bears and eight color schemes, and switch during a spoken reply. The reply should not stop.
+- Talk to the bear: listening, then speaking with the mouth following the voice. Ask something slow; after about 12 seconds it should change to its long wait until the answer.
+- Turn on Reduce Motion. Each state should be a still pose.
+- Hide Babybear or cover its window and check in Activity Monitor that Softmax stops using the GPU.
+
+Still outstanding, not checked without a Mac:
+
+- On a quiet Mac, measure GPU time per frame at 480 px. The goal is about 1 ms, tuning scale and fur layers on Nimbus, Biscuit, Cocoa and Bramble, then checking the other bears.
+- Check the peek lids of Pop and Luna.
+- Check Luna's contrast in the blue color scheme.
+>>>>>>> 115bd495edec1b810ead9d2fd4346bbc271de7ec

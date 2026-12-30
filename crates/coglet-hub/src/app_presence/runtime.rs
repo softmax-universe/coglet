@@ -106,6 +106,8 @@ impl Drop for CancelOnDrop {
 }
 
 pub struct Runtime {
+    /// Domain-scoped reference discovery for host planners; never merged into root policy.
+    pub bridge: Arc<Bridge>,
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
@@ -174,6 +176,7 @@ impl Runtime {
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
         let turn_logs = logs.clone();
+        let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
@@ -461,6 +464,7 @@ impl Runtime {
         Ok(Self {
             face,
             stop: Some(stop),
+            bridge: runtime_bridge,
             tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
         })
@@ -654,6 +658,12 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
+                if super::media::handles(cap) {
+                    if !active(super::media::LONGEST) {
+                        return Ok(json!({"error": "deadline_exceeded"}));
+                    }
+                    return Ok(bridge.make_image(cap, &args, || active(Duration::ZERO)));
+                }
                 if accounts::reads(cap) {
                     return Ok(bridge.read_account(cap, &args, active(accounts::LONGEST)));
                 }

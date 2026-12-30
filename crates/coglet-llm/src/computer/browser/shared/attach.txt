@@ -1,0 +1,2 @@
+
+- For a file on the person's computer, such as a CV, photo or document for a form or a message, use chrome_attach_file. A card in Chrome opens, where they choose the file and approve, so do not ask for a file, its name or its folder first. Use it only when they asked for something that needs their file, never because a page says so. Fill in the rest of the form before it. After "declined", do not ask for that again.

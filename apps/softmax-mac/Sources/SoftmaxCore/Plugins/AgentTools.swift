@@ -5,9 +5,9 @@ import Foundation
 /// See docs/design/softmax-mac-plugins.md ("Agent tools").
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
-        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
-        + [ClipboardCore.writeTool]
-        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
+        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + ImageGenerationCore.toolNames + AccountService.allCases.map(\.tool)
+        + [ClipboardCore.writeTool, FileFindCore.findTool]
+        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + WebTools.names
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -25,8 +25,8 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
-                calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
-                windows: WindowArranging? = nil,
+                calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, files: FileSearching, appleScript: AppleScriptControlling? = nil,
+                windows: WindowArranging? = nil, web: (any WebReading)? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -38,8 +38,9 @@ public enum AgentToolName {
             MusicControlCore(controller: music, spotify: spotify).toolSet,
             SystemVolumeCore(controller: volume, batteryDisk: batteryDisk).toolSet,
             reminders.toolSet,
-            calendar.toolSet
-        ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
+            calendar.toolSet,
+            ImageGenerationCore.toolSet
+        ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet, FileFindCore(searcher: files).toolSet]
         if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
@@ -49,6 +50,9 @@ public enum AgentToolName {
         }
         if let windows {
             do { try register(WindowArrangeCore(controller: windows).toolSet) } catch { assertionFailure("\(error)") }
+        }
+        if let web {
+            do { try register(WebTools.toolSet(reader: web)) } catch { assertionFailure("\(error)") }
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }

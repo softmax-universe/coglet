@@ -298,12 +298,14 @@ fn reads_private(step: &Value) -> bool {
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    step["tool"]
-        .as_str()
-        .is_some_and(|t| PRIVATE.contains(&t) || coglet_llm::computer::private::TOOLS.contains(&t))
+    step["tool"].as_str().is_some_and(|t| {
+        PRIVATE.contains(&t)
+            || super::media::handles(t)
+            || coglet_llm::computer::private::TOOLS.contains(&t)
+    })
 }
 
-/// Visits, cookies, calendar events and what accounts hold are asked for one task, and do not outlive it here. Once
+/// Visits, cookies, calendar events, file names and what accounts hold are asked for one task, and do not outlive it here. Once
 /// a turn has read them (`already`), the model's words can repeat them, so those
 /// are outlined too. Says whether this step read or named any.
 fn hide_private(step: &mut Value, already: bool) -> bool {
@@ -683,6 +685,22 @@ mod tests {
             );
             log.step("model", json!({"text":"Next is the clinic"}));
             log.set("reply", json!("Next is the clinic"));
+        });
+        assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+    }
+
+    #[test]
+    fn found_file_names_stay_out_of_everything_after_them() {
+        let lines = logged(|logs| {
+            let log = logs.begin("t");
+            log.step(
+                "tool",
+                json!({"tool":"files.find","args":{"query":"clinic"},
+                "result":{"files":[{"untrusted_name":"clinic.pdf"}]}}),
+            );
+            assert!(log.read_private());
+            log.step("model", json!({"text":"clinic.pdf is in Downloads"}));
+            log.set("reply", json!("clinic.pdf is in Downloads"));
         });
         assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
     }

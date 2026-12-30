@@ -333,7 +333,7 @@ final class ShellModel: ObservableObject {
             return await HubAccounts.ask(service, action, account: account, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, window.arrange), gated per plugin.
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
@@ -345,8 +345,10 @@ final class ShellModel: ObservableObject {
         volume: SystemVolumeController(),
         batteryDisk: SystemBatteryDiskReader(),
         clipboard: PasteboardClipboard(),
+        files: SpotlightFileSearch(),
         appleScript: appleScript,
         windows: AXWindowArranger(),
+        web: WebSearchPlugin(),
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
@@ -454,6 +456,7 @@ final class ShellModel: ObservableObject {
     var isInUse: Bool {
         updateAudioIsActive || turnIsActive || menuBarOpen || NSApp.keyWindow?.isVisible == true
     }
+    @Published var liveTranscript = LiveTranscript()
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
     var onProactiveFaceActivity: (() -> Void)?

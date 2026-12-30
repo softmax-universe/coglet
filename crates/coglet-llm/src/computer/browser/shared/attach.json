@@ -1,0 +1,13 @@
+{
+  "tab_id": {
+    "type": "integer"
+  },
+  "ref": {
+    "type": "string",
+    "description": "The file field, or the button or box that opens it, such as Upload or Attach."
+  },
+  "summary": {
+    "type": "string",
+    "description": "One short sentence for the card: which file is wanted and what for, such as: Your CV, for the application as a baker."
+  }
+}

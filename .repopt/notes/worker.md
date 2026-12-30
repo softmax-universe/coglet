@@ -8,6 +8,8 @@
 
 ## Verification and CI
 
+- Avatar authoring guide (not a strategy runner): `python3 -B -m unittest discover -s skills/avatar-maker -v` validates all ten bundled BEA1 avatars and hostile pack fixtures. `spec/avatar-pack.md` is offline-only; passing it does not admit uploads to native renderers.
+
 Run the [affected suites locally](../../AGENTS.md#local-verification) before pushing.
 Required CI runs no console Playwright script: for `surfaces/observability-ui/` changes also run `test_browser.py`, `test_host_hooks.py` and `test_live_gate.py` from its `test/` directory headless, and report the results in the PR.
 The docs job covers the console UI and Python tests. Rust source edits under `crates/`

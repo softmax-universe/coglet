@@ -1,4 +1,10 @@
-# Editable strategy skill packs
+# Skills
+
+[avatar-maker](avatar-maker/README.md) is an offline **guide skill** for authoring
+validated data packs, not a strategy module. A trusted host indexes its README
+explicitly; no runner or new permissions are registered by adding the guide.
+
+## Editable strategy skill packs
 
 Node.js 22+, pure ESM, zero external npm dependencies. Each pack contains local,
 editable strategies, a fenced runner, deterministic `skill-recall.mjs`, offline
