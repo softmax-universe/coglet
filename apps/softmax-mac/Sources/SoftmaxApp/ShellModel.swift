@@ -708,6 +708,7 @@ final class ShellModel: ObservableObject {
     // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
     private var browserConnectionSubscription: AnyCancellable?
+    private var browserUsabilitySubscription: AnyCancellable?
     private var browserEnabledSubscription: AnyCancellable?
     private var browserServerSubscription: AnyCancellable?
     private let testingBrowserService: BrowserBridgeService?
@@ -732,11 +733,13 @@ final class ShellModel: ObservableObject {
         }
         browserServiceStorage = service
         service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
-        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
+        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] _ in
             self?.objectWillChange.send()
-            self?.updateCompanionBrowser(bundleID: $0)
             self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
+        }
+        browserUsabilitySubscription = service.$usableBundleID.removeDuplicates().sink { [weak self] in
+            self?.updateCompanionBrowser(bundleID: $0)
         }
         // Switching a browser on or off changes the status without a connection change.
         browserEnabledSubscription = service.$enabled.dropFirst().sink { [weak self] _ in
