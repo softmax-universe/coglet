@@ -11,7 +11,6 @@ public enum DisplayContent: Equatable, Sendable {
     case widget(DisplayWidget)
     case map(DisplayMap)
     case audio(DisplayAudio)
-
     case code(DisplayCode)
     case diff(DisplayDiff)
     case log(DisplayLog)
@@ -35,7 +34,6 @@ public enum DisplayContent: Equatable, Sendable {
         case .widget: return "widget"
         case .map: return "map"
         case .audio: return "audio"
-
         case .code: return "code"
         case .diff: return "diff"
         case .log: return "log"

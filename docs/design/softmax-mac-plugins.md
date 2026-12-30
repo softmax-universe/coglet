@@ -338,7 +338,6 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.show_map`, `display.update_map` | see the adapter's [README](../../apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md) | `{id, kind}` |
 | `display.show_audio` | `url` (same policy as `display.show`), optional `title`, `transcript` (<= 2000 ordered `{start, end, text}`, 64 KiB of text) | `{id, kind}`; opens paused |
 | `display.seek_audio` | `id`, `seconds` (0-3600), optional `span` (transcript index) | `{id, seconds}`; only windows these tools opened |
-
 | `display.show_code` | `text`, `language?`, `line?`, `title?` | `{id, kind}`; read-only, line numbers, jump-to-line |
 | `display.show_diff` | `text` (unified diff), `layout?` (`unified`\|`side_by_side`), `review?`, `title?` | `{id, kind}`; no patch is applied |
 | `display.append_log` | `text`, `id?`, `title?` (new window only) | `{id, kind}`; keeps the newest 64 KiB / 2000 lines |

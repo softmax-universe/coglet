@@ -97,7 +97,6 @@ import XCTest
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_audio title,transcript,url;url", "display.seek_audio id,seconds,span;id,seconds",
-
             "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
             "display.append_log id,text,title;text", "display.diff_decisions id;id",
             "apps.launch name;name", "screen_share.connect computer;computer",
