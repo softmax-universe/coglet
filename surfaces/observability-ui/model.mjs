@@ -157,6 +157,8 @@ export function normalizeSnapshot(raw) {
       note: typeof n.note === 'string' ? n.note : null,
       // What it is for: null where the host knows no roles, empty if nobody stated it.
       role: typeof n.role === 'string' ? n.role.trim() : null,
+      // What else the host knows of it, by name: a text or a list of texts.
+      fields: n.fields && typeof n.fields === 'object' ? { ...n.fields } : {},
       load,
       stats: normalizeStats(n.stats),
       cogletType: text(n.cogletType),
