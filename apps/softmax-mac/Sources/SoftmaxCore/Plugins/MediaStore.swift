@@ -21,7 +21,7 @@ public struct MediaStore: Sendable {
     public init(surfaces: URL = DisplayURLPolicy.defaultSurfacesFolder(), maxFiles: Int = 20,
                 maxTotalBytes: Int = 300 * 1024 * 1024, maxAge: TimeInterval = 7 * 24 * 3600,
                 now: @escaping @Sendable () -> Date = { Date() }) {
-        self.surfaces = surfaces; self.maxFiles = maxFiles; self.maxTotalBytes = maxTotalBytes
+        self.surfaces = DisplayURLPolicy.canonical(surfaces); self.maxFiles = maxFiles; self.maxTotalBytes = maxTotalBytes
         self.maxAge = maxAge; self.now = now
     }
 
