@@ -3,6 +3,7 @@ import SwiftUI
 import XCTest
 import FaceMac
 import Metal
+import BabybearFace
 import SoftmaxAppSurface
 import SoftmaxCore
 @testable import BearKit
