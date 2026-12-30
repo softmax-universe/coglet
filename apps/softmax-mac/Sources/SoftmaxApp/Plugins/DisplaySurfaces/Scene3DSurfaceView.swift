@@ -368,11 +368,10 @@ struct Scene3DSurfaceView: View {
 struct Scene3DPins: View {
     let orbit: SceneOrbit
     let callouts: [Scene3DSession.Callout]
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size, width = max(0, min(200, size.width - 16))
+            let size = proxy.size
             ForEach(callouts.indices, id: \.self) { index in
                 if let at = orbit.project(callouts[index].point, width: size.width, height: size.height),
                    (0...size.width).contains(at.x), (0...size.height).contains(at.y) {
