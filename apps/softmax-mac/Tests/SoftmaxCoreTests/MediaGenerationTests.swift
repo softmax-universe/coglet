@@ -38,7 +38,7 @@ import FoundationNetworking
     }
 
     private func core(_ wire: Wire, _ surfaces: URL, key: String? = "test-key") -> MediaGenerationCore {
-        MediaGenerationCore(key: { key }, send: { wire.send($0) }, store: MediaStore(surfaces: surfaces))
+        MediaGenerationCore(key: { key }, send: { wire.send($0) }, store: MediaStore(surfaces: surfaces), duration: { _ in 4 })
     }
 
     private func body(_ request: URLRequest) throws -> [String: Any] {
