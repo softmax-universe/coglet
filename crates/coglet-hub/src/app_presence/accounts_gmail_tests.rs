@@ -158,6 +158,24 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
 }
 
 #[test]
+fn incomplete_account_pages_fail_closed() {
+    for cursor in [json!("repeated"), json!(42)] {
+        let (accounts, asked) = composio(move |_, _| {
+            (200, json!({"items":two(),"next_cursor":cursor}))
+        });
+        assert_eq!(accounts.accounts("ac_1", false).unwrap_err(), "invalid_answer");
+        assert!(asked.try_iter().count() <= 2);
+    }
+    let (accounts, asked) = composio(|path, _| {
+        let next = path.split("cursor=").nth(1)
+            .map_or(1, |s| s.split('&').next().unwrap().parse::<usize>().unwrap() + 1);
+        (200, json!({"items":two(),"next_cursor":next.to_string()}))
+    });
+    assert_eq!(accounts.accounts("ac_1", false).unwrap_err(), "unavailable");
+    assert_eq!(asked.try_iter().count(), 20);
+}
+
+#[test]
 fn an_expired_default_beyond_the_first_page_is_never_replaced() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("gmail-accounts.json");
