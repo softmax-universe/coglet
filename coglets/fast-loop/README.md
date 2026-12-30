@@ -29,6 +29,20 @@ an `attention.command` event no later than the wake that carries its
 gets the fixed fallback reply. Status, reflexes and the default request are
 unchanged.
 
+### Heard summary for Face (opt-in)
+
+`{"enabled": true}` in `/code/attention-face.json` makes a wake emit
+`face.attention_summary` `{summary}` (at most 2,048 UTF-8 bytes of JSON) when
+the summary changes. It holds the presence fragment and the notes sent as
+`heard_note`, newest first. A `note` is private working memory and is never
+included, nor are the system prompt or raw events. A `presence` input replaces
+the configured presence.
+
+The deployment must also grant `face.attention_summary` and route it to Face;
+the reference manifest does not request it. A refused emit is retried on a
+later wake. A checkpoint that used `heard_note`, `presence` or this projection
+is not readable by an earlier guest.
+
 ## Fast concierge
 
 Novel authenticated requests use the bounded `concierge` gateway route. Status and reflexes stay local. A first-round context request can read one local factory summary. Fast stages `face.say` and may stage a [Slow handoff](../fast-loop-work/README.md).

@@ -41,7 +41,9 @@ import SoftmaxCore
     private func refreshContext(activated: NSRunningApplication? = nil) {
         let running = NSWorkspace.shared.runningApplications.compactMap(Self.companion)
         let candidate = activated.flatMap(Self.companion) ?? context.foreground
-        let next = CompanionAppContext(foreground: running.first { $0.pid == candidate?.pid }, running: running)
+        var next = context
+        next.foreground = running.first { $0.pid == candidate?.pid }; next.running = running
+        if let snapshot { next.routerTold(bundleID: snapshot.appBundleID) }
         guard next != context else { return }
         context = next; contextChanged?(next)
     }

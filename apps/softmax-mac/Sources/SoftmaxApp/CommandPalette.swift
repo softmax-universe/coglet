@@ -22,7 +22,8 @@ struct SoftmaxCommand: Identifiable {
 
     static func catalog(settings: @escaping (SettingsTab) -> Void, summonCoglet: @escaping () -> Void,
                         about: @escaping () -> Void, openConsole: @escaping () -> Void = {},
-                        hideFace: (() -> Void)? = nil, typeToBabybear: @escaping () -> Void = {}) -> [Self] {
+                        hideFace: (() -> Void)? = nil, typeToBabybear: @escaping () -> Void = {},
+                        nextBear: (() -> Void)? = nil, nextBearColors: (() -> Void)? = nil) -> [Self] {
         SettingsTab.allCases.map { tab in
             // Route tokens keep punctuation in display titles out of control IDs.
             Self(id: "settings-\(tab.route.capitalized)", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
@@ -34,7 +35,12 @@ struct SoftmaxCommand: Identifiable {
             Self(id: "type-to-babybear", title: "Type to Babybear",
                  keywords: "type typing babybear bear chat message draft text", action: typeToBabybear),
             Self(id: "about", title: "About Softmax", keywords: "version licences licenses support source", action: about)
-        ]
+        ] + ([
+            nextBear.map { Self(id: "next-bear", title: "Next bear",
+                                keywords: "babybear bear switch change character avatar", action: $0) },
+            nextBearColors.map { Self(id: "next-bear-colors", title: "Next bear colors",
+                                      keywords: "babybear bear switch change color colour scheme", action: $0) }
+        ] as [Self?]).compactMap { $0 }
     }
 }
 

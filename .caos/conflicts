@@ -1,0 +1,11 @@
+100644 694053bbba4923cf58a694796076ae0aacaa2161 1	crates/coglet-hub/src/app_presence/bridge.rs
+100644 c0479d8bc8c6b2e9030c8b48ba236d82bfb0a773 2	crates/coglet-hub/src/app_presence/bridge.rs
+100644 32bbcdef3856bb81012208ef23ae0c31f1f5e8fb 3	crates/coglet-hub/src/app_presence/bridge.rs
+
+Auto-merging crates/coglet-hub/src/app_presence.rs
+Auto-merging crates/coglet-hub/src/app_presence/bridge.rs
+CONFLICT (content): Merge conflict in crates/coglet-hub/src/app_presence/bridge.rs
+Auto-merging crates/coglet-hub/src/app_presence/bridge_tests.rs
+Auto-merging crates/coglet-hub/src/app_presence/runtime.rs
+Auto-merging crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs

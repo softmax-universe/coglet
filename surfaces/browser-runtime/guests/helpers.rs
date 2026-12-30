@@ -54,8 +54,18 @@ struct Settings {
 struct State {
     errands: Vec<Errand>,
     news: Vec<News>,
+    /// Sender/ID correlation outlives the face's answer hold and send outcome.
+    #[serde(default)]
+    pending: Vec<Pending>,
     /// The face that asked last, if it takes news.
     face: Option<String>,
+}
+
+/// An unanswered request. Keep at most the latest MAX_KEPT, independently of errands.
+#[derive(Deserialize, Serialize)]
+struct Pending {
+    id: String,
+    helper: String,
 }
 
 /// A request that a helper was sent, until it got it and nobody waits for the answer.
@@ -87,6 +97,9 @@ struct News {
 
 pub fn configured<H: Host>(ctx: &mut Context<'_, H>) -> Result<Helpers, HostError> {
     let mut helpers = json_file::<Settings, H>(ctx, SETTINGS)?.helpers;
+    for store in crate::attached_stores::configured(ctx)? {
+        helpers.insert(store.path, store.usage);
+    }
     helpers.retain(|path, _| {
         path.starts_with('/')
             && !path.starts_with("/sys/")
@@ -141,6 +154,8 @@ fn name(path: &str) -> &str {
 fn save<H: Host>(ctx: &mut Context<'_, H>, state: &mut State) -> Result<(), HostError> {
     let old = state.errands.len().saturating_sub(MAX_KEPT);
     state.errands.drain(..old);
+    let old = state.pending.len().saturating_sub(MAX_KEPT);
+    state.pending.drain(..old);
     let old = state.news.len().saturating_sub(MAX_KEPT);
     state.news.drain(..old);
     let bytes = serde_json::to_vec(state).map_err(|_| HostError::InvalidArgument)?;
@@ -175,6 +190,10 @@ pub fn ask<H: Host>(
         None => None,
     };
     let mut state: State = json_file(ctx, STATE)?;
+    state.pending.push(Pending {
+        id: id.clone(),
+        helper: path.into(),
+    });
     state.errands.push(Errand {
         id,
         helper: path.into(),
@@ -299,6 +318,22 @@ fn tell<H: Host>(
     Ok(())
 }
 
+/// Attached stores only answer an open helper request of their own. Ordinary helpers
+/// retain their existing unsolicited-news behavior.
+pub fn requested<H: Host>(
+    ctx: &mut Context<'_, H>,
+    from: &str,
+    body: &Value,
+) -> Result<bool, HostError> {
+    let state: State = json_file(ctx, STATE)?;
+    Ok(state
+        .pending
+        .iter()
+        .any(|e| e.helper == from && body["id"] == e.id)
+        // Accept still-active requests persisted by the previous version too.
+        || state.errands.iter().any(|e| e.helper == from && body["id"] == e.id))
+}
+
 /// An answer from the helper at `from`, which is a configured one. `busy` are the faces that
 /// wait for the model.
 pub fn heard<H: Host>(
@@ -321,6 +356,9 @@ pub fn heard<H: Host>(
     ));
     let text = format!("From my helper {name}: {text}");
     let mut state: State = json_file(ctx, STATE)?;
+    state
+        .pending
+        .retain(|e| !(e.helper == from && body["id"] == e.id));
     let errands = &mut state.errands;
     let at = errands
         .iter()
@@ -377,6 +415,9 @@ pub fn came_back<H: Host>(
     } else if let Some(at) = state.errands.iter().position(|e| is(&e.send)) {
         if failed {
             let errand = state.errands.remove(at);
+            state
+                .pending
+                .retain(|e| e.helper != errand.helper || e.id != errand.id);
             let why = format!(
                 "I could not reach my helper {}, so it did not get my request.",
                 name(&errand.helper)
