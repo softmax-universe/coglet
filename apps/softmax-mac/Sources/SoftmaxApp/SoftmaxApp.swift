@@ -416,7 +416,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         face.onOpenSettings = { [weak self] in self?.showSettings() }
         face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
-        face.onOpenConversation = { [weak self] in self?.orbOverlay.toggleHalo() }
+        face.onOpenConversation = { [weak self, weak face] in
+            face?.beginEscapeSequence()
+            self?.orbOverlay.toggleHalo()
+        }
         orbOverlay.conversationAnchor = { [weak self] in self?.model.faceHost.visible == true ? self?.face.frame : nil }
         return face
     }
