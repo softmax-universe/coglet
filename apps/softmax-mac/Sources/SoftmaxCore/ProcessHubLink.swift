@@ -136,13 +136,8 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                     }
                     // Only an unterminated line is left; it must not grow forever.
                     guard pending.count <= 192 * 1024 else { throw HubError.unavailable }
-                    if pending.count > 16384 {
-                        // Large lines are only legal for a v9 place snapshot. Do not
-                        // let an ordinary unterminated helper line wait indefinitely.
-                        let prefix = String(decoding: pending.prefix(256), as: UTF8.self)
-                        guard prefix.contains("\"type\":\"place_presence\"") || prefix.contains("\"type\": \"place_presence\"") else {
-                            throw HubError.unavailable
-                        }
+                    if pending.count > 16384, await self?.allowsLargePresenceLine() != true {
+                        throw HubError.unavailable
                     }
                 }
             } catch { /* Input and parse errors must not disclose secrets. */ }
@@ -156,6 +151,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         }
         catch { stop(); throw HubError.unavailable }
     }
+    private func allowsLargePresenceLine() -> Bool { conversationVersion == 9 }
     private func deliverLine(_ data: Data, generation current: UInt64) {
         guard current == generation, process != nil else { return }
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
