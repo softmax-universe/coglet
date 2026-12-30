@@ -391,7 +391,13 @@ impl RuntimeService {
             } else if install.is_some() {
                 return Err("permission_denied: existing unmanaged WAL cannot be rebound".into());
             }
-            Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
+            Self::restore(
+                &store,
+                &configured.initial_setup,
+                saved,
+                &catalog,
+                &configured_reads,
+            )?
         } else {
             Self::bootstrap(
                 setup,
