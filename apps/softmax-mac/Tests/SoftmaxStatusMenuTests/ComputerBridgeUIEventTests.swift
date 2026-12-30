@@ -34,7 +34,7 @@ final class ComputerBridgeUIEventTests: XCTestCase {
                              socklen_t(MemoryLayout<Int32>.size)) == 0 else {
                 throw ComputerDomainBridge.WireError.invalid
             }
-            let filler = [UInt8](repeating: 0x7e, count: 4096)
+            let filler = [UInt8](repeating: 0x7e, count: 1)
             try filler.withUnsafeBytes { bytes in
                 for _ in 0..<1024 {
                     let n = Darwin.send(fd, bytes.baseAddress!, bytes.count, MSG_DONTWAIT)
