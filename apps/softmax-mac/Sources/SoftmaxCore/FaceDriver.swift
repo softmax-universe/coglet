@@ -69,5 +69,9 @@ extension FaceDriver {
             expression = FaceExpression.nearest(behaviour); onChange?()
         }
     }
-    public func reset() { expiry = nil; gestureExpiry = nil; mood = "neutral"; behaviour = "neutral"; moodIntensity = 0; expression = .neutral; intensity = 0; state = .idle; onChange?() }
+    public func reset() {
+        expiry = nil; gestureExpiry = nil
+        mood = "neutral"; behaviour = "neutral"; moodIntensity = 0
+        expression = .neutral; intensity = 0; state = .idle; onChange?()
+    }
 }

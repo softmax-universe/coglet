@@ -28,11 +28,7 @@ struct BabybearPresentation {
         case .speaking(let output):
             mode = .reply; level = FloatingBearStyle.level(output); mouth = FloatingBearStyle.level(output)
         }
-        // Preserve the existing contract's continuous happy/concerned intensity.
-        switch driver.expression {
-        case .happy, .concerned: intensity = driver.intensity
-        default: intensity = 1
-        }
+        intensity = driver.behaviour == "neutral" ? 1 : driver.intensity
     }
 }
 
