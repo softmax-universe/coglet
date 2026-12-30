@@ -41,9 +41,23 @@ import FoundationNetworking
     private let key: KeySource
     private let send: Send
     private let store: MediaStore
+    private let duration: @Sendable (URL) async -> Double?
+    private var busy = false
 
-    public init(key: @escaping KeySource, send: @escaping Send, store: MediaStore = MediaStore()) {
-        self.key = key; self.send = send; self.store = store
+    public init(key: @escaping KeySource, send: @escaping Send, store: MediaStore = MediaStore(),
+                duration: @escaping @Sendable (URL) async -> Double? = MediaGenerationCore.duration) {
+        self.key = key; self.send = send; self.store = store; self.duration = duration
+    }
+
+    /// AVFoundation checks the saved file too: byte signatures alone do not prove it can play.
+    public nonisolated static func duration(_ url: URL) async -> Double? {
+        #if canImport(AVFoundation)
+        let asset = AVURLAsset(url: url)
+        guard let time = try? await asset.load(.duration) else { return nil }
+        return time.seconds
+        #else
+        return nil
+        #endif
     }
 
     private enum Clip: String {
