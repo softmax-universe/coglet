@@ -893,3 +893,21 @@ test("removing the last tab element leaves and unwatches; reattachment retains o
   await settle();
   delete globalThis.joined;
 });
+
+test("avatar requests use a private callback and are absent from public answer events", async () => {
+  const it = await bear();
+  const delivered = [], publicAnswers = [];
+  it.element.avatarSession = { scope: () => ({ conversation: 'chat-a' }), deliver: value => delivered.push(value) };
+  it.element.addEventListener('cogent-answer', event => publicAnswers.push(event.detail));
+  const avatar = { conversation: 'chat-a', calls: [{ name: 'avatar_make', arguments: { brief: 'make main #123456' } }] };
+  it.told({ say: 'Preparing.', avatar });
+  await settle();
+  assert.deepEqual(delivered, [avatar]);
+  assert.equal(publicAnswers.length, 1);
+  assert.equal('avatar' in publicAnswers[0], false);
+  it.element.dispatchEvent(new CustomEvent('cogent-answer', { detail: { avatar } }));
+  assert.equal(delivered.length, 1, 'synthetic events are not a dispatch channel');
+  it.told({ say: 'Late.', late: true, avatar });
+  await settle();
+  assert.equal(delivered.length, 1);
+});
