@@ -177,6 +177,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "github.notifications",
         "gmail.search",
         "clipboard.write",
+        "files.find",
         "window.arrange",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
@@ -194,6 +195,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     assert!(!private::allowed_after("system.battery_disk"));
     assert!(!browser::allowed_after_page("apps.quit"));
     assert!(!private::allowed_after("apps.quit"));
+    // A page's words must not send a search for the person's files.
+    assert!(!browser::allowed_after_page("files.find"));
     // Nor may they choose what the person pastes next.
     assert!(!browser::allowed_after_page("clipboard.write"));
     assert!(!private::allowed_after("clipboard.write"));
@@ -712,5 +715,54 @@ fn a_turn_that_read_the_calendar_cannot_reach_the_web() {
         })
         .unwrap();
     assert_eq!(seen, ["calendar.events", "reminders.set"]);
+    server.join().unwrap();
+}
+
+/// A file's name is its sender's words next to the names of the person's other files.
+#[test]
+fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str| json!({"id":id,"type":"function","function":{"name":name,"arguments":"{}"}});
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","content":null,"tool_calls":[call("1", "files_find")]}),
+            json!({"role":"assistant","content":null,"tool_calls":[
+                call("2", "chrome_open"), call("3", "overlay_card"), call("4", "display_show"),
+                call("5", "apps_launch"), call("6", "macos_open_file")]}),
+            json!({"role":"assistant","content":"It is in Downloads."}),
+        ],
+        |index, req| {
+            if index == 2 {
+                let messages = req["messages"].as_array().unwrap();
+                let results = messages.iter().filter(|m| m["role"] == "tool");
+                let refused: Vec<bool> = results
+                    .map(|m| m["content"].as_str().unwrap().contains("\"refused\""))
+                    .collect();
+                assert_eq!(refused, [false, true, true, true, true, true]);
+            }
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let offered = [
+        "files.find",
+        "browser.open",
+        "overlay.card",
+        "display.show",
+        "apps.launch",
+        "macos.open_file",
+    ];
+    let mut seen = Vec::new();
+    planner
+        .run(
+            "k",
+            "where is the invoice?",
+            &offered.map(tool),
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(json!({"files":[{"untrusted_name":"invoice.pdf"}]}))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, ["files.find"]);
     server.join().unwrap();
 }
