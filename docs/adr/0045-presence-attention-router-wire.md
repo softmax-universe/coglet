@@ -144,7 +144,7 @@ The status decision remains with the design owner after reviewing the inventory 
   Upgrade merges on `(cogent, delivery_id)`, preserves both original queue orders,
   and never merges equal text with different IDs. Before starting the preceding
   binary, stop database users, back up the database and run
-  `sqlite3 DATABASE < scripts/presence-waiting-rollback.sql`. This transactional
+  `sqlite3 -bail DATABASE < scripts/presence-waiting-rollback.sql`. This transactional
   reverse migration restores both physical tables and their original columns;
   direct binary rollback is unsupported because its initializer indexes the
   unread SQL name, which SQLite rejects for a view. No wire shape changes.
