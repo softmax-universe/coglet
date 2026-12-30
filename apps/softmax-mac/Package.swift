@@ -22,6 +22,9 @@ browserProducts = [
     .library(name: "SoftmaxBrowserRuntime", targets: ["SoftmaxBrowserRuntime"])
 ]
 nativeMacTargets = [
+    .target(name: "BearKit", path: "BearKit", exclude: ["Tests", "README.md", "Package.swift"],
+        sources: ["Sources/BearKit"], resources: [.copy("Assets")], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .testTarget(name: "BearKitTests", dependencies: ["BearKit"], path: "BearKit/Tests/BearKitTests"),
     .target(name: "BabybearFace", path: "BabybearFace/Sources/BabybearFace",
         exclude: ["BearClay.metal"], resources: [.process("Resources")],
         swiftSettings: [.swiftLanguageMode(.v5)]),
