@@ -491,7 +491,7 @@ one, words, `turn_done` or `conversation_error`. A turn that another coglet answ
 known to be `working`. `face_mood` names then come from `MOODS` in
 `coglet_proto::conversation` (emotions and gestures, any number of them in one reply). For
 older versions the router sends the listed name's fallback among the six above.
-=======
+
 With a version 9 router the icon of the place in front carries a small Softmax mark while
 the router lists a live connection there: a registered app or game, or a connected page. An
 ordinary app keeps its own icon without the mark, and older routers show no mark. The mark
