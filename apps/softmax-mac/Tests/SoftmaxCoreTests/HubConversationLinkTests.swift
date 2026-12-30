@@ -69,6 +69,33 @@ final class HubConversationLinkTests: XCTestCase {
         }
     }
 
+    @MainActor func testV10DeliversLegacyPresenceWithUnreadItems() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = """
+        {"state":"connected","conversation_version":10}
+        {"type":"presence_update","revision":42,"active_app":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"items":[{"id":"a","text":"Iron smelted"}]}]}
+
+        """
+        let helper = try replayHelper(output, in: directory)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let received = expectation(description: "v10 legacy presence and unread items")
+        link.onConversation = { event in
+            guard case .presenceUpdate(let revision, let activeApp, let badge, let pending) = event else { return }
+            XCTAssertEqual(revision, 42)
+            XCTAssertEqual(activeApp, "minecraft")
+            XCTAssertEqual(badge?.label, "Minecraft")
+            XCTAssertEqual(pending.first?.domain, "minecraft")
+            XCTAssertEqual(pending.first?.count, 1)
+            XCTAssertEqual(pending.first?.items.first?.text, "Iron smelted")
+            received.fulfill()
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { _ in }
+        await fulfillment(of: [received], timeout: 3)
+    }
+
     /// A presence line of exactly `bytes` bytes, padded with JSON whitespace.
     private func presenceLine(revision: Int, bytes: Int? = nil) -> String {
         let head = "{\"type\":\"presence_update\",\"revision\":\(revision),\"active_app\":\"fixture\""
