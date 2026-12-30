@@ -5,7 +5,7 @@ use reqwest::blocking::Client;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
 /// Upper bound for one POST; callers give up earlier at their own deadline.
@@ -87,7 +87,9 @@ fn exchange(
         return Ok(reply);
     };
     let stream = header("content-type").is_some_and(|t| t.starts_with("text/event-stream"));
-    let mut body = BufReader::new(response.take(MAX_MESSAGE as u64));
+    // SSE has no cumulative body limit: comments and earlier messages may
+    // precede the response. `events` bounds each line and assembled message.
+    let body = BufReader::new(response);
     let accept = |reply: &mut Reply, text: &str| -> Result<(), Error> {
         match rpc::classify(serde_json::from_str(text).map_err(|e| broken(&e))?) {
             Incoming::Response(id, result) if id == Some(want) => reply.result = Some(result),
@@ -104,7 +106,12 @@ fn exchange(
         })?;
     } else {
         let mut text = String::new();
-        body.read_to_string(&mut text).map_err(|e| broken(&e))?;
+        body.take(MAX_MESSAGE as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|e| broken(&e))?;
+        if text.len() > MAX_MESSAGE {
+            return Err(Error::Broken("oversized JSON response".into()));
+        }
         accept(&mut reply, &text)?;
     }
     Ok(reply)
@@ -119,13 +126,23 @@ fn events(
     let (mut line, mut data) = (String::new(), None::<String>);
     loop {
         line.clear();
-        let read = body.read_line(&mut line);
+        // `read_line` alone can allocate without limit before seeing a newline.
+        let read = (&mut body)
+            .take(MAX_MESSAGE as u64 + 1)
+            .read_line(&mut line);
         if read.map_err(|e| Error::Broken(e.to_string()))? == 0 {
             return Ok(());
+        }
+        if line.len() > MAX_MESSAGE {
+            return Err(Error::Broken("oversized SSE line".into()));
         }
         let text = line.trim_end_matches(['\r', '\n']);
         if let Some(rest) = text.strip_prefix("data:") {
             let rest = rest.strip_prefix(' ').unwrap_or(rest);
+            let used = data.as_ref().map_or(0, |data| data.len() + 1);
+            if used + rest.len() > MAX_MESSAGE {
+                return Err(Error::Broken("oversized SSE data event".into()));
+            }
             match &mut data {
                 Some(data) => {
                     data.push('\n');
@@ -182,7 +199,8 @@ impl Server {
 
     fn post(&self, message: &Value, want: Option<u64>) -> Receiver<Event> {
         let request = self.request(message);
-        let (send, receive) = channel();
+        // Backpressure pings instead of retaining an unbounded stream of them.
+        let (send, receive) = sync_channel(MAX_PONGS);
         let in_session = self.session.is_some();
         std::thread::spawn(move || {
             let done = exchange(request, want, in_session, &|id, session| {
@@ -277,6 +295,10 @@ impl Wire for Server {
         std::mem::take(&mut self.changed)
     }
 }
+
+#[cfg(test)]
+#[path = "http_tests.rs"]
+mod bounds_tests;
 
 #[cfg(test)]
 mod tests {
