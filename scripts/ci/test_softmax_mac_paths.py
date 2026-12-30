@@ -490,7 +490,10 @@ class MacPathsTests(unittest.TestCase):
                 with self.subTest(step=step):
                     if action == 'actions/cache/save@':
                         step = step.replace("needs.changes.outputs.xcframework == 'true' && ", '')
-                    self.assertIn(required, step)
+                    if action == 'astral-sh/setup-uv@' and "save-cache: 'false'" in step:
+                        self.assertIn(step, workflow.split('  macos-ui-tests-2:\n', 1)[1])
+                    else:
+                        self.assertIn(required, step)
         self.assertEqual(counts['actions/cache/save@'], 11)
         self.assertEqual(workflow.count('uses: actions/cache/restore@'), 8)
         setup = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
