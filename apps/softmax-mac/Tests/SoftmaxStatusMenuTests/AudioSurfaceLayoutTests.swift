@@ -32,6 +32,7 @@ import XCTest
         // Before the audio is there: applied once it is.
         XCTAssertTrue(session.seek(to: 1.5))
         await session.loading?.value
+        await session.waveformLoading?.value
         XCTAssertEqual(session.phase, .ready)
         XCTAssertEqual(session.duration, 2, accuracy: 0.05)
         XCTAssertEqual(session.time, 1.5, accuracy: 0.05)
@@ -110,6 +111,93 @@ import XCTest
         XCTAssertTrue(session.released)
         XCTAssertNil(session.player)
         XCTAssertTrue(session.peaks.isEmpty)
+    }
+
+    /// Intentionally ignores cancellation so the session must reject a late result itself.
+    private actor HeldWaveform {
+        enum Failure: Error { case unavailable }
+        private var continuation: CheckedContinuation<[Float], Error>?
+        private var waiting: CheckedContinuation<Void, Never>?
+        private(set) var cancelled = false
+
+        func decode() async throws -> [Float] {
+            defer { cancelled = Task.isCancelled }
+            return try await withCheckedThrowingContinuation {
+                continuation = $0
+                waiting?.resume(); waiting = nil
+            }
+        }
+        func started() async {
+            if continuation == nil { await withCheckedContinuation { waiting = $0 } }
+        }
+        func complete(_ result: Result<[Float], Error>) {
+            continuation?.resume(with: result); continuation = nil
+        }
+    }
+
+    private func heldSession(_ gate: HeldWaveform) -> AudioSurfaceSession {
+        let data = wave
+        return AudioSurfaceSession(audio: DisplayAudio(url: URL(string: "https://example.com/a.wav")!,
+                                                       transcript: transcript),
+            policy: .standard(), load: { _, _ in data }, decodeWaveform: { _, _ in try await gate.decode() })
+    }
+
+    func testHeldWaveformDoesNotDelayReadyOrTranscriptSeekingAndLaterPublishes() async {
+        let gate = HeldWaveform()
+        let session = heldSession(gate)
+        defer { session.stopAndRelease() }
+        XCTAssertTrue(session.seek(to: 0.5))
+        await session.loading?.value
+        await gate.started()
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertNotNil(session.player)
+        XCTAssertEqual(session.duration, 2, accuracy: 0.05)
+        XCTAssertEqual(session.time, 0.5, accuracy: 0.05)
+        XCTAssertTrue(session.peaks.isEmpty)
+        XCTAssertTrue(session.seek(to: 1.5, span: 1))
+        XCTAssertEqual(session.player?.currentTime ?? -1, 1.5, accuracy: 0.05)
+        XCTAssertEqual(session.activeSpan, 1)
+        await gate.complete(.success([0.25, 1, 0.5]))
+        await session.waveformLoading?.value
+        XCTAssertEqual(session.peaks, [0.25, 1, 0.5])
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(session.time, 1.5, accuracy: 0.05)
+    }
+
+    func testWaveformFailureLeavesPlaybackReadyAndSeekable() async {
+        let gate = HeldWaveform()
+        let session = heldSession(gate)
+        defer { session.stopAndRelease() }
+        await session.loading?.value
+        await gate.started()
+        XCTAssertEqual(session.phase, .ready)
+        await gate.complete(.failure(HeldWaveform.Failure.unavailable))
+        await session.waveformLoading?.value
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertNotNil(session.player)
+        XCTAssertTrue(session.peaks.isEmpty)
+        XCTAssertTrue(session.seek(to: 1))
+        XCTAssertEqual(session.player?.currentTime ?? -1, 1, accuracy: 0.05)
+    }
+
+    func testCloseCancelsHeldWaveformAndRejectsLatePeaks() async {
+        let gate = HeldWaveform()
+        let session = heldSession(gate)
+        await session.loading?.value
+        await gate.started()
+        XCTAssertEqual(session.phase, .ready)
+        let waveform = session.waveformLoading
+        session.stopAndRelease()
+        XCTAssertNil(session.waveformLoading)
+        await gate.complete(.success([1]))
+        await waveform?.value
+        let cancelled = await gate.cancelled
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(session.released)
+        XCTAssertNil(session.player)
+        XCTAssertTrue(session.peaks.isEmpty)
+        XCTAssertFalse(session.playing)
+        XCTAssertFalse(session.seek(to: 1))
     }
 
     func testWindowCloseReleasesAudio() throws {
