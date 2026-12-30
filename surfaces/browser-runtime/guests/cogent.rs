@@ -451,7 +451,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         rules += "\n\n";
                     }
-                    let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
+                    // A site sees only its current turn, not the owner's conversation.
+                    let empty = Past::default();
+                    let past = if scoped { &empty } else { &talk.past };
+                    let id = ask_model(ctx, &manifest, &rules, past, &turn, event)?;
                     let said = match picture {
                         true => format!("{SHOWN}{}", turn.text),
                         false => turn.text,
