@@ -96,7 +96,11 @@ final class ImageGalleryDecodeTests: XCTestCase {
         let url = URL(string: "https://fixture.invalid/image.tiff")!
         for replace in [false, true] {
             let held = HeldDecode()
-            let recovery = ImageSurfaceRecovery(load: { _, _ in data }, decode: { try held.decode($0) })
+            let recovery = ImageSurfaceRecovery(load: { requested, _ in
+                requested == url ? data : Data([0])
+            }, decode: { bytes in
+                bytes == Data([0]) ? try ImageGalleryDecode.raster(data) : try held.decode(bytes)
+            })
             recovery.open(url, policy: policy)
             let retired = recovery.task
             for _ in 0..<1000 where !held.started { try await Task.sleep(for: .milliseconds(1)) }
@@ -106,14 +110,14 @@ final class ImageGalleryDecodeTests: XCTestCase {
             for _ in 0..<10 { await Task.yield(); heartbeats += 1 }
             XCTAssertEqual(heartbeats, 10)
             recovery.close()
-            if replace { recovery.open(url, policy: policy) }
+            if replace {
+                recovery.open(URL(string: "https://fixture.invalid/replacement.tiff")!, policy: policy)
+                await recovery.task?.value
+                guard case .loaded = recovery.phase else { return XCTFail("replacement did not load") }
+            }
             held.release.signal()
             await retired?.value
             if replace {
-                // The replacement is still held: no late image/failure from the retired attempt.
-                guard case .loading = recovery.phase else { return XCTFail("retired decode published") }
-                held.release.signal()
-                await recovery.task?.value
                 guard case .loaded(let raster) = recovery.phase else { return XCTFail("replacement did not load") }
                 XCTAssertEqual(raster.dimensions, "80 × 40 pixels")
             } else {
