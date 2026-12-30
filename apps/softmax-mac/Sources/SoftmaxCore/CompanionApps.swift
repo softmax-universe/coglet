@@ -95,6 +95,9 @@ public enum CompanionApps {
     /// Unread apps rank ahead of merely running ones so the cap never hides an update first.
     public static func icons(context: CompanionAppContext, pending: [HubPendingDomainUpdate]) -> [CompanionAppIcon] {
         let unread = pending.filter { $0.count > 0 }
+        func domain(for app: RunningCompanionApp) -> String? {
+            context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)
+        }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
             guard let domain = domain(bundleID: app.bundleID) else { return app.bundleID == context.browserBundleID }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
