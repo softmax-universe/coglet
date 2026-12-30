@@ -577,6 +577,9 @@ adds `site_presence`, which the app does not show, so a v8 router selects v7. A
 router must select v10 before sending rich names. Older routers negotiate their
 existing version and send the six legacy names.
 
+The Mac does not display v10 `turn_progress`. The helper consumes it, so it never
+opens or ends a turn, and the app ignores it if it arrives anyway.
+
 `face_mood.name` is nonempty text of at most 64 UTF-8 bytes. It is presentation
 only: unknown names use `BearBehaviour.resolve` and never terminate a reply.
 The bundled Babybear library's names are passed through unchanged when present;
