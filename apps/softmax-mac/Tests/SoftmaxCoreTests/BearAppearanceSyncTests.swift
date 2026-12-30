@@ -135,6 +135,70 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(look(2), owner: "a", generation: sync.generation)?.if_revision, 2)
         XCTAssertNil(sync.read(look(3), owner: "a", generation: sync.generation))
     }
+    func testSaveReplyAfterAnotherEditKeepsItPendingAndSavesItNext() throws {
+        for sameField in [false, true] {
+            let d = storage()
+            let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+            sync.bind(owner: "a")
+            _ = sync.read(look(4), owner: "a", generation: sync.generation)
+            p.bear = "nimbus"; sync.choose(bear: true)
+            let sent = sync.generation
+            XCTAssertNotNil(sync.read(look(4), owner: "a", generation: sent))
+            if sameField { p.bear = "luna"; sync.choose(bear: true) }
+            else { p.scheme = "panda"; sync.choose(bear: false) }
+            sync.finish(look(5, avatar: "nimbus"), conflict: false, owner: "a", generation: sent)
+            XCTAssertTrue(sync.hasPendingChoice)
+            XCTAssertEqual(p.bear, sameField ? "luna" : "nimbus", "the reply must not replace a newer pick")
+            let next = try XCTUnwrap(sync.read(look(5, avatar: "nimbus"), owner: "a", generation: sync.generation))
+            XCTAssertEqual(next.if_revision, 5)
+            XCTAssertEqual(next.avatar, sameField ? "luna" : nil)
+            XCTAssertEqual(next.colors, sameField ? nil : "panda")
+            var saved = look(6, avatar: p.bear ?? ""); saved.colors = p.scheme ?? ""
+            sync.finish(saved, conflict: false, owner: "a", generation: sync.generation)
+            XCTAssertFalse(sync.hasPendingChoice)
+        }
+    }
+
+    func testLostSaveReplyIsRecognisedAfterRestartAndAccountSwitch() throws {
+        let d = storage()
+        let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+        sync.bind(owner: "a")
+        _ = sync.read(look(4), owner: "a", generation: sync.generation)
+        p.bear = "nimbus"; sync.choose(bear: true)
+        XCTAssertNotNil(sync.read(look(4), owner: "a", generation: sync.generation))
+        p.scheme = "panda"; sync.choose(bear: false)
+        sync.bind(owner: "b")
+        let restarted = BearAppearanceSync(defaults: d)
+        restarted.bind(owner: "a")
+        let next = try XCTUnwrap(restarted.read(look(5, avatar: "nimbus"), owner: "a", generation: restarted.generation))
+        XCTAssertEqual(next.if_revision, 5)
+        XCTAssertNil(next.avatar)
+        XCTAssertEqual(next.colors, "panda")
+        // Another writer's value at the next revision is still a conflict.
+        XCTAssertNil(restarted.read(look(6, avatar: "luna"), owner: "a", generation: restarted.generation))
+        XCTAssertTrue(restarted.hasPendingChoice)
+        XCTAssertEqual(p.scheme, "panda")
+    }
+
+    func testSavedBabybearSurvivesEchoesAndAccountSwitchButNotARemoteChange() {
+        let d = storage()
+        let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+        sync.bind(owner: "a")
+        _ = sync.read(look(1), owner: "a", generation: sync.generation)
+        p.bear = "classic"; sync.choose(bear: true)
+        XCTAssertNotNil(sync.read(look(1), owner: "a", generation: sync.generation))
+        sync.finish(look(2, avatar: "classic"), conflict: false, owner: "a", generation: sync.generation)
+        _ = sync.read(look(2, avatar: "classic"), owner: "a", generation: sync.generation)
+        XCTAssertEqual(p.bear, "classic")
+        sync.bind(owner: "b")
+        sync.bind(owner: "a")
+        XCTAssertEqual(p.bear, "classic")
+        _ = sync.read(look(3, avatar: "luna"), owner: "a", generation: sync.generation)
+        XCTAssertEqual(p.bear, "luna")
+        _ = sync.read(look(4, avatar: "classic"), owner: "a", generation: sync.generation)
+        XCTAssertEqual(p.bear, "biscuit", "a remote switch to the route's classic is Biscuit")
+    }
+
     func testAccountSwitchAndLateReadOrSaveCannotCarryQueuedChoice() {
         let d = storage()
         let s = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
