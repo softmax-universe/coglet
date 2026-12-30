@@ -199,7 +199,7 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
             ptt.mode = .toggle
             var gesture = OptionDoubleTap()
             var live: [Double] = []
-            ptt.onLiveFrame = { live.append($0.timestamp) }
+            ptt.onLiveFrame = { frame, _ in live.append(frame.timestamp) }
             _ = gesture.receive(code: 61, down: true, clean: true, at: clock.time)
             keys.allowsLiveFrames = !gesture.provisional(at: clock.time)
             keys.send(.press)
