@@ -117,7 +117,8 @@ private enum ImageEditorExecutor {
 }
 
 @MainActor final class ImageEditorSession: ObservableObject {
-    typealias Render = (CGImage, DisplayImageEdit) throws -> NSImage
+    // The callback crosses from the main-actor session to the bitmap worker.
+    typealias Render = @Sendable (CGImage, DisplayImageEdit) throws -> NSImage
     enum Request {
         case decode(Data, UUID)
         case render(CGImage, DisplayImageEdit, UUID, UUID)
