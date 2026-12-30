@@ -164,7 +164,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             return
         }
         let isPlace = object["type"] as? String == "place_presence"
-        guard data.count <= 16384 || (isPlace && conversationVersion == 9) else {
+        guard data.count <= 16384 || (isPlace && conversationVersion >= 9) else {
             deliver(.failed, generation: current); return
         }
         if isPlace || object["type"] as? String == "presence_update" {
