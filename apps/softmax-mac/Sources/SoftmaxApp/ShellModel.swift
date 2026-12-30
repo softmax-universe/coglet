@@ -717,6 +717,7 @@ final class ShellModel: ObservableObject {
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.objectWillChange.send()
             self?.updateCompanionBrowser(bundleID: $0)
+            self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
         }
         // Switching a browser on or off changes the status without a connection change.
