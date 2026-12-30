@@ -15,6 +15,25 @@ import SoftmaxCore
         model.ptt.setState(.listening); XCTAssertTrue(voice.isOpen)
         model.ptt.setState(.speaking); XCTAssertFalse(voice.isOpen)
     }
+    func testCompletedTextReplyExpiresWhileContinuousCaptureRemainsOpen() {
+        var now: TimeInterval = 0
+        let presenter = ReplyPresenter(now: { now })
+        let model = ShellModel(testing: true)
+        model.replies = ReplyController(defaults: nil, observesOutput: false, presenter: presenter)
+        let voice = AppRealtimeVoice(shell: model)
+        defer { voice.close() }
+        model.handsFreeMicLive = true
+        model.ptt.setState(.speaking)
+        let operation = model.ptt.operationID
+        voice.session.onReplyText?("A text-only reply.", 7)
+        voice.finishProviderTurn(continuousCaptureOpen: true)
+        XCTAssertEqual(presenter.visibleText, "A text-only reply.")
+        now = ReplyPresenter.readingTime("A text-only reply.") + 1
+        presenter.tick()
+        XCTAssertNil(presenter.visibleText)
+        XCTAssertTrue(model.handsFreeMicLive)
+        XCTAssertEqual(model.ptt.operationID, operation, "reply completion must not end continuous input")
+    }
     func testStopIsSynchronousAndNativeToggleDoesNotPersistConsent() {
         let model = ShellModel(testing: true)
         model.handsFree = true
