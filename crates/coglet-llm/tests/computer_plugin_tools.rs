@@ -178,6 +178,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "gmail.search",
         "clipboard.write",
         "window.arrange",
+        "media.generate_video",
+        "media.generate_audio",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -200,6 +202,42 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));
+    // Nor spend the person's money or send their words to make a clip.
+    for name in ["media.generate_video", "media.generate_audio"] {
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+    }
+}
+
+#[test]
+fn a_clip_is_made_when_offered_and_the_model_is_told_to_play_it() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let url = "file:///tmp/media-1.mp4";
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"media_generate_video","arguments":"{\"prompt\":\"a boat\"}"}}]}),
+            json!({"role":"assistant","content":"done"}),
+        ],
+        |_, req| {
+            let system = req["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("only when the person asks for one"));
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    planner
+        .run(
+            "k",
+            "make a video of a boat",
+            &[tool("media.generate_video")],
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(json!({"url":url}))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, ["media.generate_video"]);
+    server.join().unwrap();
 }
 
 #[test]

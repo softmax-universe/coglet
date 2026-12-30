@@ -902,6 +902,21 @@ mod browser_wait_tests {
     }
 }
 #[cfg(test)]
+mod media_wait_tests {
+    use super::{Duration, media_wait};
+
+    #[test]
+    fn a_clip_gets_minutes_and_is_not_started_near_the_end_of_a_turn() {
+        let wait = |left| media_wait(Duration::from_secs(left)).map(|wait| wait.as_secs());
+        assert_eq!(wait(300), Some(200));
+        assert_eq!(wait(150), Some(100));
+        assert_eq!(wait(110), Some(60));
+        assert_eq!(wait(109), None);
+        assert_eq!(wait(0), None);
+    }
+}
+
+#[cfg(test)]
 mod cleaner_cancellation_tests {
     use super::*;
 

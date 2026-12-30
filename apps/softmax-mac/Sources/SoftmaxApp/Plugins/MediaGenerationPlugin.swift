@@ -4,7 +4,10 @@ import SoftmaxCore
 /// The live side of `media.generate_video` and `media.generate_audio`: the broker's key and the network.
 enum GeminiMedia {
     @MainActor static func live(testing: Bool) -> MediaGenerationCore {
-        MediaGenerationCore(key: { testing ? nil : await key() }, send: { try await send($0) })
+        MediaGenerationCore(key: {
+            if testing { return nil }
+            return await key()
+        }, send: { try await send($0) })
     }
 
     private static func key() async -> String? {

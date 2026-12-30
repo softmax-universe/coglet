@@ -79,20 +79,20 @@ import FoundationNetworking
 
     func testBadArgumentsAreRefusedBeforeAnythingIsSent() async throws {
         let wire = Wire(), surfaces = try folder()
-        let core = core(wire, surfaces)
+        let media = core(wire, surfaces)
         let long = String(repeating: "a", count: MediaGenerationCore.maxSpeechBytes + 1)
         let videos: [[String: Any]] = [[:], ["prompt": "x", "duration_seconds": 9], ["prompt": "x", "duration_seconds": "5"],
                                        ["prompt": "x", "aspect_ratio": "1:1"], ["prompt": "x", "model": "other"],
                                        ["prompt": "x", "image_url": "https://example.com/a.png"],
                                        ["prompt": "x", "image_url": "file:///etc/hosts"]]
         for args in videos {
-            do { _ = try await core.generateVideo(args); XCTFail("\(args)") } catch {}
+            do { _ = try await media.generateVideo(args); XCTFail("\(args)") } catch {}
         }
         let audios: [[String: Any]] = [["prompt": "x"], ["kind": "video", "prompt": "x"], ["kind": "speech", "prompt": long],
                                        ["kind": "speech", "prompt": "x", "voice": "Nobody"],
                                        ["kind": "music", "prompt": "x", "voice": "Kore"]]
         for args in audios {
-            do { _ = try await core.generateAudio(args); XCTFail("\(args)") } catch {}
+            do { _ = try await media.generateAudio(args); XCTFail("\(args)") } catch {}
         }
         XCTAssertTrue(wire.sent.isEmpty)
     }
