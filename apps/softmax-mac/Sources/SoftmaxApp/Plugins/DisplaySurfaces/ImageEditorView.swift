@@ -16,6 +16,8 @@ struct ImageEditorView: View {
     @Environment(\.softmaxTextScale) private var textScale
 
     var body: some View {
+        VStack(spacing: 0) {
+        ImageEditorExportControls(session: session, copy: copy, save: save, provider: provider)
         ScrollView {
         VStack(spacing: 8) {
             // Horizontal scrolling keeps every control reachable at minimum width and large text.
