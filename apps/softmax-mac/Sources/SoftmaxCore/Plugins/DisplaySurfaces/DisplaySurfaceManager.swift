@@ -111,11 +111,6 @@ extension DisplaySurfaceWindow {
         let window = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
             self?.windowClosedByUser(closed)
         }
-<<<<<<< 87312f78af7eb41c9fd5c9b14f0e91e5390512d6
-        if case .whiteboard(let board) = content {
-            whiteboards[id] = windows[id]?.whiteboardSession ?? WhiteboardSession(board)
-        }
-=======
         // Scene decoding can fail even after URL admission. Commit capacity eviction only once
         // the replacement is ready; failure must leave every existing surface untouched.
         if case .scene3d = content, window.sceneParts == nil {
@@ -124,7 +119,9 @@ extension DisplaySurfaceWindow {
         }
         while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
         windows[id] = window
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
+        if case .whiteboard(let board) = content {
+            whiteboards[id] = windows[id]?.whiteboardSession ?? WhiteboardSession(board)
+        }
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
         if case .diff(let diff) = content, diff.review {
             windows[id]?.configureDiffReview { [weak self] hunk, approved in
