@@ -199,14 +199,21 @@ struct ImageEditorExportControls: View {
     }
     @ViewBuilder private var buttons: some View {
         Button("Copy PNG", action: copy).disabled(!session.canExport)
-            .accessibilityIdentifier("image-editor.copy")
+            .accessibilityIdentifier("image-editor.copy").background(measure("copy"))
         Button("Save as…", action: save).disabled(!session.canExport)
-            .accessibilityIdentifier("image-editor.save")
+            .accessibilityIdentifier("image-editor.save").background(measure("save"))
         if session.canExport {
             Text("Drag edited PNG").onDrag(provider)
-                .accessibilityIdentifier("image-editor.drag")
+                .accessibilityIdentifier("image-editor.drag").background(measure("drag"))
         } else {
-            Text("Drag unavailable").accessibilityIdentifier("image-editor.drag-unavailable")
+            Text("Drag unavailable").accessibilityIdentifier("image-editor.drag-unavailable").background(measure("drag-unavailable"))
         }
+    }
+}
+
+private struct ImageEditorControlFrames: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
