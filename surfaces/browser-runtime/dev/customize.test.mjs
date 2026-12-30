@@ -100,6 +100,8 @@ try {
     refuse = false; await page.locator('#look-save').click();
     await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
     assert.deepEqual(saved, { avatar: 'purl', colors: 'sunshine', outfit: null });
+    // The corner bear is smaller in Customize: compare it at its Talk size.
+    await page.getByRole('tab', { name: 'Talk', exact: true }).click(); await page.waitForTimeout(600);
     assert.notEqual(await corner(), firstCorner, 'saved bear AND scheme reach the real corner');
     const savedCorner = await corner();
     await page.reload(); await page.waitForFunction(() => globalThis.world);
