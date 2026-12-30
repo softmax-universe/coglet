@@ -465,23 +465,35 @@ fn a_failed_default_save_keeps_the_previous_choice() {
     let file = dir.path().join("gmail-accounts.json");
     let (accounts, asked, _) = keeping(two());
     let accounts = accounts.kept_at(file.clone());
-    assert_eq!(ask(&accounts, "default", Some("ca_old"))["state"], "connected");
+    assert_eq!(
+        ask(&accounts, "default", Some("ca_old"))["state"],
+        "connected"
+    );
     let saved = std::fs::read(&file).unwrap();
     let revision = accounts.gmail.lock().unwrap().revision;
     // Block the temporary write without changing the valid saved state; works as root.
     let pending = file.with_extension("new");
     std::fs::create_dir(&pending).unwrap();
-    assert_eq!(ask(&accounts, "default", Some("ca_new"))["error"], "unavailable");
+    assert_eq!(
+        ask(&accounts, "default", Some("ca_new"))["error"],
+        "unavailable"
+    );
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_old");
     assert_eq!(accounts.gmail.lock().unwrap().revision, revision);
     assert_eq!(std::fs::read(&file).unwrap(), saved);
     let (restarted, restarted_asked, _) = keeping(two());
-    assert_eq!(read(&restarted.kept_at(file.clone()), &restarted_asked).unwrap(), "ca_old");
+    assert_eq!(
+        read(&restarted.kept_at(file.clone()), &restarted_asked).unwrap(),
+        "ca_old"
+    );
     std::fs::remove_dir(&pending).unwrap();
     let listed = ask(&accounts, "status", None);
     assert_eq!(listed["accounts"][0]["default"], true);
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_old");
-    assert_eq!(ask(&accounts, "default", Some("ca_new"))["state"], "connected");
+    assert_eq!(
+        ask(&accounts, "default", Some("ca_new"))["state"],
+        "connected"
+    );
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
     let (restarted, asked, _) = keeping(two());
     assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
