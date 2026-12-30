@@ -19,7 +19,9 @@ async fn helper_negotiates_v9_and_relays_place_without_active_turn() {
         let device = ready["device"].as_str().unwrap().parse().unwrap();
         let server = router.clone();
         let serving = tokio::spawn(async move {
-            let connection = server.accept().await.unwrap().await.unwrap();
+            let connection = loop {
+                if let Ok(connection) = server.accept().await.unwrap().await { break connection; }
+            };
             let (mut send, mut recv, version) = conversation::accept_versioned_with(&connection, device, &conversation::OFFER_V9).await.unwrap();
             assert_eq!(version, 9);
             conversation::write(&mut send, &Message::PlacePresence {
