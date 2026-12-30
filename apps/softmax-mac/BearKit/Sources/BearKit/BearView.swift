@@ -26,7 +26,7 @@ import SwiftUI
             #else
             view?.setNeedsDisplay()
             #endif
-        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = !isVisible }
+        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = !(isVisible && view?.isOnScreen == true) }
     }
 }
 
@@ -61,10 +61,17 @@ import SwiftUI
     /// A covered or closed window draws nothing.
     @objc private func occlusionChanged() {
         last = nil
-        isPaused = window?.occlusionState.contains(.visible) != true || controller.isStill || !controller.isVisible
+        isPaused = !isOnScreen || controller.isStill || !controller.isVisible
         if controller.isStill { needsDisplay = true }
     }
     #endif
+    fileprivate var isOnScreen: Bool {
+        #if os(macOS)
+        window?.occlusionState.contains(.visible) == true
+        #else
+        true
+        #endif
+    }
     public func draw(in view: MTKView) {
         let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }

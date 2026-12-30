@@ -7,7 +7,7 @@ import SoftmaxCore
 @MainActor final class BundledBearProvider: BearAvatarProvider {
     let bears = Set(BearCatalog.bears.dropFirst().map(\.id))
     let schemes = Set(BearCatalog.schemes.map(\.id))
-    let behaviours: Set<String> = ["idle", "happy", "sad", "thinking", "listening",
+    let behaviours: Set<String> = ["idle", "happy", "sad", "concerned", "thinking", "listening",
                                    "speaking", "working", "long-wait", "disconnected"]
     private let loadAssets: () throws -> BearAssets
     private lazy var assets: Result<BearAssets, Error> = Result { try loadAssets() }
@@ -54,7 +54,7 @@ import SoftmaxCore
     }
     private func apply() {
         guard let controller, let input else { return }
-        let name = waitedLong ? "long-wait" : input.behaviour
+        let name = waitedLong ? "long-wait" : input.behaviour == "concerned" ? "sad" : input.behaviour
         // Set visibility and stillness first, so a state change draws the right pose.
         controller.isVisible = input.visible
         controller.isStill = input.still
