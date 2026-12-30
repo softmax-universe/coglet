@@ -19,12 +19,9 @@ import SoftmaxCore
         task = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if !self.cache.hasLocalChoice,
-                   let token = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
-                   !Task.isCancelled,
-                   let appearance = try? await Self.read(token: token),
-                   !Task.isCancelled, self.cache.receive(appearance) {
-                    self.looks?.receive(appearance)
+                if let token = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
+                   !Task.isCancelled {
+                    await self.synchronize(token: token)
                 }
                 try? await Task.sleep(for: .seconds(30))
             }
