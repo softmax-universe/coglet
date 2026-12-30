@@ -1,17 +1,25 @@
 """Conservative main-interval selection; partial runs never advance the full baseline."""
-from datetime import datetime, timedelta, timezone
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import zipfile
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from ci_inputs import (
-    GitHubActionsClient, HEX_OID_RE, RUNTIME_ONLY_FILES, changed_paths_from_git,
-    needs_deep_mac, needs_ui_app,
+    HEX_OID_RE,
+    RUNTIME_ONLY_FILES,
+    GitHubActionsClient,
+    changed_paths_from_git,
+    needs_deep_mac,
+    needs_ui_app,
 )
-from ci_tree_hash import _verify_mac_jobs, compute_suite_tree_hash, _verify_attestation_zip
+from ci_tree_hash import (
+    _verify_attestation_zip,
+    _verify_mac_jobs,
+    compute_suite_tree_hash,
+)
 
 WORKFLOW = ".github/workflows/softmax-mac-deep.yml"
 FAMILIES = ("macos", "ui_app", "universal", "xcframework")
@@ -58,7 +66,7 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
     not replaced with older green evidence. Successful partial/docs runs can
     be traversed, but cannot become the baseline themselves. Bound API work.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     runs = client.get_json(
         f"/repos/{slug}/actions/workflows/softmax-mac-deep.yml/runs"
         "?branch=main&event=push&status=completed&per_page=20"
@@ -72,7 +80,7 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
                 or run["repository"]["full_name"] != slug
                 or run["head_repository"]["full_name"] != slug):
             return ""
-        age = now - datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+        age = now - datetime.fromisoformat(run["created_at"])
         if not timedelta(0) <= age <= MAX_AGE:
             return ""
         sha = run["head_sha"]

@@ -1,18 +1,22 @@
 import copy
-from datetime import datetime, timezone
 import io
 import json
-from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import patch
 
 import softmax_mac_main as main
-from ci_tree_hash import (REQUIRED_MAC_SHARDS, REQUIRED_MACOS_STEPS,
-                          REQUIRED_SNAPSHOT_STEPS, XCFRAMEWORK_STEP_NAME,
-                          ATTESTATION_STEP_NAME)
+from ci_tree_hash import (
+    ATTESTATION_STEP_NAME,
+    REQUIRED_MAC_SHARDS,
+    REQUIRED_MACOS_STEPS,
+    REQUIRED_SNAPSHOT_STEPS,
+    XCFRAMEWORK_STEP_NAME,
+)
 
 
 class MainSelectionTests(unittest.TestCase):
@@ -35,15 +39,15 @@ class MainSelectionTests(unittest.TestCase):
             docs = commit('docs/test.md')
             self.assertEqual(selection(base), dict.fromkeys(main.FAMILIES, False))
             swift = commit('sdk/surface-swift/Sources/Wire.swift')
-            self.assertEqual(selection(docs), dict(macos=True, ui_app=True,
-                                                   universal=False, xcframework=False))
+            self.assertEqual(selection(docs), {'macos': True, 'ui_app': True,
+                                                   'universal': False, 'xcframework': False})
             commit('docs/pending.md')
             self.assertEqual(selection(docs), selection(base))  # displaced Swift push retained
             for path in ('apps/softmax-mac/Sources/SoftmaxApp/View.swift',
                          'surfaces/face-mac/Sources/Face.swift'):
                 before = git('rev-parse', 'HEAD'); commit(path)
-                self.assertEqual(selection(before), dict(macos=True, ui_app=True,
-                                                         universal=False, xcframework=False))
+                self.assertEqual(selection(before), {'macos': True, 'ui_app': True,
+                                                         'universal': False, 'xcframework': False})
             for path in ('crates/coglet-runtime/src/ffi.rs', 'Cargo.lock',
                          'apps/softmax-mac/Package.swift', 'rust-toolchain.toml',
                          '.github/workflows/softmax-mac-deep.yml', 'unknown/input'):
@@ -62,24 +66,24 @@ class MainSelectionTests(unittest.TestCase):
             run.return_value.returncode = 0
             run.return_value.stdout = b''
             result = main.select_interval(Path('.'), 'a' * 40, 'b' * 40)
-            self.assertEqual(result, dict(macos=True, ui_app=False,
-                                         universal=False, xcframework=True))
+            self.assertEqual(result, {'macos': True, 'ui_app': False,
+                                         'universal': False, 'xcframework': True})
 
     def test_transport_errors_fall_back_to_everything(self):
         for error in (OSError('offline'), ValueError('bad payload'), KeyError('jobs')):
             with patch.object(main, 'verified_baseline', side_effect=error):
-                self.assertTrue(all(main.main_selection(Path('.'), dict(
-                    GITHUB_TOKEN='fixture', REPO_SLUG='owner/repo', GITHUB_SHA='a'*40,
-                    CURRENT_RUN_ID='4')).values()))
+                self.assertTrue(all(main.main_selection(Path('.'), {
+                    'GITHUB_TOKEN': 'fixture', 'REPO_SLUG': 'owner/repo', 'GITHUB_SHA': 'a'*40,
+                    'CURRENT_RUN_ID': '4'}).values()))
 
 
 class BaselineTests(unittest.TestCase):
     def setUp(self):
-        self.now = datetime(2026, 12, 30, tzinfo=timezone.utc)
-        self.run = dict(id=1, status='completed', conclusion='success', path=main.WORKFLOW,
-                        event='push', head_branch='main', repository=dict(full_name='owner/repo'),
-                        head_repository=dict(full_name='owner/repo'), head_sha='a'*40,
-                        created_at='2026-12-29T00:00:00Z', run_attempt=1)
+        self.now = datetime(2026, 12, 30, tzinfo=UTC)
+        self.run = {'id': 1, 'status': 'completed', 'conclusion': 'success', 'path': main.WORKFLOW,
+                        'event': 'push', 'head_branch': 'main', 'repository': {'full_name': 'owner/repo'},
+                        'head_repository': {'full_name': 'owner/repo'}, 'head_sha': 'a'*40,
+                        'created_at': '2026-12-29T00:00:00Z', 'run_attempt': 1}
         required = {k: list(v) for k, v in REQUIRED_MAC_SHARDS.items()}
         required['macos-app-release'] += list(REQUIRED_MACOS_STEPS)
         required['macos-runtime-conformance'].append(XCFRAMEWORK_STEP_NAME)
@@ -87,13 +91,13 @@ class BaselineTests(unittest.TestCase):
         required['macos-ui-tests-2'] = ['Build and test app (UI shard 2)']
         required['softmax-mac-deep-gate'] = [
             'Require path selection and selected native build', ATTESTATION_STEP_NAME]
-        self.jobs = dict(total_count=len(required), jobs=[dict(
-            name=name, status='completed', conclusion='success', run_attempt=1,
-            steps=[dict(name=step, conclusion='success') for step in steps]
-        ) for name, steps in required.items()])
-        self.payload = dict(schema=1, suite='softmax-mac', tree_hash='b'*64,
-                            checked_out_sha='a'*40, run_id='1', run_attempt='1',
-                            event_name='push', ui_app=True, xcframework=True, universal=True)
+        self.jobs = {'total_count': len(required), 'jobs': [{
+            'name': name, 'status': 'completed', 'conclusion': 'success', 'run_attempt': 1,
+            'steps': [{'name': step, 'conclusion': 'success'} for step in steps]
+        } for name, steps in required.items()]}
+        self.payload = {'schema': 1, 'suite': 'softmax-mac', 'tree_hash': 'b'*64,
+                            'checked_out_sha': 'a'*40, 'run_id': '1', 'run_attempt': '1',
+                            'event_name': 'push', 'ui_app': True, 'xcframework': True, 'universal': True}
         self.runs = [self.run]
         self.partial_jobs = False
 
@@ -102,16 +106,16 @@ class BaselineTests(unittest.TestCase):
         class Client:
             def get_json(self, path):
                 if '/workflows/' in path:
-                    return dict(workflow_runs=outer.runs)
+                    return {'workflow_runs': outer.runs}
                 if '/jobs?' in path:
                     if '/runs/2/' in path and outer.partial_jobs:
                         partial = copy.deepcopy(outer.jobs)
                         partial['jobs'][0]['conclusion'] = 'skipped'
                         return partial
                     return outer.jobs
-                return dict(total_count=1, artifacts=[dict(
-                    name='Verified-ci-softmax-mac-'+'b'*64, expired=False,
-                    archive_download_url='fixture')])
+                return {'total_count': 1, 'artifacts': [{
+                    'name': 'Verified-ci-softmax-mac-'+'b'*64, 'expired': False,
+                    'archive_download_url': 'fixture'}]}
             def get_zip_bytes(self, url):
                 stream = io.BytesIO()
                 with zipfile.ZipFile(stream, 'w') as z:
