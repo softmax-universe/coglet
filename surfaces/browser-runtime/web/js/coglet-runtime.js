@@ -119,6 +119,10 @@ const handlers = {
   },
 };
 run();
+// Own top-level web pages use the very same collector and Worker fences as
+// Connect. Framed runtimes still wait for Connect's account-owned enable.
+if (parent === globalThis && /^https?:$/.test(location.protocol) &&
+    location.origin === new URL(import.meta.url).origin) presence.enable();
 
 document.addEventListener("click", (event) => {
   const source = event.target.closest?.("[data-coglet-click]");
