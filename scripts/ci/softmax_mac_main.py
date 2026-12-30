@@ -85,6 +85,8 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
         jobs = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/jobs?per_page=100")
         if jobs["total_count"] > 100:
             return ""
+        if any(job.get("run_attempt") != run["run_attempt"] for job in jobs["jobs"]):
+            return ""
         by_name = {}
         for job in jobs["jobs"]:
             name = job["name"].replace("softmax-mac-deep-gate", "softmax-mac-gate")
@@ -114,6 +116,7 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
                     and payload["event_name"] == "push"
                     and str(payload["run_attempt"]) == str(run["run_attempt"])):
                 return sha
+        return ""  # full jobs without matching evidence cannot seed an interval
     return ""
 
 

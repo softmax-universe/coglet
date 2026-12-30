@@ -88,13 +88,14 @@ class BaselineTests(unittest.TestCase):
         required['softmax-mac-deep-gate'] = [
             'Require path selection and selected native build', ATTESTATION_STEP_NAME]
         self.jobs = dict(total_count=len(required), jobs=[dict(
-            name=name, status='completed', conclusion='success',
+            name=name, status='completed', conclusion='success', run_attempt=1,
             steps=[dict(name=step, conclusion='success') for step in steps]
         ) for name, steps in required.items()])
         self.payload = dict(schema=1, suite='softmax-mac', tree_hash='b'*64,
                             checked_out_sha='a'*40, run_id='1', run_attempt='1',
                             event_name='push', ui_app=True, xcframework=True, universal=True)
         self.runs = [self.run]
+        self.partial_jobs = False
 
     def baseline(self):
         outer = self
@@ -103,6 +104,10 @@ class BaselineTests(unittest.TestCase):
                 if '/workflows/' in path:
                     return dict(workflow_runs=outer.runs)
                 if '/jobs?' in path:
+                    if '/runs/2/' in path and outer.partial_jobs:
+                        partial = copy.deepcopy(outer.jobs)
+                        partial['jobs'][0]['conclusion'] = 'skipped'
+                        return partial
                     return outer.jobs
                 return dict(total_count=1, artifacts=[dict(
                     name='Verified-ci-softmax-mac-'+'b'*64, expired=False,
@@ -147,11 +152,18 @@ class BaselineTests(unittest.TestCase):
         self.runs.insert(0, failed)
         self.assertEqual(self.baseline(), '')
 
+    def test_wrong_attempt_or_missing_steps_is_not_evidence(self):
+        self.jobs['jobs'][0]['run_attempt'] = 2
+        self.assertEqual(self.baseline(), '')
+        self.setUp()
+        self.jobs['jobs'][0]['steps'][0]['conclusion'] = 'skipped'
+        self.assertEqual(self.baseline(), '')
+
     def test_partial_run_walks_to_full_ancestor(self):
         partial = copy.deepcopy(self.run); partial['id'] = 2
         self.runs.insert(0, partial)
-        # The same artifact binds run 1, so run 2 cannot be used.
-        self.assertEqual(self.baseline(), '')  # mismatched evidence fails closed
+        self.partial_jobs = True
+        self.assertEqual(self.baseline(), 'a'*40)
 
 
 if __name__ == '__main__':
