@@ -120,7 +120,7 @@ public final class BearPlayer {
         }
         for q in layers { q.t += dt; q.w = q.on ? min(1, q.w + dt / Self.fade) : q.w - dt / Self.fade }
         layers.removeAll { $0.w <= 0 }
-        for q in layers where q.tr.b.loop && q.t >= q.tr.b.length - 1e-9 { q.t -= q.tr.b.length }
+        for q in layers where !q.once && q.tr.b.loop && q.t >= q.tr.b.length - 1e-9 { q.t -= q.tr.b.length }
         if let o = over, o.t >= o.tr.b.length - 1e-9 { o.on = false; over = nil }
         var X = rest, add = [Double](repeating: 0, count: rest.count), want: [String: Bool] = [:]
         for q in [base, over] {
