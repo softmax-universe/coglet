@@ -50,7 +50,7 @@ try {
       await page.waitForFunction(() => true);
       for (let i = 0; i < 100 && !sent.some((m) => m.type === "page"); i++) await page.waitForTimeout(20);
       const report = sent.find((m) => m.type === "page");
-      assert.ok(report, "signed-in empty embed reports through the real Worker/socket");
+      assert.ok(report, `signed-in empty embed reports through the real Worker/socket: ${JSON.stringify({ sent, requests, errors })}`);
       assert.equal(report.site, "https://shop.test"); assert.equal(report.name, "Shop");
       assert.equal(report.visible, true); assert.equal(report.focused, true);
       assert.equal(JSON.stringify(sent).includes("Private page content"), false);
