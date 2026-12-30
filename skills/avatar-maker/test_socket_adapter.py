@@ -1,6 +1,5 @@
 """Disposable socket proof; no installed service, credentials or model calls."""
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess
