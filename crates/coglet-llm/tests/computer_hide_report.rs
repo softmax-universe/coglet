@@ -18,6 +18,7 @@ fn hide_report_and_legacy_steps_reach_the_adapter_unchanged() {
         "browser.use_open_tab",
         &json!({"tab_id":7,"nav_seq":3,"url":"https://example.org/","nodes":[]}),
     );
+    session.begin_reply();
     for step in [
         json!({"kind":"hide","report":true}),
         json!({"kind":"hide","report":false}),
