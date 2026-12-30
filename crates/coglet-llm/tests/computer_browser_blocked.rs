@@ -43,7 +43,11 @@ fn distinct_blocks_survive_the_model_facing_boundary() {
         ("browser.use_open_tab", "history_off", "Allow history"),
         ("browser.use_open_tab", "bookmarks_off", "Allow bookmarks"),
         ("browser.use_open_tab", "cookies_off", "Allow cookies"),
-        ("browser.use_open_tab", "scripts_off", "Working buttons and widgets"),
+        (
+            "browser.use_open_tab",
+            "scripts_off",
+            "Working buttons and widgets",
+        ),
     ] {
         let result = session.result(
             operation,
