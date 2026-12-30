@@ -92,32 +92,22 @@ import FoundationNetworking
         XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
         voice.close()
     }
-    func testGeminiBargeInIgnoresBareOldCompletionAndAcceptsSplitNewTranscription() async {
+    func testGeminiBargeInSwallowsBareOldCompletionAfterLateTranscription() async {
         let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
         voice.requiresSessionAdmission = true
         voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
         voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
         voice.begin(operation: 1); voice.submit(utterance())
-        var replies: [String] = [], operations: [UInt64] = [], finished = 0
-        voice.onReplyText = { text, operation in replies.append(text); operations.append(operation) }
+        var finished = 0
         voice.onTurnFinished = { finished += 1 }
         voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
         h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+        // Transcriptions are unordered: one alone does not prove the new reply began.
+        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"late\"}}}")
         h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
-        XCTAssertTrue(replies.isEmpty); XCTAssertEqual(finished, 0, "bare old completion cannot finish the replacement")
-        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"new\"}}}")
-        XCTAssertEqual(replies, ["new"]); XCTAssertEqual(operations, [2]); XCTAssertEqual(finished, 0)
+        XCTAssertEqual(finished, 0, "the old completion cannot finish the replacement")
         h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
         XCTAssertEqual(finished, 1)
-        // The old terminal may be omitted: transcription alone must clear its
-        // fence before a later, separate completion of the replacement reply.
-        voice.begin(operation: 3); voice.submit(utterance(3))
-        voice.interrupt(); voice.begin(operation: 4); voice.submit(utterance(4))
-        h.receive?("{\"serverContent\":{\"interrupted\":true}}")
-        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"next\"}}}")
-        XCTAssertEqual(replies, ["new", "next"]); XCTAssertEqual(operations, [2, 4])
-        h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
-        XCTAssertEqual(finished, 2)
         voice.close()
     }
     func testConversationModeRequiresExplicitDelegation() {
