@@ -264,6 +264,9 @@ public actor BrowserBridgeAdapter {
     public func kill(reason: String, notifyExtension: Bool = true, emitEvent: Bool = true) async {
         fenceOriginalOwner()
         killGeneration &+= 1
+        let cancelSetup = extensionSetupCancelled
+        extensionSetupCancelled = nil
+        if let cancelSetup { await cancelSetup() }
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         readApprovals.removeAll()
         failAll(.cancelled)
