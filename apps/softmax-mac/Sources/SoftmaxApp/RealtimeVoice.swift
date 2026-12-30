@@ -106,8 +106,12 @@ import FaceMac
         }
         session.onStopAudio = { [weak self, weak shell] in self?.silentReply = false; shell?.faceHost.stopRealtime() }
         session.onReplyText = { [weak self, weak shell] text, operation in
-            let turn = "realtime-\(operation)"
-            self?.replyTurn = turn
+            guard let self else { return }
+            // Capture operations restart at one for every Hands-Free lifetime and
+            // overlap PTT's counter. Mode changes close/fence the session, so its
+            // incarnation keeps a still-visible predecessor reply distinct.
+            let turn = "realtime-\(session.incarnation.uuidString)-\(operation)"
+            replyTurn = turn
             shell?.replies.presenter.append(text, turn: turn)
         }
         session.onSocketClosed = { [weak self] in self?.shell?.stopHandsFree(); self?.warm.socketClosed() }
