@@ -99,7 +99,7 @@ public enum CompanionApps {
             context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)
         }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
-            guard let domain = domain(bundleID: app.bundleID) else { return app.bundleID == context.browserBundleID }
+            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
         var icons: [CompanionAppIcon] = []
