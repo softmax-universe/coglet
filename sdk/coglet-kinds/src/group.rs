@@ -593,14 +593,13 @@ impl<P: Policy> Group<P> {
                 }
                 if full && self.contract.cancels(&m.kind) {
                     // Cancellation must survive a lost member even at capacity. Keep
-                    // only the contract fields, bounded to the two moved variants.
-                    let cancel = self
-                        .contract
-                        .cancel(&request.name(*key), body["moved"] == true);
-                    if let Some((kind, body)) = cancel {
-                        let follow = (kind.to_owned(), body);
-                        if !request.follows.contains(&follow) {
-                            request.follows.push(follow);
+                    // only the contract fields, once for each value of `moved`: the id
+                    // is that of the member it was said for, and replay replaces it.
+                    let moved = body["moved"] == true;
+                    if let Some((kind, body)) = self.contract.cancel(&request.name(*key), moved) {
+                        let mut follows = request.follows.iter();
+                        if !follows.any(|(k, b)| k == kind && (b["moved"] == true) == moved) {
+                            request.follows.push((kind.to_owned(), body));
                         }
                     }
                 } else if full {
