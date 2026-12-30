@@ -107,7 +107,7 @@ extension DisplayTools {
         guard let id = wire.id, let points = wire.points else { throw WhiteboardError.invalid }
         if op == "mermaid" {
             guard points.count == 1, let text = wire.text else { throw WhiteboardError.invalid }
-            return [.putAll(try WhiteboardNotation.mermaid(text, origin: points[0], prefix: id, step: wire.step ?? 0))]
+            return [.replaceDiagram(id: id, elements: try WhiteboardNotation.mermaid(text, origin: points[0], prefix: id, step: wire.step ?? 0))]
         }
         guard let kind = DisplayWhiteboard.Element.Kind(rawValue: op) else { throw WhiteboardError.invalid }
         var text = wire.text ?? ""
