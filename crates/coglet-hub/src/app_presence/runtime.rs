@@ -918,7 +918,6 @@ mod browser_wait_tests {
 #[cfg(test)]
 mod media_wait_tests {
     use super::{Duration, bind_media_call, media_wait};
-
     #[test]
     fn media_call_carries_the_live_turn_and_exact_reply_budget() {
         let now = || std::time::UNIX_EPOCH.elapsed().unwrap().as_secs_f64();
