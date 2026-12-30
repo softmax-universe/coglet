@@ -73,6 +73,19 @@ try {
     }, [size, frames]);
     console.log(`ms per frame at ${size} px:`, Object.fromEntries(ms));
   }
+  // All 80: the stage itself, not only the tiles, draws each bear in each palette.
+  assert.deepEqual(await page.evaluate(async () => {
+    const { schemes } = await import("/js/babybear/catalog.js"), stage = new m.Stage3D(canvas(120)), distinct = [];
+    for (let bear = 1; bear <= 10; bear++) {
+      const seen = new Set();
+      for (const { name } of schemes) {
+        stage.select({ bear, scheme: name }); await stage.load(); stage.draw(stage.since, true);
+        if (stage.solid && painted(stage.canvas) > 1000) seen.add(stage.canvas.toDataURL());
+      }
+      distinct.push(seen.size);
+    }
+    stage.dispose(); stage.canvas.remove(); return distinct;
+  }), Array(10).fill(8));
   // All ten, in Original and Tuxedo, and the closed eyes of Pop and Luna.
   const shots = process.argv[2];
   await page.setViewportSize({ width: 1400, height: 560 });
