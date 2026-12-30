@@ -5,12 +5,12 @@ use std::{
     sync::{Arc, mpsc},
 };
 
-const USER: &str = "softmax-ana";
+pub(super) const USER: &str = "softmax-ana";
 
 type Asked = (String, Value);
 
 /// Stands in for Composio. `answer` gets "METHOD path" and the body of each request.
-fn composio(
+pub(super) fn composio(
     answer: impl Fn(&str, &Value) -> (u16, Value) + Send + 'static,
 ) -> (Accounts, mpsc::Receiver<Asked>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
