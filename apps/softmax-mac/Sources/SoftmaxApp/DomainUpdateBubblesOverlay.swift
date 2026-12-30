@@ -274,17 +274,10 @@ final class DomainUpdateBubblesOverlay {
         var pids: [String: Int32] = [:]
         var images: [String: NSImage] = [:]
         for icon in icons {
-<<<<<<< 69644933a39030ce5055bd68d233ceeda29bb4db
-            // An app from Cogora is drawn with its own icon on this Mac.
-            if let place = icon.place, !place.isRuntimeApp {
-                if let bytes = place.icon { images[icon.id] = NSImage(data: bytes) }
-                continue
-=======
             images[icon.id] = CompanionIconArtwork.image(for: icon, context: context) { app in
                 pids[icon.id] = app.pid
                 if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] { return cached }
                 return NSRunningApplication(processIdentifier: app.pid)?.icon
->>>>>>> 17b76b774cf16fe1958666369ef6ba01f8a173da
             }
         }
         imagePIDs = pids

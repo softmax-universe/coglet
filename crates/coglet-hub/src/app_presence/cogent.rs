@@ -323,9 +323,6 @@ impl Cogent {
         }
     }
     fn ask(&self, state: &mut State, told: &[Exchange]) -> Result<Past, &'static str> {
-<<<<<<< 69644933a39030ce5055bd68d233ceeda29bb4db
-        let path = self.signed_in(state)?;
-=======
         if state.token.is_none() {
             state.token = Some(self.token()?);
         }
@@ -342,7 +339,6 @@ impl Cogent {
                 path
             }
         };
->>>>>>> 17b76b774cf16fe1958666369ef6ba01f8a173da
         state.number += 1;
         let number = state.number;
         let path = format!("/v1/coglets{path}:ask");
