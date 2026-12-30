@@ -34,8 +34,8 @@ stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => 
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
   emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; },
-  leaveFace = () => {}, joinFace = (kind) => { globalThis.joined?.push(kind); },
-  watchFace = (tell) => { globalThis.face = tell; };`);
+  leaveFace = () => { globalThis.left = (globalThis.left ?? 0) + 1; }, joinFace = (kind) => { globalThis.joined?.push(kind); },
+  watchFace = (tell) => { globalThis.face = tell; globalThis.faceWatchers ??= new Set(); globalThis.faceWatchers.add(tell); return () => globalThis.faceWatchers.delete(tell); };`);
 stand("softmax-app.js", "export const watchSoftmaxApp = (tell) => { globalThis.app = tell; };");
 
 // The clock and the timers go on only when a check says so.
@@ -71,6 +71,7 @@ class Node extends EventTarget {
   isConnected = true;
   get ariaPressed() { return this.getAttribute("aria-pressed"); }
   setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  toggleAttribute(name, force) { if (force) this.setAttribute(name, ""); else this.attributes.delete(name); this.attributeChangedCallback?.(); }
   getAttribute(name) { return this.attributes.get(name) ?? null; }
   hasAttribute(name) { return this.attributes.has(name); }
   getContext() { return {}; }
@@ -294,6 +295,9 @@ test("a tab's bear joins as web, shows while it wins, and goes while another fac
     assert.equal(element.hidden, theirs);
     assert.equal(turns, before + 1);
   }
+  element.isConnected = false;
+  element.disconnectedCallback();
+  await settle();
   delete globalThis.joined;
 });
 
@@ -690,4 +694,76 @@ test("a picture of another kind, or too large, is refused with words", async (t)
   await paste(it, [file()]);
   assert.ok(it.shows());
   assert.deepEqual(drawn.at(-1), [1280, 960, 0.85]);
+});
+
+// Run Connect's real face callback against the real element and voice implementation.
+const connect = readFileSync(from("../web/connect.html"), "utf8");
+const faceCallback = connect.match(/watchFace\(\(\{ theirs \}\) => \{([\s\S]*?)\n    \}\);/)[1];
+function connectState(it, theirs) {
+  let words = false;
+  const apply = new Function("bear", "theirs", "only", `let elsewhere; ${faceCallback}`);
+  apply(it.element, theirs, () => { words = true; });
+  assert.ok(words, "Connect updates its words gate too");
+}
+
+test("Connect's no-winner handoff stops playback, capture, drawing and new talk keys", async (t) => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else delete globalThis.navigator;
+    delete globalThis.talkStream;
+  });
+  Object.defineProperty(globalThis, "navigator", { configurable: true,
+    value: { permissions: { query: async () => ({ state: "granted" }) } } });
+  let captures = 0, cancelled = 0;
+  globalThis.talkStream = () => {
+    captures++;
+    return { began: Promise.resolve(), sound: true, end: async () => {}, cancel() { cancelled++; } };
+  };
+  const it = await bear();
+  connectState(it, false);
+  it.told({ say: "Still speaking." });
+  globalThis.uttered.heard(true);
+  globalThis.stopped = false;
+  connectState(it, undefined);
+  assert.equal(globalThis.stopped, true, "playback stops immediately");
+  const pose = globalThis.drawn;
+  pass(500);
+  assert.equal(globalThis.drawn, pose, "no more drawing");
+  it.part("#mic").dispatchEvent(new Event("click"));
+  globalThis.dispatchEvent(Object.assign(new Event("keydown"), { key: "Alt" }));
+  pass(500);
+  await settle();
+  assert.equal(captures, 0, "neither a click nor Option starts capture while suspended");
+  connectState(it, false);
+  it.part("#mic").dispatchEvent(new Event("click"));
+  await settle();
+  assert.equal(captures, 1);
+  connectState(it, undefined);
+  assert.equal(cancelled, 1, "active capture stops immediately");
+  globalThis.uttered = undefined;
+  it.told({ say: "Late answer." });
+  it.told({ news: "Late news." });
+  assert.equal(globalThis.uttered, undefined, "late output cannot resume playback");
+});
+
+test("removing the last tab element leaves and unwatches; reattachment retains one participation", async () => {
+  globalThis.joined = []; globalThis.left = 0;
+  const a = new Babybear(), b = new Babybear();
+  a.connectedCallback(); b.connectedCallback();
+  assert.deepEqual(globalThis.joined, ["web"], "one page joins for both drawable consumers");
+  assert.equal(globalThis.faceWatchers.size, 2);
+  a.isConnected = false; a.disconnectedCallback();
+  assert.equal(globalThis.left, 0, "the other element still draws");
+  b.isConnected = false; b.disconnectedCallback();
+  assert.equal(globalThis.left, 1);
+  assert.equal(globalThis.faceWatchers.size, 0, "no detached face watcher remains");
+  a.isConnected = true; a.connectedCallback();
+  assert.deepEqual(globalThis.joined, ["web", "web"], "reattachment asks the runtime, which enforces one join per connection");
+  assert.equal(globalThis.faceWatchers.size, 1);
+  a.isConnected = false; a.disconnectedCallback();
+  assert.equal(globalThis.left, 2);
+  assert.equal(globalThis.faceWatchers.size, 0);
+  await settle();
+  delete globalThis.joined;
 });
