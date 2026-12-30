@@ -17,6 +17,7 @@ public struct RunningCompanionApp: Equatable, Sendable {
 /// directly. Softmax itself is never listed.
 public struct CompanionAppContext: Equatable, Sendable {
     public private(set) var places: [HubPlace] = []
+    public private(set) var hasPlaceSnapshot = false
     public var foreground: RunningCompanionApp?
     public var running: [RunningCompanionApp]
     /// Companion domains attached to the router.
@@ -52,7 +53,7 @@ public struct CompanionAppContext: Equatable, Sendable {
     /// none does. An app behind it is known only from an unread update or from when it was
     /// last in front, so that stands until the app comes forward again.
     public mutating func routerReported(activeApp: String, pending: [HubPendingDomainUpdate] = []) {
-        places = []
+        places = []; hasPlaceSnapshot = false
         domains.formUnion(pending.map(\.domain))
         // A report about some other app says nothing about the one shown in front.
         let described = routerBundleID == nil || routerBundleID == foreground?.bundleID ? foreground : nil
@@ -68,6 +69,7 @@ public struct CompanionAppContext: Equatable, Sendable {
         }
     }
     public mutating func routerReported(places: [HubPlace]) {
+        hasPlaceSnapshot = true
         self.places = places
         if let front = places.first(where: \.inFront), front.id.hasPrefix("app:") {
             let domain = String(front.id.dropFirst(4))
@@ -76,7 +78,7 @@ public struct CompanionAppContext: Equatable, Sendable {
         }
     }
     public mutating func routerDisconnected() {
-        places = []
+        places = []; hasPlaceSnapshot = false
         domains = []
         domainByBundleID = [:]
     }
@@ -129,7 +131,7 @@ public enum CompanionApps {
             context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)
         }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
-            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID || app.bundleID == "com.google.Chrome" }
+            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID || (context.hasPlaceSnapshot && app.bundleID == "com.google.Chrome") }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
         var icons: [CompanionAppIcon] = []

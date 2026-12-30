@@ -175,3 +175,4 @@ precondition(Supervisor.childEnvironment(["HOME": "/Users/other"], home: home)["
             path = Path(directory) / 'environment.swift'
             path.write_text(program)
             subprocess.run(['swift', str(path)], check=True, capture_output=True, text=True, timeout=90)
+
