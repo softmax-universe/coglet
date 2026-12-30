@@ -214,6 +214,12 @@ import FoundationNetworking
         pendingBarge = nil
         if ready { beginProviderTurn() } else { warm() }
     }
+    /// Newer speech replaces the current input. Self-segmenting capture can start an utterance while
+    /// the provider is still connecting: nothing to cancel there, and `cancelTurn` would close the setup.
+    public func replaceTurn(operation: UInt64) {
+        if hasReplyInFlight { interrupt() } else if ready { cancelTurn() }
+        begin(operation: operation)
+    }
     public func submit(_ utterance: Utterance) {
         guard turn == utterance.operationID else { return }
         pending = utterance
