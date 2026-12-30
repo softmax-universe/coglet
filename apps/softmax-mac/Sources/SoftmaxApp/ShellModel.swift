@@ -114,6 +114,7 @@ final class ShellModel: ObservableObject {
     )
     let blockedNotices = BlockedNoticePresenter()
     lazy var extensionRecovery = BrowserExtensionRecovery(notices: blockedNotices)
+    lazy var permissionRecovery = PermissionRequestRecovery(notices: blockedNotices)
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
