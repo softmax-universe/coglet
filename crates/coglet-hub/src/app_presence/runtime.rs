@@ -692,7 +692,17 @@ async fn run_turn(
                         } else if cap.starts_with("media.") {
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
-                            app.browser(media_wait(left), || async {
+                            let wait = media_wait(left);
+                            if let Some(wait) = wait {
+                                call["turn_id"] = json!(app_turn);
+                                call["expires_at"] = json!(
+                                    (std::time::SystemTime::now() + wait)
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .unwrap_or_default()
+                                        .as_secs_f64()
+                                );
+                            }
+                            app.browser(wait, || async {
                                 let mut reply = bridge.request("computer", call).await?;
                                 reply.next_within(COMPUTER_TURN).await
                             })
