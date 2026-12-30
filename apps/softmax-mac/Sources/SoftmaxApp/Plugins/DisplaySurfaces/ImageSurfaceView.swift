@@ -67,6 +67,7 @@ enum ImageSurfaceLoader {
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw URLError(.cannotOpenFile) }
         guard info.st_size <= off_t(maxBytes) else { throw URLError(.dataLengthExceedsMaximum) }
         try didInspect()
+        try Task.checkCancellation()
         var data = Data()
         data.reserveCapacity(Int(info.st_size))
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
