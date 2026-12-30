@@ -24,6 +24,10 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
             let reply = try BrowserJSON.object(["id": id, "result": .object([
                 "enabled": .bool(operation == "extension.enable"), "can_enable": .bool(supported)
             ])]).serialized()
+            if operation == "extension.enable" && holdEnable {
+                lock.withLock { heldEnableReply = reply }
+                return
+            }
             Task { await deliver?(reply) }
         }
         func close() {}
