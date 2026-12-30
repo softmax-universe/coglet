@@ -30,8 +30,18 @@ try {
     const seen = JSON.parse(messages.at(-1).content);
     const {tab_id} = JSON.parse(messages.find(m => m.role === 'tool').content);
     if (request.startsWith('Make it dark')) return use('edit', {tab_id, say: 'It is dark now.', edits: [{kind: 'look', look: 'dark'}]});
-    // There is no targeted scroll step in this bundle. Do not simulate one or claim success.
-    if (request.startsWith('Scroll me')) return say('I could not scroll there. My first note follows the fourth paragraph.');
+    if (request.startsWith('Scroll me')) {
+      if (!seen.untrusted_matches && !seen.completed_steps) return use('query', {tab_id, xpath: '//article/aside[b="My note:"][1]'});
+      const matches = messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content))
+        .findLast(result => result.untrusted_matches)?.untrusted_matches ?? '';
+      const refs = [...matches.matchAll(/\[(e\d+)\]/g)].map(m => m[1]);
+      assert.equal(refs.length, 1, 'resolve exactly one intended note');
+      if (seen.completed_steps) {
+        assert.deepEqual(seen.in_view, refs, 'the intended note has a fresh visibility receipt');
+        return say('Your first note is in view.');
+      }
+      return use('act', {tab_id, steps: [{kind: 'scroll_into_view', ref: refs[0]}]});
+    }
     if (seen.completed_edits) return say('Done.');
     if (!seen.untrusted_matches) return use('query', {tab_id, xpath: '//article/p[position()=4 or position()=18 or position()=last()-2]'});
     const refs = [...seen.untrusted_matches.matchAll(/\[(e\d+)\]/g)].map(m => m[1]);
