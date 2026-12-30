@@ -18,6 +18,11 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+    func updateWidget(_ widget: DisplayWidget) -> Bool
+}
+
+extension DisplaySurfaceWindow {
+    public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -32,12 +37,12 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     public nonisolated static let pluginID = "display-surfaces"
     public static let maxSurfaces = 8
 
-    @Published public private(set) var surfaces: [DisplaySurfaceInfo] = []
+    @Published public internal(set) var surfaces: [DisplaySurfaceInfo] = []
     public private(set) var isEnabled: Bool
     public private(set) var policy: DisplayURLPolicy
 
     private let host: any DisplaySurfaceHost
-    private var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
+    var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
 
     public init(host: any DisplaySurfaceHost, policy: DisplayURLPolicy = .standard(), isEnabled: Bool = true) {
         self.host = host
@@ -76,6 +81,13 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .widget(let widget): try widget.validate()
+        case .shelf(let urls):
+            guard (1...32).contains(urls.count) else { throw DisplaySurfaceError.invalidText }
+            for url in urls {
+                guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
+                if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
+            }
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
@@ -115,6 +127,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .widget(let widget) = content { return widget.title }
+        if case .shelf = content { return "File shelf" }
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
