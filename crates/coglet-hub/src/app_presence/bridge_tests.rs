@@ -68,6 +68,11 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
     let since = std::time::Instant::now();
     for _ in 0..100 {
         assert_eq!(bridge.catalog().unwrap(), [json!({"name": "display.list"})]);
+        // Domain-aware planner reads must preserve the same nonblocking media gate.
+        assert_eq!(
+            bridge.domain_catalog("computer").unwrap(),
+            [json!({"name": "display.list"})]
+        );
         assert!(!bridge.offers_browser());
     }
     assert!(since.elapsed() < Duration::from_secs(5));
