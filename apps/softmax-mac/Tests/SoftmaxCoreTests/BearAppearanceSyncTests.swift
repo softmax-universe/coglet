@@ -194,6 +194,18 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(p.scheme, "panda")
     }
 
+    func testLostReplyToTheFirstSaveDoesNotStopLaterDownloads() {
+        let d = storage()
+        let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+        p.bear = "nimbus"; sync.choose(bear: true); sync.bind(owner: "a")
+        XCTAssertNotNil(sync.read(look(0, explicit: false), owner: "a", generation: sync.generation))
+        XCTAssertNil(sync.read(look(1, avatar: "nimbus"), owner: "a", generation: sync.generation))
+        XCTAssertFalse(sync.hasPendingChoice)
+        XCTAssertFalse(p.appearanceCache.hasLocalChoice)
+        _ = sync.read(look(2, avatar: "luna"), owner: "a", generation: sync.generation)
+        XCTAssertEqual(p.bear, "luna")
+    }
+
     func testSavedBabybearSurvivesEchoesAndAccountSwitchButNotARemoteChange() {
         let d = storage()
         let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
