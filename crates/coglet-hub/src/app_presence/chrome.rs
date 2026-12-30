@@ -46,9 +46,7 @@ impl TryFrom<Vec<String>> for PublicSearchQueries {
     type Error = &'static str;
 
     fn try_from(queries: Vec<String>) -> Result<Self, Self::Error> {
-        if queries.len() > 4
-            || queries.iter().any(|q| q.trim().is_empty() || q.len() > 160)
-        {
+        if queries.len() > 4 || queries.iter().any(|q| q.trim().is_empty() || q.len() > 160) {
             return Err("at most four nonempty public queries, each at most 160 UTF-8 bytes");
         }
         Ok(Self(queries))
@@ -63,8 +61,13 @@ impl PublicSearchQueries {
 
 /// Lets the coglets search only if the app offers it and the host says which queries
 /// hold public facts only. Without such a list they have no search.
-pub fn offer_search(catalog: &[Value], offered: &mut Vec<String>, public_queries: &PublicSearchQueries) {
-    if !public_queries.as_slice().is_empty() && catalog.iter().any(|entry| entry["name"] == SEARCH) {
+pub fn offer_search(
+    catalog: &[Value],
+    offered: &mut Vec<String>,
+    public_queries: &PublicSearchQueries,
+) {
+    if !public_queries.as_slice().is_empty() && catalog.iter().any(|entry| entry["name"] == SEARCH)
+    {
         offered.push(SEARCH.to_owned());
     }
 }
