@@ -420,13 +420,20 @@ fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
         for _ in 0..2 {
             let listed = ask(&restarted, "status", None);
             let rows = listed["accounts"].as_array().unwrap();
-            assert_eq!(rows.len(), 2, "accounts remain available for explicit selection");
+            assert_eq!(
+                rows.len(),
+                2,
+                "accounts remain available for explicit selection"
+            );
             assert!(rows.iter().all(|a| a["default"] == false));
             assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
         }
         if unreadable {
             assert!(file.is_dir(), "status must not replace unreadable state");
-            assert_eq!(ask(&restarted, "default", Some("ca_new"))["error"], "unavailable");
+            assert_eq!(
+                ask(&restarted, "default", Some("ca_new"))["error"],
+                "unavailable"
+            );
             assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
             std::fs::remove_dir(&file).unwrap();
         } else {
@@ -435,8 +442,14 @@ fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
         // Restoring the saved bytes recovers the original choice on restart.
         std::fs::write(&file, &saved).unwrap();
         let (recovered, recovered_asked, _) = keeping(two());
-        assert_eq!(read(&recovered.kept_at(file.clone()), &recovered_asked).unwrap(), "ca_new");
-        assert_eq!(ask(&restarted, "default", Some("ca_foreign"))["error"], "unknown_account");
+        assert_eq!(
+            read(&recovered.kept_at(file.clone()), &recovered_asked).unwrap(),
+            "ca_new"
+        );
+        assert_eq!(
+            ask(&restarted, "default", Some("ca_foreign"))["error"],
+            "unknown_account"
+        );
         assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
         let listed = ask(&restarted, "default", Some("ca_new"));
         assert_eq!(listed["accounts"][1]["default"], true);
