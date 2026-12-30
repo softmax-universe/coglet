@@ -32,9 +32,12 @@ import SoftmaxCore
         model.liveTranscript.begin(1); try await settle(true)
         XCTAssertTrue(NSApp?.keyWindow === key)
         model.liveTranscript.update("hello", operation: 1); model.liveTranscript.release(); try await settle(true)
+        model.liveTranscript.update("hello bear", operation: 1); try await settle(true)
+        model.liveTranscript.complete("hello bear", operation: 1); try await settle(true)
         model.liveTranscript.clear(); try await settle(false)
         model.liveTranscript.begin(2); try await settle(true)
-        model.liveTranscript.release(); try await settle(false)
+        model.liveTranscript.release(); try await settle(true)
+        model.liveTranscript.complete("", operation: 2); try await settle(false)
     }
     func testThoughtPanelCannotAcquireFocus() {
         let panel = BabybearBubblePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
