@@ -60,14 +60,37 @@ import SwiftUI
             return pin.part.flatMap(bounds(of:)).map { Callout(label: pin.label, point: $0.center) }
         }
         if rebuild || previous?.camera != scene.camera {
-            let focus = scene.camera?.part.flatMap(bounds(of:)) ?? Self.bounds(content)
-            home = SceneOrbit.home(scene.camera, center: focus?.center ?? .zero, radius: focus?.radius ?? 1)
+            manuallySteered = false
+            refreshHome()
             if previous == nil { apply(home) } else { fly(to: home) }
         }
         return true
     }
 
-    func reset() { fly(to: home) }
+    private func refreshHome() {
+        let focus = description?.camera?.part.flatMap(bounds(of:)) ?? Self.bounds(content)
+        home = SceneOrbit.home(description?.camera, center: focus?.center ?? .zero, radius: focus?.radius ?? 1,
+                               width: Double(viewport.width), height: Double(viewport.height))
+    }
+
+    /// Native view bounds exclude the HUD and caption. Never move a manually steered camera on resize.
+    func resizeViewport(_ size: CGSize) {
+        guard !released, size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0, size != viewport else { return }
+        viewport = size
+        refreshHome()
+        if !manuallySteered {
+            flight?.cancel()
+            apply(home)
+        }
+    }
+
+    func reset() {
+        guard !released else { return }
+        manuallySteered = false
+        refreshHome()
+        fly(to: home)
+    }
 
     /// A gesture: it ends any fly-to in progress.
     func steer(_ change: (inout SceneOrbit) -> Void) {
