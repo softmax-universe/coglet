@@ -11,7 +11,8 @@ import SoftmaxCore
     private var gesture = OptionDoubleTap()
     private var gestureTimer: Task<Void, Never>?
     private var suppressedOption: Int?
-    var allowsLiveFrames: Bool { !gesture.provisional(at: ProcessInfo.processInfo.systemUptime) }
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var allowsLiveFrames: Bool { !gesture.provisional(at: now()) }
     var recording = false { didSet {
         _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
         down = false; pendingModifier = nil; onEvent?(.cancelled)
