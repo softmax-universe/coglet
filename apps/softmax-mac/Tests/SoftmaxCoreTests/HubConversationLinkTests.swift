@@ -94,6 +94,55 @@ final class HubConversationLinkTests: XCTestCase {
         await fulfillment(of: [received], timeout: 3)
     }
 
+    @MainActor func testV10ForwardedProgressDoesNotFailActiveReply() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let id = "12345678-1234-1234-1234-123456789abc"
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"connected","conversation_version":10}'
+        read -r turn
+        echo '{"type":"turn_progress","turn_id":"\(id)","step":"searching"}'
+        echo '{"type":"face_mood","turn_id":"\(id)","name":"happy","intensity":800,"duration_ms":3000}'
+        echo '{"type":"speech_reply","turn_id":"\(id)","text":"Hello","chunk":0,"final_chunk":false}'
+        echo '{"type":"turn_progress","turn_id":"\(id)","step":"searching"}'
+        echo '{"type":"speech_audio","turn_id":"\(id)","chunk":0,"seq":0,"pcm":"AAA=","final_audio":true,"final_chunk":false}'
+        echo '{"type":"turn_done","turn_id":"\(id)"}'
+        read -r done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let connected = expectation(description: "v10 connected")
+        let done = expectation(description: "reply completes after progress")
+        var kinds: [String] = [], failures = 0
+        link.onConversation = { event in
+            switch event {
+            case .mood: kinds.append("mood")
+            case .speech: kinds.append("speech")
+            case .audio: kinds.append("audio")
+            case .turnDone: kinds.append("done"); done.fulfill()
+            case .failed: failures += 1
+            default: break
+            }
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { event in
+            if case .connected = event { connected.fulfill() }
+            if case .failed = event { failures += 1 }
+            if case .offline = event { failures += 1 }
+        }
+        await fulfillment(of: [connected], timeout: 3)
+        try link.conversationTurn(text: "Hello", turnID: id, source: .text)
+        await fulfillment(of: [done], timeout: 3)
+        XCTAssertEqual(kinds, ["mood", "speech", "audio", "done"])
+        XCTAssertEqual(failures, 0)
+        XCTAssertTrue(link.conversationSupported)
+    }
+
     /// A presence line of exactly `bytes` bytes, padded with JSON whitespace.
     private func presenceLine(revision: Int, bytes: Int? = nil) -> String {
         let head = "{\"type\":\"presence_update\",\"revision\":\(revision),\"active_app\":\"fixture\""
