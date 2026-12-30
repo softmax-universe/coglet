@@ -60,7 +60,11 @@ final class ComputerDomainBridge: @unchecked Sendable {
          pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
          wholeBrowserTasks: @escaping @Sendable () -> Bool = { true },
          currentTurn: @escaping @MainActor @Sendable () -> String? = { nil },
+         writeEvent: @escaping @Sendable (Payload, Int32) throws -> Void = {
+             try ComputerDomainBridge.write($0.value, fd: $1)
+         },
          handler: @escaping Handler) {
+        self.writeEvent = writeEvent
         self.registrationTimeout = registrationTimeout
         self.pluginCatalog = pluginCatalog
         self.wholeBrowserTasks = wholeBrowserTasks
