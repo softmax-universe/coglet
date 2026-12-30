@@ -213,7 +213,7 @@ import XCTest
 
     func testHeldPreparationKeepsMainActorResponsiveAndRetiresLateOpen() async throws {
         let url = try fixture()
-        for retirement in 0..<3 {
+        for retirement in 0..<4 {
             let entered = expectation(description: "preparation held")
             let gate = DispatchSemaphore(value: 0)
             let host = AppKitDisplaySurfaceHost()
