@@ -1149,6 +1149,7 @@ impl BrowserStep11 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
     pub kind: String,
     pub report: bool,
 }
@@ -2411,6 +2412,7 @@ impl BrowserBrowserStep11 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
     pub kind: String,
     pub report: bool,
 }
