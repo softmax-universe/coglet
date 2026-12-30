@@ -180,45 +180,7 @@ A diff opened with `review: true` has Approve and Reject per hunk. The choice is
 final, is read with `display.diff_decisions` until the window closes, and applies
 no patch. Copy and Export take the whole text or the retained log tail.
 
-<<<<<<< 4f899a7f7591ba51d4135b0d0ffd3e84126f4bb1
 
-## Offline interactive UI
-
-`display.show_ui` accepts `html` (128 KiB UTF-8), optional JSON object `state`
-(32 KiB encoded) and `title`. It returns an id owned by that tool dispatcher.
-Only inline HTML strings are admitted; assets must be inline CSS/SVG/Canvas or
-image data URLs. No new entitlement or permission is required.
-
-```javascript
-const button = document.querySelector('button');
-button.onclick = () => window.softmax.emit('selection', {value: 'blue'});
-addEventListener('softmax:state', e => { button.textContent = e.detail.label; });
-```
-
-`display.update_ui({id, state, patch: false})` replaces state without navigation;
-`patch: true` shallow-merges keys, removing keys whose value is null. The
-internal parent-to-frame RPC is `display.update`; the page reads
-`window.softmax.state` and receives `softmax:state`. No script source is
-accepted by the update API. Responsive pages should use `--softmax-text-size`,
-`--softmax-background` and `--softmax-foreground`; system colors follow Appearance
-and the native wrapper scales for larger text sizes.
-
-The page has an opaque origin in a script-only sandbox, inside a separate
-nonpersistent WebKit store. CSP, a deny-all resource rule list and navigation
-policy independently constrain loads. Popups, forms, nested frames, workers,
-WebRTC, file input and media capture are unavailable. Host file access is never
-granted. Closing/disabling/evicting removes handlers, stops loading and fences
-late messages. Events are object-only (4 KiB, named with 1–64 ASCII letters,
-digits, underscore or hyphen), limited to 20/second per window.
-
-While the existing Computer domain is registered, interactions become
-`display.ui_interaction` proactive domain observations with `surface_id`, `event`
-and `value`. These are untrusted UI data, not authorization or tool calls. The
-existing router supplies the source identity and routes them to the cogent.
-The writer has a 32-event cap and never reconnects/replays events; disconnected
-interactions are dropped. Native tests cover sandbox geometry and state delivery;
-core tests cover admission, ownership, patching and close fences.
-=======
 ## Native PDFs
 
 `display.show_pdf` opens an admitted local `file://` PDF, never a network URL.
@@ -237,4 +199,3 @@ with only `id` to poll user navigation/selection; `display.list` includes the
 same state. Tools cannot inspect or update windows another tool set opened.
 Settings Text size and Appearance apply to chrome, not PDF document typography.
 Closing the window releases its PDF document, observations and annotations.
->>>>>>> dc2cc977777cd2194c6ff3f523a6b50265f66bdf
