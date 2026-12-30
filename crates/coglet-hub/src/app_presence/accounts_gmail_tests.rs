@@ -85,6 +85,10 @@ fn read(accounts: &Accounts, asked: &Asked) -> Result<String, String> {
     Ok(body["connected_account_id"].as_str().unwrap().into())
 }
 
+fn state(accounts: &Accounts, action: &str, id: Option<&str>, expected: &str) {
+    assert_eq!(ask(accounts, action, id)["state"], expected);
+}
+
 fn reads(accounts: &Accounts, asked: &Asked, id: &str) {
     assert_eq!(read(accounts, asked).unwrap(), id);
 }
@@ -120,7 +124,7 @@ fn two_accounts_are_listed_and_the_chosen_one_is_read() {
 #[test]
 fn only_add_makes_a_second_sign_in() {
     let (accounts, asked, _) = keeping(vec![two().remove(1)]);
-    assert_eq!(ask(&accounts, "connect", None)["state"], "connected");
+    state(&accounts, "connect", None, "connected");
     assert_eq!(changes(&asked), Vec::<String>::new());
     let added = ask(&accounts, "add", None);
     assert_eq!(added["state"], "sign_in");
@@ -152,7 +156,7 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
     );
     let _ = asked.try_iter().count();
 
-    assert_eq!(ask(&accounts, "again", Some("ca_old"))["state"], "sign_in");
+    state(&accounts, "again", Some("ca_old"), "sign_in");
     assert_eq!(changes(&asked), ["POST /api/v3.1/connected_accounts/link"]);
     let again = connection("ca_again", "ACTIVE", "2026-03", "Home@example.com");
     world.lock().unwrap().push(again);
@@ -194,10 +198,7 @@ fn an_expired_default_beyond_the_first_page_is_never_replaced() {
     let file = dir.path().join("gmail-accounts.json");
     let (accounts, asked, world) = keeping(two());
     let accounts = accounts.kept_at(file.clone());
-    assert_eq!(
-        ask(&accounts, "default", Some("ca_old"))["state"],
-        "connected"
-    );
+    state(&accounts, "default", Some("ca_old"), "connected");
     {
         let mut connections = world.lock().unwrap();
         connections[1]["status"] = json!("EXPIRED");
@@ -219,10 +220,7 @@ fn an_expired_default_beyond_the_first_page_is_never_replaced() {
     let (restarted, asked, _) = keeping(world.lock().unwrap().clone());
     let restarted = restarted.kept_at(file);
     refused(&restarted, &asked, "sign_in_again");
-    assert_eq!(
-        ask(&restarted, "default", Some("ca_new"))["state"],
-        "connected"
-    );
+    state(&restarted, "default", Some("ca_new"), "connected");
     reads(&restarted, &asked, "ca_new");
 }
 
@@ -247,10 +245,7 @@ fn an_older_active_duplicate_does_not_hide_a_replacement() {
         "an older duplicate is not a replacement"
     );
     refused(&accounts, &asked, "sign_in_again");
-    assert_eq!(
-        ask(&accounts, "again", Some("ca_expiring"))["state"],
-        "sign_in"
-    );
+    state(&accounts, "again", Some("ca_expiring"), "sign_in");
     assert_eq!(changes(&asked), ["POST /api/v3.1/connected_accounts/link"]);
     world.lock().unwrap().push(connection(
         "ca_replacement",
@@ -533,10 +528,7 @@ fn a_failed_default_save_keeps_the_previous_choice() {
     let file = dir.path().join("gmail-accounts.json");
     let (accounts, asked, _) = keeping(two());
     let accounts = accounts.kept_at(file.clone());
-    assert_eq!(
-        ask(&accounts, "default", Some("ca_old"))["state"],
-        "connected"
-    );
+    state(&accounts, "default", Some("ca_old"), "connected");
     let saved = std::fs::read(&file).unwrap();
     let revision = accounts.gmail.lock().unwrap().revision;
     // Block the temporary write without changing the valid saved state; works as root.
@@ -555,10 +547,7 @@ fn a_failed_default_save_keeps_the_previous_choice() {
     let listed = ask(&accounts, "status", None);
     assert_eq!(listed["accounts"][0]["default"], true);
     reads(&accounts, &asked, "ca_old");
-    assert_eq!(
-        ask(&accounts, "default", Some("ca_new"))["state"],
-        "connected"
-    );
+    state(&accounts, "default", Some("ca_new"), "connected");
     reads(&accounts, &asked, "ca_new");
     let (restarted, asked, _) = keeping(two());
     reads(&restarted.kept_at(file), &asked, "ca_new");
