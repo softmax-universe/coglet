@@ -37,6 +37,35 @@ import SpeechCallbackFixture
         }
     }
 
+    func testStreamingPartialsEndOnReleaseAndLateOnesAreDropped() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput(); defer { input.cancel() }
+        var partials: [String] = []
+        XCTAssertTrue(input.startStreaming(hints: ["quillfern"]) { partials.append($0) })
+        XCTAssertEqual(SpeechFixtureHints(0), ["quillfern"])
+        await recognize(0, "hello", final: false)
+        try await waitFor { partials == ["hello"] }
+        await recognize(0, "hello bear", final: false)
+        try await waitFor { partials.last == "hello bear" }
+        input.finishStreaming()
+        XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
+        await recognize(0, "stale", final: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(partials, ["hello", "hello bear"])
+    }
+
+    func testCancelEndsTheStream() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput()
+        var partials: [String] = []
+        XCTAssertTrue(input.startStreaming { partials.append($0) })
+        input.cancel()
+        await recognize(0, "stale", final: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(partials, [])
+        XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
+    }
+
     func testDeniedAndRestrictedAreDistinctFromUnavailableWithoutRecognition() async throws {
         for status in [SFSpeechRecognizerAuthorizationStatus.denied, .restricted] {
             SpeechFixtureInstall()

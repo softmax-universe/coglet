@@ -455,6 +455,7 @@ final class ShellModel: ObservableObject {
     var isInUse: Bool {
         updateAudioIsActive || turnIsActive || menuBarOpen || NSApp.keyWindow?.isVisible == true
     }
+    @Published var liveTranscript = LiveTranscript()
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
     var onProactiveFaceActivity: (() -> Void)?

@@ -91,7 +91,9 @@ nativeMacTargets = [
 // Linux cross-compilation does not build this host-only Objective-C fixture.
 nativeMacTargets += [
     .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
-    .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"])
+    .testTarget(name: "LocalSpeechInputTests", dependencies: [
+        "SoftmaxCore", "SpeechCallbackFixture", .product(name: "FaceMac", package: "face-mac")
+    ])
 ]
 #endif
 
