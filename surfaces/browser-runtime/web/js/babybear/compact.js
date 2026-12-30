@@ -55,6 +55,6 @@ export class CompactPlayer {
       if (this.#step !== name) { this.#sequence.show(name, clock); this.#step = name; }
       return { ...this.#sequence.pose(clock, still), name: this.#state };
     }
-    return this.#player.pose(clock, still);
+    return pose;
   }
 }
