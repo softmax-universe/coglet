@@ -124,7 +124,7 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
-            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V7).await {
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V9).await {
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {
@@ -185,7 +185,7 @@ async fn run() -> Result<()> {
                     match &mut conversation { Some(c) => c.next().await, None => std::future::pending().await }
                 } => {
                     let Some(event) = event else { break; };
-                    if matches!(&event, Message::PresenceUpdate { .. }) {
+                    if matches!(&event, Message::PresenceUpdate { .. } | Message::PlacePresence { .. } | Message::SitePresence { .. }) {
                         emit(serde_json::to_value(&event)?).await?;
                         continue;
                     }

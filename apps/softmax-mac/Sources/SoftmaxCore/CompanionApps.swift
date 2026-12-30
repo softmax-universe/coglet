@@ -16,6 +16,7 @@ public struct RunningCompanionApp: Equatable, Sendable {
 /// The app in front, every ordinary running app, and which of them the cogent can use
 /// directly. Softmax itself is never listed.
 public struct CompanionAppContext: Equatable, Sendable {
+    public private(set) var places: [HubPlace] = []
     public var foreground: RunningCompanionApp?
     public var running: [RunningCompanionApp]
     /// Companion domains attached to the router.
@@ -34,19 +35,24 @@ public struct CompanionAppContext: Equatable, Sendable {
     }
 
     public mutating func updateApps(from other: CompanionAppContext) {
+        if foreground != other.foreground || routerBundleID != other.routerBundleID { places = [] }
         foreground = other.foreground; running = other.running; routerBundleID = other.routerBundleID
     }
 
     /// The router ignores Softmax taking focus, so that leaves the last app standing.
     public mutating func routerTold(bundleID: String) {
         let lower = bundleID.lowercased()
-        if lower != "com.softmax.app" && !lower.hasPrefix("com.softmax.app.") { routerBundleID = bundleID }
+        if lower != "com.softmax.app" && !lower.hasPrefix("com.softmax.app.") {
+            if routerBundleID != bundleID { places = [] }
+            routerBundleID = bundleID
+        }
     }
 
     /// The router names the attached domain that owns the app in front, or `computer` when
     /// none does. An app behind it is known only from an unread update or from when it was
     /// last in front, so that stands until the app comes forward again.
     public mutating func routerReported(activeApp: String, pending: [HubPendingDomainUpdate] = []) {
+        places = []
         domains.formUnion(pending.map(\.domain))
         // A report about some other app says nothing about the one shown in front.
         let described = routerBundleID == nil || routerBundleID == foreground?.bundleID ? foreground : nil
@@ -61,7 +67,11 @@ public struct CompanionAppContext: Equatable, Sendable {
             if let domain, !domainByBundleID.values.contains(domain) { domains.remove(domain) }
         }
     }
+    public mutating func routerReported(places: [HubPlace]) {
+        self.places = places
+    }
     public mutating func routerDisconnected() {
+        places = []
         domains = []
         domainByBundleID = [:]
     }
@@ -75,12 +85,14 @@ public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
     public let symbol: String
     public let app: RunningCompanionApp?
     public let pending: HubPendingDomainUpdate?
+    public let place: HubPlace?
     public let isForeground: Bool
     public var unread: Int { pending?.count ?? 0 }
 
     public init(id: String, label: String, symbol: String, app: RunningCompanionApp?,
-                pending: HubPendingDomainUpdate?, isForeground: Bool) {
+                pending: HubPendingDomainUpdate?, isForeground: Bool, place: HubPlace? = nil) {
         self.id = id; self.label = label; self.symbol = symbol
+        self.place = place
         self.app = app; self.pending = pending; self.isForeground = isForeground
     }
 }
@@ -121,11 +133,16 @@ public enum CompanionApps {
             let id = domain ?? app.bundleID
             guard !icons.contains(where: { $0.id == id }) else { return }
             let update = unread.first { $0.domain == domain }
-            let label = domain == minecraftDomain ? "Minecraft" : domain == mindustryDomain ? "Mindustry" : app.name
+            let place = context.places.first { $0.id == "app:\(id)" }
+            let label = place?.displayName ?? (domain == minecraftDomain ? "Minecraft" : domain == mindustryDomain ? "Mindustry" : app.name)
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
-                               app: app, pending: update, isForeground: isForeground))
+                               app: app, pending: update, isForeground: isForeground, place: place))
         }
-        if let foreground = context.foreground {
+        if let place = context.places.first(where: \.inFront) {
+            icons.append(.init(id: place.id, label: place.displayName, symbol: symbol(place.name),
+                               app: context.foreground, pending: nil, isForeground: true, place: place))
+        }
+        if icons.isEmpty, let foreground = context.foreground {
             if isConnected(foreground) {
                 add(foreground, isForeground: true)
             } else {
