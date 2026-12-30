@@ -11,7 +11,13 @@ fn golden_cbor_and_public_types_agree() {
         let bytes = hex::decode(fixture["cbor_hex"].as_str().unwrap()).unwrap();
         let value = fixture["value"].clone();
         let cbor = coglet_types::Value::serialized(&value).unwrap();
-        assert_eq!(coglet_types::decode_profile(&bytes).unwrap(), cbor);
+        assert_eq!(
+            coglet_types::decode_profile(&bytes)
+                .unwrap()
+                .deserialized::<Value>()
+                .unwrap(),
+            value
+        );
         assert_eq!(coglet_types::encode_profile(&cbor).unwrap(), bytes);
         let message: Inbox = serde_json::from_value(value).unwrap();
         let normalized = coglet_types::Value::serialized(&message).unwrap();
