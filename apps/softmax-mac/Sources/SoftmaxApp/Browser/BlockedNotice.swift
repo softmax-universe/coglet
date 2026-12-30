@@ -11,7 +11,16 @@ public struct BlockedNotice: Sendable, Equatable {
     /// A button that takes the person to where they can change it. Without it the card only tells.
     public let action: String?
 
-    /// The app has no message that turns the extension on, so this card offers no button that would.
+    /// Manual fallback until the connected extension explicitly advertises native enable.
+    public static let extensionEnable = BlockedNotice(
+        id: "extension_off", title: "Softmax is turned off in Chrome",
+        text: "Turn Softmax on and ask for this task again as a new request. Nothing already sent will be replayed. You will still be asked for browser approvals.",
+        action: "Turn on and continue")
+    public static let extensionEnableFailed = BlockedNotice(
+        id: "extension_enable_failed", title: "Chrome access was not confirmed",
+        text: "Nothing was continued. Check the Softmax icon in Chrome’s toolbar and turn it on if needed, or update the extension. Then ask again.",
+        action: nil)
+
     public static let extensionOff = BlockedNotice(
         id: "extension_off", title: "Softmax is turned off in Chrome",
         text: "Click the Softmax icon in Chrome’s toolbar, which shows OFF, to turn it on. Then ask again.",
