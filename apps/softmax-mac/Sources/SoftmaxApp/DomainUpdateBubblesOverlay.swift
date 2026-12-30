@@ -455,7 +455,8 @@ private struct CompanionAppIconButton: View {
     }
 
     private var accessibilityLabel: String {
-        let name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        var name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        if icon.isConnected { name += ", connected to Softmax" }
         guard icon.unread > 0 else { return "\(name), click to open" }
         return "\(name), \(icon.unread) unread, click to open and \(isExpanded ? "hide" : "show") them"
     }
