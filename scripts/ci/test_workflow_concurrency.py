@@ -45,13 +45,14 @@ def concurrency(name, event, sha="a" * 40, ref="refs/heads/main", pr: str | int 
 
 
 class WorkflowConcurrencyTests(unittest.TestCase):
-    def test_main_pushes_share_a_slot_and_long_workflows_finish_active_work(self):
+    def test_main_runs_share_a_slot_and_long_workflows_finish_active_work(self):
         for name in MAIN_WORKFLOWS:
             with self.subTest(workflow=name):
-                first = concurrency(name, "push")
-                self.assertEqual(first, concurrency(name, "push", sha="b" * 40))
+                event = "schedule" if name == "softmax-mac-deep.yml" else "push"
+                first = concurrency(name, event)
+                self.assertEqual(first, concurrency(name, event, sha="b" * 40))
                 self.assertEqual(first[1], name == "swift.yml")
-                other = concurrency(name, "push", ref="refs/heads/other")
+                other = concurrency(name, event, ref="refs/heads/other")
                 self.assertNotEqual(first[0], other[0])
                 self.assertFalse(other[1])
 

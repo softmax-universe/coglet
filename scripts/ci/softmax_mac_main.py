@@ -24,6 +24,8 @@ from ci_tree_hash import (
 )
 
 WORKFLOW = ".github/workflows/softmax-mac-deep.yml"
+# Both qualify main itself. A dispatch always runs every job.
+MAIN_EVENTS = ("schedule", "workflow_dispatch")
 FAMILIES = ("macos", "ui_app", "universal", "xcframework")
 MAX_AGE = timedelta(days=14)
 
@@ -87,26 +89,27 @@ def verified_baseline(
     current_run: str,
     now: datetime | None = None,
 ) -> str:
-    """Return a recent full verified push ancestor, or refuse optimization.
+    """Return a recent full verified main ancestor, or refuse optimization.
 
-    Failed or partially executed cancelled pushes block older green evidence.
-    Cancelled pushes with no jobs in any attempt may be traversed: the interval
+    A head that already passed is its own baseline, so nothing runs again. A
+    head that already failed stops this run red without repeating the Mac jobs.
+    Failed or partially executed cancelled runs block older green evidence.
+    Cancelled runs with no jobs in any attempt may be traversed: the interval
     from the older baseline still covers their commits. Successful partial/docs
     runs can also be traversed, but never become the baseline. Bound API work.
     """
     now = now or datetime.now(UTC)
     runs = client.get_json(
         f"/repos/{slug}/actions/workflows/softmax-mac-deep.yml/runs"
-        "?branch=main&event=push&status=completed&per_page=20"
+        "?branch=main&status=completed&per_page=100"
     )["workflow_runs"]
     for run in runs:
-        if str(run["id"]) == current_run:
+        if str(run["id"]) == current_run or run["event"] not in MAIN_EVENTS:
             continue
         if (
             run["status"] != "completed"
-            or run["conclusion"] not in ("success", "cancelled")
+            or run["conclusion"] not in ("success", "failure", "cancelled")
             or run["path"] != WORKFLOW
-            or run["event"] != "push"
             or run["head_branch"] != "main"
             or run["repository"]["full_name"] != slug
             or run["head_repository"]["full_name"] != slug
@@ -125,6 +128,15 @@ def verified_baseline(
             ).returncode
         ):
             return ""
+        if run["conclusion"] == "failure":
+            if sha == head:
+                raise SystemExit(
+                    f"Run {run['id']} already failed on this commit. "
+                    "Re-run its failed jobs or dispatch the workflow."
+                )
+            return ""
+        if sha == head and run["conclusion"] == "success":
+            return sha
         run_id = run["id"]
         if run["conclusion"] == "cancelled":
             # The default jobs endpoint hides previous attempts. A cancelled
@@ -181,7 +193,7 @@ def verified_baseline(
             if (
                 payload.get("universal") is True
                 and payload["checked_out_sha"] == sha
-                and payload["event_name"] == "push"
+                and payload["event_name"] == run["event"]
                 and str(payload["run_attempt"]) == str(run["run_attempt"])
             ):
                 return sha
