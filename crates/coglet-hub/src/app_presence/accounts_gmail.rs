@@ -1,0 +1,314 @@
+//! Several Gmail accounts under the one Gmail setting and permission.
+//!
+//! Composio takes a second sign-in through the same link request; its SDKs only guard that
+//! on their own side. The person chooses which account is read, never the model. An account
+//! is named to this code by Composio's connection ID, and only one that Composio lists for
+//! this person and these permissions is accepted.
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
+
+pub(super) const PROFILE: &str = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
+
+/// What the hub remembers on this Mac. Composio has no default account, and it keeps a
+/// sign-in that was never finished as an expired one, which only memory tells apart.
+#[derive(Default, Serialize, Deserialize)]
+struct Kept {
+    /// The account that is read.
+    chosen: Option<String>,
+    /// Accounts that have worked, with their address, or nothing if it isn't known.
+    seen: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+pub(super) struct Memory {
+    file: Option<PathBuf>,
+    kept: Kept,
+}
+
+impl Memory {
+    fn save(&self) -> Outcome<()> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let new = file.with_extension("new");
+        let written = serde_json::to_vec(&self.kept)
+            .map_err(std::io::Error::from)
+            .and_then(|bytes| {
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create(true).truncate(true).mode(0o600);
+                options.open(&new)?.write_all(&bytes)?;
+                std::fs::rename(&new, file)
+            });
+        written.map_err(|_| "unavailable")
+    }
+}
+
+struct Linked {
+    id: String,
+    address: String,
+    created: String,
+    account: Value,
+}
+
+impl Linked {
+    fn works(&self) -> bool {
+        self.account["status"] == "ACTIVE"
+    }
+}
+
+fn same_address(a: &str, b: &str) -> bool {
+    !a.is_empty() && a.eq_ignore_ascii_case(b)
+}
+
+fn age(account: &Value) -> (&str, &str) {
+    (text(&account["created_at"]), text(&account["id"]))
+}
+
+impl Accounts {
+    /// Keeps the choice of Gmail account in `file`, so that it lasts.
+    pub fn kept_at(self, file: PathBuf) -> Self {
+        let kept = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let file = Some(file);
+        Self {
+            gmail: Mutex::new(Memory { file, kept }),
+            ..self
+        }
+    }
+
+    pub(super) fn gmail_settings(&self, service: &Service, asked: &Value) -> Outcome<Value> {
+        let id = match asked.get("account") {
+            Some(id) => Some(id.as_str().ok_or("unknown_account")?),
+            None => None,
+        };
+        match (asked["do"].as_str(), id) {
+            (Some("status"), None) => self.gmail_list(service),
+            (Some("connect"), None) => {
+                let answer = self.connect(service)?;
+                if answer["state"] != "connected" {
+                    return Ok(answer);
+                }
+                self.gmail_list(service)
+            }
+            // Also when an account already works: that is the point of it.
+            (Some("add"), None) => {
+                // Settles which account is read before there is another one.
+                self.gmail_list(service)?;
+                let config = match self.config(service)? {
+                    Some(id) => id,
+                    None => self.create_config(service)?,
+                };
+                self.link(&config)
+            }
+            (Some("again"), Some(id)) => {
+                let (config, listed) = self.listed_of(service)?;
+                listed
+                    .iter()
+                    .find(|a| a.id == id)
+                    .ok_or("unknown_account")?;
+                self.link(&config)
+            }
+            (Some("default"), Some(id)) => {
+                let (_, listed) = self.listed_of(service)?;
+                let found = listed.iter().find(|a| a.id == id && a.works());
+                found.ok_or("unknown_account")?;
+                {
+                    let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+                    memory.kept.chosen = Some(id.into());
+                    memory.save()?;
+                }
+                self.gmail_list(service)
+            }
+            // Without a name, only where there is nothing to choose between.
+            (Some("disconnect"), None) => {
+                if let Some(config) = self.config(service)?
+                    && self.listed(&config)?.len() > 1
+                {
+                    return Err("which_account");
+                }
+                self.disconnect_last(service)
+            }
+            (Some("disconnect"), Some(id)) => self.disconnect_one(service, id),
+            _ => Err("unknown_request"),
+        }
+    }
+
+    /// The account that reads go to, out of those that work.
+    pub(super) fn chosen(&self, mut active: Vec<Value>) -> Outcome<Option<String>> {
+        let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+        if let Some(chosen) = &memory.kept.chosen {
+            // Another mailbox is never read in its place.
+            let found = active.iter().any(|a| a["id"] == chosen.as_str());
+            return match found {
+                true => Ok(Some(chosen.clone())),
+                false => Err("sign_in_again"),
+            };
+        }
+        active.sort_by(|a, b| age(a).cmp(&age(b)));
+        active.first().map(id_of).transpose()
+    }
+
+    fn listed_of(&self, service: &Service) -> Outcome<(String, Vec<Linked>)> {
+        let config = self.config(service)?.ok_or("unknown_account")?;
+        let listed = self.listed(&config)?;
+        Ok((config, listed))
+    }
+
+    /// The accounts that work, and those that once did, oldest first.
+    fn listed(&self, config: &str) -> Outcome<Vec<Linked>> {
+        // Asked for apart, so that many unfinished sign-ins can't push out one that works.
+        let mut found = self.accounts(config, true)?;
+        for account in self.accounts(config, false)? {
+            if !found.iter().any(|a| a["id"] == account["id"]) {
+                found.push(account);
+            }
+        }
+        found.sort_by(|a, b| age(a).cmp(&age(b)));
+        let seen = {
+            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            memory.kept.seen.clone()
+        };
+        let mut listed = Vec::new();
+        for account in found {
+            let id = id_of(&account)?;
+            if account["status"] != "ACTIVE" && !seen.contains_key(&id) {
+                continue;
+            }
+            listed.push(Linked {
+                address: seen.get(&id).cloned().unwrap_or_default(),
+                created: text(&account["created_at"]).into(),
+                id,
+                account,
+            });
+        }
+        Ok(listed)
+    }
+
+    /// The address of a mailbox, which is all that is taken from its profile.
+    fn address(&self, account: &str) -> String {
+        let profile = self.proxy(account, "GET", PROFILE, None);
+        profile.map_or_else(|_| String::new(), |p| line(text(&p["emailAddress"]), 200))
+    }
+
+    fn gmail_list(&self, service: &Service) -> Outcome<Value> {
+        let Some(config) = self.config(service)? else {
+            return Ok(json!({"state": "not_connected", "accounts": []}));
+        };
+        let mut listed = self.listed(&config)?;
+        for account in &mut listed {
+            if account.works() && account.address.is_empty() {
+                account.address = self.address(&account.id);
+            }
+        }
+        let mut chosen = {
+            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            memory.kept.chosen.clone()
+        };
+        // Signed in again: the ended sign-in of the same mailbox goes. It is only forgotten,
+        // because ending it at Google would end the new one too.
+        let mut index = 0;
+        while index < listed.len() {
+            let old = &listed[index];
+            let new = listed
+                .iter()
+                .find(|a| a.works() && same_address(&a.address, &old.address));
+            let new = new.map(|a| (a.id.clone(), a.created.clone()));
+            match new {
+                Some((new, created)) if !old.works() && created >= old.created => {
+                    let path = format!("/connected_accounts/{}", old.id);
+                    if self.call("DELETE", &path, &[], None).is_ok() {
+                        if chosen.as_deref() == Some(old.id.as_str()) {
+                            chosen = Some(new);
+                        }
+                        listed.remove(index);
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        if !listed.iter().any(|a| Some(&a.id) == chosen.as_ref()) {
+            chosen = listed.iter().find(|a| a.works()).map(|a| a.id.clone());
+        }
+        {
+            let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            memory.kept.chosen = chosen.clone();
+            memory.kept.seen = listed
+                .iter()
+                .map(|a| (a.id.clone(), a.address.clone()))
+                .collect();
+            memory.save()?;
+        }
+        let state = match listed.iter().any(Linked::works) {
+            true => "connected",
+            false => "not_connected",
+        };
+        let accounts: Vec<Value> = listed
+            .iter()
+            .map(|a| {
+                json!({"id": a.id, "address": a.address, "expired": !a.works(),
+                    "default": Some(&a.id) == chosen.as_ref()})
+            })
+            .collect();
+        Ok(json!({"state": state, "accounts": accounts}))
+    }
+
+    /// The only account, with whatever sign-ins were never finished.
+    fn disconnect_last(&self, service: &Service) -> Outcome<Value> {
+        let mut answer = self.disconnect(service)?;
+        let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+        memory.kept = Kept::default();
+        memory.save()?;
+        answer["accounts"] = json!([]);
+        Ok(answer)
+    }
+
+    fn disconnect_one(&self, service: &Service, id: &str) -> Outcome<Value> {
+        let (config, listed) = self.listed_of(service)?;
+        let target = listed.iter().find(|a| a.id == id);
+        let target = target.ok_or("unknown_account")?;
+        if listed.len() == 1 {
+            return self.disconnect_last(service);
+        }
+        // Ending a sign-in at Google ends every sign-in of that mailbox. So it is only done
+        // when no other account that works can be the same one.
+        let others = || listed.iter().filter(|a| a.id != id && a.works());
+        let twin = others().any(|a| same_address(&a.address, &target.address));
+        let apart = others().all(|a| {
+            !a.address.is_empty()
+                && !target.address.is_empty()
+                && !same_address(&a.address, &target.address)
+        });
+        let ended = if apart {
+            self.end(&target.account)?
+        } else {
+            let path = format!("/connected_accounts/{}", target.id);
+            self.call("DELETE", &path, &[], None)?;
+            twin
+        };
+        if self.listed(&config)?.iter().any(|a| a.id == id) {
+            return Err("unavailable");
+        }
+        {
+            let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            memory.kept.seen.remove(id);
+            if memory.kept.chosen.as_deref() == Some(id) {
+                memory.kept.chosen = None;
+            }
+            memory.save()?;
+        }
+        let mut answer = self.gmail_list(service)?;
+        if !ended {
+            answer["state"] = json!("forgotten");
+        }
+        Ok(answer)
+    }
+}
+
+#[cfg(test)]
+#[path = "accounts_gmail_tests.rs"]
+mod tests;
