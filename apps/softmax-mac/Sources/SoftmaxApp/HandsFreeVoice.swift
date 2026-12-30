@@ -48,27 +48,10 @@ import FaceMac
             }
             let duplex = shell.captureModePlayback.duplex
             duplex.onFailure = { [weak shell] in shell?.handsFree = false }
-            duplex.onFrame = { [weak self, weak shell] frame in
-                guard let self, let shell, shell.handsFreeLive else { return }
-                guard (shell.ptt.permissionProvider?() ?? shell.permissions).canUseGlobalPushToTalk else { shell.handsFree = false; return }
-                let result = self.handsInput.accept(frame, operation: self.handsOperation)
-                if result.started {
-                    // Same non-destructive cancellation/drain path as PTT barge-in.
-                    self.session.interrupt()
-                    self.handsOperation &+= 1
-                    self.handsTurnOpen = true
-                    self.session.begin(operation: self.handsOperation)
-                }
-                if self.handsTurnOpen { self.session.liveFrame(frame, operation: self.handsOperation) }
-                if let utterance = result.utterance {
-                    self.session.submit(Utterance(operationID: self.handsOperation, frames: utterance.frames,
-                        startedAt: utterance.startedAt, endedAt: utterance.endedAt))
-                    self.handsTurnOpen = false
-                }
-            }
+            duplex.onFrame = { [weak self] frame in self?.handsFreeFrame(frame) }
             do {
                 try duplex.startCapture()
-                shell.handsFreeLive = true; shell.faceHost.liveMicrophone = true
+                self.showHandsFreeLive(true)
                 shell.onTalkWillStart?()
                 self.warm.turnBegan(); self.session.warm()
             } catch {
