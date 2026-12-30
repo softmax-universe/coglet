@@ -55,7 +55,12 @@ fn a_long_list_keeps_the_newest() {
 
 #[test]
 fn a_refused_targeted_undo_says_what_to_do() {
-    for reason in ["not_found", "ambiguous_target", "dependent_change", "conflict"] {
+    for reason in [
+        "not_found",
+        "ambiguous_target",
+        "dependent_change",
+        "conflict",
+    ] {
         let raw = json!({"completed":0,"changed":0,"undoable":2,"stop":"error",
             "reason":reason,"snapshot":snapshot(Some(json!([])))});
         let out = Session::new(SystemTime::now()).result("browser.edit", &raw);
