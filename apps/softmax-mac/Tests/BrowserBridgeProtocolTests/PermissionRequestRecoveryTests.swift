@@ -41,6 +41,63 @@ final class PermissionRequestRecoveryTests: XCTestCase {
         XCTAssertNil(window())
     }
 
+    func testNormalCompletionBeforeClickOrGrantKeepsRecoveryEligible() async throws {
+        _ = NSApplication.shared
+        for completesBeforeClick in [true, false] {
+            let recovery = PermissionRequestRecovery(notices: BlockedNoticePresenter(), interval: .milliseconds(10))
+            var currentTurn: String? = "refused"
+            var opens = 0, granted = false
+            var requests: [String] = []
+            recovery.show(.noAccessibility, turn: "refused", request: "move my windows",
+                eligible: { PermissionRecoveryEligibility.allows(refusedTurn: "refused", currentTurn: currentTurn) },
+                openPermission: { opens += 1 }, isGranted: { granted }, continueRequest: { requests.append($0) })
+            // HubConversationPlayback clears this on normal completion. Use the
+            // production predicate, not a constant eligibility test double.
+            if completesBeforeClick { currentTurn = nil }
+            try click("Open Accessibility Settings")
+            currentTurn = nil
+            try await settle()
+            XCTAssertEqual(opens, 1)
+            XCTAssertTrue(requests.isEmpty)
+            granted = true
+            try await settle()
+            XCTAssertEqual(requests, ["move my windows"])
+            recovery.dismiss()
+        }
+    }
+
+    func testManualSettingsActionSurvivesNormalCompletion() throws {
+        _ = NSApplication.shared
+        let recovery = PermissionRequestRecovery(notices: BlockedNoticePresenter())
+        defer { recovery.dismiss() }
+        var currentTurn: String? = "refused"
+        var opens = 0
+        recovery.show(.noAccessibility, turn: "refused", request: nil,
+            eligible: { PermissionRecoveryEligibility.allows(refusedTurn: "refused", currentTurn: currentTurn) },
+            openPermission: { opens += 1 }, isGranted: { true }, continueRequest: { _ in XCTFail() })
+        currentTurn = nil
+        try click("Open Accessibility Settings")
+        XCTAssertEqual(opens, 1)
+    }
+
+    func testDifferentTurnIsNotEligibleEvenAfterItCompletes() async throws {
+        _ = NSApplication.shared
+        let recovery = PermissionRequestRecovery(notices: BlockedNoticePresenter(), interval: .milliseconds(10))
+        defer { recovery.dismiss() }
+        var currentTurn: String? = "refused", granted = false
+        recovery.show(.noAccessibility, turn: "refused", request: "words",
+            eligible: { PermissionRecoveryEligibility.allows(refusedTurn: "refused", currentTurn: currentTurn) },
+            openPermission: {}, isGranted: { granted }, continueRequest: { _ in XCTFail("superseded") })
+        try click("Open Accessibility Settings")
+        currentTurn = "proactive"
+        // Native new-request/proactive ingress dismisses synchronously, so even
+        // completion before the next polling tick cannot revive the old request.
+        recovery.dismiss()
+        currentTurn = nil
+        granted = true
+        try await settle()
+    }
+
     func testNotNowCloseAndTimeoutNeverOpenOrContinue() async throws {
         _ = NSApplication.shared
         for mode in ["Not now", "close", "timeout"] {
