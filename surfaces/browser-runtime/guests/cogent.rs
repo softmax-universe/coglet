@@ -431,6 +431,27 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             rules += &helpers::rules(&helpers);
                         }
                     }
+                    // Explicit named searches do not depend on a model volunteering an
+                    // ASK_HELPER line. Reuse exactly the existing direct-turn guards,
+                    // configured-helper ceiling, correlation and delivery path.
+                    if crate::store_search::candidate(&search_text) {
+                        let stores = crate::attached_stores::configured(ctx)?;
+                        let target = crate::store_search::request(&search_text, &stores)
+                            .filter(|path| may_ask && helpers.contains_key(*path));
+                        if let Some(path) = target {
+                            let words = "I will search the attached Store.";
+                            helpers::ask(ctx, &manifest, (path, &search_text),
+                                Some((from, number.into(), words)), event)?;
+                            talk.past.push((search_text.clone(),
+                                helpers::remembered(words, path, &search_text)));
+                            forget(&mut talk.past);
+                            keep(ctx, &talk)?;
+                        } else {
+                            reply(ctx, &manifest, from, number,
+                                json!({"say":"UNAVAILABLE"}), event)?;
+                        }
+                        continue;
+                    }
                     // Then the page wrote the words, and only the person may ask for a task.
                     // Nor with a picture, whose words the model also reads.
                     let tasks = chrome.tasks && !turn.seen && !picture;
