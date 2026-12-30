@@ -67,7 +67,7 @@ import SoftmaxCore
                   await pc.setLocalDescription(await pc.createOffer());
                 } catch (_) {}
               }
-              softmax.emit('rtc_probe', {available, attempted, fresh:realm !== window});
+              softmax.emit('rtc_probe', {available, attempted, checked, denied, fresh:realm !== window});
             })();
             </script>
             """, state: try DisplayUIState([:])))
