@@ -138,7 +138,14 @@ import FoundationNetworking
         guard let url = try? store.save(data, suffix: suffix) else {
             return Self.unavailable("The clip could not be saved on this Mac.")
         }
+        let seconds = await duration(url)
+        guard !Task.isCancelled, let seconds, seconds.isFinite, seconds > 0,
+              seconds <= (clip == .video ? 9 : clip == .music ? 31 : 120) else {
+            try? store.discard(url)
+            return Self.unavailable("Gemini returned a clip that could not play or was too long.")
+        }
         return ["url": url.absoluteString, "kind": clip.rawValue, "bytes": data.count,
+                "duration_seconds": seconds,
                 "note": "Play it with display.show, kind movie, and this url."]
     }
 
