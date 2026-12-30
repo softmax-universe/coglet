@@ -115,6 +115,34 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testDoubleTapDiscardsAlreadyListeningToggleCapture() async throws {
+        for code in [CGKeyCode(58), CGKeyCode(61)] {
+            let talk = Talk(.toggle)
+            talk.keys.key.keyCode = Int(code)
+            let flags = CGEventFlags.maskAlternate.rawValue | (code == 58 ? 0x20 : 0x40)
+            var hides = 0
+            talk.keys.key.onHide = { hides += 1 }
+            try talk.send(code, .flagsChanged, at: 10, flags: flags)
+            try talk.send(code, .flagsChanged, at: 10.2)
+            talk.keys.time = 11; talk.ptt.tick()
+            try talk.send(code, .flagsChanged, at: 12, flags: flags)
+            XCTAssertEqual(talk.ptt.state, .listening)
+            XCTAssertEqual(talk.audio.stops, 0)
+            try talk.send(code, .flagsChanged, at: 12.2)
+            try talk.send(code, .flagsChanged, at: 12.5, flags: flags)
+            try talk.send(code, .flagsChanged, at: 12.6)
+            XCTAssertEqual(hides, 1)
+            XCTAssertEqual(talk.ptt.state, .idle)
+            talk.keys.time = 13; talk.ptt.tick()
+            try talk.send(code, .flagsChanged, at: 20, flags: flags)
+            try talk.send(code, .flagsChanged, at: 20.2)
+            try talk.send(code, .flagsChanged, at: 22, flags: flags)
+            talk.keys.time = 22.25; talk.ptt.tick()
+            await assertFirstUtterance(talk, from: 20, to: 22)
+            talk.ptt.shutdown()
+        }
+    }
+
     func testInterruptedGesturesNeverHide() throws {
         for interruption in [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged] {
             let talk = Talk()
