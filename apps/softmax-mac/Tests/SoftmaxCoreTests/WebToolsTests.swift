@@ -23,6 +23,17 @@ final class WebToolsTests: XCTestCase {
         XCTAssertEqual(WebText.extract("<b>literal</b>", html: false), "<b>literal</b>")
     }
 
+    func testUnterminatedHTMLIsLinearAndSuppressesHiddenContent() {
+        for opener in ["<", "<!--", "<script>", "<style>", "<noscript>", "<template>"] {
+            let hostile = String(repeating: opener, count: 524_288 / opener.utf8.count)
+            let start = Date()
+            XCTAssertEqual(WebText.extract(hostile, html: true), "")
+            XCTAssertLessThan(Date().timeIntervalSince(start), 2, opener)
+        }
+        XCTAssertEqual(WebText.extract("before<script>secret", html: true), "before")
+        XCTAssertEqual(WebText.extract("<p title='>'>visible</p>", html: true), "visible")
+    }
+
     @MainActor func testCatalogValidationAndRegistryDisable() async throws {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         let registry = PluginRegistry(defaults: defaults)

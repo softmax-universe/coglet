@@ -58,22 +58,3 @@ public enum WebTools {
     }
 }
 
-/// Bounded text extraction, not a renderer. No script execution or subresource requests.
-public enum WebText {
-    public static func extract(_ source: String, html: Bool, limit: Int = 8_000) -> String {
-        var text = source
-        if html {
-            for pattern in ["(?is)<!--.*?-->", "(?is)<(script|style|noscript|template)\\b[^>]*>.*?</\\1\\s*>", "(?s)<[^>]*>"] {
-                text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
-            }
-            for (entity, value) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
-                text = text.replacingOccurrences(of: entity, with: value)
-            }
-        }
-        text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        // UTF-8 bytes, so a JSON-escaped result remains within the planner's 64 KiB envelope.
-        var bytes = Array(text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.prefix(limit))
-        while String(bytes: bytes, encoding: .utf8) == nil, !bytes.isEmpty { bytes.removeLast() }
-        return String(bytes: bytes, encoding: .utf8) ?? ""
-    }
-}

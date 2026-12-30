@@ -16,7 +16,8 @@ import FoundationXML
             throw WebToolFailure.unsupportedContent
         }
         guard let source = String(data: response.data, encoding: .utf8) else { throw WebToolFailure.unsupportedContent }
-        return ["url": response.url.absoluteString, "untrusted_text": WebText.extract(source, html: response.mime.contains("html")),
+        let text = await extract(source, html: response.mime.contains("html"), limit: 8_000)
+        return ["url": response.url.absoluteString, "untrusted_text": text,
                 "truncated": response.data.count > 8_000]
     }
 
@@ -27,15 +28,24 @@ import FoundationXML
             let url = endpoint("https://www.bing.com/search", ["q": query, "format": "rss", "count": String(limit)])
             let response = try await load(url)
             guard !String(decoding: response.data, as: UTF8.self).uppercased().contains("<!DOCTYPE") else { throw WebToolFailure.unsupportedContent }
-            let delegate = SearchRSS()
-            let parser = XMLParser(data: response.data)
-            parser.shouldResolveExternalEntities = false
-            parser.delegate = delegate
-            guard parser.parse() else { throw WebToolFailure.unavailable }
-            return Array(delegate.items.compactMap { item -> [String: Any]? in
-                guard let url = safe(item["link"]) else { return nil }
-                return ["url": url, "title": short(item["title"], 200), "snippet": short(item["description"], 500)]
-            }.prefix(limit))
+            let data = response.data
+            let items = try await Task.detached {
+                let delegate = SearchRSS()
+                let parser = XMLParser(data: data)
+                parser.shouldResolveExternalEntities = false
+                parser.delegate = delegate
+                guard parser.parse() else { throw WebToolFailure.unavailable }
+                return delegate.items
+            }.value
+            var results: [[String: Any]] = []
+            for item in items {
+                guard let url = safe(item["link"]) else { continue }
+                let title = await short(item["title"], 200)
+                let snippet = await short(item["description"], 500)
+                results.append(["url": url, "title": title, "snippet": snippet])
+                if results.count == limit { break }
+            }
+            return results
         }
         let video = kind == "web.search_videos"
         let url = endpoint("https://commons.wikimedia.org/w/api.php", [
@@ -47,13 +57,14 @@ import FoundationXML
         guard let root = try JSONSerialization.jsonObject(with: response.data) as? [String: Any],
               root["error"] == nil else { throw WebToolFailure.unavailable }
         let pages = (root["query"] as? [String: Any])?["pages"] as? [String: [String: Any]] ?? [:]
-        return Array(pages.values.sorted { ($0["index"] as? Int ?? 0) < ($1["index"] as? Int ?? 0) }.compactMap { page -> [String: Any]? in
+        var results: [[String: Any]] = []
+        for page in pages.values.sorted(by: { ($0["index"] as? Int ?? 0) < ($1["index"] as? Int ?? 0) }) {
             guard let info = (page["imageinfo"] as? [[String: Any]])?.first,
                   let source = safe(info["descriptionurl"] as? String),
                   let direct = safe(info[video ? "url" : "thumburl"] as? String ?? info["url"] as? String),
                   let mime = info["mime"] as? String, mime.hasPrefix(video ? "video/" : "image/"),
-                  mime != "image/svg+xml" else { return nil }
-            var item: [String: Any] = ["title": short(page["title"] as? String, 200), "url": direct, "source_page": source,
+                  mime != "image/svg+xml" else { continue }
+            var item: [String: Any] = ["title": await short(page["title"] as? String, 200), "url": direct, "source_page": source,
                                        "display_kind": video ? "web" : "image", "display_url": video ? source : direct]
             item["width"] = info[video ? "width" : "thumbwidth"] ?? info["width"] ?? NSNull()
             item["height"] = info[video ? "height" : "thumbheight"] ?? info["height"] ?? NSNull()
@@ -62,8 +73,10 @@ import FoundationXML
                 // Commons reports duration in seconds for timed media; absent is unknown, not zero.
                 item["duration_seconds"] = info["duration"] ?? NSNull()
             }
-            return item
-        }.prefix(limit))
+            results.append(item)
+            if results.count == limit { break }
+        }
+        return results
     }
 
     private func endpoint(_ base: String, _ params: [String: String]) -> URL {
@@ -75,7 +88,13 @@ import FoundationXML
         guard let raw, raw.utf8.count <= 2048, let url = try? WebTools.publicURL(raw) else { return nil }
         return url.absoluteString
     }
-    private func short(_ raw: String?, _ limit: Int) -> String { WebText.extract(raw ?? "", html: true, limit: limit) }
+    private func short(_ raw: String?, _ limit: Int) async -> String {
+        await extract(raw ?? "", html: true, limit: limit)
+    }
+    private func extract(_ source: String, html: Bool, limit: Int) async -> String {
+        let text = await Task.detached { WebText.extract(source, html: html, limit: limit) }.value
+        return text
+    }
 }
 
 /// RSS only; XML entities are never resolved over the network or from local files.
