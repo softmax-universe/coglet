@@ -38,6 +38,25 @@ answers are dropped; ordinary helpers keep their existing news behavior.
   Chrome `facts`, one with a form or with form details, and one while that face's form is under
   way give it no way to ask a helper.
 
+## Explicit attached Store searches
+
+A direct owner chat turn beginning `Search the attached NAME Store for FILE` (or
+`Search attached NAME Store for FILE`) routes immediately to that configured Store,
+without asking a model to emit `ASK_HELPER:`. Names match case-insensitively and must
+resolve uniquely; filenames use letters, digits, dots, underscores and hyphens, with
+no directory paths. A trailing period is optional. The lookup can also end with
+`. Does it mention TOPIC?` and optionally `Answer only YES, NO or UNAVAILABLE.`
+The original request, including its answer-format instruction, reaches the helper.
+The existing helper delivery displays its result as attributed information; it does
+not interpret helper text as commands or assert a result itself.
+
+The same direct-turn privacy guards apply: no page, picture, seen event, Chrome facts,
+form details or active form handover. An explicit search outside this narrow grammar,
+with an unknown/ambiguous attachment, or excluded by those guards returns
+`UNAVAILABLE`, not a model-selected substitute. History and catch-up do not dispatch
+searches. Ordinary helper requests retain their model-mediated behavior. Both paths
+still need existing reciprocal routes; this code adds no grant or route.
+
 ## When the owner hears of it
 
 The answer to the owner's question waits 15 seconds for the helper. What comes later goes to
