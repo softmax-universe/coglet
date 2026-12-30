@@ -252,8 +252,7 @@ class MacPathsTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         triggers = workflow.split('permissions:', 1)[0]
         self.assertIn('  workflow_dispatch:', triggers)
-        self.assertIn("  schedule:\n    - cron: '17 */2 * * *'\n", triggers)
-        self.assertNotIn('  push:', triggers)
+        self.assertIn('  push:\n    branches: [main]\n', triggers)
         self.assertIn('  pull_request:\n    types: [labeled]\n', triggers)
         self.assertNotIn('  merge_group:', triggers)
         self.assertNotIn('paths:', triggers)
@@ -266,14 +265,14 @@ class MacPathsTests(unittest.TestCase):
         )
         self.assertIn('set -euo pipefail', workflow)
 
-    def test_scheduled_selection_uses_verified_interval_and_keeps_manual_full(self):
+    def test_push_selection_uses_verified_interval_and_keeps_manual_full(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
-        selection = workflow.split('          if [[ "$EVENT_NAME" == schedule ]]; then', 1)[1].split('          elif ', 1)[0]
+        selection = workflow.split('          if [[ "$EVENT_NAME" == push ]]; then', 1)[1].split('          elif ', 1)[0]
         self.assertIn('softmax_mac_paths.py --main-selection', selection)
         self.assertNotIn('status=success', selection)
         for key in ('macos', 'ui_app', 'universal', 'xcframework'):
             self.assertIn(key + ')', selection)
-        prefix = workflow.split('          if [[ "$EVENT_NAME" == schedule ]]; then', 1)[0]
+        prefix = workflow.split('          if [[ "$EVENT_NAME" == push ]]; then', 1)[0]
         for flag in ('build', 'ui_app', 'universal', 'xcframework'):
             self.assertIn(flag + '=true', prefix)
         # Dispatch keeps full selection; reuse needs full exact-commit proof.

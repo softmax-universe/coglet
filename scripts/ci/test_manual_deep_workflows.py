@@ -8,8 +8,8 @@ class ManualDeepWorkflowTests(unittest.TestCase):
     def test_deep_workflows_preserve_main_mac_and_explicit_requests(self):
         expected = {
             "docs-browser.yml": {"workflow_dispatch"},
-            # Scheduled newest-main qualification is separate from fast PR CI.
-            "softmax-mac-deep.yml": {"schedule", "workflow_dispatch", "pull_request"},
+            # Required newest-main qualification is separate from fast PR CI.
+            "softmax-mac-deep.yml": {"push", "workflow_dispatch", "pull_request"},
             # Daily qualification and stability still reuse the Rust suite.
             "rust-deep.yml": {"workflow_dispatch", "workflow_call"},
         }

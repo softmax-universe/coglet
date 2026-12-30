@@ -52,15 +52,14 @@ Whenever an agent discovers a worthwhile improvement, architectural gap, or out-
 5. **Compounding memory budget:** Keep [`.repopt/notes/project.md`](.repopt/notes/project.md), [`.repopt/notes/worker.md`](.repopt/notes/worker.md), and [`.repopt/notes/judge.md`](.repopt/notes/judge.md) concise (`<= 4,000` tokens each) and append recurring session traps to [`.repopt/pop-quiz.jsonl`](.repopt/pop-quiz.jsonl) without deduplicating repeat misses.
 6. **Throughput acceleration & post-wave simplification (`accelerate` & `retro`):**
    - **`accelerate` ([`.repopt/roles/accelerate.md`](.repopt/roles/accelerate.md)):** Audits the 6 `/accelerate-graph` bottleneck layers — CI wall-clock drag (3-dot `BASE...HEAD` path filters in `scripts/ci/ci_paths.py`, fast PR smoke vs. `main` shards), append-only hot-file conflict churn ([`.gitattributes`](.gitattributes) `merge=union` on `.repopt/notes/*.md`, `.repopt/pop-quiz.jsonl`, and `docs/ideas/README.md`), and over-serialized subsystem/DAG edges — without weakening crate/sealer or conformance gates.
-   - **CI budget invariant:** Softmax Mac deep qualifies changed main on a two-hour
-     schedule, preserving full-interval selection and every native test; detection
-     of red main is up to two hours later, plus queue/run time. Finish the active
-     run and keep the latest pending run. Repeat dispatches require full exact-SHA
-     UI/xcframework/universal evidence to skip. WAMR platforms shares a main-push
-     slot and finishes active work; Swift may cancel superseded main work.
-     PR-number, merge-group and dispatch domains stay isolated. Preserve all eight
-     required contexts, three-dot PR filters, queue settings, alarms and the
-     main-health hold (lanes stay uncapped: `max_concurrent_runs: null`). Cancelled
-     or skipped work supplies no native evidence. Report observed run/queue timings,
-     not an assumed speedup (`python3 scripts/ci/test_workflow_concurrency.py -v`).
+   - **CI budget invariant:** Rust, conformance and Softmax Mac share a workflow/branch
+     slot only for `push/main`. Long native runs (Softmax Mac deep, WAMR platforms)
+     finish and only their pending successor is replaced, so main keeps getting
+     results; Swift cancels superseded main work. PR-number and merge-group-SHA domains remain
+     event-isolated; dispatches remain SHA-scoped. Preserve the eight required
+     contexts, newest-main native qualification, three-dot merge-base path filters,
+     test coverage, queue settings and the main-health merge hold (lanes stay
+     uncapped: `max_concurrent_runs: null`). A cancelled run supplies no
+     successful/reusable evidence. Report observed run/queue timings, not an
+     assumed speedup (`python3 scripts/ci/test_workflow_concurrency.py -v`).
    - **`retro` ([`.repopt/roles/retro.md`](.repopt/roles/retro.md), `commit_cadence: 10`):** Runs a watermarked 5-lens pass every `>= 10` commits or post-multi-slice spec to land `-N LOC` net-negative simplifications, `< 2s` root-cause guards (`repopt doctor`, unit tests, or [`.repopt/pop-quiz.jsonl`](.repopt/pop-quiz.jsonl)), and `<= 4,000`-token note pruning (exiting with `0` PRs when clean).

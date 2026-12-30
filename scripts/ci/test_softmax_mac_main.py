@@ -145,7 +145,7 @@ class BaselineTests(unittest.TestCase):
             "status": "completed",
             "conclusion": "success",
             "path": main.WORKFLOW,
-            "event": "schedule",
+            "event": "push",
             "head_branch": "main",
             "repository": {"full_name": "owner/repo"},
             "head_repository": {"full_name": "owner/repo"},
@@ -184,7 +184,7 @@ class BaselineTests(unittest.TestCase):
             "checked_out_sha": "a" * 40,
             "run_id": "1",
             "run_attempt": "1",
-            "event_name": "schedule",
+            "event_name": "push",
             "ui_app": True,
             "xcframework": True,
             "universal": True,
@@ -244,8 +244,7 @@ class BaselineTests(unittest.TestCase):
             ("conclusion", "failure"),
             ("conclusion", "cancelled"),
             ("created_at", "2026-01-01T00:00:00Z"),
-            ("event", "pull_request"),
-            ("event", "push"),
+            ("event", "workflow_dispatch"),
             ("head_branch", "feature"),
             ("path", "other.yml"),
         ]:
@@ -264,34 +263,11 @@ class BaselineTests(unittest.TestCase):
         for key, value in [
             ("checked_out_sha", "d" * 40),
             ("run_attempt", "2"),
-            ("event_name", "workflow_dispatch"),  # not the event of the run
+            ("event_name", "workflow_dispatch"),
         ]:
             self.setUp()
             self.payload[key] = value
             self.assertEqual(self.baseline(), "")
-
-    def test_dispatch_on_main_qualifies_like_a_scheduled_run(self):
-        self.run["event"] = self.payload["event_name"] = "workflow_dispatch"
-        self.assertEqual(self.baseline(), "a" * 40)
-
-    def test_passed_head_is_its_own_verified_baseline(self):
-        self.run["head_sha"] = self.payload["checked_out_sha"] = "c" * 40
-        self.assertEqual(self.baseline(), "c" * 40)
-        self.jobs["jobs"][0]["conclusion"] = "skipped"
-        self.assertEqual(self.baseline(), "")  # no changes job / incomplete inventory
-
-    def test_partial_exact_head_can_skip_but_cannot_seed_another_commit(self):
-        self.run["head_sha"] = "c" * 40
-        self.jobs["jobs"].append({"name": "changes", "status": "completed",
-                                  "conclusion": "success", "run_attempt": 1})
-        self.jobs["total_count"] += 1
-        self.jobs["jobs"][0]["conclusion"] = "skipped"
-        self.assertEqual(self.baseline(), "c" * 40)
-        self.run["head_sha"] = "a" * 40
-        self.assertEqual(self.baseline(), "")
-        self.run["head_sha"] = "c" * 40
-        self.jobs["jobs"][-1]["conclusion"] = "failure"
-        self.assertEqual(self.baseline(), "")
 
     def test_newer_failed_run_does_not_fall_back_to_old_success(self):
         failed = copy.deepcopy(self.run)

@@ -103,7 +103,7 @@ weaken security, required tests, independent review, or merge-queue gates.
   that check. Move slow work to main, a label or a dispatch instead of raising the
   limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
   check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
-  Selected Mac tests therefore run every two hours on changed main in `softmax-mac-deep.yml` (the fast
+  Selected Mac tests therefore run on main in `softmax-mac-deep.yml` (the fast
   `softmax-mac.yml` context does not repeat those tests),
   so run the affected Swift tests locally or request `softmax-mac-deep.yml`
   with the `mac-ci` PR label (or dispatch on your branch) before merging a Mac
@@ -154,20 +154,15 @@ weaken security, required tests, independent review, or merge-queue gates.
   and 15 minutes per job. Use measured cold builds or platform requirements
   to justify exceptions. Keep the fast Linux budget checks.
 - **Required invariant — latest-main CI without cross-event cancellation.**
-  Softmax Mac deep qualifies changed main every two hours, not every push:
-  a red main is detected up to two hours later (plus Actions queue/run time).
-  Finish the active scheduled run and keep only the latest pending run. Compare
-  the full diff since the last fully qualified scheduled/main-dispatch ancestor;
-  a partial run can skip its exact head but never seed a later interval.
-  Relevant or uncertain inputs retain all selected native tests. A skipped build
-  produces no native evidence. Repeat dispatches reuse only full, same-commit,
-  UI/xcframework/universal evidence; failures and uncertainty execute normally.
-  WAMR platforms finishes its active main push and keeps the latest pending push.
-  Swift may cancel an active run for a newer one. Preserve exact-head/queue checks,
-  the main-health hold and alarms. Cancelled runs provide no qualification or
-  reusable evidence. Events stay isolated and dispatches SHA-scoped. This does
-  not authorize manual cancellation, queue-setting changes or lane-cap changes
-  (lanes stay uncapped, `max_concurrent_runs: null`).
+  Softmax Mac deep finishes one active `main` push and keeps only the latest
+  pending push. Check the full diff since the last successful main run so
+  replacing a pending push cannot drop a native change. Run all five Mac jobs
+  for relevant or uncertain changes. A skipped build produces no native evidence.
+  WAMR platforms also finishes its active run and keeps only the latest pending
+  matching push. Swift may cancel an active run for a newer one. Preserve
+  exact-head and queue checks. Cancelled runs provide no qualification or
+  reusable evidence. Dispatches remain SHA-scoped. This does not authorize
+  manual run cancellation, queue-setting changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
   Red main holds non-fix merges, not builders.
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the

@@ -13,21 +13,17 @@ For browser qualification, dispatch `docs-browser.yml` on the branch revision; n
 label starts it. For full pre-merge Mac qualification, add `mac-ci` or `full-ci`
 to a non-draft PR (again after each push) or dispatch `softmax-mac-deep.yml` on
 the branch revision. Record each run URL and qualified SHA in the PR.
-Softmax Mac deep qualifies changed `main` every two hours instead of each push.
-A red main is detected up to two hours later, plus Actions scheduling/queue/run
-time. Finish the active scheduled run and keep only the latest pending one;
-inspect the full interval since the last fully verified scheduled or main-dispatch
-ancestor. Partial/docs runs may skip only their own exact commit, never seed
-another interval. Failed, cancelled or uncertain evidence forces native work.
-All five native jobs remain available, with independent interval path selection.
-A labelled PR run still selects from the PR's own diff. Repeat dispatches skip
-Mac execution only with successful same-checkout-SHA UI, xcframework and universal
-attestation plus every required job/step. Reused runs cannot mint evidence.
-Release cuts still require a fully qualified commit; choose one already qualified
-or dispatch that exact commit rather than assuming newest main is qualified.
-Required PR/queue contexts and the main-health hold are unchanged; main-health
-consumers must track scheduled deep failures as well as required contexts, not
-expect a native result on every main commit. No merge-group starts deep work.
+Softmax Mac deep retains automatic `main` push qualification: finish the active
+run, keep the latest pending push, and inspect the full diff since the last
+successful main run. Relevant or uncertain changes still select all four native
+jobs. This scheduling change does not replace the newest-main invariant in
+AGENTS.md or OPTIMIZE.md. A labelled PR run of Softmax Mac deep selects from the
+PR's own diff. No merge-group event starts these deep workflows.
+Repeated manual Mac dispatches reuse only successful exact-checkout-SHA evidence
+with UI, xcframework and universal qualification, verified native shards and the
+aggregate attestation. Partial labels, skipped/reused runs or uncertainty force
+fresh execution. Reused dispatches mint no new native evidence; release cuts
+still need a run whose Mac jobs actually passed.
 
 Every native producer and aggregate checks out that same SHA. Required inputs
 fail closed except for the explicitly versioned recall addition: a PR head that

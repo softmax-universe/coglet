@@ -4,17 +4,15 @@ on:
   # Reapply mac-ci after a new push to qualify the new head.
   pull_request:
     types: [labeled]
-  # Newest main every two hours, not every push: a red main shows up to 2 h later.
-  # The selector skips a head that already passed.
-  schedule:
-    - cron: '17 */2 * * *'
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  # Finish the active scheduled run. GitHub replaces only its pending successor.
-  group: softmax-mac-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event_name == 'schedule' && github.ref || github.event.pull_request.number || github.sha }}
+  # Finish the active main run. GitHub replaces only its pending successor.
+  group: softmax-mac-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
@@ -57,9 +55,9 @@ jobs:
           xcframework=true
           reuse_verified=false
           tree_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite softmax-mac --rev HEAD)"
-          if [[ "$EVENT_NAME" == schedule ]]; then
-            # One run covers every merge since the last fully qualified commit,
-            # so compare the whole interval.
+          if [[ "$EVENT_NAME" == push ]]; then
+            # The latest push can replace a pending Mac change with a docs change.
+            # Compare the whole interval, including every displaced push.
             selection=$(python3 scripts/ci/softmax_mac_paths.py --main-selection)
             while IFS='=' read -r key value; do
               [[ "$value" == true || "$value" == false ]]
@@ -75,12 +73,12 @@ jobs:
             build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
             ui_app=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --ui-app)
             # PRs and merge groups execute on Apple Silicon (arm64); keep universal arm64+x86_64
-            # helper builds on scheduled runs and workflow_dispatch, and build CogletRuntime.xcframework
+            # helper builds on main pushes and workflow_dispatch, and build CogletRuntime.xcframework
             # on PRs/merge_groups only when FFI/xcframework inputs change.
             universal=false
             xcframework=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --xcframework)
             # Repeated label requests may reuse a fully qualified identical tree.
-            # Scheduled interval qualification retains its own baseline policy.
+            # Main interval qualification retains its own baseline policy.
             if [[ "$EVENT_NAME" == pull_request && "$build" == true ]]; then
               reuse_args=(check-reuse --expected-sha "$(git rev-parse HEAD)" --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
               if [[ "$xcframework" == true ]]; then
@@ -198,7 +196,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-latest
-    # Cold-cache scheduled runs build universal arm64+x86_64 helpers + xcframework.
+    # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
     timeout-minutes: 20
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
