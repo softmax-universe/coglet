@@ -243,7 +243,7 @@ impl Accounts {
     /// what is kept changed meanwhile: a newer choice must not be judged by an older list.
     fn reconciled(&self, config: &str) -> Outcome<Option<(Vec<Linked>, Option<String>)>> {
         // Taken before the first request, so that no change in between goes unnoticed.
-        let revision = self.gmail.lock().map_err(|_| "unavailable")?.revision;
+        let mut revision = self.gmail.lock().map_err(|_| "unavailable")?.revision;
         let mut listed = self.listed(config)?;
         for account in &mut listed {
             if account.works() && account.address.is_empty() {
@@ -267,6 +267,10 @@ impl Accounts {
                         // sign-in to tell which one took its place.
                         let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
                         if memory.kept.chosen.as_deref() == Some(old.id.as_str()) {
+                            // Its own change is no reason to read the list again.
+                            if memory.revision == revision {
+                                revision += 1;
+                            }
                             memory.kept.chosen = Some(new);
                             memory.revision += 1;
                             memory.save()?;
