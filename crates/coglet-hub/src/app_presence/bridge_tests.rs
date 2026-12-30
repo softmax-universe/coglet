@@ -61,6 +61,18 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
         bridge.make_image("media.generate_image", &json!({"prompt":"x"}), || false)["error"],
         "cancelled"
     );
+    // Ordinary conversation handling reads the catalog while the broker still hangs.
+    offer(&["display.list", "media.generate_image"]);
+    let asked = std::time::Instant::now();
+    for _ in 0..100 {
+        assert_eq!(
+            bridge.catalog().unwrap(),
+            [json!({"name": "display.list"})]
+        );
+        assert!(!bridge.offers_browser());
+    }
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    drop(release);
     offer(&[]);
     // Settings can ask about the account. That offers nothing.
     let (mut settings, hub) = UnixStream::pair().unwrap();
