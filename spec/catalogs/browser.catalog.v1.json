@@ -2957,15 +2957,15 @@
               "optional": false,
               "type": {
                 "op": "literal",
-                "value": "hide"
+                "value": "scroll_into_view"
               }
             },
             {
-              "name": "report",
+              "name": "ref",
               "optional": false,
               "type": {
-                "op": "literal",
-                "value": true
+                "name": "browser-ref",
+                "op": "ref"
               }
             }
           ],
@@ -2978,15 +2978,15 @@
               "optional": false,
               "type": {
                 "op": "literal",
-                "value": "scroll_into_view"
+                "value": "hide"
               }
             },
             {
-              "name": "ref",
+              "name": "report",
               "optional": false,
               "type": {
-                "name": "browser-ref",
-                "op": "ref"
+                "op": "literal",
+                "value": true
               }
             }
           ],

@@ -230,7 +230,9 @@ def fixtures(family, rules):
                 for key in required:
                     if key in full:
                         missing = deepcopy(full); del missing[key]
-                        add(f'{rule}-missing-{i}-{key}', rule, False, missing)
+                        # Without `report`, a reporting hide is the plain hide step.
+                        plain_hide = missing == {'kind': 'hide'}
+                        add(f'{rule}-missing-{i}-{key}', rule, plain_hide, missing)
     # Every top-level root union accepts each operation payload rule.
     for member in rules[family]['items']:
         add(f'root-{member["name"]}', family, True, sample(rules, member))
