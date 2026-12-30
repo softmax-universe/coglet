@@ -402,9 +402,18 @@ import FaceMac
     func submit(_ utterance: Utterance) { session.submit(utterance) }
     func interrupt() {
         if shell?.handsFreeLive == true { session.interrupt(); return }
-        localTask?.cancel(); shell?.recognizer.cancel()
+        localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
         if session.transcriptionOnly { session.cancelTurn(); finishWarmTurn() }
         else if session.isTurnActive { session.interrupt() }
+    }
+    /// Stops only an in-flight spoken reply without disturbing an active mic capture.
+    func interruptReply() {
+        guard shell?.ptt.state != .listening, !handsTurnOpen, session.hasReplyInFlight else { return }
+        session.interrupt()
+        finishWarmTurn()
+        if let shell, shell.ptt.state == .thinking {
+            shell.finishSpeechInput(operation: shell.ptt.operationID)
+        }
     }
     /// The hub's token broker is only usable once connected; the launch-time
     /// pre-warm races its handshake, so warm again as soon as it connects.
