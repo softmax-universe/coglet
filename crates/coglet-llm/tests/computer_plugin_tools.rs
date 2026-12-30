@@ -1074,7 +1074,12 @@ fn truncated_audio_transcript_gets_room_and_a_complete_retry() {
             let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
             let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
             assert_eq!(result["error"], "cut_off");
-            assert!(result["note"].as_str().unwrap().contains("150 transcript entries"));
+            assert!(
+                result["note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("150 transcript entries")
+            );
             let first = messages.iter().find(|m| m["role"] == "assistant").unwrap();
             assert_eq!(first["tool_calls"][0]["function"]["arguments"], "{}");
         },
