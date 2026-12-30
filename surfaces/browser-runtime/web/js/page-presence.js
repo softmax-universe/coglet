@@ -26,7 +26,7 @@ export function pagePresence(send, ownDocument = document) {
     };
     report();
   });
-  ownDocument.addEventListener("visibilitychange", report);
+  if (parent !== globalThis) ownDocument.addEventListener("visibilitychange", report);
   return {
     enable() {
       if (enabled) return;
