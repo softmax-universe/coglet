@@ -163,7 +163,7 @@ import FaceMac
             }
         }
     }
-    public func cancel() { revision = UUID(); finish(.failure(Failure.unavailable)) }
+    public func cancel() { cancelStream(); revision = UUID(); finish(.failure(Failure.unavailable)) }
     private func finish(_ result: Result<String, any Error>) {
         guard let pending else { return }; self.pending = nil
         timeout?.cancel(); timeout = nil; recognition?.cancel(); recognition = nil
