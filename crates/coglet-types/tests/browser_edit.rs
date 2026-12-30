@@ -13,7 +13,7 @@ fn label_targeted_undo_selects_its_variant_in_both_enums() {
     let raw = wire(&value);
     for edit in [
         serde_json::from_value::<BrowserEdit>(value.clone()).unwrap(),
-        BrowserEdit::from_cbor(&raw).unwrap(),
+        coglet_types::decode_typed::<BrowserEdit>("browser-edit", &raw).unwrap(),
     ] {
         let BrowserEdit::Variant11(target) = edit else {
             panic!("label-targeted undo decoded as another edit: {edit:?}");
