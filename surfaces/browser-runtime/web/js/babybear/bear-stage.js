@@ -119,7 +119,8 @@ export class Stage3D {
  * a bear that cannot be drawn in 3D gets the compact one. This fetches every model,
  * so call it only when the pictures are on screen.
  */
-export async function pictures(scheme, size, picture) {
+export async function pictures(scheme, size, picture, active = () => !document.hidden) {
+  if (!active()) return;
   let renderer, assets;
   try {
     assets = await shared();
