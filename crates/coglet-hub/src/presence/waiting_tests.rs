@@ -47,7 +47,7 @@ fn old_waiting_messages_upgrade_once_in_both_orders_and_remain_writable() {
         assert_eq!(
             store
                 .db
-                .query_row("SELECT count(*) FROM domain_unread_updates", [], |r| r
+                .query_row("SELECT count(*) FROM presence_waiting", [], |r| r
                     .get::<_, i64>(0))
                 .unwrap(),
             4
@@ -93,7 +93,7 @@ fn old_waiting_messages_upgrade_once_in_both_orders_and_remain_writable() {
     assert_eq!(
         store
             .db
-            .query_row("SELECT count(*) FROM domain_unread_updates", [], |r| r
+            .query_row("SELECT count(*) FROM presence_waiting", [], |r| r
                 .get::<_, i64>(0))
             .unwrap(),
         5
