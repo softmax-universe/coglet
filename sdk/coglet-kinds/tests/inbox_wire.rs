@@ -16,8 +16,10 @@ fn golden_cbor_and_public_types_agree() {
         let message: Inbox = serde_json::from_value(value).unwrap();
         let normalized = coglet_types::Value::serialized(&message).unwrap();
         let encoded = coglet_types::encode_profile(&normalized).unwrap();
-        let decoded: Inbox =
-            coglet_types::decode_profile(&encoded).unwrap().deserialized().unwrap();
+        let decoded: Inbox = coglet_types::decode_profile(&encoded)
+            .unwrap()
+            .deserialized()
+            .unwrap();
         assert_eq!(decoded, message);
     }
 }
