@@ -382,11 +382,13 @@ import FoundationNetworking
                            positionMs: ledger.streamPositionMs, state: state))
     }
     public func interrupt() {
-        // Caller samples/stops the renderer first; received bytes never count.
+        // Snapshot activity before synchronous renderer completion clears rendering.
+        let interruptedUtterance = responseActive || rendering ? utteranceID : nil
+        // Sample/stop before truncating; received bytes never count as played.
         stoppingForBarge = true
         mark(.bargeIn)
         onStopAudio?()
-        let interrupted = (responseActive || rendering ? utteranceID : nil).flatMap {
+        let interrupted = interruptedUtterance.flatMap {
             openai?.bargeIn(utterance: $0, stream: stream) ?? gemini?.bargeIn(utterance: $0, stream: stream)
         }
         // Keep live session custody; discard the cancelled response until its terminal frame.
