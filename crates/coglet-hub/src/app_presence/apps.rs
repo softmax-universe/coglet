@@ -414,6 +414,7 @@ mod tests {
             let until = Instant::now() + Duration::from_secs(5); while !entered.exists() && Instant::now() < until {
                 tokio::time::sleep(Duration::from_millis(5)).await; } assert!(entered.exists());
             backend.set_runtime_apps(update).await.unwrap(); std::fs::write(&release, "").unwrap();
+            assert!(!backend.runtime_app_listed(&app)); // Also fences a waiting probe.
             assert_eq!(asking.await.unwrap(), AppReply::Fallback); assert!(sent.try_iter().next().is_none()); }
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
