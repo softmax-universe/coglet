@@ -3,6 +3,7 @@ import SwiftUI
 import XCTest
 import SoftmaxCore
 import SoftmaxAppSurface
+import CogletTypes
 @testable import Softmax
 
 @MainActor final class HandsFreeSettingsTests: XCTestCase {
