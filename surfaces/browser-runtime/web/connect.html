@@ -238,6 +238,7 @@
   $("adopt").addEventListener("click", () => signIn({ name: "" }));
   $("have").addEventListener("click", () => signIn({}));
   $("leave").addEventListener("click", async () => {
+    clearAvatar();
     says("");
     const left = await call("POST", "/sign-out").catch(() => undefined);
     if (left?.ok) again();
