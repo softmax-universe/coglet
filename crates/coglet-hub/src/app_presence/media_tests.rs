@@ -193,7 +193,11 @@ fn availability_never_waits_and_probes_the_broker_once_at_a_time() {
     let (answers, counted) = (Mutex::new(answers), calls.clone());
     let media = Media::new(Arc::new(move |_| {
         counted.fetch_add(1, Ordering::SeqCst);
-        match answers.lock().unwrap().recv_timeout(Duration::from_secs(30)) {
+        match answers
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(30))
+        {
             Ok(true) => Ok("fixture-key".into()),
             _ => Err("broker down".into()),
         }

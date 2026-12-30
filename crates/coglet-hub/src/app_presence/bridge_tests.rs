@@ -65,10 +65,7 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
     offer(&["display.list", "media.generate_image"]);
     let asked = std::time::Instant::now();
     for _ in 0..100 {
-        assert_eq!(
-            bridge.catalog().unwrap(),
-            [json!({"name": "display.list"})]
-        );
+        assert_eq!(bridge.catalog().unwrap(), [json!({"name": "display.list"})]);
         assert!(!bridge.offers_browser());
     }
     assert!(asked.elapsed() < Duration::from_secs(5));
