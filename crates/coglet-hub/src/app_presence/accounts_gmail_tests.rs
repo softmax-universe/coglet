@@ -638,6 +638,34 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
 }
 
 #[test]
+fn explicit_choice_identity_survives_failed_status_save_and_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let pending = file.with_extension("new");
+    let saved = file.clone();
+    let blocked = pending.clone();
+    std::fs::write(&file, b"{broken").unwrap();
+    let (accounts, _, world) = keeping_with_hook(two(), move |_, _| {
+        if std::fs::read(&saved).is_ok_and(|b| serde_json::from_slice::<Kept>(&b).is_ok()) {
+            std::fs::create_dir_all(&blocked).unwrap();
+        }
+    });
+    let accounts = accounts.kept_at(file.clone());
+    assert_eq!(ask(&accounts, "default", Some("ca_new"))["error"], "unavailable");
+    world.lock().unwrap()[0]["status"] = json!("EXPIRED");
+    std::fs::remove_dir(&pending).unwrap();
+    for _ in 0..2 {
+        let (restarted, asked, _) = keeping(world.lock().unwrap().clone());
+        let restarted = restarted.kept_at(file.clone());
+        assert_eq!(read(&restarted, &asked).unwrap_err(), "sign_in_again");
+        let listed = ask(&restarted, "status", None);
+        assert_eq!(listed["accounts"][1], json!({"id":"ca_new",
+            "address":"work@example.com","expired":true,"default":true}));
+        assert_eq!(read(&restarted, &asked).unwrap_err(), "sign_in_again");
+    }
+}
+
+#[test]
 fn the_choice_outlasts_the_hub() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
