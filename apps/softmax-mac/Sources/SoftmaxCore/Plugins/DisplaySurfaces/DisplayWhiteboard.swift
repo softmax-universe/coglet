@@ -161,6 +161,22 @@ public enum WhiteboardNotation {
         let fraction = try NSRegularExpression(pattern: #"\\frac\{([^{}]+)\}\{([^{}]+)\}"#)
         text = fraction.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "($1)/($2)")
         guard !text.contains("\\"), !text.contains("<") else { throw WhiteboardError.unsupportedMath }
+        let scripts: [(String, [Character: Character])] = [
+            ("^", Dictionary(uniqueKeysWithValues: zip(Array("0123456789+-=()in"), Array("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ")))),
+            ("_", Dictionary(uniqueKeysWithValues: zip(Array("0123456789+-=()"), Array("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎"))))
+        ]
+        for (marker, alphabet) in scripts {
+            let expression = try NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: marker) + #"(?:\{([^{}]+)\}|([0-9in]))"#)
+            for match in expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+                let capture = match.range(at: match.range(at: 1).location == NSNotFound ? 2 : 1)
+                guard let range = Range(capture, in: text), let whole = Range(match.range, in: text) else { continue }
+                let source = text[range]
+                guard source.allSatisfy({ alphabet[$0] != nil }) else { throw WhiteboardError.unsupportedMath }
+                text.replaceSubrange(whole, with: String(source.compactMap { alphabet[$0] }))
+            }
+        }
+        guard !text.contains("^"), !text.contains("_"), !text.contains("{"), !text.contains("}")
+        else { throw WhiteboardError.unsupportedMath }
         return text.replacingOccurrences(of: "$", with: "")
     }
 }
