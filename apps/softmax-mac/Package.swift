@@ -16,13 +16,14 @@ var browserProducts: [Product] = []
 if isMacOSHost || includeMacTargets {
 browserProducts = [
     .library(name: "BabybearFace", targets: ["BabybearFace"]),
+    .library(name: "BearKit", targets: ["BearKit"]),
     .library(name: "SoftmaxRuntime", targets: ["SoftmaxRuntime"]),
     .library(name: "SoftmaxBrowser", targets: ["SoftmaxBrowser"]),
     .library(name: "SoftmaxBrowserKit", targets: ["SoftmaxBrowserKit"]),
     .library(name: "SoftmaxBrowserRuntime", targets: ["SoftmaxBrowserRuntime"])
 ]
 nativeMacTargets = [
-    .target(name: "BearKit", path: "BearKit", exclude: ["Tests", "README.md", "Package.swift"],
+    .target(name: "BearKit", path: "BearKit", exclude: ["Tests", "README.md"],
         sources: ["Sources/BearKit"], resources: [.copy("Assets")], swiftSettings: [.swiftLanguageMode(.v5)]),
     .testTarget(name: "BearKitTests", dependencies: ["BearKit"], path: "BearKit/Tests/BearKitTests"),
     .target(name: "BabybearFace", path: "BabybearFace/Sources/BabybearFace",
