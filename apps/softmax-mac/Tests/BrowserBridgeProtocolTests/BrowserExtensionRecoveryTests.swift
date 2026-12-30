@@ -11,6 +11,8 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
         var operations: [String] = []
         var supported = true
         var holdStatus = false
+        var holdEnable = false
+        var heldEnableReply: Data?
         func send(_ data: Data) throws {
             let request = try BrowserJSON.parse(data, maxBytes: 4096)
             guard let id = request["id"], let operation = request["operation"]?.stringValue else { return }
