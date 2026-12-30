@@ -230,7 +230,12 @@ import FoundationNetworking
         liveBuffer = []; liveStopped = false
     }
     private var mayUpload: Bool {
-        ready && !discardingResponse && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+        // Gemini's server VAD needs new microphone audio to interrupt the old
+        // reply. Keep its output fenced, but let admitted input reach the socket.
+        // beginProviderTurn/sendPending still wait for the old reply's terminal
+        // frame so its completion cannot be attributed to the new turn.
+        ready && (!discardingResponse || (gemini != nil && !transcriptionOnly && nativeFactory == nil))
+            && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
