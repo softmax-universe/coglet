@@ -288,6 +288,11 @@ viseme payload. Reduce Motion removes scale motion and transition interpolation;
 semantic mouth/eye changes remain visible. VoiceOver has a state label and native
 buttons. Hiding suspends the render timer; expression expiry uses monotonic time.
 
+The bear and its color scheme are two saved choices (`BearPreferences`), drawn
+through `BearAvatarProvider`. No build bundles one yet, so today's Babybear is
+drawn and no picker, menu or command for them appears. An unknown id or a bear
+that fails to load also draws today's Babybear.
+
 Runtime integration owns synthesis, grants, deadlines and action outcomes. Its
 `RuntimeSpeechPlayback` feeds mono Float32 PCM through
 `FacePlaybackSession`, using its fresh speech token for every frame and finish.
@@ -448,6 +453,9 @@ digits, hyphens or underscores):
 - `face_mood`: `turn_id`, `name` (`neutral`, `listening`, `thinking`, `speaking`,
   `happy`, `concerned`), `intensity` (0–1000), `duration_ms` (0–60000).
 - `conversation_error`: `turn_id`; terminates the active turn visibly.
+
+A `face_mood` with any other `name` shows the nearest of these (neutral when
+nothing is close) and never ends the reply.
 
 Only the current turn can render; late chunks/moods after cancellation or a
 connection loss are discarded. Reconnection negotiates afresh and never replays.

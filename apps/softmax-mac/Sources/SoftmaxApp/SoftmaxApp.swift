@@ -443,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             summonCoglet: { [weak self] in self?.showConversation() },
             about: { [weak self] in self?.showAbout() },
             openConsole: { [weak self] in self?.showConsole() },
-            hideFace: model.faceHost.visible ? hideFace : nil, typeToBabybear: { [weak self] in self?.typeToBabybear() }), model: model)
+            hideFace: model.faceHost.visible ? hideFace : nil, typeToBabybear: { [weak self] in self?.typeToBabybear() }, nextBear: model.bears.nextBearCommand, nextBearColors: model.bears.nextColorsCommand), model: model)
         invalidateAppControlSnapshots()
     }
 
