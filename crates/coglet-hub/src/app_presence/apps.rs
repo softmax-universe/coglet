@@ -75,6 +75,13 @@ pub(super) fn start(
     Some(tokio::spawn(watch(backend, cogent, id)))
 }
 
+/// Apply the same withholding and sanitization as ordinary conversation sharing before
+/// selecting an external app route. A withheld question stays on the local computer path.
+pub(super) fn shared_question(quiet: &super::secret_talk::Quiet, text: &str) -> Option<String> {
+    (!quiet.holds() && !super::secret_talk::names_secret(text, ""))
+        .then(|| super::turn_log::scrub(text))
+}
+
 /// Asks `app` the question of `turn` and speaks what it answers, unless the turn is cancelled
 /// or no longer `current`.
 #[allow(clippy::too_many_arguments)]
