@@ -218,11 +218,9 @@ struct PDFSurfaceView: View {
                 if navigationError { Text("Page or search is out of range.").modifier(SoftmaxErrorText()).padding(8) }
                 // A separate wrapping row never takes width from Find/Clear.
                 if let status = session.searchOutcome.status {
-                    Text(status).foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    PDFSearchStatusLabel(status: status,
+                        identifier: session.searching ? "pdf-searching" : "pdf-search-outcome")
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
-                        .accessibilityLabel(status)
-                        .accessibilityIdentifier(session.searching ? "pdf-searching" : "pdf-search-outcome")
                 }
                 Divider()
                 // Sidebar sits above, not beside the PDF: it cannot squeeze out the page at 320 pt.
@@ -262,6 +260,34 @@ struct PDFSurfaceView: View {
         navigate(page)
     }
     private func search() { navigationError = session.apply(.init(search: query)) == nil }
+}
+
+/// A wrapping native label exposes the actual status geometry and ink to
+/// accessibility and the 1x contrast checks, unlike a SwiftUI Text drawing.
+private struct PDFSearchStatusLabel: NSViewRepresentable {
+    let status: String
+    let identifier: String
+    @Environment(\.softmaxTextScale) private var scale
+    @Environment(\.colorScheme) private var scheme
+    func makeNSView(context: Context) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: "")
+        label.isSelectable = false
+        return label
+    }
+    func updateNSView(_ label: NSTextField, context: Context) {
+        label.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        label.textColor = surfaceColor(light: SoftmaxDesignTokens.Light.ink, dark: SoftmaxDesignTokens.Dark.ink)
+        label.font = .systemFont(ofSize: SoftmaxDesignTokens.fontBody * CGFloat(scale))
+        label.stringValue = status
+        label.setAccessibilityLabel(status)
+        label.setAccessibilityIdentifier(identifier)
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+        let width = max(0, proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 280)
+        let height = nsView.cell?.cellSize(
+            forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
+        return CGSize(width: width, height: ceil(height))
+    }
 }
 
 private struct PDFNativeView: NSViewRepresentable {
