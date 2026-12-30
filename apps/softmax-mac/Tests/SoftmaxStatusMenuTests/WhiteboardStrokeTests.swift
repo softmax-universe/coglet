@@ -89,7 +89,8 @@ import XCTest
             try view.mouseUp(with: event(.leftMouseUp, end, in: view))
             let element = try XCTUnwrap(session.board.elements.first)
             XCTAssertEqual(element.kind, tool == .circle ? .circle : .stroke)
-            XCTAssertEqual(element.points, (tool == .circle ? [start, end] : [start, middle, end]).map(view.canvasPoint))
+            let expected = (tool == .circle ? [start, end] : [start, middle, end]).map { view.canvasPoint($0) }
+            XCTAssertEqual(element.points, expected)
             try session.board.validate()
             XCTAssertTrue(view.points.isEmpty)
         }
