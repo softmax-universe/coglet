@@ -35,7 +35,11 @@ extension AgentToolArguments {
     nonisolated static let showTool = "display.show"
     nonisolated static let closeTool = "display.close"
     nonisolated static let listTool = "display.list"
+<<<<<<< 7ccfd6d1648f23eb2e8ad63d064be7d564cfe8ab
     nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + sceneToolNames + mapToolNames + audioToolNames + pdfToolNames + annotationToolNames + sourceToolNames + whiteboardToolNames + liveToolNames + presentationToolNames
+=======
+    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + sceneToolNames + mapToolNames + audioToolNames + annotationToolNames + sourceToolNames + whiteboardToolNames + liveToolNames + presentationToolNames + imageToolNames
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     static let titlePrefix = "Shown by Babybear \u{2014} "
 
@@ -70,7 +74,11 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
+<<<<<<< 7ccfd6d1648f23eb2e8ad63d064be7d564cfe8ab
         ] + workspaceTools + sceneTools + mapTools + audioTools + pdfTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools)
+=======
+        ] + workspaceTools + sceneTools + mapTools + audioTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools)
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
     }
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }

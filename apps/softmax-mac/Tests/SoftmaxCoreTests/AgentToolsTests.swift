@@ -105,6 +105,7 @@ import XCTest
             "display.draw commands,id,title;commands", "display.read_whiteboard id;id",
             "display.open_live_stream source_id;source_id", "display.kinds ;",
             "display.present kind,text,title,url;kind", "display.update_presentation id,kind,text,title,url;id,kind",
+            "display.edit_image recipe,title,url;url", "display.annotate_image id,recipe;id,recipe",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",

@@ -5,6 +5,7 @@ public enum DisplayContent: Equatable, Sendable {
     case pdf(URL)
     case presentation(DisplayPresentation)
     case image(URL)
+    case imageEditor(URL, DisplayImageEdit)
     case imageCollection(DisplayImageCollection)
     case movie(URL)
     case web(URL)
@@ -23,7 +24,11 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var url: URL? {
         switch self {
+<<<<<<< 7ccfd6d1648f23eb2e8ad63d064be7d564cfe8ab
         case .pdf(let url), .image(let url), .movie(let url), .web(let url): return url
+=======
+        case .imageEditor(let url, _), .image(let url), .movie(let url), .web(let url): return url
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
         case .presentation(let value): return value.url
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
@@ -37,6 +42,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .pdf: return "pdf"
         case .presentation(let value): return value.kind
         case .image, .imageCollection: return "image"
+        case .imageEditor: return "image-editor"
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"
