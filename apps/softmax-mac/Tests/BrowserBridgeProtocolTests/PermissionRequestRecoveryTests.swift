@@ -40,7 +40,7 @@ final class PermissionRequestRecoveryTests: XCTestCase {
         XCTAssertEqual(opens, 1)
         XCTAssertTrue(requests.isEmpty)
         granted = true
-        try await settle()
+        try await eventually { !requests.isEmpty }
         XCTAssertEqual(requests, ["move my windows"])
         try await settle()
         XCTAssertEqual(requests.count, 1)
