@@ -193,6 +193,7 @@ extension ShellModel {
     func browserToolbarClicked(_ click: BrowserToolbarClick) {
         switch click {
         case .stop:
+            extensionRecovery.dismiss()
             if localBrowserScroll != nil { cancelHubConversation(); return }
             if browserTurnTools.personStopped() { cancelHubConversation() }
         case .restart:
