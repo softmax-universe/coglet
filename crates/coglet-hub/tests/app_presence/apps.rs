@@ -124,13 +124,11 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
 async fn page_precedence_is_shared_by_display_routing_and_capture() {
     let root = tempfile::tempdir().unwrap();
     let b = b(root.path()).await;
-    let browser = app("w1", "com.google.Chrome");
-    b.set_runtime_apps(vec![browser.clone()]).await.unwrap();
-    b.runtime_app_ready(&browser).await.unwrap();
-    b.foreground(1, browser.app_claim.app_id.clone())
-        .await
-        .unwrap();
-    assert_eq!(b.runtime_app_at(None), Some(browser.clone()));
+    let a = app("w1", "com.google.Chrome");
+    b.set_runtime_apps(vec![a.clone()]).await.unwrap();
+    b.runtime_app_ready(&a).await.unwrap();
+    b.foreground(1, a.app_claim.app_id.clone()).await.unwrap();
+    assert_eq!(b.runtime_app_at(None), Some(a.clone()));
     b.set_pages(vec![
         serde_json::from_value(json!({
             "site":"https://example.com", "visible":true, "focused":true,
@@ -140,9 +138,7 @@ async fn page_precedence_is_shared_by_display_routing_and_capture() {
     ])
     .await
     .unwrap();
-    b.foreground(2, browser.app_claim.app_id.clone())
-        .await
-        .unwrap();
+    b.foreground(2, a.app_claim.app_id.clone()).await.unwrap();
     assert!(
         b.places()
             .iter()
@@ -151,14 +147,12 @@ async fn page_precedence_is_shared_by_display_routing_and_capture() {
     assert!(shown(&b).is_empty());
     assert!(b.runtime_app_at(None).is_none());
     assert!(b.runtime_app_at(Some(2)).is_none());
-    assert_eq!(b.runtime_app_at(Some(1)), Some(browser.clone()));
+    assert_eq!(b.runtime_app_at(Some(1)), Some(a.clone()));
     b.set_pages(vec![]).await.unwrap();
-    assert_eq!(b.runtime_app_at(None), Some(browser.clone()));
+    assert_eq!(b.runtime_app_at(None), Some(a.clone()));
     assert!(b.runtime_app_at(Some(2)).is_none());
-    b.foreground(3, browser.app_claim.app_id.clone())
-        .await
-        .unwrap();
-    assert_eq!(b.runtime_app_at(Some(3)), Some(browser));
+    b.foreground(3, a.app_claim.app_id.clone()).await.unwrap();
+    assert_eq!(b.runtime_app_at(Some(3)), Some(a));
 }
 #[test]
 fn the_computer_id_is_made_once() {
