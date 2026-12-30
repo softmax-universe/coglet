@@ -878,6 +878,9 @@ jobs:
             target/debug/examples/qualify_apple_guest
           key: ${{ steps.ui-setup.outputs.rust-primary-key }}
 
+  # Complement of macos-snapshots' explicit exclusions. Keep the whole-bundle
+  # selector there so new XCTest classes cannot disappear between allowlists.
+  # Setup is restore-only here: the snapshot job owns the existing cache saves.
   macos-ui-tests-2:
     needs: [changes]
     if: >-

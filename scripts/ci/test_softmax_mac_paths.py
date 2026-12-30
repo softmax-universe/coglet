@@ -457,7 +457,7 @@ class MacPathsTests(unittest.TestCase):
 
     def test_hosted_ui_caches_derived_data_and_swiftpm_without_caching_evidence(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
-        snapshots = workflow.split('  macos-snapshots:\n', 1)[1].split('  macos-ui-tests-2:\n', 1)[0]
+        self.assertNotIn('cache-hit', workflow.split('  macos-snapshots:\n', 1)[1])
         snapshots = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
         snapshots = '\n'.join('  ' + line for line in snapshots.split('  steps:\n', 1)[1].splitlines())
         cache = snapshots.split('      - name: Cache hosted GUI DerivedData and SwiftPM\n', 1)[1].split('      - uses: dtolnay/', 1)[0]
@@ -495,6 +495,7 @@ class MacPathsTests(unittest.TestCase):
                     else:
                         self.assertIn(required, step)
         self.assertEqual(counts['actions/cache/save@'], 11)
+        self.assertEqual(workflow.count('uses: ./.github/actions/softmax-ui-setup'), 2)
         self.assertEqual(workflow.count('uses: actions/cache/restore@'), 8)
         setup = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
         self.assertEqual(setup.count('uses: actions/cache/restore@'), 3)
