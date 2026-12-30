@@ -145,7 +145,7 @@ class Adapter:
             answer = self.dispatch(request, end - time.monotonic())
         except (Invalid, ValueError, UnicodeError, RecursionError):
             answer = b'{"outcome":"invalid"}'
-        except Exception:
+        except Exception:  # noqa: BLE001 - fail closed without logging private payloads
             answer = b'{"outcome":"unavailable"}'
         try:
             connection.settimeout(max(0.001, end - time.monotonic()))
