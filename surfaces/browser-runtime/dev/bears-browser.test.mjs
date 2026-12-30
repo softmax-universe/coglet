@@ -8,7 +8,7 @@ const root = new URL('../web/', import.meta.url);
 const server = createServer(async (req, res) => {
   const send = (type, body) => res.writeHead(200, { 'content-type': type }).end(body);
   if (req.url === '/') return send('text/html', '<coglet-babybear always early></coglet-babybear><script type="module" src="/js/babybear.js"></script>');
-  if (req.url === '/js/coglet-runtime.js') return send('text/javascript', 'export const cogora=location.origin,check=()=>{},emit=()=>{},watch=()=>{};');
+  if (req.url === '/js/coglet-runtime.js') return send('text/javascript', 'export const cogora=location.origin,check=()=>{},emit=()=>{},watch=tell=>setTimeout(()=>tell({event:"disconnected"}));');
   if (req.url === '/js/softmax-app.js') return send('text/javascript', 'export const watchSoftmaxApp=()=>{};');
   if (req.url === '/js/babybear/expressions.js') return send('text/javascript', `export default ${await readFile(new URL('../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json', import.meta.url))}`);
   try { send('text/javascript', await readFile(new URL(req.url.slice(1), root))); }
