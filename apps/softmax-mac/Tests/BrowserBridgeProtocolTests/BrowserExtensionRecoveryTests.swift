@@ -92,7 +92,7 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
     func testCancelStopAndDisconnectDismissAndFenceLateProbe() async throws {
         for event in ["cancel", "stop", "disconnect"] {
             let (adapter, peer, connection) = await rig()
-            peer.holdStatus = true
+            peer.holdStatus = event == "cancel"
             let recovery = BrowserExtensionRecovery(notices: BlockedNoticePresenter())
             recovery.show(adapter: adapter, turn: "old", request: "find a page") { _ in XCTFail("no continuation") }
             for _ in 0..<100 where peer.log.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
