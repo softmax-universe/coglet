@@ -16,6 +16,8 @@ public struct DisplayWhiteboard: Codable, Equatable, Sendable {
         public var text: String
         public var step: Int
         public var author: String
+        /// Exact diagram membership, independent of caller-controlled element ID prefixes.
+        public var diagramID: String?
         public init(id: String = UUID().uuidString, kind: Kind, points: [Point], text: String = "",
                     step: Int = 0, author: String = "cogent") {
             self.id = id; self.kind = kind; self.points = points; self.text = text
