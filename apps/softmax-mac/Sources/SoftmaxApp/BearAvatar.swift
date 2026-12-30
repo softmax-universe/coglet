@@ -39,6 +39,7 @@ struct BearAvatarInput: Equatable {
         guard !receiving else { return }
         appearanceCache.choseLocally()
         preferences.scheme = scheme
+        preferences.appearanceSync.choose(bear: false)
     } }
     private var receiving = false
     private let appearanceCache: BearAppearanceCache
