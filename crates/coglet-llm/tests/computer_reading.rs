@@ -145,6 +145,53 @@ fn single_operation_planner_reads_every_part_before_targeted_edit() {
 }
 
 #[test]
+fn paginated_look_after_navigation_preserves_old_refs_navigation() {
+    let (planner, _, server) = provider(5, |turn, request| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![call("chrome_look", json!({"tab_id":7}))]),
+        2 => {
+            let part = results(request).pop().unwrap();
+            calls(vec![call(
+                "chrome_look",
+                json!({"tab_id":7,"text_offset":part["next_text_offset"]}),
+            )])
+        }
+        3 => calls(vec![call(
+            "chrome_edit",
+            json!({"tab_id":7,"scope":"targeted","edits":[{"kind":"style","refs":["e1"],"css":"color:red"}]}),
+        )]),
+        _ => {
+            assert_eq!(results(request).pop().unwrap()["error"], "conflict");
+            say("The page changed; the old ref cannot be used.")
+        }
+    });
+    let mut reads = 0;
+    let mut edits = 0;
+    planner.run("k", "annotate this Chrome page", &catalog(), |cap, args| {
+        Ok(match cap {
+            "browser.use_open_tab" => page(7, 3, "Original article"),
+            "browser.extract" => {
+                // The tab navigated after its ref-bearing snapshot; extraction
+                // exposes text from navigation 4, but no refs from that page.
+                reads += 1;
+                json!({"tab_id":7,"nav_seq":4,"text":"b".repeat(12001),"truncated":false})
+            }
+            "browser.edit" => {
+                assert_eq!(reads, 2);
+                assert_eq!(args["edits"][0]["refs"], json!(["e1"]));
+                assert_eq!(args["nav_seq"], 3, "text-only look must not rebind old refs to navigation 4");
+                edits += 1;
+                // The extension rejects navigation 3 on the now-current page 4.
+                json!({"error":"conflict"})
+            }
+            _ => panic!("unexpected {cap}"),
+        })
+    }).unwrap();
+    server.join().unwrap();
+    assert_eq!(edits, 1);
+}
+
+#[test]
 fn pagination_is_utf8_safe_reports_source_limit_and_restarts_changed_text() {
     use coglet_llm::computer::browser::Session;
     let (_, _, schema) = coglet_llm::computer::browser::tool("browser.edit").unwrap();
