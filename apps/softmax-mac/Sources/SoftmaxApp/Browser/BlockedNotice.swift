@@ -31,7 +31,8 @@ public final class BlockedNoticePresenter {
     private var lastTurn: [String: String] = [:]
     private var cards: [String: BlockedNoticeWindow] = [:]
 
-    public init() {}
+    private let timeout: Duration
+    public init(timeout: Duration = .seconds(120)) { self.timeout = timeout }
 
     public func show(_ notice: BlockedNotice, turn: String?, act: @escaping @MainActor () -> Void = {}) {
         if let turn {
@@ -39,7 +40,7 @@ public final class BlockedNoticePresenter {
             lastTurn[notice.id] = turn
         }
         guard cards[notice.id] == nil else { return }
-        let card = BlockedNoticeWindow(notice) { [weak self] pressed in
+        let card = BlockedNoticeWindow(notice, timeout: timeout) { [weak self] pressed in
             guard let card = self?.cards.removeValue(forKey: notice.id) else { return }
             card.dismiss()
             if pressed, notice.action != nil { act() }
@@ -59,9 +60,11 @@ private final class BlockedNoticeWindow: NSObject, NSWindowDelegate {
     private let alert = NSAlert()
     private let respond: @MainActor (Bool) -> Void
     private var timeout: Task<Void, Never>?
+    private let duration: Duration
 
-    init(_ notice: BlockedNotice, respond: @escaping @MainActor (Bool) -> Void) {
+    init(_ notice: BlockedNotice, timeout: Duration, respond: @escaping @MainActor (Bool) -> Void) {
         self.respond = respond
+        self.duration = timeout
         super.init()
         alert.messageText = notice.title
         alert.informativeText = notice.text
@@ -90,8 +93,9 @@ private final class BlockedNoticeWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         alert.window.center()
         alert.window.makeKeyAndOrderFront(nil)
+        let duration = duration
         timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(BlockedNoticePresenter.timeoutSeconds)) }
+            do { try await Task.sleep(for: duration) }
             catch { return }
             self?.respond(false)
         }

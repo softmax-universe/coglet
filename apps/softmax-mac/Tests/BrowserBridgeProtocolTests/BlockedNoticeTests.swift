@@ -63,6 +63,20 @@ final class BlockedNoticeTests: XCTestCase {
         XCTAssertEqual(acted, 0)
     }
 
+    func testTimeoutDoesNotActOrAskAgainInTheSameTurn() async throws {
+        _ = NSApplication.shared
+        let short = BlockedNoticePresenter(timeout: .milliseconds(10))
+        defer { short.dismissAll() }
+        var acted = 0
+        short.show(.noAccessibility, turn: "a") { acted += 1 }
+        XCTAssertNotNil(card(.noAccessibility))
+        for _ in 0..<100 where card(.noAccessibility) != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(card(.noAccessibility))
+        short.show(.noAccessibility, turn: "a") { acted += 1 }
+        XCTAssertNil(card(.noAccessibility))
+        XCTAssertEqual(acted, 0)
+    }
+
     func testNothingIsClippedAndTheTextIsReadableInBothAppearances() throws {
         _ = NSApplication.shared
         defer { presenter.dismissAll() }
