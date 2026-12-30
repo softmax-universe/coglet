@@ -103,8 +103,9 @@ private final class HeldImageRender: @unchecked Sendable {
                 session.replace(.init(outputWidth: 200))
                 await fulfillment(of: [held.entered], timeout: 5)
                 defer { held.gate.signal(); session.release() }
+                var frames: [String: CGRect] = [:]
                 let host = NSHostingView(rootView: ImageEditorExportControls(session: session,
-                    copy: {}, save: {}, provider: { NSItemProvider() })
+                    copy: {}, save: {}, provider: { NSItemProvider() }, onFrames: { frames = $0 })
                     .environment(\.softmaxTextScale, scale).environment(\.colorScheme, dark ? .dark : .light))
                 host.sizingOptions = []
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
@@ -119,6 +120,11 @@ private final class HeldImageRender: @unchecked Sendable {
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
                 XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
                 XCTAssertFalse(session.canExport)
+                for id in ["busy", "copy", "save", "drag-unavailable"] {
+                    let frame = try XCTUnwrap(frames[id], id)
+                    XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "Clipped \(id): \(frame)")
+                    XCTAssertGreaterThan(frame.height, 12 * scale)
+                }
                 let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 240,
                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -133,8 +139,9 @@ private final class HeldImageRender: @unchecked Sendable {
                 let background = try luminance(1, 1)
                 XCTAssertEqual(background < 0.5, dark)
                 var best = 1.0
-                for y in 8..<232 {
-                    for x in 8..<312 {
+                let busyFrame = try XCTUnwrap(frames["busy"])
+                for y in Int(busyFrame.minY)..<Int(busyFrame.maxY) {
+                    for x in Int(busyFrame.minX)..<Int(busyFrame.maxX) {
                         let ink = try luminance(x, y)
                         best = max(best, (max(ink, background) + 0.05) / (min(ink, background) + 0.05))
                     }
@@ -146,9 +153,14 @@ private final class HeldImageRender: @unchecked Sendable {
                 session.undo()
                 try await settle(session)
                 XCTAssertTrue(session.canExport)
+                try await Task.sleep(for: .milliseconds(50))
                 host.layoutSubtreeIfNeeded()
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
                 XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
+                for id in ["copy", "save", "drag"] {
+                    let frame = try XCTUnwrap(frames[id], id)
+                    XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "Clipped \(id)")
+                }
             }
         }
     }
