@@ -191,6 +191,23 @@ import FoundationNetworking
         }
     }
 
+    func testTurnFenceRefusesMissingOrExpiredBindingBeforeStarting() async {
+        var calls = 0
+        for (turn, deadline) in [(nil, Date().addingTimeInterval(10)),
+                                 ("live", nil), ("old", Date().addingTimeInterval(10)),
+                                 ("live", Date().addingTimeInterval(-1))] as [(String?, Date?)] {
+            let result = await MediaTurnCall.run(turn: turn, deadline: deadline, currentTurn: { "live" }) {
+                calls += 1
+                return true
+            }
+            XCTAssertNil(result)
+        }
+        XCTAssertEqual(calls, 0)
+        let result = await MediaTurnCall.run(turn: "live", deadline: Date().addingTimeInterval(10),
+            currentTurn: { "live" }) { true }
+        XCTAssertEqual(result, true)
+    }
+
     @MainActor private final class HeldDuration {
         var started = false
         var continuation: CheckedContinuation<Double?, Never>?
