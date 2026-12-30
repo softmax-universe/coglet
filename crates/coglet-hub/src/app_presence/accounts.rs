@@ -268,15 +268,36 @@ impl Accounts {
         if active {
             query.push(("statuses", "ACTIVE"));
         }
-        let found = self.call("GET", "/connected_accounts", &query, None)?;
-        let found = found["items"].as_array().ok_or("invalid_answer")?;
-        // Asked for above, and checked again: another sign-in may have wider permissions.
-        let own = |a: &&Value| {
-            a["auth_config"]["id"] == config
-                && a["user_id"] == user
-                && (!active || a["status"] == "ACTIVE")
-        };
-        Ok(found.iter().filter(own).cloned().collect())
+        let mut accounts = Vec::new();
+        let mut cursors = Vec::new();
+        // Absence is meaningful only after every page. Bound the work, but never
+        // return a partial list as if it proved a saved connection was removed.
+        for _ in 0..20 {
+            let mut page_query = query.clone();
+            if let Some(cursor) = cursors.last() {
+                page_query.push(("cursor", String::as_str(cursor)));
+            }
+            let page = self.call("GET", "/connected_accounts", &page_query, None)?;
+            let found = page["items"].as_array().ok_or("invalid_answer")?;
+            // Asked for above, and checked on every page: another sign-in may
+            // belong to someone else or have wider permissions.
+            accounts.extend(found.iter().filter(|a| {
+                a["auth_config"]["id"] == config
+                    && a["user_id"] == user
+                    && (!active || a["status"] == "ACTIVE")
+            }).cloned());
+            let cursor = match page.get("next_cursor") {
+                None | Some(Value::Null) => return Ok(accounts),
+                Some(Value::String(cursor)) if cursor.is_empty() => return Ok(accounts),
+                Some(Value::String(cursor)) => cursor,
+                _ => return Err("invalid_answer"),
+            };
+            if cursors.contains(cursor) {
+                return Err("invalid_answer");
+            }
+            cursors.push(cursor.clone());
+        }
+        Err("unavailable")
     }
 
     fn slack(&self, args: &Value, now: SystemTime) -> Outcome<Value> {
