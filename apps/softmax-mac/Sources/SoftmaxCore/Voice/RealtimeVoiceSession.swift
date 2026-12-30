@@ -328,6 +328,11 @@ import FoundationNetworking
             beginProviderTurn(); flushLive(); sendPending()
         }
         guard turn != nil || (admittedSession != nil && (injectionPlayback || responseActive)) else { return } // No unsolicited prewarm output.
+        if let turn {
+            for event in output.events {
+                if case .partial(_, _, let text) = event { onPartialTranscript?(text, turn) }
+            }
+        }
         if transcriptionOnly {
             for event in output.events { onEvent?(event) }
             if let transcript = output.completedTranscript, submitted, let activeOp = turn {
