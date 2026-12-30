@@ -164,7 +164,7 @@ final class DisplaySurfaceViewsTests: XCTestCase {
             do {
                 let data = try await ImageSurfaceLoader.load(url, policy: policy, didInspect: {
                     inspected.fulfill()
-                    resume.wait()
+                    XCTAssertEqual(resume.wait(timeout: .now() + 5), .success)
                 })
                 XCTFail("a cancelled read returned \(data.count) bytes")
                 finished.fulfill()
