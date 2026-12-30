@@ -71,7 +71,8 @@ public struct CompanionAppContext: Equatable, Sendable {
     public mutating func routerReported(places: [HubPlace]) {
         hasPlaceSnapshot = true
         self.places = places
-        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:") {
+        // The `computer` record is this app's own computer use, not a connection at the app in front.
+        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:"), !front.isComputerUse {
             let domain = String(front.id.dropFirst(4))
             domains.insert(domain)
             if let foreground { domainByBundleID[foreground.bundleID] = domain }
