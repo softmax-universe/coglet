@@ -28,6 +28,7 @@ const server = createServer(async (req, res) => {
       import { World } from './playground/world.js';
       const bear = document.querySelector('coglet-babybear');
       globalThis.bear = bear;
+      bear.setAttribute('always', ''); bear.hidden = false;
       globalThis.world = new World({ head: () => ({ left:0, right:0, top:0, bottom:0 }), feel() {} });
       world.home = true; world.load({ place: 'den' }); world.guest(true, true);
       await wear(bear);
