@@ -113,6 +113,7 @@ pub struct Runtime {
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     logs: Logs,
+    arbitration: Option<super::arbitration::Participation>,
 }
 impl Runtime {
     pub async fn start(
