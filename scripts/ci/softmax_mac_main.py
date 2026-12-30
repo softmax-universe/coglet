@@ -89,9 +89,10 @@ def verified_baseline(
 ) -> str:
     """Return a recent full verified push ancestor, or refuse optimization.
 
-    Check the latest completed push first: a failed/cancelled predecessor is
-    not replaced with older green evidence. Successful partial/docs runs can
-    be traversed, but cannot become the baseline themselves. Bound API work.
+    Failed or partially executed cancelled pushes block older green evidence.
+    Cancelled pushes with no jobs in any attempt may be traversed: the interval
+    from the older baseline still covers their commits. Successful partial/docs
+    runs can also be traversed, but never become the baseline. Bound API work.
     """
     now = now or datetime.now(UTC)
     runs = client.get_json(
