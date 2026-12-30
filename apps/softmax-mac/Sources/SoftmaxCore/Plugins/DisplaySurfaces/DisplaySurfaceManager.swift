@@ -129,6 +129,7 @@ extension DisplaySurfaceWindow {
     public func close(_ id: SurfaceID) -> Bool {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return false }
         surfaces.remove(at: index)
+        whiteboards.removeValue(forKey: id)?.release()
         windows.removeValue(forKey: id)?.close()
         return true
     }
@@ -143,6 +144,7 @@ extension DisplaySurfaceWindow {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return }
         surfaces.remove(at: index)
         // The window is already closing; still release its resources (idempotent).
+        whiteboards.removeValue(forKey: id)?.release()
         windows.removeValue(forKey: id)?.close()
     }
 
