@@ -69,7 +69,9 @@ import XCTest
     func testSceneStaysInsideTheMinimumWindowInBothAppearancesAndEveryTextSize() throws {
         let long = String(repeating: "Long callout label ", count: 10)
         func find(_ view: NSView) -> OrbitSceneView? {
-            view as? OrbitSceneView ?? view.subviews.lazy.compactMap(find).first
+            if let scene = view as? OrbitSceneView { return scene }
+            for child in view.subviews { if let scene = find(child) { return scene } }
+            return nil
         }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for scale in [1.0, 1.3, 1.6] {
