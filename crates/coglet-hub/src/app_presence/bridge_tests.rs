@@ -44,6 +44,10 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
     };
 
     assert_eq!(read(true).await["error"], "switched_off");
+    assert_eq!(bridge.make_image("media.generate_image", &json!({"prompt":"x"}), || true)["error"], "switched_off");
+    offer(&["media.generate_image"]);
+    assert_eq!(bridge.make_image("media.generate_image", &json!({"prompt":"x"}), || false)["error"], "cancelled");
+    offer(&[]);
     // Settings can ask about the account. That offers nothing.
     let (mut settings, hub) = UnixStream::pair().unwrap();
     let asking = bridge.clone();
