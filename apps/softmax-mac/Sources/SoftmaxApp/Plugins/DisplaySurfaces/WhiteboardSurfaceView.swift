@@ -82,7 +82,7 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> WhiteboardCanvas { WhiteboardCanvas(frame: .zero) }
     func updateNSView(_ view: WhiteboardCanvas, context: Context) {
         view.session = session; view.tool = tool; view.note = note
-        view.setZoom(zoom); view.textScale = textScale
+        view.setZoom(zoom)
         view.onZoom = { zoom = $0 }; view.onError = { message = $0 }
         view.needsDisplay = true
     }
