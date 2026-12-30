@@ -103,14 +103,28 @@ public struct DisplayLog: Equatable, Sendable {
             }
         }
         flush()
-        // Evict whole Unicode characters; never cut UTF-8 or retain unbounded SGR runs.
-        var bytes = runs.reduce(0) { $0 + $1.text.utf8.count }
-        var lines = runs.reduce(0) { $0 + $1.text.filter { $0 == "\n" }.count }
-        while !runs.isEmpty && (bytes > Self.maxBytes || lines >= Self.maxLines) {
-            let first = runs[0].text.removeFirst()
-            bytes -= String(first).utf8.count
-            if first == "\n" { lines -= 1 }
-            if runs[0].text.isEmpty { runs.removeFirst() }
+        // Find one character-safe cut, then remove prefixes in bulk. Removing
+        // individual characters from a 64 KiB String repeatedly is quadratic.
+        let visible = text
+        var bytes = visible.utf8.count
+        var lines = visible.filter { $0 == "\n" }.count
+        var cut = visible.startIndex
+        while cut < visible.endIndex && (bytes > Self.maxBytes || lines >= Self.maxLines) {
+            let character = visible[cut]
+            bytes -= String(character).utf8.count
+            if character == "\n" { lines -= 1 }
+            cut = visible.index(after: cut)
+        }
+        var removed = visible[..<cut].utf8.count
+        while removed > 0, !runs.isEmpty {
+            let size = runs[0].text.utf8.count
+            if size <= removed { runs.removeFirst(); removed -= size }
+            else {
+                // A cut can fall between combining characters in adjacent SGR
+                // runs; decoding at this scalar-safe byte boundary stays valid.
+                runs[0].text = String(decoding: runs[0].text.utf8.dropFirst(removed), as: UTF8.self)
+                removed = 0
+            }
         }
     }
 }
