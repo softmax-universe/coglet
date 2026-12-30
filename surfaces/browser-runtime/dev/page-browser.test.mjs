@@ -14,9 +14,18 @@ try {
     page.on("pageerror", (e) => errors.push(String(e)));
     await context.route("https://**/*", async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname === "/icon.png") {
+      if (url.pathname.endsWith(".png")) {
         icons.push(url.href);
-        return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1kAAAAASUVORK5CYII=", "base64") });
+        if (url.pathname === "/blocked.png") return route.abort();
+        let body = png;
+        if (url.pathname === "/invalid.png") body = Buffer.from("not a PNG");
+        if (url.pathname === "/oversized.png") body = Buffer.concat([png, Buffer.alloc(8192)]);
+        if (url.pathname === "/wide.png") { body = Buffer.from(png); body.writeUInt32BE(129, 16); }
+        if (url.pathname === "/animated.png") {
+          const chunk = Buffer.alloc(20); chunk.writeUInt32BE(8); chunk.write("acTL", 4);
+          body = Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
+        }
+        return route.fulfill({ contentType: "image/png", body });
       }
       if (url.hostname === "shop.test") return route.fulfill({ contentType: "text/html", body: `
         <meta name="application-name" content="Shop"><link rel="icon" href="/icon.png">
