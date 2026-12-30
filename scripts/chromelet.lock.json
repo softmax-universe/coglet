@@ -1,11 +1,11 @@
 {
-  "commit": "2691386f7998e59bf3a73b4045df7f6e882d3ccc",
+  "commit": "fcbbf111655d976dce6dc0b9b376a0c20263c07d",
   "copies": {
     "apps/softmax-mac/Tests/BrowserExtensionFixtures/manifest-key.json": "0b60314dbd23cc1692b8c1c972d8fa414a967390",
     "apps/softmax-mac/Tests/BrowserExtensionFixtures/unicode-snapshots.json": "b425f10b6b1eb50a9266f56f2e74037f3fe882cb",
-    "crates/coglet-hub/src/app_presence/chrome/coglets.wasm": "51f613c84d3faa880b4b19e20bd11bb63e6131b4",
+    "crates/coglet-hub/src/app_presence/chrome/coglets.wasm": "e7a156a1cb1f1cd3ae5ecc60f6dfc2d621600325",
     "crates/coglet-hub/src/app_presence/chrome/graph.json": "e20fa781168c138f693e68f1a63549998c757fd6",
-    "crates/coglet-llm/src/computer/browser.pack.json": "88d23ebbf973f18cfaaaf776d972120c9697313c",
+    "crates/coglet-llm/src/computer/browser.pack.json": "ece3c3a6ee659ff76e634d75ad34edbd1624dd4c",
     "crates/coglet-llm/src/computer/browser/shared/attach.json": "b69b69a99f4b69c68b39e7ed04415f1152a1bd53",
     "crates/coglet-llm/src/computer/browser/shared/attach.txt": "2cd373a811e140acc999c810561dfe1b9c1ff1a0",
     "crates/coglet-llm/src/computer/browser/shared/script.json": "00fede29ede0e4f80d5e96b9e80b4d922316bab2",
