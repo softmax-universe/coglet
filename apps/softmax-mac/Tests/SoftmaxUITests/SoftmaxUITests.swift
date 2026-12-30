@@ -1255,6 +1255,14 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(face.waitForNonExistence(timeout: 5), "the next Escape hides idle Babybear")
+        let status = app.menuBars.descendants(matching: .statusItem).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        status.click()
+        let summon = app.menuItems["menu.summon_coglet"]
+        XCTAssertTrue(summon.waitForExistence(timeout: 5))
+        XCTAssertEqual(summon.title, "Show Babybear")
+        summon.click()
+        XCTAssertTrue(face.waitForExistence(timeout: 5), "Show Babybear restores the dismissed face")
         app.terminate()
     }
 
