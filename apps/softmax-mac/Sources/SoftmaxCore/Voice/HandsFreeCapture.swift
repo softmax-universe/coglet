@@ -54,6 +54,10 @@ import FaceMac
     func consume(_ frame: PCMFrame) {
         guard isOpen, frame.sampleRate.isFinite, frame.sampleRate > 0,
               !frame.samples.isEmpty, frame.samples.allSatisfy({ $0.isFinite }) else { return }
+        if let previous = frames.last,
+           abs(frame.timestamp - previous.timestamp - Double(previous.samples.count) / previous.sampleRate) > 0.01 {
+            stop(); onFailure?(); return
+        }
         let seconds = Double(frame.samples.count) / frame.sampleRate
         guard seconds <= 1 else { stop(); onFailure?(); return }
         let power = frame.samples.reduce(0.0) { $0 + Double($1) * Double($1) }

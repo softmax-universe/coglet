@@ -78,6 +78,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         guard visible else {
             // Retire the presentation before native hide; queued requests must
             // not acquire the same NSPanel's next presentation.
+            model.stopHandsFree()
             retireControls()
             listeningThought.hide()
             orb?.orderOut(nil)

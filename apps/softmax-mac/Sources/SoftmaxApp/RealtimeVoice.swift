@@ -150,6 +150,12 @@ import FaceMac
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.enabled, self.shell != nil else { return }
+                if self.handsFreeCapture?.isOpen == true,
+                   let shell = self.shell,
+                   (shell.permissions.microphone != .granted || shell.permissions.inputMonitoring != .granted
+                    || shell.runtime.state != .running || NSApp.isHidden) {
+                    shell.stopHandsFree()
+                }
                 self.session.tick(); self.warm.tick()
             }
         }
