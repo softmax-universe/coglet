@@ -19,6 +19,16 @@ const coglets = new Map(); // id -> {wall, subscriptions, timer}
 const waiting = new Map(); // page action id -> coglet id
 let core, send;
 let runtime; // The id here, while Cogora knows it.
+let pageReady = false, pageFeature = false, pageAnnounced = false, pageSession;
+function announcePage() {
+  if (!runtime || !pageReady || !pageFeature || pageAnnounced) return;
+  pageAnnounced = true;
+  send({ type: "page_reporting_ready" });
+}
+function endPage() {
+  pageSession = undefined;
+  post({ type: "page-reporting" });
+}
 let checked = -Infinity; // When that was last looked up.
 let journals; // The core's folder for them.
 
