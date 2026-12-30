@@ -6,7 +6,8 @@ final class BearAppearanceTests: XCTestCase {
     private func defaults() -> UserDefaults {
         let name = "BearAppearanceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        // Capture only the Sendable suite name, not the defaults still used by the test.
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         return defaults
     }
 
