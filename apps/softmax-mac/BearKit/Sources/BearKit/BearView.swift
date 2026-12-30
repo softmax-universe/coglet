@@ -35,7 +35,14 @@ import SwiftUI
     private let controller: BearController, queue: MTLCommandQueue?, clock = ContinuousClock()
     public var onFailure: (@MainActor () -> Void)?
     private var last: ContinuousClock.Instant?
-    public init(_ c: BearController, framesPerSecond: Int = 60) {
+    private let makeCommandBuffer: (MTLCommandQueue) -> MTLCommandBuffer?
+    public convenience init(_ c: BearController, framesPerSecond: Int = 60) {
+        self.init(c, framesPerSecond: framesPerSecond, makeCommandBuffer: { $0.makeCommandBuffer() })
+    }
+    // Injection stays internal; production always allocates from the view's own queue.
+    init(_ c: BearController, framesPerSecond: Int = 60,
+         makeCommandBuffer: @escaping (MTLCommandQueue) -> MTLCommandBuffer?) {
+        self.makeCommandBuffer = makeCommandBuffer
         controller = c; queue = c.renderer.assets.device.makeCommandQueue()
         super.init(frame: .zero, device: c.renderer.assets.device)
         colorPixelFormat = .bgra8Unorm; framebufferOnly = true; preferredFramesPerSecond = framesPerSecond; delegate = self; c.view = self
