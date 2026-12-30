@@ -32,3 +32,8 @@ export function pagePresence(send, ownDocument = document) {
     ready() { if (enabled) send({ type: "page-ready" }); },
   };
 }
+
+// Installed as the Connect frame module loads, before asynchronous sign-in work.
+export const presence = pagePresence((message) => deliver?.(message));
+let deliver;
+export function pageSink(send) { deliver = send; }
