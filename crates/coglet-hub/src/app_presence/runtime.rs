@@ -918,7 +918,22 @@ mod browser_wait_tests {
 }
 #[cfg(test)]
 mod media_wait_tests {
-    use super::{Duration, media_wait};
+    use super::{Duration, bind_media_call, media_wait};
+
+    #[test]
+    fn media_call_carries_the_live_turn_and_exact_reply_budget() {
+        let now = || std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        let mut call = serde_json::json!({"kind": "tool_call"});
+        bind_media_call(&mut call, "live-turn", None);
+        assert!(call.get("turn_id").is_none());
+        let before = now();
+        bind_media_call(&mut call, "live-turn", media_wait(Duration::from_secs(110)));
+        let after = now();
+        assert_eq!(call["turn_id"], "live-turn");
+        let expires = call["expires_at"].as_f64().unwrap();
+        assert!(expires >= before + 60.0 && expires <= after + 60.0);
+    }
 
     #[test]
     fn a_clip_gets_minutes_and_is_not_started_near_the_end_of_a_turn() {
