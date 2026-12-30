@@ -200,6 +200,7 @@ class Babybear extends HTMLElement {
     };
     choose(chosen);
     picker(this.shadowRoot, chosen, value => { if (!this.#chosen) choose(save(storage, value)); });
+    if (this.#chosen) this.shadowRoot.querySelector("details").hidden = true;
     document.addEventListener("visibilitychange", this.#visible);
     this.#notice = find("#voice");
     [this.#preview, this.#small] = [find("#picture"), find("#picture canvas")];

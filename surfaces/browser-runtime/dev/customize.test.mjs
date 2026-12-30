@@ -135,6 +135,14 @@ try {
     await page.getByRole('button', { name: 'Resting', exact: true }).click();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.evaluate(() => scrollTo(0, 0));
+    console.log(JSON.stringify(await page.evaluate(() => {
+      const box = e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+      const root = document.querySelector('coglet-babybear').shadowRoot;
+      return { inner: [innerWidth, innerHeight], host: box(document.querySelector('coglet-babybear')),
+        parts: [...root.querySelectorAll('#bear, form, #bubble, #voice, details')].map(e => [e.id || e.tagName, box(e)]),
+        actions: ['look-status', 'look-undo', 'look-save'].map(id => [id, box(document.getElementById(id))]) };
+    })));
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Talk', exact: true }).click();
     const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
