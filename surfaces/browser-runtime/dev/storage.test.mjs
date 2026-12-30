@@ -84,7 +84,8 @@ try {
             await voice.offer();
             voice.warm();
           });
-          assert.deepEqual(await page.evaluate(() => window.rates), [24000], "blocked rate read uses the existing default");
+          assert.deepEqual(await audio.evaluate(() => window.rates), [24000], "blocked rate read uses the existing default");
+          await audio.close();
           assert.equal(await bear.locator("#sound").getAttribute("aria-pressed"), "true", "default stays aloud");
           await bear.locator("#sound").dispatchEvent("click");
           assert.equal(await bear.locator("#sound").getAttribute("aria-pressed"), "false");
