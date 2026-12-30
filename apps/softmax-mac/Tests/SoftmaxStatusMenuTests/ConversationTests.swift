@@ -9,10 +9,13 @@ import Darwin
 private final class HeldMediaDuration {
     var started = false
     var finished = false
+    var cancelled = false
     private var continuation: CheckedContinuation<Double?, Never>?
     func wait() async -> Double? {
         started = true
-        return await withCheckedContinuation { continuation = $0 }
+        let result = await withCheckedContinuation { continuation = $0 }
+        cancelled = Task.isCancelled
+        return result
     }
     func release() { continuation?.resume(returning: 4); continuation = nil }
 }
