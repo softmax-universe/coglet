@@ -119,6 +119,10 @@ const handlers = {
   },
 };
 run();
+// Own top-level web pages use the very same collector and Worker fences as
+// Connect. Framed runtimes still wait for Connect's account-owned enable.
+if (parent === globalThis && /^https?:$/.test(location.protocol) &&
+    location.origin === new URL(import.meta.url).origin) presence.enable();
 
 document.addEventListener("click", (event) => {
   const source = event.target.closest?.("[data-coglet-click]");
@@ -140,7 +144,7 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
-/** Enable only for an account-owned Connect frame. */
+/** Connect enables after account ownership is known; the server fences disclosure. */
 export function reportPage() { presence.enable(); }
 
 /** Send one page event to every coglet subscribed to it. */
