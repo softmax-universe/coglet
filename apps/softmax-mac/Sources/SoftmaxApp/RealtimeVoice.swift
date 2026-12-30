@@ -32,6 +32,7 @@ import FaceMac
     private var pathMonitor: NWPathMonitor?
     private var previous: AppState = .idle
     private var localTask: Task<Void, Never>?
+    private var localTaskID = UUID()
     private var transcriptHold: Task<Void, Never>?
     private var enabled = true
     var sleeping = false
@@ -132,10 +133,12 @@ import FaceMac
             self?.warm.socketClosed()
         }
         session.onPartialTranscript = { [weak shell] text, operation in
-            guard let shell else { return }
-            if shell.handsFree { return }
-            guard shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
+            guard let shell, !shell.handsFree, shell.liveTranscript.operation == operation else { return }
             shell.liveTranscript.update(text, operation: operation, fromProvider: true)
+        }
+        session.onFinalTranscript = { [weak self, weak shell] text, operation in
+            guard let self, let shell, !shell.handsFree else { return }
+            self.completeLiveTranscript(text, operation: operation, preferLongerExisting: !self.session.transcriptionOnly)
         }
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
@@ -149,7 +152,10 @@ import FaceMac
         session.onTurnFinished = { [weak self, weak shell] in
             self?.finishProviderTurn(continuousCaptureOpen: shell?.handsFreeLive == true)
         }
-        session.onTurnLost = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.provider) }
+        session.onTurnLost = { [weak self, weak shell] in
+            self?.clearLiveTranscript()
+            shell?.recordVoiceTurnFailed(VoiceNotices.provider)
+        }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }
         shell.faceHost.observedPlayback.onRendered = { [weak self] frames in self?.session.renderedFrames(frames) }
         // Runtime event forwarding is installed separately; it never invokes an
@@ -273,12 +279,35 @@ import FaceMac
         shell.finishSpeechInput(operation: operation)
         finishWarmTurn()
     }
+    static let transcriptFinalizeTimeout: Duration = .seconds(3.5)
+    static let transcriptLingerAfterComplete: Duration = .milliseconds(1200)
+
+    private func completeLiveTranscript(_ text: String, operation: UInt64, preferLongerExisting: Bool = false) {
+        guard let shell, shell.liveTranscript.operation == operation else { return }
+        shell.liveTranscript.complete(text, operation: operation, preferLongerExisting: preferLongerExisting)
+        transcriptHold?.cancel()
+        guard shell.liveTranscript.isVisible else { return }
+        transcriptHold = Task { [weak shell] in
+            do { try await Task.sleep(for: Self.transcriptLingerAfterComplete) } catch { return }
+            shell?.liveTranscript.clear(operation: operation)
+        }
+    }
+
+    private func clearLiveTranscript(operation: UInt64? = nil) {
+        transcriptHold?.cancel(); transcriptHold = nil
+        shell?.liveTranscript.clear(operation: operation)
+        shell?.recognizer.finishStreaming()
+    }
+
     private func transcribed(_ text: String, operation: UInt64) {
         localTask?.cancel()
+        let taskID = UUID(); localTaskID = taskID
         localTask = Task { @MainActor [weak self, weak shell] in
+            defer { if let self, self.localTaskID == taskID { self.localTask = nil } }
             guard !Task.isCancelled, let self, let shell, shell.ptt.operationID == operation,
                   shell.ptt.state == .thinking else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.completeLiveTranscript(trimmed, operation: operation)
             if trimmed.isEmpty {
                 shell.replies.presenter.notice(VoiceNotices.silence)
                 shell.finishSpeechInput(operation: operation)
@@ -309,29 +338,43 @@ import FaceMac
         let state = shell.ptt.state
         defer { previous = state }
         if state == .listening && previous != .listening {
-            localTask?.cancel(); shell.recognizer.cancel()
+            localTask?.cancel(); localTask = nil; shell.recognizer.cancel()
             transcriptHold?.cancel()
             let operation = shell.ptt.operationID
             shell.liveTranscript.begin(operation)
             if shell.preferredVoiceRoute != .text, !shell.testing {
-                shell.recognizer.startStreaming { [weak shell] text in
-                    guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
-                    shell.liveTranscript.update(text, operation: operation)
-                }
+                shell.recognizer.startStreaming(
+                    onPartial: { [weak shell] text in
+                        guard let shell, shell.liveTranscript.operation == operation else { return }
+                        shell.liveTranscript.update(text, operation: operation)
+                    },
+                    onFinal: { [weak self, weak shell] text in
+                        guard let self, let shell, shell.liveTranscript.operation == operation else { return }
+                        shell.liveTranscript.update(text, operation: operation)
+                        if !shell.liveTranscript.isListening,
+                           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           !self.session.isTurnActive, self.localTask == nil {
+                            self.completeLiveTranscript(text, operation: operation)
+                        }
+                    }
+                )
             }
             warm.turnBegan(); session.begin(operation: operation)
         }
         if previous == .listening && state == .thinking {
-            shell.recognizer.finishStreaming()
+            let operation = shell.liveTranscript.operation ?? shell.ptt.operationID
+            shell.recognizer.endStreaming()
             shell.liveTranscript.release()
+            transcriptHold?.cancel()
             transcriptHold = Task { [weak shell] in
-                do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-                shell?.liveTranscript.clear()
+                do { try await Task.sleep(for: Self.transcriptFinalizeTimeout) } catch { return }
+                shell?.liveTranscript.clear(operation: operation)
             }
         } else if state != previous && state != .listening
-                    && (previous == .listening || state == .speaking || state == .error) {
-            // A turn that merely ends keeps the brief hold, until a reply takes its place.
-            transcriptHold?.cancel(); shell.liveTranscript.clear(); shell.recognizer.finishStreaming()
+                    && (previous == .listening || state == .error) {
+            // Cancelled, short-tap, or failed turns clear immediately; normal turns
+            // keep their completed words briefly until linger expires or a reply replaces them.
+            clearLiveTranscript()
         }
         if previous == .listening && (state == .idle || state == .error) {
             session.cancelTurn()
@@ -396,11 +439,14 @@ import FaceMac
     }
     private func local(_ utterance: Utterance) {
         localTask?.cancel()
+        let taskID = UUID(); localTaskID = taskID
         localTask = Task { [weak self, weak shell] in
+            defer { if let self, self.localTaskID == taskID { self.localTask = nil } }
             guard let self, let shell, shell.ptt.operationID == utterance.operationID else { return }
             let generation = shell.runtime.generation
             do {
                 guard session.route != .text else {
+                    self.clearLiveTranscript(operation: utterance.operationID)
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = shell.preferredVoiceRoute == .text ? nil : "local_speech_unavailable"
                     shell.recordVoiceTurnFailed(shell.preferredVoiceRoute == .text ? VoiceNotices.textOnly : VoiceNotices.unavailable)
@@ -412,6 +458,7 @@ import FaceMac
                     text = try await transcribe(utterance)
                 } catch {
                     guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
+                    self.clearLiveTranscript(operation: utterance.operationID)
                     // Recognition is local even when its transcript is destined for a router.
                     // Do not diagnose a delivery failure before delivery has been attempted.
                     shell.activeVoiceRoute = .text
@@ -423,6 +470,7 @@ import FaceMac
                 }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
                 session.mark(.transcript)
+                self.completeLiveTranscript(text, operation: utterance.operationID)
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     shell.replies.presenter.notice(VoiceNotices.silence)
                     finishTurn(utterance.operationID, in: shell)

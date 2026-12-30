@@ -27,6 +27,8 @@ import FoundationNetworking
     /// Transcription-only mode: the provider's final transcript for the operation.
     public var onTranscript: ((String, UInt64) -> Void)?
     public var onPartialTranscript: ((String, UInt64) -> Void)?
+    /// Final user utterance transcript for the operation across both realtime and transcription-only modes.
+    public var onFinalTranscript: ((String, UInt64) -> Void)?
     /// The provider socket was retired or closed by the session itself (not an owner close).
     public var onSocketClosed: (() -> Void)?
     /// Redacted one-line milestone diagnostics (names and millisecond offsets only).
@@ -372,7 +374,11 @@ import FoundationNetworking
         guard turn != nil || (admittedSession != nil && (injectionPlayback || responseActive)) else { return } // No unsolicited prewarm output.
         if let turn {
             for event in output.events {
-                if case .partial(_, _, let text) = event { onPartialTranscript?(text, turn) }
+                switch event {
+                case .partial(_, _, let text): onPartialTranscript?(text, turn)
+                case .end(_, _, let text, _): onFinalTranscript?(text, turn)
+                default: break
+                }
             }
         }
         if transcriptionOnly {

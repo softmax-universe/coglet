@@ -49,13 +49,18 @@ import FaceMac
     private var streamRequest: SFSpeechAudioBufferRecognitionRequest?
     private var streamTask: SFSpeechRecognitionTask?
     private var streamID: UUID?
+    private var streamTimeout: Task<Void, Never>?
     /// Kept for as long as its task, which is not known to retain it.
     private var streamRecognizer: SFSpeechRecognizer?
 
     /// Words to show while the key is held; `transcribe` of the whole capture stays authoritative.
     /// Never prompts: without an earlier grant there are no partials.
     @discardableResult
-    func startStreaming(hints: [String]? = nil, onPartial: @escaping @MainActor (String) -> Void) -> Bool {
+    func startStreaming(
+        hints: [String]? = nil,
+        onPartial: @escaping @MainActor (String) -> Void,
+        onFinal: (@MainActor (String) -> Void)? = nil
+    ) -> Bool {
         finishStreaming()
         guard Self.authorizationStatus() == .authorized,
               let recognizer = Self.recognizer(), recognizer.supportsOnDeviceRecognition else { return false }
@@ -66,11 +71,21 @@ import FaceMac
         let bounded = SpeechHints.bounded(hints ?? names())
         if !bounded.isEmpty { request.contextualStrings = bounded }
         streamRequest = request; streamRecognizer = recognizer
-        streamTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, _ in
-            guard let text = result?.bestTranscription.formattedString else { return }
+        streamTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
+            let final = result?.isFinal == true
+            let text = result?.bestTranscription.formattedString
+            let hasError = error != nil
             Task { @MainActor in
                 guard self?.streamID == id else { return }
-                onPartial(text)
+                if hasError {
+                    self?.finishStreaming()
+                    return
+                }
+                if let text { onPartial(text) }
+                if final {
+                    self?.finishStreaming()
+                    if let text { onFinal?(text) }
+                }
             }
         }
         return true
@@ -79,8 +94,20 @@ import FaceMac
         guard let streamRequest, let buffer = Self.buffer(frame) else { return }
         streamRequest.append(buffer)
     }
-    /// Release and cancel alike: later partials are fenced.
+    /// Graceful key-up: signal end of audio so the recognizer flushes trailing words before closing.
+    func endStreaming(grace: Duration = .seconds(2)) {
+        guard let id = streamID else { return }
+        streamRequest?.endAudio(); streamRequest = nil
+        streamTimeout?.cancel()
+        streamTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: grace) } catch { return }
+            guard self?.streamID == id else { return }
+            self?.finishStreaming()
+        }
+    }
+    /// Immediate cancel/teardown: later partials are fenced.
     func finishStreaming() {
+        streamTimeout?.cancel(); streamTimeout = nil
         streamID = nil
         streamRequest?.endAudio(); streamRequest = nil
         streamTask?.cancel(); streamTask = nil; streamRecognizer = nil

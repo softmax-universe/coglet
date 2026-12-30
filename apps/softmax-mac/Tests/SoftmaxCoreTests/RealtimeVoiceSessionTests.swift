@@ -630,6 +630,11 @@ import FoundationNetworking
         h.receive?("{\"type\":\"conversation.item.input_audio_transcription.delta\",\"delta\":\" bear\"}")
         XCTAssertEqual(partials.map(\.0), ["hello", "hello bear"])
         XCTAssertEqual(partials.map(\.1), [1, 1])
+        var finals: [(String, UInt64)] = []
+        voice.onFinalTranscript = { finals.append(($0, $1)) }
+        h.receive?("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"transcript\":\"hello bear, check my calendar\"}")
+        XCTAssertEqual(finals.map(\.0), ["hello bear, check my calendar"])
+        XCTAssertEqual(finals.map(\.1), [1])
         voice.close()
     }
     func testTranscriptionOnlyDeliversTranscriptWithoutResponse() async {

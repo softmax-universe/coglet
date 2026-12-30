@@ -54,6 +54,52 @@ import SpeechCallbackFixture
         XCTAssertEqual(partials, ["hello", "hello bear"])
     }
 
+    func testEndStreamingFlushesTrailingWordsBeforeClosing() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput(); defer { input.cancel() }
+        var partials: [String] = []
+        var finals: [String] = []
+        XCTAssertTrue(input.startStreaming(hints: ["quillfern"], onPartial: { partials.append($0) }, onFinal: { finals.append($0) }))
+        await recognize(0, "hello", final: false)
+        try await waitFor { partials == ["hello"] }
+        // Key released: endStreaming signals endAudio without cancelling the recognition task yet.
+        input.endStreaming(grace: .seconds(2))
+        XCTAssertEqual(SpeechFixtureCancellationCount(), 0)
+        await recognize(0, "hello bear, complete words", final: true)
+        try await waitFor { finals == ["hello bear, complete words"] }
+        XCTAssertEqual(partials, ["hello", "hello bear, complete words"])
+        // After final arrives, the stream tears down and fences any later callback.
+        await recognize(0, "stale after final", final: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(partials, ["hello", "hello bear, complete words"])
+    }
+
+    func testEndStreamingGraceTimeoutCancelsAndFencesLateCallbacks() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput(); defer { input.cancel() }
+        var partials: [String] = []
+        XCTAssertTrue(input.startStreaming { partials.append($0) })
+        await recognize(0, "hello", final: false)
+        try await waitFor { partials == ["hello"] }
+        input.endStreaming(grace: .milliseconds(30))
+        try await waitFor { SpeechFixtureCancellationCount() == 1 }
+        await recognize(0, "late after grace", final: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(partials, ["hello"])
+    }
+
+    func testStreamingErrorTearsDownAndFencesLaterCallbacks() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput(); defer { input.cancel() }
+        var partials: [String] = []
+        XCTAssertTrue(input.startStreaming { partials.append($0) })
+        await recognize(0, "", final: false, failed: true)
+        try await waitFor { SpeechFixtureCancellationCount() == 1 }
+        await recognize(0, "after error", final: false)
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(partials, [])
+    }
+
     func testCancelEndsTheStream() async throws {
         SpeechFixtureInstall()
         let input = LocalSpeechInput()
