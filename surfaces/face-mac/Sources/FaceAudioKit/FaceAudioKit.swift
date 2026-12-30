@@ -280,6 +280,7 @@ enum AudioOutputFormat {
         usedBluetooth = try AudioDevices.usesBluetooth(
             inputUID: configuration.inputUID, outputUID: configuration.outputUID)
         let useAEC = configuration.echoCancellation && !usedBluetooth
+        if configuration.requireEchoCancellation && !useAEC { throw FaceAudioError.aecUnavailable }
         try input.setVoiceProcessingEnabled(useAEC)
         if useAEC && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable
