@@ -22,6 +22,13 @@ enum BuiltInPlugins {
         MediaGenerationCore.descriptor,
         WebTools.descriptor
     ] + AccountService.allCases.map(\.descriptor)
+
+    /// What Settings search finds under Plugins: each built-in plugin's full name and the title
+    /// its row shows. Display surfaces is registered with its implementation by `ShellModel`,
+    /// so it is not in `descriptors`. Searching reads names only and enables nothing.
+    static let searchNames = (descriptors + [DisplaySurfacesPlugin.descriptor])
+        .flatMap { [$0.name, PluginPresentation($0).title] }
+        .joined(separator: " ")
 }
 
 struct PluginsSettings: View {
