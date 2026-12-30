@@ -58,7 +58,9 @@ impl Split for Desk {
   effects. A wake that fails leaves all of them as they were.
 - A state saved whole is read as it is, and the first save that splits writes all of it.
   That wake writes as much as one wake did before.
-- Remove the files of what is gone with `files.remove`. Nothing lists them.
+- Remove the files of what is gone with `files.remove`. Nothing lists the files on disk,
+  but at the start of `save`, `files.names()` lists those `load` read. Files left over
+  from while `splits` was off are not among them.
 - Every wake still reads all that `load` reads. Only writing gets smaller.
 - The state file also holds what is on its way out, such as messages that wait to be sent
   again. Its size follows those and the index, not the files.

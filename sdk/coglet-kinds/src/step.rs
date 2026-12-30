@@ -168,6 +168,12 @@ fn file_path(name: &str) -> Result<String, HostError> {
 }
 
 impl Files<'_> {
+    /// The files this wake has read or written so far. At the start of [`Split::save`]
+    /// these are the ones [`Split::load`] read, so those the state has no use for any
+    /// more can be removed.
+    pub fn names(&self) -> Vec<String> {
+        self.seen.keys().cloned().collect()
+    }
     pub fn get(&mut self, name: &str) -> Result<Option<Vec<u8>>, HostError> {
         let bytes = self.disk.read(&file_path(name)?)?;
         if let Some(bytes) = &bytes {

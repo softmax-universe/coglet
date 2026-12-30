@@ -384,6 +384,11 @@ impl Split for Notes {
         true
     }
     fn save(&self, state: &Self::State, files: &mut Files) -> Result<Vec<String>, HostError> {
+        for name in files.names() {
+            if !state.contains_key(&name) {
+                files.remove(&name)?;
+            }
+        }
         for (name, text) in state {
             files.put(name, text.as_bytes())?;
         }
@@ -520,4 +525,15 @@ fn split_files_validate_names_skip_unchanged_and_remove() {
         [1, 0, 0, 1]
     );
     assert_eq!(host.files["/data/state/jobs/17"], b"a");
+}
+
+#[test]
+fn the_file_of_what_is_gone_goes_with_it() {
+    let mut host = Fake::default();
+    note(&mut host, true, "a", json!("1")).unwrap();
+    note(&mut host, true, "b", json!("2")).unwrap();
+    note(&mut host, true, "a", Value::Null).unwrap();
+    assert_eq!(saved(&host)["split"], json!(["b"]));
+    assert!(!host.files.contains_key("/data/state/a"));
+    assert_eq!(host.files["/data/state/b"], b"2");
 }
