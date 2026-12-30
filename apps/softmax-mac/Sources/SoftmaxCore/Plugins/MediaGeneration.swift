@@ -109,6 +109,9 @@ import FoundationNetworking
     }
 
     private func make(_ clip: Clip, body: [String: Any]) async throws -> [String: Any] {
+        guard !busy else { return Self.unavailable("A clip is already being made. Wait for it before making another.") }
+        busy = true
+        defer { busy = false }
         guard let key = await key() else {
             return Self.unavailable("No Gemini key: this Mac's token-broker did not give one.")
         }
