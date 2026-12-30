@@ -23,7 +23,7 @@ import XCTest
     }
 
     func testWidgetUpdatesInPlaceAndOnlyItsOwnerCanUpdate() async throws {
-        let host = Host(), manager = DisplaySurfaceManager(host: Host())
+        let host = Host()
         let live = DisplaySurfaceManager(host: host)
         let tools = DisplayTools(surfaces: live)
         let created = await call(tools, "display.pin_widget", ["title": "CI", "progress": 0.1])
@@ -37,7 +37,6 @@ import XCTest
         let other = DisplayTools(surfaces: live)
         let refused = await call(other, "display.update_widget", ["id": id, "title": "No"])
         XCTAssertEqual(refused["error"] as? String, "Denied")
-        XCTAssertTrue(manager.list().isEmpty)
         host.userClosed?(UUID(uuidString: id)!)
         XCTAssertTrue(live.list().isEmpty)
         let stale = await call(tools, "display.update_widget", ["id": id, "title": "No"])

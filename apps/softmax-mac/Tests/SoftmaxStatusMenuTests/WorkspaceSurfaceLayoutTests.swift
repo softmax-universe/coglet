@@ -29,7 +29,7 @@ import XCTest
             XCTAssertEqual(window.level, .floating)
             XCTAssertTrue(window.collectionBehavior.contains(.canJoinAllSpaces))
             XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(
-                appWindows: []).contains(number))
+                includeApplicationWindows: false).contains(number))
             if case .widget = content {
                 XCTAssertTrue(surface.updateWidget(DisplayWidget(title: "Updated", progress: 1)))
                 XCTAssertTrue(surface.window === window)
@@ -38,7 +38,7 @@ import XCTest
             XCTAssertNil(surface.window)
             XCTAssertNil(window.contentView)
             XCTAssertFalse(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(
-                appWindows: []).contains(number))
+                includeApplicationWindows: false).contains(number))
         }
     }
 
