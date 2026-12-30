@@ -794,10 +794,9 @@ jobs:
           bash apps/softmax-mac/scripts/build-helper.sh browser "$out/browser-installed-host"
           bash apps/softmax-mac/scripts/build-helper.sh router-receiver "$out/coglet-router-receiver"
           bash apps/softmax-mac/scripts/build-helper.sh work-hub "$out/coglet-hub"
-      # These exact-input caches contain build products, never test results.
-      # Seed after every producer succeeded, before unrelated native tests:
-      # a red UI/Swift test must not force the next run to rebuild identical Rust.
       - name: Save prebuilt Rust binaries
+        # Exact-input build products, never test results. Seed after all
+        # producers succeed, before unrelated native qualification can fail.
         if: github.event_name != 'pull_request' && steps.ui-setup.outputs.rust-matched-key != steps.ui-setup.outputs.rust-primary-key
         uses: actions/cache/save@v4
         with:
