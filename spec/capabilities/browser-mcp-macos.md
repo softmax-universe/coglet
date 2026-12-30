@@ -393,8 +393,92 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   whole extension off, and the next click on. This MUST outlast a restart of Chrome, and the
   icon MUST show it. While the extension's own voice is heard, such a click MAY instead only
   stop the voice. While it is off, the extension MUST answer every request except
-  `task.end` with `permission_denied` and the message "Softmax is turned off in the
-  extension". It MUST NOT run a task, show a face or listen to keys.
+  `task.end`, `extension.status` and `extension.enable` with `permission_denied` and
+  the message "Softmax is turned off in the extension". Out-of-band Kill MUST still
+  revoke work. It MUST NOT run a task, show a face or listen to keys.
+
+### Native extension switch (ADR-0082)
+
+These are private app-to-extension JSON operations on the **existing authenticated
+native messaging connection**, not browser capability operations, paired-router
+model tools, app-adapter controls, or web-page messages. No catalog grant permits
+calling them. The socket, peer signatures, token, pinned extension origin and
+paired-browser checks above MUST all remain in force. They MUST NOT install,
+pair, update or enable a browser-disabled/uninstalled extension. A disconnected
+extension is unavailable, never known to be off or on.
+
+Requests retain the existing closed `{id, operation, args, context}` envelope.
+`id` is 32 lowercase hex characters; `context` is the existing native task context
+(with a setup-only `task_id`, not a task begin or ownership grant). No new hello
+version is required. Native Swift `BrowserExtensionControl` is the validator for
+these private records; the CDDL/JSON schemas and catalog for guest `browser.*`
+operations do not acquire any `extension.*` entries.
+
+| Operation | Closed args | Closed result | Meaning |
+|---|---|---|---|
+| `extension.status` | `{}` | `{enabled: bool, can_enable: bool}` | Fixed read of the extension's own persistent switch only. Works while off and after Stop. Reads no tabs, page, attention, grants or task state and creates no task. |
+| `extension.enable` | `{user_gesture: true}` | `{enabled: true, can_enable: true}` | Sets only that switch on, persisting it before success; idempotent when already on. It is not a toggle and never turns anything off. |
+
+`can_enable: true` explicitly advertises this contract, including its consent and
+Stop fences. A client MUST NOT infer support from a port, a version string, an
+empty success or the absence of an error. Unknown/extra args or result fields,
+wrong types, and nonempty status args are `invalid_argument`. Missing
+`user_gesture` is `invalid_argument`; false or nonboolean gesture is
+`permission_denied`. The gesture field is a native assertion, **not proof of a
+click**: the app MUST construct it only after a fresh, explicit person click in
+native setup UI labelled as turning the extension on. That control MUST be
+local-only (including through accessibility/app adapter tooling). A page, model,
+URL handler, setup-link open, refresh, reconnect, retry, launch or status probe
+MUST NOT cause enable. Native confirmation MUST be shown before the app sends
+it; declining sends nothing. Enable is never retried automatically.
+
+Turning on MUST NOT clear Stop, resume a task, restore an approval/nonce, reclaim
+a tab, change site/data permissions, start attention, open a face or microphone,
+or execute queued work. A fresh task with fresh ownership and approvals remains
+necessary. Concurrent Stop/disconnect/policy revocation during native confirmation
+MUST cancel enable. The extension MUST serialize switch writes with toolbar
+clicks and Kill: a later off or Stop wins over a pending enable, which fails
+`cancelled` rather than re-enabling later. Persist failures are `unavailable`, not
+success. Unsupported operations return the existing `unsupported` code. Older
+extensions can instead return the legacy off-state `permission_denied`; neither
+that nor timeout/malformed results is support. Clients MUST keep manual toolbar
+and extension-update instructions, not claim one-click success. An ambiguous
+lost enable reply MUST NOT trigger another enable; refresh status or ask the
+person to use the toolbar. A successful enable changes no browser pairing choice.
+
+**Opt-in disabled diagnostics.** Native context MAY include
+`disabled_reasons: true`. Only then MAY a disabled refusal add `error.reason` to
+the existing `{id, error:{code, message}}` response. Without that exact true field
+the response MUST remain byte-shape compatible (no reason key). No event, new
+error code or guest schema field is added. `code` MUST be `permission_denied`;
+`reason` and `message` MUST be exactly one of these pairs, never page text:
+
+| reason | message |
+|---|---|
+| `extension_off` | `Softmax is turned off in the extension` |
+| `history_off` | `history is turned off in the extension` |
+| `cookies_off` | `cookies is turned off in the extension` |
+| `bookmarks_off` | `bookmarks is turned off in the extension` |
+| `scripts_off` | `adding scripts is turned off in the extension` |
+
+The whole-extension off rule takes precedence over feature diagnostics. Fixed
+feature reasons describe existing permission checks, not new enable operations:
+`extension.enable` MUST NOT turn history, cookies, bookmarks or scripts on.
+Older reason-less errors remain valid with opt-in. Unknown reasons, wrong code
+or message pairs, or unsolicited reasons are invalid native envelopes. The
+helper validates their shape; the requesting app checks its opt-in. Reasons are
+facts for native setup UI only, never consent or control authority.
+
+Before consuming this contract, implementations MUST test off-state admission
+for every registered operation (only end/status/enable allowed), strict records,
+native-versus-model/page separation, old/new client combinations, persisted
+switch across restart, write failure, repeated enable, toolbar-off/Stop races,
+held confirmation across Stop/disconnect/policy change, lost replies, unchanged
+tab ownership and approvals, and manual fallback for absent/malformed support.
+Contract publication is not extension availability: consumers MUST first verify
+the accepting change is merged into coglet `main` and record its exact commit,
+then qualify their own implementation. Native protocol fixtures do not qualify
+real signing, installed browser behavior or a release.
 
 ### Closed browser wire types
 
