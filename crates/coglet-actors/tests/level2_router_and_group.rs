@@ -6,8 +6,9 @@ use coglet_actors::{
     Actor, ActorException, AdaptedMember, AlarmKind, AuthenticatedSender, CellMail, CodeTreeHash,
     CogAddr, Coglet, CogletBundle, CogletGroup, DrainPolicy, Effects, Event, EventPayload,
     ExceptionKind, ForkPolicy, GroupIn, GroupOut, GroupPatchEnvelope, GroupPatchPlan, ManagedCell,
-    Manifest, MemberMutation, MemberWiring, PortSchema, ObservationMode, ReplicaPolicy, RevisionState,
-    RoleTag, Router, RouterIn, RouterOut, StepContext, TopologyAlarm, prepare_group_plan,
+    Manifest, MemberMutation, MemberWiring, ObservationMode, PortSchema, ReplicaPolicy,
+    RevisionState, RoleTag, Router, RouterIn, RouterOut, StepContext, TopologyAlarm,
+    prepare_group_plan,
 };
 
 fn sender(addr: &str, role: RoleTag) -> Option<AuthenticatedSender> {
