@@ -132,7 +132,7 @@ final class DisplaySurfaceViewsTests: XCTestCase {
         let file = try imageFile(size: 16)
         let larger = try imageFile(size: ImageSurfaceLoader.maxBytes + 1)
         let data = try ImageSurfaceLoader.readFile(file, didInspect: {
-            _ = try FileManager.default.replaceItemAt(file, withItemAt: larger)
+            XCTAssertEqual(rename(larger.path, file.path), 0)
         })
         XCTAssertEqual(data.count, 16)
         assertTooLarge(try ImageSurfaceLoader.readFile(file))
