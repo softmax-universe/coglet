@@ -90,7 +90,7 @@ final class BearAppearanceSyncTests: XCTestCase {
     }
 
     func testMigratedBearAndNewColorsDoNotOverwriteExplicitRemote() {
-        let d = storage(), p = BearPreferences(defaults: storage())
+        let d = storage()
         let preferences = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
         preferences.bear = "nimbus"
         preferences.scheme = "panda"
