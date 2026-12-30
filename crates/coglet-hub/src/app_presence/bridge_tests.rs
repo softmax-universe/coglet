@@ -23,7 +23,15 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
     let face = format!("coglet:{}", SecretKey::generate().public());
     let backend = AppPresenceBackend::new(kernel, &face, clock).unwrap();
     let (accounts, asked) = signed_in(json!({"status":200,"data":[]}));
-    let bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
+    let mut bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
+    // A credential broker that hangs. Its timeout makes a blocking catalog fail, not hang.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    Arc::get_mut(&mut bridge).unwrap().media =
+        super::super::media::Media::new(Arc::new(move |_| {
+            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(30));
+            Err("no credential".into())
+        }));
     let tool = "github.notifications";
     let read = |in_time| {
         let bridge = bridge.clone();
