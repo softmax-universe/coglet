@@ -40,6 +40,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let writeQueue = DispatchQueue(label: "com.softmax.app.computer-domain.write")
     private let lock = NSLock()
     private var descriptor: Int32 = -1
+    private var pendingUIEvents = 0
     private var epoch: UInt64 = 0
     private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
@@ -117,6 +118,28 @@ final class ComputerDomainBridge: @unchecked Sendable {
         lock.unlock()
         onRegistrationChanged?(false)
     }
+    /// Best-effort bounded observations on the existing authenticated domain connection.
+    /// Never reconnects or replays an interaction into a new session.
+    func sendUIEvent(surface: SurfaceID, event: DisplayUIEvent) {
+        lock.lock()
+        guard descriptor >= 0, pendingUIEvents < 32 else { lock.unlock(); return }
+        let fd = dup(descriptor), ticket = epoch
+        guard fd >= 0 else { lock.unlock(); return }
+        pendingUIEvents += 1
+        lock.unlock()
+        let payload = Payload(value: ["kind": "proactive", "event": ["type": "display.ui_interaction",
+            "payload": ["kind": "display.ui_interaction", "surface_id": surface.uuidString,
+                        "event": event.name, "value": event.payload.object]]])
+        writeQueue.async { [self] in
+            defer {
+                close(fd)
+                lock.lock(); pendingUIEvents -= 1; lock.unlock()
+            }
+            guard current(ticket) else { return }
+            try? Self.write(payload.value, fd: fd)
+        }
+    }
+
     private func current(_ ticket: UInt64) -> Bool { lock.lock(); defer { lock.unlock() }; return epoch == ticket }
     @MainActor
     private func publishRegistration(_ registered: Bool, ticket: UInt64) {

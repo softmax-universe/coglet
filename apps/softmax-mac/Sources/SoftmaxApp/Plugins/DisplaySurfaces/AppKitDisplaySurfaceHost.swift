@@ -9,6 +9,7 @@ import SwiftUI
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var sourceSession: SourceSurfaceSession?
+    private var liveUISession: LiveUISession?
     private var mapSession: MapSurfaceSession?
     private(set) var audioSession: AudioSurfaceSession?
     private let player: (any MoviePlayerHandle)?
@@ -61,6 +62,10 @@ import SwiftUI
             let model = LiveWidgetModel(value)
             widgetModel = model
             root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
+        case .liveUI(let ui):
+            let session = LiveUISession(ui: ui)
+            liveUISession = session
+            root = AnyView(SoftmaxWindowRoot { LiveUISurfaceView(session: session) }); player = nil
         case .map(let map):
             let session = MapSurfaceSession(map: map)
             mapSession = session
@@ -115,6 +120,15 @@ import SwiftUI
         }
     }
 
+    func updateUI(_ state: DisplayUIState) -> Bool {
+        guard !closing else { return false }
+        return liveUISession?.update(state) ?? false
+    }
+
+    func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {
+        liveUISession?.configure(handler)
+    }
+
     func updateLog(_ log: DisplayLog) -> Bool {
         guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
         sourceSession.content = .log(log)
@@ -140,6 +154,7 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
+        liveUISession?.release(); liveUISession = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
@@ -158,6 +173,7 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        liveUISession?.release(); liveUISession = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
