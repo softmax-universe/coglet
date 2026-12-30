@@ -121,7 +121,7 @@ public enum WebHTTP {
         func cancel() {
             lock.lock(); defer { lock.unlock() }
             cancelled = true
-            if let process, process.isRunning { process.terminate() }
+            if let process, process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
         }
         func run(_ url: URL, address: String, remaining: TimeInterval) throws -> Data {
             try Task.checkCancellation()
