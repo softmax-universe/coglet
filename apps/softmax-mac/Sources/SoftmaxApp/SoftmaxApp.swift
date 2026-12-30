@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         replyBubble.shutdown(); updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {
-        model.overlayAdapter.dismissFromMenu()
+        model.screenAnnotations.clear(); model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         resumeOnboarding() // whatever `flag` says: Babybear's own panel may count as a visible window
@@ -428,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showConversation(voice: Bool = false, typing: Bool = false) {
-        unhideForRequest()
+        face.beginEscapeSequence(); unhideForRequest()
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
         if voice || typing || model.orbEnabled { orbOverlay.showChat(voice: voice, typing: typing, activate: !typing || model.state != .onboarding) }
         resumeOnboarding() // last, so that unfinished setup ends up key
