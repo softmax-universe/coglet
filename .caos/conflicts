@@ -1,0 +1,34 @@
+100644 7385037fb5c1f17c89ac38edaa648a1a0b019397 1	apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md
+100644 14b56899b581cbfcd79ee50512d95af2e759f415 2	apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md
+100644 82ea6ed4d7c0425ff887516e6eaf3d4d9166e30c 3	apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md
+100644 1e32734e1035c759206d4f861164a6c3d4cab630 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+100644 0c15796e6ccd6786b72632f0e8d36323c8b9156b 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+100644 923be5de18fe7a75df5b9dda19b299108a1216df 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+100644 eae46efc7b1276ccb9e381d9a0bf43ceb6cefe6f 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 87c9c62812e4597ae3c5e705a670d1831384b258 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 4f63094e80d47d80db6dd7a8e443c81251c52b1e 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 3110120f3937520f86885f6180ef63276d73ab1c 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+100644 2b03adf5b5b75031b43592697b0064ca69403f1e 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+100644 d6ac83187c18c0f608a35e6a3b33782e957c99bd 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+100644 47d90d6ddffe1c0cc263f9234997e99e341cfa37 1	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 a3b4462be6bbb121e3b37778f6a985359dd7a5bf 2	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 4f484c93cebe399322216a7605eea5458586c0a3 3	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 0cc5077bd050dc95029e787e0c8afce73c504b98 1	docs/design/softmax-mac-plugins.md
+100644 98cdfaad1abd003aca5c3600d4c864db70422d35 2	docs/design/softmax-mac-plugins.md
+100644 19073882e820fd1b6b47c324c2fdb164f2dfd36f 3	docs/design/softmax-mac-plugins.md
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/AppKitDisplaySurfaceHost.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+Auto-merging crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs
+Auto-merging docs/design/softmax-mac-plugins.md
+CONFLICT (content): Merge conflict in docs/design/softmax-mac-plugins.md
