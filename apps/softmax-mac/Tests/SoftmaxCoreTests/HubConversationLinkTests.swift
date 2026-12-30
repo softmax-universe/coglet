@@ -119,6 +119,11 @@ final class HubConversationLinkTests: XCTestCase {
     }
 
     @MainActor func testV9PlaceSnapshotsArriveWithoutAnActiveTurn() async throws {
+        try await placeSnapshotsArrive(version: 9)
+        try await placeSnapshotsArrive(version: 10)
+    }
+
+    @MainActor private func placeSnapshotsArrive(version: Int) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
