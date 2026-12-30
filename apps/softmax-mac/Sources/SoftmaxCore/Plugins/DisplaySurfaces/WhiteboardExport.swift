@@ -53,7 +53,7 @@ public enum WhiteboardExport {
             let r = shape(e), painted = bounds(e), color = "#202124"
             body += "<g stroke=\"\(color)\" stroke-width=\"2\">"
             if board.highlighted.contains(e.id) {
-                body += "<rect x=\"\(r.minX - 5)\" y=\"\(r.minY - 5)\" width=\"\(r.width + 10)\" height=\"\(r.height + 10)\" fill=\"#fff0a6\" stroke=\"none\"/>"
+                body += "<rect x=\"\(painted.minX - 5)\" y=\"\(painted.minY - 5)\" width=\"\(painted.width + 10)\" height=\"\(painted.height + 10)\" fill=\"#fff0a6\" stroke=\"none\"/>"
             }
             switch e.kind {
             case .stroke: body += polyline(e.points)
