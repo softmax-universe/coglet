@@ -57,6 +57,7 @@ struct Peer {
 pub struct Bridge {
     backend: Arc<AppPresenceBackend>,
     accounts: Arc<Accounts>,
+    media: super::media::Media,
     peers: Mutex<BTreeMap<String, Arc<Peer>>>,
     lifecycle: tokio::sync::Mutex<()>,
     next: std::sync::atomic::AtomicU64,
@@ -66,6 +67,10 @@ impl Bridge {
         Arc::new(Self {
             backend,
             accounts,
+            media: super::media::Media::new(
+                super::secrets::gemini()
+                    .unwrap_or_else(|_| Arc::new(|_| Err("unavailable".into()))),
+            ),
             peers: Mutex::new(BTreeMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
             next: std::sync::atomic::AtomicU64::new(1),
@@ -77,7 +82,16 @@ impl Bridge {
     }
     /// A domain's advertisements are reference data, not grants or root instructions.
     pub fn domain_catalog(&self, domain: &str) -> Result<Vec<Value>, String> {
-        Ok(self.peer(domain)?.catalog.clone())
+        let mut catalog = self.peer(domain)?.catalog.clone();
+        // This runs on the async conversation path: `available` never waits for the broker.
+        if catalog
+            .iter()
+            .any(|e| e["name"].as_str().is_some_and(super::media::handles))
+            && !self.media.available()
+        {
+            catalog.retain(|e| !e["name"].as_str().is_some_and(super::media::handles));
+        }
+        Ok(catalog)
     }
     pub fn domain_docs(&self, domain: &str) -> Result<Vec<AdapterResource>, String> {
         Ok(self.peer(domain)?.docs.clone())
@@ -114,8 +128,11 @@ impl Bridge {
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
     fn offers(&self, tool: &str) -> bool {
-        self.catalog()
-            .is_ok_and(|catalog| catalog.iter().any(|entry| entry["name"] == tool))
+        self.peers
+            .lock()
+            .unwrap()
+            .get("computer")
+            .is_some_and(|p| p.catalog.iter().any(|e| e["name"] == tool))
     }
     /// Reads an account for the planner. The app never sees the answer. Blocks.
     pub fn read_account(&self, tool: &str, args: &Value, in_time: bool) -> Value {
@@ -124,6 +141,13 @@ impl Bridge {
             (true, false) => json!({"error": "deadline_exceeded"}),
             (true, true) => self.accounts.read(tool, args),
         }
+    }
+    /// Host interception retains the same catalog enablement gate as account reads.
+    pub fn make_image(&self, tool: &str, args: &Value, active: impl Fn() -> bool) -> Value {
+        if !self.offers(tool) {
+            return json!({"error": "switched_off"});
+        }
+        self.media.run(tool, args, || active() && self.offers(tool))
     }
     /// Whether the app offers Chrome control on its `computer` registration.
     pub fn offers_browser(&self) -> bool {
@@ -253,6 +277,14 @@ impl Bridge {
         validate_catalog(&reg.domain, &reg.catalog)?;
         validate_resources(&reg.docs)?;
         validate_resources(&reg.skills)?;
+        // Start the nonblocking credential probe without delaying registration.
+        if reg
+            .catalog
+            .iter()
+            .any(|cap| cap["name"].as_str().is_some_and(super::media::handles))
+        {
+            self.media.available();
+        }
         let (tx, mut rx) = mpsc::channel(32);
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
