@@ -141,7 +141,7 @@ import SwiftUI
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
         // The lowest slot no open compact window holds: closing an older one must not stack the next on a survivor.
-        let taken = Set(opened.filter { $0.window?.level == .floating }.map(\.edgeIndex))
+        let taken = Set(opened.filter { $0.window?.level == .floating }.map { $0.edgeIndex })
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
