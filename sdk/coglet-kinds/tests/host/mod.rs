@@ -255,6 +255,9 @@ impl Host {
     }
 
     fn reopen(&mut self, id: &str, revision: &str) {
+        if self.check_wal {
+            self.replay_wal(id);
+        }
         let dir = self.fresh_dir();
         let (service, engine) = self.open(id, revision, &dir, Some(&self.slots[id]));
         let slot = self.slots.get_mut(id).unwrap();
