@@ -9,11 +9,8 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
-<<<<<<< 7ccfd6d1648f23eb2e8ad63d064be7d564cfe8ab
     case invalidPDF
-=======
     case invalidImageEdit
->>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
     case invalidImage
     case invalidAudio
     case invalidMap
