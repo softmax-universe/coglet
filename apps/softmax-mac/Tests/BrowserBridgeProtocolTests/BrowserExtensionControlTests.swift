@@ -102,7 +102,8 @@ final class BrowserExtensionControlTests: XCTestCase {
         await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
         try await adapter.enableExtensionFromPersonClick()
         XCTAssertEqual(peer.log, ["extension.status", "task.begin", "extension.status", "extension.enable"])
-        XCTAssertTrue(await adapter.endTask(cogletID: "owner", taskID: "old"))
+        let ended = await adapter.endTask(cogletID: "owner", taskID: "old")
+        XCTAssertTrue(ended)
         // Enabling only changes the switch. A new task and new approvals are still required.
         XCTAssertEqual(peer.log.last, "task.end")
         await adapter.shutdown()
