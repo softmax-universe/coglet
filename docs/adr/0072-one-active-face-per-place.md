@@ -65,7 +65,10 @@ claiming partition-proof server selection. Server arbitration is no longer
 rejected outright; **server-only arbitration** remains rejected because it
 would break offline and signed-out use.
 
-## Decision (accepted local baseline)
+## Decision
+
+The following is the accepted local baseline; the proposed amendment above
+qualifies its server-selection statements only when negotiated.
 
 **In each place at most one face is active.** Only the active face is drawn, listens to the
 talk key, and speaks. The others are not drawn and leave the key alone.
