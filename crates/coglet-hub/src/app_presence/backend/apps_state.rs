@@ -41,12 +41,13 @@ impl AppPresenceBackend {
     /// The app that a question asked at `seq` is for, if one that answers was in front.
     pub fn runtime_app_at(&self, seq: Option<u64>) -> Option<apps::RuntimeApp> {
         let l = self.local.lock().unwrap();
-        let bundle = match seq {
-            Some(seq) => &l.ring.iter().find(|(s, ..)| *s == seq)?.3,
-            None => &l.foreground,
+        let pinned = match seq {
+            Some(seq) => Some(l.ring.iter().find(|(s, ..)| *s == seq)?.3.as_ref()?),
+            None => None,
         };
+        let bundle = pinned.map_or(l.foreground.as_str(), |a| &a.app_claim.app_id);
         front_app(&l, bundle)
-            .filter(|a| l.ready.contains(&a.runtime_id))
+            .filter(|a| l.ready.contains(&a.runtime_id) && pinned.is_none_or(|p| p == *a))
             .cloned()
     }
     /// Like pages, apps are display facts and never enter a durable presence transition.
