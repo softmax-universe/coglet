@@ -55,7 +55,45 @@ import SoftmaxCore
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
+    private func resumeSuppressedOption() {
+        guard let code = suppressedOption else { return }
+        suppressedOption = nil
+        if code == keyCode, modifiers == 0 { down = true; onEvent?(.press) }
+    }
+    private func observeGesture(_ type: CGEventType, _ event: CGEvent, code: Int) -> Bool {
+        let time = eventTimestamp ?? ProcessInfo.processInfo.systemUptime
+        let action: OptionDoubleTap.Action
+        if type == .flagsChanged, code == 58 || code == 61 {
+            let side = Self.sideBits[code]!
+            let pressed = event.flags.rawValue & side != 0
+            let otherSide: UInt64 = code == 58 ? 0x40 : 0x20
+            let others = Self.modifierMask & ~CGEventFlags.maskAlternate.rawValue
+            let clean = event.flags.rawValue & (others | otherSide | CGEventFlags.maskAlphaShift.rawValue) == 0
+            action = gesture.receive(code: code, down: pressed, clean: clean, at: time)
+        } else { action = gesture.interrupt() }
+        switch action {
+        case .secondPress:
+            // Cancel the first toggle capture before its second press can finish/send it.
+            down = false; onEvent?(.cancelled); suppressedOption = code
+            gestureTimer?.cancel()
+            gestureTimer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(OptionDoubleTap.maximumTapDuration))
+                guard !Task.isCancelled, let self else { return }
+                _ = gesture.expire(at: time + OptionDoubleTap.maximumTapDuration)
+                resumeSuppressedOption()
+            }
+            return true
+        case .hide:
+            gestureTimer?.cancel(); suppressedOption = nil; down = false
+            onEvent?(.cancelled); onHide?(); return true
+        case .resume:
+            gestureTimer?.cancel(); resumeSuppressedOption()
+        case .none: break
+        }
+        return suppressedOption != nil
+    }
     func stop() {
+        _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
         source = nil; tap = nil; down = false; onEvent?(.cancelled)
