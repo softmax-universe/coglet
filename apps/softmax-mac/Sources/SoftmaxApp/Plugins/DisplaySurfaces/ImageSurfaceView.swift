@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SoftmaxCore
 import SwiftUI
 
@@ -22,9 +23,13 @@ enum ImageSurfaceLoader {
     /// Upper bound for an image body, remote or local.
     static let maxBytes = 64 * 1024 * 1024
 
-    static func load(_ url: URL, policy: DisplayURLPolicy) async throws -> Data {
+    /// `didInspect` is a test seam, run between inspecting an opened local file and reading it.
+    static func load(_ url: URL, policy: DisplayURLPolicy,
+                     didInspect: @escaping @Sendable () throws -> Void = {}) async throws -> Data {
         if url.isFileURL {
-            return try await Task.detached(priority: .userInitiated) { try readFile(url) }.value
+            let reader = Task.detached(priority: .userInitiated) { try readFile(url, didInspect: didInspect) }
+            // A detached task does not inherit cancellation: pass it on, so a closed surface stops reading.
+            return try await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
         }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
@@ -48,12 +53,38 @@ enum ImageSurfaceLoader {
         return data
     }
 
-    static func readFile(_ url: URL) throws -> Data {
-        var url = url
-        url.removeAllCachedResourceValues() // A retry must bound the file as it is now.
-        let size = (try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
-        if size > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
-        return try Data(contentsOf: url)
+    /// Reads a regular file through one descriptor, so that a path replaced meanwhile changes nothing,
+    /// and bounds the bytes actually read, so that a file that grows cannot pass `maxBytes`.
+    static func readFile(_ url: URL, didInspect: () throws -> Void = {}) throws -> Data {
+        try Task.checkCancellation()
+        // Nonblocking: opening a FIFO without a writer returns at once, to be refused below.
+        let descriptor = url.withUnsafeFileSystemRepresentation { path in
+            path.map { Darwin.open($0, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY) } ?? -1
+        }
+        guard descriptor >= 0 else { throw URLError(.cannotOpenFile) }
+        defer { Darwin.close(descriptor) }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw URLError(.cannotOpenFile) }
+        guard info.st_size <= off_t(maxBytes) else { throw URLError(.dataLengthExceedsMaximum) }
+        try didInspect()
+        try Task.checkCancellation()
+        var data = Data()
+        data.reserveCapacity(Int(info.st_size))
+        var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            try Task.checkCancellation()
+            // One byte past the limit is enough to know that the file is too large.
+            let wanted = min(chunk.count, maxBytes + 1 - data.count)
+            let count = chunk.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, wanted) }
+            try Task.checkCancellation()
+            if count == 0 { return data }
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw URLError(.cannotOpenFile)
+            }
+            data.append(contentsOf: chunk[0..<count])
+            if data.count > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
+        }
     }
 }
 
