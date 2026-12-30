@@ -111,7 +111,7 @@ Object.assign(globalThis, {
 await import(pathToFileURL(`${js}/babybear.js`));
 
 /** A bear on a page. With `running`, its coglet runs. */
-async function bear({ running = true, cogora = {}, onDevice = false, early = true } = {}) {
+async function bear({ running = true, cogora = {}, onDevice = false, early = true, tab = false } = {}) {
   timers = [];
   globalThis.cogora = { speaks: true, hears: true, ...cogora };
   browsers.length = 0;
