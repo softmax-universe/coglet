@@ -785,8 +785,7 @@ mod tests {
         assert_eq!(body["body"]["app_ask"]["text"], "What is open?");
     }
 
-    #[path = "app_cancel_test.rs"]
-    mod app_cancel_test;
+    include!("cogent/app_cancel_test.rs");
 
     #[test]
     fn a_cogent_with_older_code_is_left_alone_for_longer() {

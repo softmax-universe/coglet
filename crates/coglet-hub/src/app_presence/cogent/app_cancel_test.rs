@@ -1,4 +1,3 @@
-use super::*;
     #[test]
     fn stopped_app_questions_never_send_after_held_setup() {
         use std::sync::{
