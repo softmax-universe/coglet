@@ -21,7 +21,9 @@ try {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const bear = page.locator('coglet-babybear');
-  await bear.locator('summary').click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(errors, []);
+  await bear.locator('summary').click({ timeout: 3000 });
   assert.equal(await bear.locator('select[aria-label="Bear"] option').count(), 10);
   assert.equal(await bear.locator('select[aria-label="Palette"] option').count(), 8);
   // Every combination really draws; palette switches do not replace the canvas or conversation.
