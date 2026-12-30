@@ -16,7 +16,7 @@ import SoftmaxCore
 @MainActor final class HandsFreeModeTests: XCTestCase {
     func testDefaultAndOpenStateAreIndependentOfPTTPlayback() {
         let model = ShellModel(testing: true)
-        XCTAssertFalse(model.handsFree); XCTAssertFalse(model.handsFreeMicLive)
+        XCTAssertFalse(model.handsFree); XCTAssertFalse(model.handsFreeLive)
         let voice = AppRealtimeVoice(shell: model)
         defer { voice.close() }
         XCTAssertFalse(voice.isOpen)
@@ -30,7 +30,7 @@ import SoftmaxCore
         model.replies = ReplyController(defaults: nil, observesOutput: false, presenter: presenter)
         let voice = AppRealtimeVoice(shell: model)
         defer { voice.close() }
-        model.handsFreeMicLive = true
+        model.handsFreeLive = true
         model.ptt.setState(.speaking)
         let operation = model.ptt.operationID
         voice.session.onReplyText?("A text-only reply.", 7)
@@ -39,7 +39,7 @@ import SoftmaxCore
         now = ReplyPresenter.readingTime("A text-only reply.") + 1
         presenter.tick()
         XCTAssertNil(presenter.visibleText)
-        XCTAssertTrue(model.handsFreeMicLive)
+        XCTAssertTrue(model.handsFreeLive)
         XCTAssertEqual(model.ptt.operationID, operation, "reply completion must not end continuous input")
     }
     func testReplyIdentitySurvivesCaptureReenableAndSwitchToPTT() async throws {
@@ -76,13 +76,15 @@ import SoftmaxCore
         let model = ShellModel(testing: true)
         model.handsFree = true
         model.stopHandsFree()
-        XCTAssertFalse(model.handsFree); XCTAssertFalse(model.handsFreeMicLive)
+        XCTAssertFalse(model.handsFree); XCTAssertFalse(model.handsFreeLive)
         XCTAssertFalse(ShellModel(testing: true).handsFree)
     }
     func testLiveMicBadgeFitsOrbAtEveryTextSizeAndAppearance() {
         _ = NSApplication.shared
         let model = ShellModel(testing: true)
-        model.handsFreeMicLive = true; model.faceHost.updateFromShell()
+        let voice = AppRealtimeVoice(shell: model)
+        defer { voice.close() }
+        voice.showHandsFreeLive(true)
         for scale in [1.0, 1.3, 1.6] {
             for scheme in [ColorScheme.light, .dark] {
                 let view = NSHostingView(rootView: BabybearPresence(host: model.faceHost, visible: true)
@@ -92,7 +94,7 @@ import SoftmaxCore
                 view.layoutSubtreeIfNeeded()
                 XCTAssertEqual(view.fittingSize.width, 68, accuracy: 1)
                 XCTAssertEqual(view.fittingSize.height, 68, accuracy: 1)
-                XCTAssertTrue(model.faceHost.handsFreeMicLive)
+                XCTAssertTrue(model.faceHost.liveMicrophone)
             }
         }
     }

@@ -5,6 +5,33 @@ import XCTest
 
 final class EscapeDismissalTests: XCTestCase {
     @MainActor
+    func testEscapeMutesHandsFreeBeforeDismissingReplyLayer() {
+        let model = ShellModel(testing: true)
+        let face = FacePanelController(shell: model)
+        face.show()
+        defer { face.hide() }
+        var dismissals = 0
+        face.onEscape = { dismissals += 1; return true }
+        for global in [false, true] {
+            face.endEscapeSequence()
+            dismissals = 0
+            model.handsFree = true
+            face.onEscape = {
+                XCTAssertFalse(model.handsFree, "hardware mute must precede dismissal")
+                dismissals += 1
+                return true
+            }
+            if global { face.handleGlobalEscape() }
+            else { XCTAssertTrue(face.handleLocalEscape(keyWindow: nil)) }
+            XCTAssertFalse(model.handsFree, "Escape must mute even when a reply bubble is open")
+            XCTAssertEqual(dismissals, 0, "the mute Escape must not dismiss the reply")
+            XCTAssertTrue(model.faceHost.visible)
+            face.handleGlobalEscape()
+            XCTAssertEqual(dismissals, 1, "after mute, the next Escape dismisses the reply layer")
+        }
+    }
+
+    @MainActor
     func testRealBubbleClosesBeforeTurnStopsAndFaceHides() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
