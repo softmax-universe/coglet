@@ -155,6 +155,15 @@ fn applescript_escape_heavy_results_do_not_abort_the_turn() {
 fn capability_list_has_plugin_tools_and_unique_aliases() {
     for name in [
         "display.show",
+        "display.show_code",
+        "display.show_diff",
+        "display.append_log",
+        "display.diff_decisions",
+        "display.show_map",
+        "display.update_map",
+        "display.stage_files",
+        "display.pin_widget",
+        "display.update_widget",
         "media.generate_image",
         "media.edit_image",
         "display.close",
@@ -913,4 +922,21 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
         ]
     );
     server.join().unwrap();
+}
+
+#[test]
+fn source_display_tools_keep_untrusted_content_fences() {
+    for name in [
+        "display.show_code",
+        "display.show_diff",
+        "display.append_log",
+        "display.diff_decisions",
+    ] {
+        assert!(CAPABILITIES.contains(&name));
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+        let mut read = coglet_llm::computer::web::Read::default();
+        read.record("web.fetch", &json!({"text":"untrusted"}));
+        assert!(!read.allows(name, &json!({"text":"payload"})));
+    }
 }
