@@ -22,9 +22,11 @@ import XCTest
         view.session = session
         let start = CGPoint(x: 40, y: 60)
         try view.mouseDown(with: event(.leftMouseDown, start, in: view))
-        // Several compactions, not just the first sample over the limit.
+        // Far past the limit. Dyadic coordinates survive the window/view conversion exactly.
+        var samples = [view.canvasPoint(start)]
         for index in 1...4096 {
-            let point = CGPoint(x: 40 + Double(index) / 8, y: 60 + 30 * sin(Double(index) / 40))
+            let point = CGPoint(x: 40 + Double(index) / 8, y: 60 + Double(index % 64) / 2)
+            samples.append(view.canvasPoint(point))
             try view.mouseDragged(with: event(.leftMouseDragged, point, in: view))
             XCTAssertLessThanOrEqual(view.points.count, 512)
             XCTAssertEqual(view.points.first, view.canvasPoint(start))
