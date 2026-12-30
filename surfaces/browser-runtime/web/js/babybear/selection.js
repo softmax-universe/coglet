@@ -18,7 +18,10 @@ export function save(storage, value) {
 export function appearance(value) {
   const chosen = selection(value), bear = bears.find(b => b.id === chosen.bear);
   const scheme = schemes.find(s => s.name === chosen.scheme);
-  return { ...bear, colors: { ...bear.palette, ...scheme.colors }, legacy: chosen.bear === 1 && chosen.scheme === "original" };
+  const colors = { ...bear.palette, ...scheme.colors };
+  // A scheme's body color also owns limbs unless it supplies an explicit contrast.
+  for (const role of ["ear", "arm", "foot"]) colors[role] = scheme.colors?.[role] ?? scheme.colors?.main ?? bear.palette[role];
+  return { ...bear, colors, legacy: chosen.bear === 1 && chosen.scheme === "original" };
 }
 /** Native selects keep keyboard and screen-reader behavior, with no preview canvases. */
 export function picker(host, chosen, change) {

@@ -47,6 +47,7 @@ extension ShellModel {
 
     /// The transition behind `reconcileHubRuntime`, without its guard for testing shells.
     private func applyHubRoute(_ destination: HubDestination) {
+        stopHandsFree()
         reconciledDestination = destination
         let previous = runtimeRouteTask
         runtimeRouteTask = Task { [weak self] in

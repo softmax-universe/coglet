@@ -9,7 +9,11 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+<<<<<<< 38059f04409b2987ee82acfe93c36d5f992e0c05
     case invalidPDF
+=======
+    case invalidImage
+>>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
     case invalidAudio
     case invalidMap
     case invalidText
@@ -58,6 +62,22 @@ extension DisplaySurfaceWindow {
     /// Set by the app; `display.annotate_screen` is unavailable without one.
     public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
+
+    public private(set) var liveStreams: [String: LiveStreamRegistration] = [:]
+
+    /// Replace/revoke only after retiring every window tied to the previous registration.
+    public func registerLiveStream(_ registration: LiveStreamRegistration) throws {
+        try registration.surface.validate(policy: policy)
+        unregisterLiveStream(registration.surface.id)
+        liveStreams[registration.surface.id] = registration
+    }
+
+    public func unregisterLiveStream(_ sourceID: String) {
+        for info in surfaces {
+            if case .liveStream(let stream) = info.content, stream.id == sourceID { close(info.id) }
+        }
+        liveStreams.removeValue(forKey: sourceID)
+    }
 
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
@@ -108,7 +128,14 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+<<<<<<< 38059f04409b2987ee82acfe93c36d5f992e0c05
         case .pdf(let url): _ = try DisplayPDFFile.read(url, policy: policy)
+=======
+        case .liveStream(let stream):
+            try stream.validate(policy: policy)
+            guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
+        case .imageCollection(let collection): try collection.validate(policy: policy)
+>>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
@@ -197,6 +224,7 @@ extension DisplaySurfaceWindow {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .liveStream(let stream) = content { return stream.title }
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }

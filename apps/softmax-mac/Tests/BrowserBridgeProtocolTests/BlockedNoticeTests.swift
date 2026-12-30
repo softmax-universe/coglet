@@ -80,7 +80,7 @@ final class BlockedNoticeTests: XCTestCase {
     func testNothingIsClippedAndTheTextIsReadableInBothAppearances() throws {
         _ = NSApplication.shared
         defer { presenter.dismissAll() }
-        for notice in [BlockedNotice.extensionOff, .noAccessibility] {
+        for notice in [BlockedNotice.extensionOff, .extensionEnable, .extensionEnableFailed, .noAccessibility] {
             presenter.show(notice, turn: nil)
             let window = try XCTUnwrap(card(notice))
             let content = try XCTUnwrap(window.contentView)

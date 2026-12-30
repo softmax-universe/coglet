@@ -1,15 +1,15 @@
-//! Durable presence backends: standalone `Store` and shared `Kernel`.
+//! Durable presence backends: standalone `Store`.
 use super::{
     BoxFuture, DEFAULT_ATTENTION_COGLET_ID, FacePresenceError, FacePresenceSnapshot,
     PresenceBackend, Result, random16,
 };
-use crate::{Error, Kernel, Store, presence::PresenceConfig, presence::PresenceMember};
+use crate::{Error, Store, presence::PresenceConfig, presence::PresenceMember};
 use iroh::EndpointId;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
-/// Store-level logic shared by both backends; always runs inside a blocking task.
+/// Store-level logic for the standalone backend; always runs inside a blocking task.
 struct Core {
     cogent: String,
     attention: String,
@@ -201,73 +201,6 @@ impl PresenceBackend for StorePresenceBackend {
     }
 }
 
-/// Shared `Kernel` backend: leaves `presence_outbox` for the router's dispatcher so
-/// `presence.check_in`, `presence.request` and remote `presence.changed` still flow.
-pub struct KernelPresenceBackend {
-    core: Arc<Core>,
-    kernel: Kernel,
-}
-impl KernelPresenceBackend {
-    pub fn new(kernel: Kernel, face_coglet: &str) -> Result<Self> {
-        let hub = kernel
-            .state
-            .lock()
-            .map_err(|_| FacePresenceError::Presence(Error::Denied))?
-            .hub;
-        Ok(Self {
-            core: Arc::new(Core::new(
-                format!("hub:{hub}"),
-                face_coglet.to_owned(),
-                false,
-            )),
-            kernel,
-        })
-    }
-    pub fn cogent_id(&self) -> &str {
-        &self.core.cogent
-    }
-    async fn run<T: Send + 'static>(
-        &self,
-        f: impl FnOnce(&Core, &mut Store) -> std::result::Result<T, Error> + Send + 'static,
-    ) -> Result<T> {
-        let permit = self
-            .kernel
-            .blocking
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| FacePresenceError::Closed)?;
-        let (core, state) = (self.core.clone(), self.kernel.state.clone());
-        blocking(move || {
-            let _permit = permit;
-            let mut s = state.lock().map_err(|_| Error::Denied)?;
-            f(&core, &mut s.store)
-        })
-        .await
-    }
-}
-impl PresenceBackend for KernelPresenceBackend {
-    fn init_or_upsert_face(
-        &self,
-        paired_device: EndpointId,
-    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
-        Box::pin(self.run(move |c, s| c.init(s, paired_device)))
-    }
-    fn set_face_present(
-        &self,
-        present: bool,
-        reason: &str,
-    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
-        let reason = reason.to_owned();
-        Box::pin(self.run(move |c, s| c.transition(s, present, &reason)))
-    }
-    fn get_snapshot(&self) -> FacePresenceSnapshot {
-        self.core.tx.borrow().clone()
-    }
-    fn subscribe(&self) -> watch::Receiver<FacePresenceSnapshot> {
-        self.core.tx.subscribe()
-    }
-}
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> std::result::Result<T, Error> + Send + 'static,
 ) -> Result<T> {
