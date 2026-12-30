@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
 /// Where generated clips are kept: a private folder inside the display surfaces' admitted folder,
 /// so that `display.show` can play them. Old clips are removed when a new one is saved.
