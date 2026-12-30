@@ -36,7 +36,7 @@ fn fixture(kind: &str, body: String) -> Result<Reply, Error> {
         let _ = stream.write_all(body.as_bytes());
         let _ = hold.recv_timeout(Duration::from_secs(5));
     });
-    let client = Client::builder()
+    let client = coglet_common::http::direct_client_builder()
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap();
