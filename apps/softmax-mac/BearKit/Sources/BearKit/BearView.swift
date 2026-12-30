@@ -81,6 +81,16 @@ import SwiftUI
         true
         #endif
     }
+    // Called only once a drawable is available; nil here is a terminal Metal
+    // allocation failure, not a transient lack of a surface to present.
+    func commandBufferForFrame() -> MTLCommandBuffer? {
+        guard let queue, let buffer = makeCommandBuffer(queue) else {
+            isPaused = true
+            onFailure?()
+            return nil
+        }
+        return buffer
+    }
     public func draw(in view: MTKView) {
         let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
