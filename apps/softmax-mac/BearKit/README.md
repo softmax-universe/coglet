@@ -1,0 +1,18 @@
+# BearKit
+
+A standalone Metal bear renderer for macOS 14 / iOS 17. This package includes
+Bramble (bear 7), shared props, 97 behaviors and eight independent color schemes.
+It is not connected to the Softmax picker or app face yet.
+
+Use `BearKitResources.folder` with `BearAssets(folder:)`, then create a
+`BearController(assets:bear:scheme:)` and show `BearView(controller)`.
+The controller supports state changes, one-shot behaviors, gaze and voice level;
+Reduce Motion shows a still pose. Asset loading throws on invalid containers.
+
+`behaviors.json` holds channels, aliases, bear-specific signatures, behaviors and
+prop animation definitions. `schemes.json` maps color roles independently of bears.
+The binary `.bear` files contain a BEA1 header, JSON and raw-deflated mesh data.
+
+On a Mac: `swift test --package-path apps/softmax-mac/BearKit`.
+The same `BearKitTests` also run in the parent package's existing Mac core suite.
+Tests load resources without Metal; live rendering still needs a Mac/GPU check.
