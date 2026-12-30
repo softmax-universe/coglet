@@ -921,8 +921,7 @@ mod media_wait_tests {
 
     #[test]
     fn media_call_carries_the_live_turn_and_exact_reply_budget() {
-        let now = || std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        let now = || std::time::UNIX_EPOCH.elapsed().unwrap().as_secs_f64();
         let mut call = serde_json::json!({"kind": "tool_call"});
         bind_media_call(&mut call, "live-turn", None);
         assert!(call.get("turn_id").is_none());
