@@ -126,6 +126,15 @@ def verified_baseline(
         ):
             return ""
         run_id = run["id"]
+        if run["conclusion"] == "cancelled":
+            # The default jobs endpoint hides previous attempts. A cancelled
+            # rerun must not conceal native work (or failures) from an earlier one.
+            jobs = client.get_json(
+                f"/repos/{slug}/actions/runs/{run_id}/jobs?filter=all&per_page=100"
+            )
+            if jobs["total_count"] == 0 and jobs["jobs"] == []:
+                continue
+            return ""
         jobs = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/jobs?per_page=100")
         if jobs["total_count"] > 100:
             return ""
