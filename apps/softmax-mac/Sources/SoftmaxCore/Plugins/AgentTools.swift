@@ -7,11 +7,7 @@ public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + ImageGenerationCore.toolNames + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool, FileFindCore.findTool]
-<<<<<<< 4725384584b3bd197a9b5a28875e2cc18daa785d
-        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + MediaGenerationCore.toolNames
-=======
-        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + WebTools.names
->>>>>>> 9d214e330a47f057e785ded336228a29e2c1bb3a
+        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + MediaGenerationCore.toolNames + WebTools.names
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -30,11 +26,7 @@ public enum AgentToolName {
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, files: FileSearching, appleScript: AppleScriptControlling? = nil,
-<<<<<<< 4725384584b3bd197a9b5a28875e2cc18daa785d
-                windows: WindowArranging? = nil, media: MediaGenerationCore? = nil,
-=======
-                windows: WindowArranging? = nil, web: (any WebReading)? = nil,
->>>>>>> 9d214e330a47f057e785ded336228a29e2c1bb3a
+                windows: WindowArranging? = nil, media: MediaGenerationCore? = nil, web: (any WebReading)? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -59,13 +51,11 @@ public enum AgentToolName {
         if let windows {
             do { try register(WindowArrangeCore(controller: windows).toolSet) } catch { assertionFailure("\(error)") }
         }
-<<<<<<< 4725384584b3bd197a9b5a28875e2cc18daa785d
         if let media {
             do { try register(media.toolSet) } catch { assertionFailure("\(error)") }
-=======
+        }
         if let web {
             do { try register(WebTools.toolSet(reader: web)) } catch { assertionFailure("\(error)") }
->>>>>>> 9d214e330a47f057e785ded336228a29e2c1bb3a
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }
