@@ -203,7 +203,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 // Decide on the original text, before cut() could hide a private marker.
-                let can_fallback = turn.avatar.is_none() && !crate::talk::detail_answer(&turn.text)
+                let can_fallback = turn.avatar.is_none()
+                    && !crate::talk::detail_answer(&turn.text)
                     && turn.image.is_none()
                     && chrome.is_none()
                     && chrome_task_result.is_none();

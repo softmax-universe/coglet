@@ -16,9 +16,15 @@ impl Scope {
     pub fn valid(&self) -> bool {
         !self.conversation.is_empty()
             && self.conversation.len() <= 64
-            && self.conversation.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && self
+                .conversation
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
             && self.candidates.len() <= 3
-            && self.candidates.iter().all(|c| !c.is_empty() && c.len() <= 256)
+            && self
+                .candidates
+                .iter()
+                .all(|c| !c.is_empty() && c.len() <= 256)
     }
 }
 
@@ -28,20 +34,45 @@ pub fn tools() -> Value {
 
 /// A malformed batch executes nothing. Text, action lines and role flags are not calls.
 pub fn requests(outcome: &Value) -> Result<Vec<Value>, ()> {
-    let payload: Value = serde_json::from_str(outcome["result"]["payload_json"].as_str().unwrap_or_default()).unwrap_or_default();
-    let Some(reply) = payload["reply"].as_str() else { return Ok(vec![]); };
+    let payload: Value = serde_json::from_str(
+        outcome["result"]["payload_json"]
+            .as_str()
+            .unwrap_or_default(),
+    )
+    .unwrap_or_default();
+    let Some(reply) = payload["reply"].as_str() else {
+        return Ok(vec![]);
+    };
     let reply: Value = serde_json::from_str(reply).map_err(|_| ())?;
     let message = &reply["choices"][0]["message"];
-    if message["tool_calls"].is_null() { return Ok(vec![]); }
+    if message["tool_calls"].is_null() {
+        return Ok(vec![]);
+    }
     let calls = message["tool_calls"].as_array().ok_or(())?;
     // One operation at a time: no partial batch effects or implicit retries.
-    if calls.len() != 1 { return Err(()); }
+    if calls.len() != 1 {
+        return Err(());
+    }
     let call = &calls[0];
     let name = call["function"]["name"].as_str().ok_or(())?;
-    if call["type"] != "function" || !["avatar_make", "avatar_edit", "avatar_preview", "avatar_current"].contains(&name) { return Err(()); }
+    if call["type"] != "function"
+        || ![
+            "avatar_make",
+            "avatar_edit",
+            "avatar_preview",
+            "avatar_current",
+        ]
+        .contains(&name)
+    {
+        return Err(());
+    }
     let raw = call["function"]["arguments"].as_str().ok_or(())?;
-    if raw.len() > 4096 { return Err(()); }
+    if raw.len() > 4096 {
+        return Err(());
+    }
     let arguments: Value = serde_json::from_str(raw).map_err(|_| ())?;
-    if !arguments.is_object() { return Err(()); }
+    if !arguments.is_object() {
+        return Err(());
+    }
     Ok(vec![json!({"name":name,"arguments":arguments})])
 }

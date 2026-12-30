@@ -138,16 +138,32 @@ pub fn ask_model<H: Host>(
     turn: &Turn,
     cause: &Event,
 ) -> Result<String, HostError> {
-    if turn.avatar.as_ref().is_some_and(crate::avatar_chat::Scope::valid)
+    if turn
+        .avatar
+        .as_ref()
+        .is_some_and(crate::avatar_chat::Scope::valid)
         && turn.image.is_none()
-        && manifest["required_capabilities"].as_array().is_some_and(|a| a.iter().any(|c| c == "chat.step"))
+        && manifest["required_capabilities"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|c| c == "chat.step"))
     {
         let mut all = messages(instructions, &[], turn);
-        all[0]["content"] = json!(format!("{} {}", all[0]["content"].as_str().unwrap_or_default(), crate::avatar_chat::RULES));
+        all[0]["content"] = json!(format!(
+            "{} {}",
+            all[0]["content"].as_str().unwrap_or_default(),
+            crate::avatar_chat::RULES
+        ));
         all.push(json!({"role":"user", "content": format!("Private avatar candidates available for this conversation: {}", serde_json::to_string(&turn.avatar.as_ref().unwrap().candidates).unwrap_or_default())}));
         let request = json!({"messages": all, "tools": crate::avatar_chat::tools(),
-            "reasoning_effort":"low", "max_completion_tokens":3000}).to_string();
-        return act(ctx, manifest, "chat.step", json!({"request":request}), cause);
+            "reasoning_effort":"low", "max_completion_tokens":3000})
+        .to_string();
+        return act(
+            ctx,
+            manifest,
+            "chat.step",
+            json!({"request":request}),
+            cause,
+        );
     }
     let (capability, request) = match turn.image.as_ref().and_then(data_url) {
         Some(url) => ("chat.step", step(instructions, past, turn, &url)),
