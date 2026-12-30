@@ -449,6 +449,9 @@ digits, hyphens or underscores):
   `happy`, `concerned`), `intensity` (0–1000), `duration_ms` (0–60000).
 - `conversation_error`: `turn_id`; terminates the active turn visibly.
 
+A `face_mood` with any other `name` shows the nearest of these (neutral when
+nothing is close) and never ends the reply.
+
 Only the current turn can render; late chunks/moods after cancellation or a
 connection loss are discarded. Reconnection negotiates afresh and never replays.
 Routers serving only frozen Router 2.0/2.2 still enroll and mint supported tokens,
