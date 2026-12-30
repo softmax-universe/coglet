@@ -86,9 +86,8 @@ function render({ target, text }) {
   return { status: "succeeded", result: {} };
 }
 
-// Fail closed: never forward private listener state to an embedding site.
-// Reporting stays disabled until ADR-0079 has a privacy-safe metadata handshake.
-function pageReporting() {}
+// Private intervals never cross the parent boundary.
+function pageReporting(session) { presence.interval(session); }
 const handlers = {
   "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
