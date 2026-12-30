@@ -77,14 +77,12 @@ impl Bridge {
         })
     }
     pub fn catalog(&self) -> Result<Vec<Value>, String> {
-<<<<<<< 1c3ed2b88df93762a331c1de648c6cb38984d6a6
-        let mut catalog = self
-            .peers
-            .lock()
-            .unwrap()
-            .get("computer")
-            .map(|p| p.catalog.clone())
-            .ok_or_else(|| "Computer disconnected".to_owned())?;
+        self.domain_catalog("computer")
+            .map_err(|_| "Computer disconnected".into())
+    }
+    /// A domain's advertisements are reference data, not grants or root instructions.
+    pub fn domain_catalog(&self, domain: &str) -> Result<Vec<Value>, String> {
+        let mut catalog = self.peer(domain)?.catalog.clone();
         // This runs on the async conversation path: `available` never waits for the broker.
         if catalog
             .iter()
