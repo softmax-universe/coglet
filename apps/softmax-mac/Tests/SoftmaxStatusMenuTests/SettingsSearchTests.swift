@@ -1,3 +1,4 @@
+import SoftmaxCore
 import XCTest
 @testable import Softmax
 
