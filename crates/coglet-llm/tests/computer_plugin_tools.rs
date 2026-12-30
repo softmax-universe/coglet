@@ -197,6 +197,11 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     aliases.sort();
     aliases.dedup();
     assert_eq!(aliases.len(), CAPABILITIES.len());
+    // A 3D model is never opened or changed on the authority of page or private words.
+    for name in ["display.show_3d", "display.update_3d"] {
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+    }
     // Changing the Mac's volume is an effect that page or private words must not cause.
     assert!(!browser::allowed_after_page("system.volume"));
     assert!(!private::allowed_after("system.volume"));
