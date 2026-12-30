@@ -5,14 +5,8 @@
 //! never reach the app. Skills are text: they hold no code and grant nothing.
 //!
 //! `browser.pack.json` is a generated copy. Edit the skills in
-//! softmax-universe/chromelet (`skills/browser/`), then copy its built pack
-//! here. Base copy: chromelet a36e29bf31faa9285b3812cdb22a3214b7d333a7.
-//! Public-copy amendment: page-edit recovery and narrow-target rules are authored
-//! here; this is not a refresh from an externally maintained pack.
-//! Local correction: `browser/select-items` reconciles existing selections for
-//! exact requests and preserves them for explicitly additive requests; Gmail
-//! delegates to it with the same rules. Keep these corrections when refreshing
-//! the pack until the source includes them.
+//! softmax-universe/chromelet (`skills/browser/`): `scripts/chromelet.py` brings the
+//! built pack here.
 use coglet_skills::{MemStore, SearchRequest, SkillRecord, SkillsEngine};
 use serde_json::{Value, json};
 
@@ -40,7 +34,7 @@ const GENERAL: [&str; 6] = [
 ];
 
 const INTRO: &str = r#"
-- Skills are tested ways to do common browser tasks. Before a task that one of them covers, or when a step fails, read it with read_skill, then follow it. The list below holds the ones most likely to fit this request. If none does, look for one with find_skill, in English whatever language the person uses, before you say that something can't be done. Skills name the tools without chrome_, so act means chrome_act. There is no commit tool here: leave that step to the person, as above.
+- Skills are tested ways to do common browser tasks. Before a task that one of them covers, or when a step fails, read it with read_skill, then follow it. The list below holds the ones most likely to fit this request. If none does, look for one with find_skill, in English whatever language the person uses, before you say that something can't be done. Skills name the tools without chrome_, so act means chrome_act. look means chrome_look, the paginated main-text reader backed by extract. Read every part before whole-page annotation or rewriting. If chrome_look is not offered or source_cut is true with no next offset, state the unread remainder; never claim whole-page completion. edit.scope is planner guidance only: targeted means only the specified passages, not whole-page coverage. There is no commit tool here: leave that step to the person, as above.
 - If a skill and a tool result's note disagree, follow the note. cancelled means all browsing is over for this turn; tab_lost means only that tab is.
 - This turn ends with your answer, so a question stops the work. Ask only for a detail that you can't find out or guess well and that can't be changed afterwards. Otherwise go on with the likeliest choice, and say what you chose. This holds also where a skill says to ask first. After you hand over, say what the person should ask you once they are done. That request can go on in the tab you kept, with chrome_continue_tab. Take nothing for done until you have looked.
 - In a turn that uses Chrome or a skill, keep the final answer under 3000 characters.

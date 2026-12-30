@@ -149,7 +149,7 @@ fn skill_lookups_and_local_refusals_are_logged_without_skill_bodies() {
         && value["reason"].as_str().is_some_and(|r| !r.is_empty())));
     let encoded = serde_json::to_string(&*traces).unwrap();
     assert!(!encoded.contains("inline_payload"));
-    assert!(!encoded.contains("## Preserve the page"));
+    assert!(!encoded.contains("## Done when"));
 }
 
 #[test]
