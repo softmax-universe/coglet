@@ -1,0 +1,12 @@
+100644 e99447dbbe25f5dcf6aa4c2f61ed070b994b5d05 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 eff42bda1e0ad10d24f517bb7817f15a820cea64 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 4f95bcc081ddf322d2f838f087fee8a39c95991b 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 89e7e084f825692ab4d50279a7d4f631057eb83f 1	crates/coglet-llm/src/computer.rs
+100644 2c7621840af20955a31cbdff948fd1e3762c30a5 2	crates/coglet-llm/src/computer.rs
+100644 60ba1133b753c8a58e002ba0cf2f9ccaf39b24a4 3	crates/coglet-llm/src/computer.rs
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+Auto-merging crates/coglet-llm/src/computer.rs
+CONFLICT (content): Merge conflict in crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs

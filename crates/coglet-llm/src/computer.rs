@@ -40,8 +40,11 @@ pub const CAPABILITIES: &[&str] = &[
     "display.kinds",
     "display.present",
     "display.update_presentation",
+<<<<<<< 8d340d1372bdd820e3e2cb8ade3363856f74b498
     "display.edit_image",
     "display.annotate_image",
+=======
+>>>>>>> 2897309a24fca73c2c6d19add63ed9a592fdcbdb
     "media.generate_image",
     "media.edit_image",
     "display.close",
