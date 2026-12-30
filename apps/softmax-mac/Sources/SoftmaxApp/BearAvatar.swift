@@ -54,6 +54,14 @@ struct BearAvatarInput: Equatable {
         scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
     }
 
+    /// Refresh the drawn values without turning a remote read into a local choice.
+    func receive(_ appearance: BearAppearance) {
+        receiving = true
+        defer { receiving = false }
+        bear = BearPreferences.resolve(appearance.catalogBear, offered: bearChoices, fallback: BearCatalog.classic.id)
+        scheme = BearPreferences.resolve(appearance.colors, offered: schemeChoices, fallback: BearCatalog.defaultScheme)
+    }
+
     private static func bears(_ provider: (any BearAvatarProvider)?) -> [BearChoice] {
         BearCatalog.bears.filter { $0 == BearCatalog.classic || provider?.bears.contains($0.id) == true }
     }
