@@ -88,6 +88,26 @@ import XCTest
         await saver.operation?.value
     }
 
+    func testReleaseDuringHeldWriteSuppressesCompletion() async {
+        let window = window()
+        defer { window.close() }
+        let session = WhiteboardSession(DisplayWhiteboard())
+        let gate = RenderGate()
+        let entered = expectation(description: "write entered")
+        let saver = WhiteboardSaveController(present: { _, _, completion in
+            completion(URL(fileURLWithPath: "/unused.svg"))
+        }, render: { _, _ in Data([1]) }, write: { _, _ in
+            entered.fulfill()
+            _ = await gate.hold()
+        })
+        saver.attach(window)
+        saver.save(session: session, png: false) { _ in XCTFail("Released session must not report") }
+        await fulfillment(of: [entered], timeout: 1)
+        session.release()
+        await gate.finish()
+        await saver.operation?.value
+    }
+
     func testWriteFailureIsNotReportedAsSuccess() async {
         let window = window()
         defer { window.close() }
