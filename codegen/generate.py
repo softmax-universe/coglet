@@ -144,6 +144,15 @@ def _generate(rules):
           'SCHEMA = json.loads(' + repr(ir) + ')']
     schema = rust
     rust_blocks = {}
+    # Keep public String fields source-compatible, but enforce literal values
+    # during Serde decoding so an untagged union cannot select a wrong branch.
+    literals = sorted({f['type']['value']
+                       for node in rules.values() if node['op'] == 'union'
+                       for variant in node['items'] if variant['op'] == 'record'
+                       for f in variant['fields']
+                       if not f['optional'] and f['type']['op'] == 'literal'
+                       and isinstance(f['type']['value'], str)})
+    literal_readers = {value: f'v{i}' for i, value in enumerate(literals)}
     for name, node in rules.items():
         rust = []
         variants = node['items'] if node['op'] == 'union' else [node]
