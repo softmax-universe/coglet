@@ -99,6 +99,29 @@ final class BearLooksTests: XCTestCase {
         XCTAssertEqual(change.colors, looks.scheme)
     }
 
+    func testDirtyAccountSwitchToCleanAccountDisplaysOlderServerLook() throws {
+        defer { forget() }
+        let saved = try preferences()
+        let looks = BearLooks(preferences: saved, provider: FakeBears())
+        let sync = saved.appearanceSync
+        looks.bindAppearance(owner: "a")
+        let aRemote = BearAppearance(avatar: "classic", colors: "original")
+        _ = sync.read(aRemote, owner: "a", generation: sync.generation)
+        looks.receive(aRemote)
+        looks.bear = "bramble"
+        XCTAssertTrue(saved.appearanceCache.hasLocalChoice)
+
+        looks.bindAppearance(owner: "b")
+        XCTAssertFalse(sync.hasPendingChoice)
+        XCTAssertFalse(saved.appearanceCache.hasLocalChoice)
+        let bRemote = BearAppearance(avatar: "bramble", colors: "panda")
+        _ = sync.read(bRemote, owner: "b", generation: sync.generation)
+        let cachedB = try XCTUnwrap(saved.appearanceCache.saved)
+        looks.receive(cachedB)
+        XCTAssertEqual(looks.bear, "bramble")
+        XCTAssertEqual(looks.scheme, "panda")
+    }
+
     func testNothingIsOfferedOrChangedUntilABearIsBundled() throws {
         defer { forget() }
         let saved = try preferences()
