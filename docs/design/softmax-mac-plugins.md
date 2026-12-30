@@ -175,7 +175,8 @@ Both answer `{url, kind, bytes}` for `display.show` kind `movie`.
   PNG or JPEG of at most 4 MB inside the surfaces folder. The planner refuses both tools once a turn
   has read a web page or private things.
 - **Bounds.** 180 s for Gemini, 40 MB reply, 25 MB clip. The hub waits up to 200 s and starts no
-  clip with less than 110 s of the turn left. A speech clip is bounded by its text.
+  clip with less than 110 s of the turn left. One clip at a time; AVFoundation checks that the result
+  can play and is at most 9 s for video, 31 s for music or 120 s for speech, otherwise it is discarded.
 - **Files.** `surfaces/media/` (mode 0700), named by what the bytes are. Each save removes clips older
   than 7 days and keeps at most 20 files and 300 MB. Only the store's own `media-*` files are removed.
 
