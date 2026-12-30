@@ -70,6 +70,96 @@ struct WhiteboardSurfaceView: View {
     }
 }
 
+// Resolve the actual hosting window, never the app's key window (which may be voice UI).
+private struct WhiteboardExportWindow: NSViewRepresentable {
+    let saver: WhiteboardSaveController
+    func makeNSView(context: Context) -> WindowView { WindowView(saver: saver) }
+    func updateNSView(_ view: WindowView, context: Context) {}
+    final class WindowView: NSView {
+        let saver: WhiteboardSaveController
+        init(saver: WhiteboardSaveController) { self.saver = saver; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); saver.attach(window) }
+    }
+}
+
+@MainActor final class WhiteboardSaveController: NSObject, ObservableObject {
+    typealias Present = (NSSavePanel, NSWindow, @escaping @MainActor (NSApplication.ModalResponse) -> Void) -> Void
+    typealias Render = @Sendable (DisplayWhiteboard, Bool) async -> Data?
+    typealias Write = @Sendable (Data, URL) async throws -> Void
+    weak var window: NSWindow?
+    private var generation = UUID()
+    private var panel: NSSavePanel?
+    private var busy = false
+    private let present: Present
+    private let render: Render
+    private let write: Write
+
+    init(present: @escaping Present = { panel, window, completion in
+        panel.beginSheetModal(for: window, completionHandler: completion)
+    }, render: @escaping Render = { board, png in
+        await Task.detached(priority: .utility) {
+            // Each export owns its bitmap and thread-local graphics context. No live view is drawn.
+            png ? WhiteboardPainter.png(board) : WhiteboardExport.svg(board)
+        }.value
+    }, write: @escaping Write = { data, url in
+        try await Task.detached(priority: .utility) { try data.write(to: url, options: .atomic) }.value
+    }) {
+        self.present = present; self.render = render; self.write = write
+        super.init()
+    }
+    func attach(_ window: NSWindow?) {
+        guard self.window !== window else { return }
+        invalidate()
+        NotificationCenter.default.removeObserver(self)
+        self.window = window
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(closed),
+                name: NSWindow.willCloseNotification, object: window)
+        }
+    }
+    @objc private func closed() { invalidate(); window = nil }
+    func invalidate() {
+        generation = UUID(); busy = false
+        let old = panel; panel = nil
+        old?.cancel(nil)
+    }
+    func save(session: WhiteboardSession, png: Bool, report: @escaping @MainActor (String) -> Void) {
+        guard !session.released, !busy, let window else { return }
+        busy = true
+        let token = generation
+        let panel = NSSavePanel()
+        self.panel = panel
+        panel.allowedContentTypes = [png ? .png : .svg]
+        panel.nameFieldStringValue = png ? "Whiteboard.png" : "Whiteboard.svg"
+        present(panel, window) { [weak self, weak session, weak window, weak panel] response in
+            guard let self, self.generation == token, let session, !session.released,
+                  let window, self.window === window, self.panel === panel else { return }
+            self.panel = nil
+            guard response == .OK, let url = panel?.url else { self.busy = false; return }
+            // Snapshot only after acceptance; cancellation does no export or file work.
+            let board = session.board
+            Task { [weak self, weak session, weak window] in
+                guard let self else { return }
+                func current() -> Bool {
+                    self.generation == token && session?.released == false && window != nil && self.window === window
+                }
+                let data = await self.render(board, png)
+                guard current() else { return }
+                guard let data else { self.busy = false; report("Could not render export."); return }
+                do {
+                    try await self.write(data, url)
+                    guard current() else { return }
+                    self.busy = false; report("Export saved.")
+                } catch {
+                    guard current() else { return }
+                    self.busy = false; report("Could not save export: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+}
+
 private struct WhiteboardNativeCanvas: NSViewRepresentable {
     @ObservedObject var session: WhiteboardSession
     let tool: WhiteboardCanvas.Tool
