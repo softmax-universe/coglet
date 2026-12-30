@@ -187,6 +187,16 @@ try {
       chat.close();
     });
     assert.equal(await page.evaluate(() => chatHost.childElementCount), 0);
+    // A producer failure is not retried and retires candidate references.
+    await page.evaluate(async () => {
+      const { avatarConversation } = await import('/js/avatar-conversation.js');
+      let calls = 0;
+      const failed = avatarConversation(chatHost, { conversation: 'failed-chat', call: async () => { calls++; throw Error('producer unavailable'); } });
+      await failed.deliver({ conversation: 'failed-chat', calls: [{ name: 'avatar_make', arguments: {} }] });
+      if (calls !== 1 || failed.scope().candidates.length) throw Error('failure retried or retained candidates');
+      if (!chatHost.textContent.includes('No automatic retry')) throw Error('missing uncertainty');
+      failed.close();
+    });
     guest.stdin.end();
   }
   assert.deepEqual(errors, []);
