@@ -1,0 +1,94 @@
+import Foundation
+import XCTest
+@testable import SoftmaxCore
+
+final class WebToolsTests: XCTestCase {
+    func testPublicURLAdmissionAndAddressRanges() throws {
+        XCTAssertEqual(try WebTools.publicURL("https://example.org/cat.jpg").host, "example.org")
+        for raw in ["http://example.org", "https://localhost", "https://127.0.0.1", "https://10.0.0.1",
+                    "https://[::1]/", "https://user:pass@example.org", "file:///tmp/cat", "https://box.local",
+                    "https://example.org:8443", "https://2130706433/", "https://127.1/"] {
+            XCTAssertThrowsError(try WebTools.publicURL(raw), raw)
+        }
+        for ip in ["0.1.2.3", "10.1.2.3", "127.0.0.1", "100.64.1.1", "169.254.169.254", "172.16.0.1",
+                   "192.168.1.1", "192.0.0.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "203.0.113.1"] {
+            XCTAssertFalse(WebHTTP.isPublicIPv4(ip), ip)
+        }
+        XCTAssertTrue(WebHTTP.isPublicIPv4("93.184.216.34"))
+    }
+
+    func testExtractDoesNotExecuteOrRetainScriptsAndBoundsBytes() {
+        XCTAssertEqual(WebText.extract("<h1>Cat &amp; dog</h1><script>bad()</script><style>evil</style><!-- hidden -->", html: true), "Cat & dog")
+        XCTAssertLessThanOrEqual(WebText.extract(String(repeating: "猫", count: 8000), html: false).utf8.count, 12_000)
+        XCTAssertEqual(WebText.extract("<b>literal</b>", html: false), "<b>literal</b>")
+    }
+
+    @MainActor func testCatalogValidationAndRegistryDisable() async throws {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let registry = PluginRegistry(defaults: defaults)
+        registry.register(WebTools.descriptor)
+        XCTAssertTrue(registry.isEnabled(WebTools.pluginID))
+        registry.setEnabled(false, id: WebTools.pluginID)
+        XCTAssertFalse(registry.isEnabled(WebTools.pluginID))
+        let fake = FakeWebReader()
+        let tools = WebTools.toolSet(reader: fake).tools
+        XCTAssertEqual(tools.map(\.name), WebTools.names)
+        for name in WebTools.names { XCTAssertTrue(AgentToolName.handles(name)) }
+        let search = tools[0]
+        for args: [String: Any] in [["query": "cat", "limit": true], ["query": "cat", "limit": 6],
+                                   ["query": "cat", "limit": "2"], ["query": " "], ["query": "cat", "other": 1]] {
+            do { _ = try await search.perform(args); XCTFail("invalid call accepted") } catch {}
+        }
+        XCTAssertEqual(fake.calls, 0)
+        let answer = try await search.perform(["query": "cat", "limit": 1])
+        XCTAssertEqual((answer["untrusted_results"] as? [[String: Any]])?.count, 1)
+        XCTAssertEqual(fake.calls, 1)
+        do { _ = try await tools[3].perform(["url": "file:///tmp/private"]); XCTFail() } catch {}
+    }
+
+    @MainActor func testRSSAndMediaFixtures() async throws {
+        let rss = Data("<rss><channel><item><title>Cat</title><link>https://example.org/cat</link><description>A cat</description></item><item><title>local</title><link>http://localhost</link></item></channel></rss>".utf8)
+        let reader = WebSearchReader { url in
+            XCTAssertEqual(url.host, "www.bing.com")
+            XCTAssertTrue(url.absoluteString.contains("format=rss"))
+            return WebHTTP.Response(url: url, mime: "application/rss+xml", data: rss)
+        }
+        let results = try await reader.search("cat & dog", kind: "web.search", limit: 3)
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0]["url"] as? String, "https://example.org/cat")
+        let media = Data(#"{"query":{"pages":{"1":{"index":1,"title":"File:Cat.jpg","imageinfo":[{"url":"https://upload.wikimedia.org/cat.jpg","thumburl":"https://upload.wikimedia.org/thumb.jpg","descriptionurl":"https://commons.wikimedia.org/wiki/File:Cat.jpg","mime":"image/jpeg","width":3000,"height":2000,"thumbwidth":1200,"thumbheight":800}]}}}}"#.utf8)
+        let images = WebSearchReader { url in WebHTTP.Response(url: url, mime: "application/json", data: media) }
+        let found = try await images.search("cat", kind: "web.search_images", limit: 5)
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found[0]["width"] as? Int, 1200)
+        XCTAssertEqual(found[0]["display_kind"] as? String, "image")
+        let direct = try XCTUnwrap(found[0]["display_url"] as? String)
+        XCTAssertNoThrow(try DisplayURLPolicy.standard().validate(direct).get())
+        let video = Data(#"{"query":{"pages":{"1":{"title":"File:Cat.webm","imageinfo":[{"url":"https://upload.wikimedia.org/cat.webm","descriptionurl":"https://commons.wikimedia.org/wiki/File:Cat.webm","mime":"video/webm","duration":12.5,"width":640,"height":480}]}}}}"#.utf8)
+        let videos = WebSearchReader { url in WebHTTP.Response(url: url, mime: "application/json", data: video) }
+        let clips = try await videos.search("cat", kind: "web.search_videos", limit: 1)
+        XCTAssertEqual(clips[0]["duration_seconds"] as? Double, 12.5)
+        XCTAssertEqual(clips[0]["display_kind"] as? String, "web")
+        XCTAssertEqual(clips[0]["watch_url"] as? String, clips[0]["display_url"] as? String)
+    }
+
+    @MainActor func testFetchMIMEAndExtraction() async throws {
+        let url = URL(string: "https://example.org/")!
+        let reader = WebSearchReader { url in
+            WebHTTP.Response(url: url, mime: "text/html", data: Data("<p>Hello</p><script>evil</script>".utf8))
+        }
+        let result = try await reader.fetch(url)
+        XCTAssertEqual(result["untrusted_text"] as? String, "Hello")
+        let binary = WebSearchReader { url in WebHTTP.Response(url: url, mime: "image/png", data: Data()) }
+        do { _ = try await binary.fetch(url); XCTFail() } catch WebToolFailure.unsupportedContent {} catch { XCTFail("\(error)") }
+    }
+}
+
+@MainActor private final class FakeWebReader: WebReading {
+    var calls = 0
+    func search(_ query: String, kind: String, limit: Int) async throws -> [[String: Any]] {
+        calls += 1
+        return [["title": "cat"], ["title": "dog"]]
+    }
+    func fetch(_ url: URL) async throws -> [String: Any] { calls += 1; return ["untrusted_text": "hello"] }
+}
