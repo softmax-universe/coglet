@@ -90,9 +90,16 @@ public enum WebHTTP {
         }
     }
 
+    #endif
+
     struct Network: Sendable {
         var resolve: @Sendable (String) async throws -> [String] = { host in
-            try await Resolution().resolve(host)
+            #if canImport(Darwin)
+            return try await Resolution().resolve(host)
+            #else
+            // The app is Darwin-only; portable tests inject resolution. Fail closed.
+            throw WebToolFailure.unavailable
+            #endif
         }
         var now: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
         var sleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
