@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut bytes = vec![0; size];
         input.read_exact(&mut bytes)?;
         let value = coglet_types::decode_profile(&bytes)?;
-        let Inbox::Ask { id, query } = serde_json::from_value(value)? else {
+        let Inbox::Ask { id, query } = value.deserialized()? else {
             return Err("expected inbox.ask".into());
         };
         let reply = match query {
@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 retryable: false,
             })
         });
-        let value = serde_json::to_value(Inbox::Answer { id, result })?;
+        let value = coglet_types::Value::serialized(&Inbox::Answer { id, result })?;
         let bytes = coglet_types::encode_profile(&value)?;
         output.write_all(&(bytes.len() as u32).to_be_bytes())?;
         output.write_all(&bytes)?;
