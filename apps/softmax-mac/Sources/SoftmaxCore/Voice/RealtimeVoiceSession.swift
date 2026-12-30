@@ -339,8 +339,7 @@ import FoundationNetworking
             // frame). That is new output too, not the interrupted turn's bare tail.
             if content?["modelTurn"] != nil || content?["outputTranscription"] != nil || message["toolCall"] != nil {
                 staleTurnComplete = false
-            }
-            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
+            } else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
         }
         // Cancelled response fragments are drained before any item-overlap checks.
         if discardingResponse {
