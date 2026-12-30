@@ -274,6 +274,7 @@ struct ImageSurfaceView: View {
     @State private var gallery: ImageGalleryState
     @State private var hasLoaded = false
     @AppStorage("appearance") private var appearance = "System"
+    @Environment(\.colorScheme) private var systemScheme
     @AppStorage("textScale") private var textScale = 1.0
 
     init(url: URL, policy: DisplayURLPolicy, load: ImageSurfaceRecovery.Load? = nil) {
@@ -295,7 +296,8 @@ struct ImageSurfaceView: View {
             if hasLoaded || collection.images.count > 1 { controls }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
+        // Restyle this content only: `preferredColorScheme` would also restyle the window.
+        .environment(\.colorScheme, appearance == "Dark" ? .dark : appearance == "Light" ? .light : systemScheme)
         .font(.system(size: SoftmaxDesignTokens.fontBody * textScale))
     }
 

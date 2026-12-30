@@ -46,6 +46,8 @@ struct LiveWidgetSurfaceView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
         .accessibilityIdentifier("live-widget")
+        // A vertical scroller otherwise reports its longest unwrapped line as its ideal width.
+        .frame(idealWidth: 280, maxWidth: .infinity)
     }
 }
 
@@ -80,6 +82,8 @@ struct FileStagingShelfView: View {
                 }
             }.padding(12)
         }.accessibilityIdentifier("file-staging-shelf")
+        // A vertical scroller otherwise reports its longest unwrapped line as its ideal width.
+        .frame(idealWidth: 280, maxWidth: .infinity)
     }
 }
 

@@ -32,7 +32,7 @@ import XCTest
         _ = session.apply(.init(search: "hello", callout: "Look here"))
         let found = await session.finishSearch()
         XCTAssertEqual(found?.matches, 2)
-        XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 1)
+        XCTAssertEqual(callouts(session.document?.page(at: 0))?.count, 1)
         XCTAssertEqual(session.apply(.init(page: 2))?.page, 2)
         XCTAssertNil(session.apply(.init(page: 3)))
         session.view.setCurrentSelection(session.document?.page(at: 0)?.selection(for: NSRange(location: 0, length: 5)), animate: false)
@@ -96,7 +96,7 @@ import XCTest
             XCTAssertTrue(session.document === document)
             XCTAssertNotNil(original.window)
             XCTAssertEqual(session.snapshot(), state)
-            XCTAssertEqual(document.page(at: 0)?.annotations.count, 1)
+            XCTAssertEqual(callouts(document.page(at: 0))?.count, 1)
         }
     }
     func testMinimumGeometryAtTextSizesAndAppearances() throws {
@@ -193,7 +193,7 @@ import XCTest
         let result = await session.finishSearch()
         XCTAssertEqual(result?.matches, 2); XCTAssertEqual(result?.truncated, false)
         for index in 0..<2 {
-            XCTAssertEqual(session.document?.page(at: index)?.annotations.map(\.contents), ["New"])
+            XCTAssertEqual(callouts(session.document?.page(at: index))?.map(\.contents), ["New"])
         }
         session.dispose()
     }
@@ -204,7 +204,7 @@ import XCTest
         _ = session.apply(.init(search: "x", callout: "Bounded"))
         let state = await session.finishSearch()
         XCTAssertEqual(state?.matches, 200); XCTAssertEqual(state?.truncated, true)
-        XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 200)
+        XCTAssertEqual(callouts(session.document?.page(at: 0))?.count, 200)
         let cleared = session.apply(.init(search: ""))
         XCTAssertEqual(cleared?.matches, 0); XCTAssertEqual(cleared?.truncated, false)
         XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 0)
@@ -250,6 +250,14 @@ import XCTest
         XCTAssertNotNil(session.document)
         window.close()
         XCTAssertNil(session.document); XCTAssertNil(session.view.document)
+    }
+    /// Some macOS versions list a note's popup companion beside it. It is not another callout,
+    /// and there is never more than one per callout. Removal assertions still count everything.
+    private func callouts(_ page: PDFPage?) -> [PDFAnnotation]? {
+        guard let all = page?.annotations else { return nil }
+        let notes = all.filter { $0.type != "Popup" }
+        XCTAssertLessThanOrEqual(all.count - notes.count, notes.count)
+        return notes
     }
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 }
