@@ -110,11 +110,12 @@ import FoundationNetworking
         h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
         XCTAssertEqual(finished, 1)
         // The old terminal may be omitted: transcription alone must clear its
-        // fence before a later, separate completion of the next reply.
-        voice.interrupt(); voice.begin(operation: 3); voice.submit(utterance(3))
+        // fence before a later, separate completion of the replacement reply.
+        voice.begin(operation: 3); voice.submit(utterance(3))
+        voice.interrupt(); voice.begin(operation: 4); voice.submit(utterance(4))
         h.receive?("{\"serverContent\":{\"interrupted\":true}}")
         h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"next\"}}}")
-        XCTAssertEqual(replies, ["new", "next"]); XCTAssertEqual(operations, [2, 3])
+        XCTAssertEqual(replies, ["new", "next"]); XCTAssertEqual(operations, [2, 4])
         h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
         XCTAssertEqual(finished, 2)
         voice.close()
