@@ -406,11 +406,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                     let mut rules = instructions.trim().to_owned();
-                    if elsewhere {
+                    if !scoped && elsewhere {
                         rules += "\n\n";
                         rules += ELSEWHERE;
                     }
-                    if let Some(primer) = primer::about(ctx)? {
+                    if !scoped && let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
                         rules += &primer;
                     }
