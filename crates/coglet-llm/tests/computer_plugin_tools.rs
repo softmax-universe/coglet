@@ -858,6 +858,5 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
     }).unwrap();
     assert_eq!(answer, "Shown.");
     assert_eq!(seen, ["web.search_images", "display.show", "web.fetch"]);
->>>>>>> 20a83eacb1e847be33d86c7da8366d5658addd3b
     server.join().unwrap();
 }
