@@ -256,14 +256,26 @@ import FoundationNetworking
         XCTAssertThrowsError(try MediaStore(surfaces: surfaces).referenceImage(link.absoluteString, limit: 1024))
     }
 
-    func testABrokerWithAHeldPipeIsBounded() async throws {
-        let directory = try folder(), broker = directory.appendingPathComponent("broker")
-        try "#!/bin/sh\nexec /bin/sleep 2\n".write(to: broker, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
-        let start = Date()
-        let key = await GeminiKeyBroker(executable: broker.path, environment: [:], timeout: 0.1).key()
-        XCTAssertNil(key)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 1.5)
+    func testABrokerWithAHeldChildIsBoundedAndTerminatesItsProcessGroup() async throws {
+        // Cover both a waiting broker and an exited leader whose child holds stdout.
+        for ending in ["wait", "exit 0"] {
+            let directory = try folder(), broker = directory.appendingPathComponent("broker")
+            let ticks = directory.appendingPathComponent("ticks")
+            try """
+            #!/bin/sh
+            (while :; do printf x >> "$TICKS"; /bin/sleep 0.02; done) &
+            \(ending)
+            """.write(to: broker, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
+            let start = Date()
+            let key = await GeminiKeyBroker(executable: broker.path, environment: ["TICKS": ticks.path], timeout: 0.2).key()
+            XCTAssertNil(key)
+            XCTAssertLessThan(Date().timeIntervalSince(start), 1.5)
+            let stopped = try Data(contentsOf: ticks)
+            XCTAssertFalse(stopped.isEmpty, "The forked child must actually have run")
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(try Data(contentsOf: ticks), stopped, "No child may continue running after timeout")
+        }
     }
 
     func testTheBrokerIsAskedForTheGeminiScopeAndOnlyACleanKeyIsUsed() async throws {
