@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var imageSession: ImageEditorSession?
     private var presentationModel: DisplayPresentationViewModel?
     private var presentationSession: (any DisplayPresentationSession)?
     private var sourceSession: SourceSurfaceSession?
@@ -109,6 +110,10 @@ import SwiftUI
                 let session = MapSurfaceSession(map: map)
                 mapSession = session
                 root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+            case .imageEditor(let url, let recipe):
+                let session = ImageEditorSession(recipe: recipe)
+                imageSession = session
+                root = AnyView(SoftmaxWindowRoot { ImageEditorView(url: url, policy: policy, session: session) }); player = nil
             case .scene3d(let scene):
                 let session = Scene3DSession(scene: scene)
                 sceneSession = session
@@ -156,6 +161,7 @@ import SwiftUI
         }
     }
 
+<<<<<<< 616ace138f208dfc4404aabd1efbd6b6423f6a62
     func updateUI(_ state: DisplayUIState) -> Bool {
         guard !closing else { return false }
         return liveUISession?.update(state) ?? false
@@ -163,6 +169,11 @@ import SwiftUI
 
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {
         liveUISession?.configure(handler)
+=======
+    func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool {
+        guard !closing, let imageSession else { return false }
+        imageSession.replace(recipe); return true
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
     }
 
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
@@ -204,7 +215,11 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
+<<<<<<< 616ace138f208dfc4404aabd1efbd6b6423f6a62
         liveUISession?.release(); liveUISession = nil
+=======
+        imageSession?.release(); imageSession = nil
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
@@ -227,7 +242,11 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+<<<<<<< 616ace138f208dfc4404aabd1efbd6b6423f6a62
         liveUISession?.release(); liveUISession = nil
+=======
+        imageSession?.release(); imageSession = nil
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
