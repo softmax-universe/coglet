@@ -19,8 +19,9 @@
 // Presence facts go only to the frame, on a schedule independent of listeners.
 (() => {
   const script = document.currentScript;
-  const page = new URL("../connect.html", script.src);
-  const reads = script.dataset?.look !== undefined && /^https?:/.test(location.origin);
+  const presenceOnly = script.dataset?.presenceOnly !== undefined;
+  const page = new URL(presenceOnly ? "../presence.html" : "../connect.html", script.src);
+  const reads = !presenceOnly && script.dataset?.look !== undefined && /^https?:/.test(location.origin);
   // The frame takes a look only from this origin.
   if (reads) page.hash = `look=${encodeURIComponent(location.origin)}`;
   const frame = document.createElement("iframe");
@@ -30,6 +31,13 @@
   // Not in rem, which is whatever the site around it says.
   frame.style.cssText = `position: fixed; right: 0; bottom: 0; width: min(100vw, 304px); height: 0;
     max-height: 100vh; border: 0; z-index: 2147483000; background: none; color-scheme: light;`;
+  if (presenceOnly) {
+    frame.title = "";
+    frame.tabIndex = -1;
+    frame.setAttribute("aria-hidden", "true");
+    // Keep a live document (not display:none), without pixels or a focus target.
+    frame.style.cssText = "position: fixed; width: 0; height: 0; border: 0; pointer-events: none;";
+  }
   let loaded; // look.js, once somebody asks
   const load = () => loaded ??= new Promise((resolve, reject) => {
     const look = document.createElement("script");
@@ -39,7 +47,7 @@
     document.head.append(look);
   });
   addEventListener("message", ({ source, origin, data }) => {
-    if (source !== frame.contentWindow || origin !== page.origin) return;
+    if (presenceOnly || source !== frame.contentWindow || origin !== page.origin) return;
     if (data?.cogent === "hidden") frame.remove();
     if (Number.isFinite(data?.height)) frame.style.height = `${data.height}px`;
     if (!reads || data?.cogent !== "look" || typeof data.id !== "string") return;
