@@ -576,7 +576,7 @@ impl RuntimeService {
             state,
             store,
             catalog,
-            // Database recovery only compares the immutable normalized root.
+            // Database recovery can reconstruct the immutable normalized root.
             // Do not retain another Runtime (and its decoded file tree) per guest.
             #[cfg(feature = "native-engine")]
             configured_setup: configured.initial_setup,
