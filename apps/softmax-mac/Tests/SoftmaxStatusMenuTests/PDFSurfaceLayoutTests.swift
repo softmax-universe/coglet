@@ -7,14 +7,14 @@ import XCTest
 @testable import Softmax
 
 @MainActor final class PDFSurfaceLayoutTests: XCTestCase {
-    private func fixture(text content: String = "Hello PDF world") throws -> URL {
+    private func fixture(text content: String = "Hello PDF world", fontSize: CGFloat = 18) throws -> URL {
         let data = NSMutableData()
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))
         var box = CGRect(x: 0, y: 0, width: 400, height: 500)
         let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
         for _ in 0..<2 {
             context.beginPDFPage(nil)
-            let text = NSAttributedString(string: content, attributes: [.font: NSFont.systemFont(ofSize: 18)])
+            let text = NSAttributedString(string: content, attributes: [.font: NSFont.systemFont(ofSize: fontSize)])
             let line = CTLineCreateWithAttributedString(text)
             context.textPosition = CGPoint(x: 30, y: 400)
             CTLineDraw(line, context)
@@ -193,7 +193,7 @@ import XCTest
     }
 
     func testMatchLimitAndEmptySearchRetainReporting() async throws {
-        let url = try fixture(text: String(repeating: "x ", count: 250))
+        let url = try fixture(text: String(repeating: "x ", count: 250), fontSize: 1)
         let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
         _ = session.apply(.init(search: "x", callout: "Bounded"))
         let state = await session.finishSearch()
