@@ -529,32 +529,6 @@ impl Drop for Runtime {
         }
     }
 }
-<<<<<<< 05e5f8ba2bbb4935b9f167d0ca126aa06c24f987
-=======
-fn format_consumed_updates(label: &str, items: &[String]) -> String {
-    let raw = match items {
-        [] => format!("No new updates from {label}."),
-        [only] => format!("Update from {label}: {only}"),
-        many => {
-            let numbered = many
-                .iter()
-                .enumerate()
-                .map(|(idx, text)| format!("{}: {text}", idx + 1))
-                .collect::<Vec<_>>()
-                .join(" ");
-            format!("{} updates from {label}. {numbered}", many.len())
-        }
-    };
-    if raw.len() <= 3800 {
-        return raw;
-    }
-    let mut end = 3800;
-    while !raw.is_char_boundary(end) {
-        end -= 1;
-    }
-    raw[..end].trim_end().to_owned()
-}
->>>>>>> b42b1e0da447e95f1f545de68c0f9de06a121fcf
 struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
