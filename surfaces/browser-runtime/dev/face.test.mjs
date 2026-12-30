@@ -117,7 +117,7 @@ async function bear({ running = true, cogora = {}, onDevice = false, early = tru
   browsers.length = 0;
   page = new EventTarget(); // Earlier bears are gone.
   const element = new Babybear();
-  element.setAttribute("always", "");
+  if (!tab) element.setAttribute("always", "");
   if (early) element.setAttribute("early", ""); // It shows before its coglet runs.
   if (onDevice) element.setAttribute("on-device", "");
   element.connectedCallback();
