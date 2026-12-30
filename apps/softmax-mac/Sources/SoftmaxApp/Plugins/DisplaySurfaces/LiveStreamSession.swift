@@ -101,6 +101,8 @@ import SoftmaxCore
                 engine.attach(player); engine.connect(player, to: engine.mainMixerNode, format: format)
                 output = player
             }
+            // Access/connect the mixer and output graph before the first start.
+            if !engine.isRunning { try startAudio(engine) }
             pendingOutput += 1
             let generation = outputGeneration
             player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
