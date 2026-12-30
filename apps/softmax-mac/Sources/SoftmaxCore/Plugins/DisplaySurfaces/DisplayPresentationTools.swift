@@ -1,7 +1,7 @@
 import Foundation
 
 extension DisplayTools {
-    static let presentationToolNames = ["display.present", "display.update_presentation", "display.kinds"]
+    nonisolated static let presentationToolNames = ["display.present", "display.update_presentation", "display.kinds"]
 
     /// Companion apps use the existing authenticated domains.sock tool route; no new ingress.
     var presentationTools: [PluginTool] {
