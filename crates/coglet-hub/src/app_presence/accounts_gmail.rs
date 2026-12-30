@@ -291,7 +291,6 @@ impl Accounts {
             let new = listed.iter().find(|a| {
                 a.works() && a.created >= old.created && same_address(&a.address, &old.address)
             });
-            let new = new.map(|a| a.id.clone());
             match new {
                 Some(new) if !old.works() => {
                     {
