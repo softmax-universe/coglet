@@ -792,6 +792,27 @@ for (const theirs of [true, undefined]) {
   });
 }
 
+for (const tab of [true, false]) {
+  test(`arbitration never opens the ${tab ? "tab" : "always"} bear's text form`, async () => {
+    const it = await bear({ tab, early: false });
+    assert.equal(it.part("form").hidden, true, "unknown startup keeps the form closed");
+    if (tab) {
+      globalThis.app(false, false); globalThis.turn(false); globalThis.face({ theirs: false });
+    } else it.element.toggleAttribute("arbitration-suspended", true);
+    await settle();
+    assert.equal(it.part("form").hidden, true);
+    if (tab) {
+      globalThis.face({ theirs: true }); globalThis.face({ theirs: false });
+    } else it.element.toggleAttribute("arbitration-suspended", false);
+    await settle();
+    assert.equal(it.part("form").hidden, true, "resume keeps the form closed");
+    it.part("#bear").dispatchEvent(new Event("click"));
+    assert.equal(it.part("form").hidden, false, "the first click opens it");
+    it.element.isConnected = false; it.element.disconnectedCallback();
+    await settle();
+  });
+}
+
 test("removing the last tab element leaves and unwatches; reattachment retains one participation", async () => {
   globalThis.joined = []; globalThis.left = 0;
   const a = new Babybear(), b = new Babybear();
