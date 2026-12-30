@@ -38,7 +38,9 @@ import SoftmaxCore
               const draftReachable = d.left >= 0 && d.right <= innerWidth && d.top >= 0 && d.bottom <= innerHeight
                 && document.elementFromPoint(d.left+d.width/2,d.top+d.height/2) === draft;
               const button = document.querySelector('#go');
-              button.scrollIntoView({block:'end'});
+              // CSSOM scrolling can round a fractional zoomed edge past the
+              // viewport. Center the control, as for the draft, before hit testing.
+              button.scrollIntoView({block:'center'});
               const b = button.getBoundingClientRect();
               const range = document.createRange();
               range.selectNodeContents(document.querySelector('#copy'));
