@@ -57,7 +57,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
 - **One active face (ADR-0072):** The extension MAY tell pages of
-  `https://cogora.nexus.softmax.com` and `https://cogent.softmax.com`, also in a frame on
+  `https://cogora.nexus.softmax.com`, `https://cogent.softmax.com`, and
+  `https://vulcan.nexus.softmax.com`, also in a frame on
   another site, whether a better face than theirs has their tab, as
   `{running: true | false | null}`. `true` means that the Softmax app is connected, or
   that the extension's own Babybear is on the tab or in its own window, or that the tab
@@ -69,7 +70,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   microphone before it is back.
   A page MUST NOT draw a face or listen to the talk key before the first answer, or
   while the answer is `true`. If it can't connect to the extension, it may do both.
-  `externally_connectable` MUST name only those two origins. Apart from the next rule, the
+  `externally_connectable` MUST name only those three exact HTTPS origins (no wildcards,
+  subdomains, `http://`, or alternate ports). Apart from the next rule, the
   extension MUST NOT tell a page anything else and MUST ignore what a page sends.
 - **Acting on cogent.softmax.com (ADR-0072):** While the person asks the extension's Babybear
   something, the extension MAY ask the page of `https://cogent.softmax.com` in the top frame of
