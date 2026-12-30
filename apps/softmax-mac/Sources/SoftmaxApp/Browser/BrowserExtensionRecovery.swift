@@ -28,7 +28,8 @@ public final class BrowserExtensionRecovery {
             }
             guard !Task.isCancelled else { return }
             let supported = (try? await adapter.extensionStatus()) == false
-            guard let self, token == generation, !Task.isCancelled else { return }
+            let connected = await adapter.isConnected
+            guard let self, connected, token == generation, !Task.isCancelled else { return }
             let notice: BlockedNotice = supported && request != nil ? .extensionEnable : .extensionOff
             notices.show(notice, turn: turn) { [weak self] in
                 guard let self, token == generation, let request else { return }
