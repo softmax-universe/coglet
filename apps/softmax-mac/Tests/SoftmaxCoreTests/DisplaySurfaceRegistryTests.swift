@@ -50,6 +50,18 @@ import SwiftUI
         XCTAssertTrue(registry.kinds.contains("fixture.card"))
     }
 
+    func testNewNativeKindsRemainReservedAndDiscoverable() throws {
+        let registry = DisplaySurfaceRegistry()
+        for name in ["scene3d", "live_stream"] {
+            XCTAssertTrue(registry.kinds.contains(name))
+            XCTAssertThrowsError(try registry.register([kind(name)], owner: "fixture", enabled: { true }))
+            XCTAssertNil(registry.owner(of: name))
+        }
+        XCTAssertThrowsError(try registry.register([kind("fixture.card"), kind("scene3d")],
+                                                  owner: "fixture", enabled: { true }))
+        XCTAssertThrowsError(try registry.definition(for: "fixture.card"))
+    }
+
     func testAdmissionUpdateDisableAndUserClose() throws {
         let host = Host()
         let surfaces = DisplaySurfaceManager(host: host)
