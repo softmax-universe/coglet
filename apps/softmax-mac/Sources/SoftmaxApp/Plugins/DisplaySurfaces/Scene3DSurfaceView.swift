@@ -385,6 +385,44 @@ struct Scene3DPins: View {
     }
 }
 
+/// Measure the padded label in the available viewport, not a guessed caption height.
+/// Layout performs measurement and placement together, including after Text size changes.
+struct Scene3DCalloutLayout: Layout {
+    let point: CGPoint
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let label = subviews.first else { return }
+        let inset = min(8, bounds.width / 2, bounds.height / 2)
+        let available = bounds.insetBy(dx: inset, dy: inset)
+        let labelProposal = ProposedViewSize(width: min(200, available.width), height: available.height)
+        let size = label.sizeThatFits(labelProposal)
+        let x = min(max(bounds.minX + point.x - size.width / 2, available.minX), available.maxX - size.width)
+        let above = bounds.minY + point.y - 8 - size.height
+        let preferredY = above >= available.minY ? above : bounds.minY + point.y + 8
+        let y = min(max(preferredY, available.minY), available.maxY - size.height)
+        label.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: labelProposal)
+    }
+}
+
+struct Scene3DCalloutLabel: View {
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Text(verbatim: text)
+            .softmaxFont(SoftmaxDesignTokens.fontCaption)
+            .lineLimit(2)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            // Background follows the measured text and padding, not a separate fixed-width frame.
+            .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface,
+                        in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 final class OrbitSceneView: SCNView {
     weak var session: Scene3DSession? {
         didSet { session?.resizeViewport(bounds.size) }
