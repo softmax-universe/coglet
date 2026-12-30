@@ -1,0 +1,46 @@
+import Foundation
+
+/// Native-only recovery. Retains the person's words, never a tool call or its arguments.
+/// Neither this owner nor its controls are registered with the app adapter.
+@MainActor
+public final class BrowserExtensionRecovery {
+    private let notices: BlockedNoticePresenter
+    private var generation = UUID()
+    private var pending: Task<Void, Never>?
+
+    public init(notices: BlockedNoticePresenter) { self.notices = notices }
+
+    public func dismiss() {
+        generation = UUID()
+        pending?.cancel(); pending = nil
+        notices.dismissAll()
+    }
+
+    public func show(adapter: BrowserBridgeAdapter, turn: String, request: String?,
+                     continueRequest: @escaping @MainActor (String) -> Void) {
+        // One probe/card per refusal, not a polling or enable retry loop.
+        guard pending == nil else { return }
+        let token = generation
+        pending = Task { [weak self] in
+            let supported = (try? await adapter.extensionStatus()) == false
+            guard let self, token == generation, !Task.isCancelled else { return }
+            let notice: BlockedNotice = supported && request != nil ? .extensionEnable : .extensionOff
+            notices.show(notice, turn: turn) { [weak self] in
+                guard let self, token == generation, let request else { return }
+                pending = Task { [weak self] in
+                    do {
+                        // Only this native card's action reaches enable; its native confirmation
+                        // is still required. No retry on refusal, timeout or a lost reply.
+                        try await adapter.enableExtensionFromPersonClick()
+                        guard let self, token == generation, !Task.isCancelled else { return }
+                        pending = nil
+                        continueRequest(request)
+                    } catch {
+                        guard let self, token == generation, !Task.isCancelled else { return }
+                        notices.show(.extensionEnableFailed, turn: nil)
+                    }
+                }
+            }
+        }
+    }
+}
