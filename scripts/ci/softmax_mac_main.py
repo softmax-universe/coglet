@@ -41,9 +41,9 @@ def select_interval(repo: Path, base: str, head: str) -> dict[str, bool]:
         )):
             selected["macos"] = selected["ui_app"] = True
         elif path in RUNTIME_ONLY_FILES and path.endswith(".rs"):
-            selected["macos"] = selected["universal"] = selected["xcframework"] = True
+            selected["macos"] = selected["xcframework"] = True
             # These known non-FFI inputs retain helper/socket and packaging
-            # tests, but not Xcode UI. Arbitrary Rust changes still run all.
+            # tests, but not Xcode UI or universal app-helper packaging. Arbitrary Rust changes still run all.
             selected["ui_app"] |= needs_ui_app([path])
         else:
             return full

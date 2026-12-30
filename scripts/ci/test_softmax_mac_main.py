@@ -63,7 +63,7 @@ class MainSelectionTests(unittest.TestCase):
             run.return_value.stdout = b''
             result = main.select_interval(Path('.'), 'a' * 40, 'b' * 40)
             self.assertEqual(result, dict(macos=True, ui_app=False,
-                                         universal=True, xcframework=True))
+                                         universal=False, xcframework=True))
 
     def test_transport_errors_fall_back_to_everything(self):
         for error in (OSError('offline'), ValueError('bad payload'), KeyError('jobs')):
