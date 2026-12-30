@@ -64,6 +64,109 @@ import XCTest
         }
     }
 
+    func testVisibleBadgesHaveOneOwnerAndRenderInsideThatScreenAtEveryTextSize() throws {
+        let primary = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let left = CGRect(x: -900, y: -100, width: 800, height: 600)
+        // Global AppKit geometry: off-screen centre, gap centre, negative-origin owner,
+        // ordinary straddling mark (centre in the *second* display), and boundary centre.
+        let cases: [(CGRect, [CGRect], Int)] = [
+            (CGRect(x: 760, y: 250, width: 200, height: 80), [primary], 0),
+            (CGRect(x: -200, y: 250, width: 300, height: 80), [primary, left], 0),
+            (CGRect(x: -1100, y: -150, width: 300, height: 100), [primary, left], 1),
+            (CGRect(x: -300, y: 200, width: 400, height: 80),
+             [primary, CGRect(x: -800, y: 0, width: 800, height: 600)], 1),
+            (CGRect(x: -100, y: 200, width: 200, height: 80),
+             [primary, CGRect(x: -800, y: 0, width: 800, height: 600)], 0)
+        ]
+        let defaults = UserDefaults.standard
+        let oldScale = defaults.object(forKey: "textScale")
+        defer {
+            if let oldScale { defaults.set(oldScale, forKey: "textScale") }
+            else { defaults.removeObject(forKey: "textScale") }
+        }
+        for (global, screens, expectedOwner) in cases {
+            XCTAssertEqual(ScreenAnnotationCanvas.badgeOwner(mark: global, displays: screens), expectedOwner)
+            // Both labelled highlights and callout numbers must survive the fallback.
+            for kind in [ScreenAnnotations.Mark.Kind.highlight, .callout] {
+                for scale in [1.0, 1.3, 1.6] {
+                    defaults.set(scale, forKey: "textScale")
+                    let mark = ScreenAnnotations.Mark(kind: kind,
+                        frame: .init(x: global.minX, y: primary.maxY - global.maxY,
+                                     width: global.width, height: global.height),
+                        label: "Read this explanation")
+                    let annotations = ScreenAnnotations(marks: [mark])
+                    let overlay = ScreenAnnotationOverlay(screens: { screens }, escape: Escape())
+                    defer { overlay.clear() }
+                    XCTAssertEqual(overlay.show(annotations), 1)
+                    let text = try XCTUnwrap(ScreenAnnotationCanvas.badgeTexts([mark])[0])
+                    var renderedBadges = 0
+                    for (index, panel) in overlay.panels.enumerated() {
+                        let canvas = try XCTUnwrap(panel.contentView as? ScreenAnnotationCanvas)
+                        let local = canvas.localFrame(mark)
+                        let (badge, font) = ScreenAnnotationCanvas.badge(
+                            text: text, mark: local, bounds: canvas.bounds.insetBy(dx: 4, dy: 4), scale: scale)
+                        XCTAssertTrue(canvas.bounds.insetBy(dx: 4, dy: 4).contains(badge))
+                        let needed = (text as NSString).boundingRect(
+                            with: CGSize(width: badge.width - 20, height: .greatestFiniteMagnitude),
+                            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+                        XCTAssertGreaterThanOrEqual(badge.height - 16, needed.height)
+                        // Compare the actual show(_:) canvas to the same marks with badges suppressed.
+                        // This catches both missing fallback wiring and duplicated spanning labels.
+                        let baseline = ScreenAnnotationCanvas(batch: annotations, screenFrame: screens[index],
+                            primaryTop: primary.maxY, textScale: scale, displays: screens, displayIndex: -1)
+                        let image = try raster1x(canvas)
+                        let noBadge = try raster1x(baseline)
+                        var changed = 0
+                        for y in 0..<image.pixelsHigh {
+                            for x in 0..<image.pixelsWide {
+                                if image.colorAt(x: x, y: y) != noBadge.colorAt(x: x, y: y) { changed += 1 }
+                            }
+                        }
+                        if changed > 0 { renderedBadges += 1 }
+                        XCTAssertEqual(changed > 0, index == expectedOwner)
+                        if index == expectedOwner {
+                            // At 1x, require opaque black backing and white glyphs inside the badge,
+                            // not just its white border or the underlying mark's stroke.
+                            var black = 0, white = 0
+                            let interior = badge.insetBy(dx: 10, dy: 8)
+                            for y in Int(interior.minY)..<Int(interior.maxY) {
+                                for x in Int(interior.minX)..<Int(interior.maxX) {
+                                    let color = try XCTUnwrap(image.colorAt(x: x, y: image.pixelsHigh - 1 - y)?
+                                        .usingColorSpace(.sRGB))
+                                    if color.alphaComponent > 0.99 {
+                                        if color.redComponent < 0.01 { black += 1 }
+                                        if color.redComponent > 0.99 { white += 1 }
+                                    }
+                                }
+                            }
+                            XCTAssertGreaterThan(black, 50)
+                            XCTAssertGreaterThan(white, 5, "missing readable glyphs at \(scale)")
+                        }
+                    }
+                    XCTAssertEqual(renderedBadges, 1)
+                }
+            }
+        }
+    }
+
+    private func raster1x(_ canvas: NSView) throws -> NSBitmapImageRep {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil,
+            pixelsWide: Int(canvas.bounds.width), pixelsHigh: Int(canvas.bounds.height),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = canvas.bounds.size
+        canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
+        return bitmap
+    }
+
+    func testInvisibleMarksHaveNoBadgeOwnerAndOverlapTiesUseDisplayOrder() {
+        XCTAssertNil(ScreenAnnotationCanvas.badgeOwner(
+            mark: CGRect(x: 5000, y: 5000, width: 10, height: 10), displays: displays))
+        XCTAssertNil(ScreenAnnotationCanvas.badgeOwner(mark: .zero, displays: []))
+        let mark = CGRect(x: 10, y: 10, width: 80, height: 40)
+        XCTAssertEqual(ScreenAnnotationCanvas.badgeOwner(mark: mark, displays: [displays[0], displays[0]]), 0)
+    }
+
     func testPanelsAreClickThroughNeverKeyAndExcludedFromCapture() throws {
         let overlay = ScreenAnnotationOverlay(screens: { self.displays }, escape: Escape())
         var visible: [Bool] = []
