@@ -335,12 +335,13 @@ import FoundationNetworking
     private func receive(_ text: String) {
         if staleTurnComplete, let message = jsonObject(text) {
             let content = message["serverContent"] as? [String: Any]
-            // A text-only reply is new output too, including when its final
-            // transcription and turnComplete arrive in the same frame.
-            if content?["modelTurn"] != nil || content?["outputTranscription"] != nil || message["toolCall"] != nil {
+            if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
+            else if content?["turnComplete"] as? Bool == true {
                 staleTurnComplete = false
+                // Only a bare completion is the old turn's: one carrying reply
+                // text ends the new reply. A transcription alone may arrive late.
+                if content?["outputTranscription"] == nil { return }
             }
-            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
         }
         // Cancelled response fragments are drained before any item-overlap checks.
         if discardingResponse {
