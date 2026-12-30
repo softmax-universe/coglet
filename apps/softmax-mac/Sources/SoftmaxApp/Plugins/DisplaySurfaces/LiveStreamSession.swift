@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import ImageIO
 import SoftmaxCore
 
 /// One window, one decoder loop and one companion instance. No camera capture or recording.
@@ -64,13 +65,13 @@ import SoftmaxCore
     func setMuted(_ value: Bool) {
         guard !ended else { return }
         muted = value
-        if value { output?.stop(); output = nil }
+        if value { releaseOutput() }
     }
 
     private func receivePacket() {
         guard !ended, let packet = companion?.receiveAudio(), packet.isValid, !muted else { return }
         // A fresh player for each 100ms packet bounds pending audio even if the device stalls.
-        output?.stop()
+        releaseOutput()
         guard let format = AVAudioFormat(standardFormatWithSampleRate: packet.sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(packet.samples.count)) else { return }
         buffer.frameLength = buffer.frameCapacity
@@ -79,12 +80,16 @@ import SoftmaxCore
         }
         do {
             let engine = try audioEngine()
-            if let output { engine.detach(output) }
             let player = AVAudioPlayerNode()
             engine.attach(player); engine.connect(player, to: engine.mainMixerNode, format: format)
             output = player
             player.scheduleBuffer(buffer); player.play()
         } catch { failure = "Room audio unavailable" }
+    }
+
+    private func releaseOutput() {
+        if let output { output.stop(); engine?.detach(output) }
+        output = nil
     }
 
     private func audioEngine() throws -> AVAudioEngine {
@@ -117,6 +122,7 @@ import SoftmaxCore
                 // The realtime callback has no network/companion work. One packet in flight maximum.
                 let mailbox = LiveMicMailbox()
                 self.mailbox = mailbox
+                try input.setVoiceProcessingEnabled(true)
                 input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in mailbox.offer(buffer) }
                 self.micActive = true
                 self.send = Task { [weak self] in
@@ -139,7 +145,7 @@ import SoftmaxCore
         if micActive { engine?.inputNode.removeTap(onBus: 0) }
         micActive = false
         // Release the input device, not merely its tap. Output resumes on the next packet.
-        output?.stop(); output = nil
+        releaseOutput()
         engine?.stop(); engine?.reset(); engine = nil
     }
 
@@ -218,6 +224,13 @@ enum LiveFrameLoader {
             try Task.checkCancellation()
             guard data.count < maxBytes else { throw URLError(.dataLengthExceedsMaximum) }
             data.append(byte)
+        }
+        guard let image = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              (1...4096).contains(width), (1...4096).contains(height) else {
+            throw URLError(.cannotDecodeContentData)
         }
         return data
     }

@@ -49,8 +49,7 @@ import XCTest
         XCTAssertThrowsError(try manager.open(.liveStream(stream)))
     }
     func testToolCannotSupplyItsOwnURLControlsOrMicConsent() async throws {
-        let host = Host(), manager = DisplaySurfaceManager(host: Host())
-        _ = host
+        let manager = DisplaySurfaceManager(host: Host())
         let tools = DisplayTools(surfaces: manager)
         let tool = try XCTUnwrap(tools.toolSet.tools.first { $0.name == "display.open_live_stream" })
         let denied = try await tool.perform(["source_id": "room"])
