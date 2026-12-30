@@ -137,7 +137,7 @@ public enum WebHTTP {
                 continue
             }
             guard (200...299).contains(status) else { throw WebToolFailure.unavailable }
-            let body = Data(raw[split.upperBound...])
+            let body = Data(raw[start...])
             guard body.count <= maxBytes else { throw WebToolFailure.tooLarge }
             let mime = headers["content-type"]?.split(separator: ";").first.map(String.init)?.lowercased() ?? ""
             return Response(url: url, mime: mime, data: body)
