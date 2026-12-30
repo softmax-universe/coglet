@@ -181,7 +181,8 @@
     try { sessionStorage.removeItem("before"); } catch { /* Optional greeting hint. */ }
     const mine = now.state === "account";
     clearAvatar();
-    if (mine) {
+    // An absent capability leaves old servers unchanged. This is not rollout authority.
+    if (mine && now.avatar_conversation === true) {
       const { avatarConversation } = await import('./js/avatar-conversation.js');
       avatar = avatarConversation($("avatar-options"), { conversation: crypto.randomUUID(), call });
       $("avatar").hidden = false;
