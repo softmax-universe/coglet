@@ -139,11 +139,8 @@ async fn page_precedence_is_shared_by_display_routing_and_capture() {
     .await
     .unwrap();
     b.foreground(2, a.app_claim.app_id.clone()).await.unwrap();
-    assert!(
-        b.places()
-            .iter()
-            .any(|p| p.in_front && p.id == "https://example.com")
-    );
+    let page = |p: &coglet_proto::conversation::PresencePlace| p.id == "https://example.com";
+    assert!(b.places().iter().filter(|p| p.in_front).any(page));
     assert!(shown(&b).is_empty());
     assert!(b.runtime_app_at(None).is_none());
     assert!(b.runtime_app_at(Some(2)).is_none());
