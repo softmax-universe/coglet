@@ -52,7 +52,7 @@ def fit_sheet(root, output):
         for col, a in enumerate(m['avatars']):
             h = bear(Path(root) / a['file'])
             x, y = 150 + col * 300, 315 + row * 320
-            def ellipse(cx, cz, rx, rz):
+            def ellipse(cx, cz, rx, rz, x=x, y=y):
                 return f'<ellipse cx="{x+cx*65}" cy="{y-cz*65}" rx="{rx*65}" ry="{rz*65}" fill="#b99068" stroke="#60452f"/>'
             r = h['rig']
             svg.append(ellipse(0, r['bz'], r['bodyR'][0], r['bodyR'][2]))
