@@ -670,5 +670,11 @@ class ReuseVerificationTests(unittest.TestCase):
         self.assertEqual(res.stdout.strip(), "false")
 
 
+class MainIntervalInputsTests(unittest.TestCase):
+    def test_main_selector_and_its_tests_invalidate_native_tree(self):
+        for path in ('scripts/ci/softmax_mac_main.py', 'scripts/ci/test_softmax_mac_main.py'):
+            self.assertTrue(th.is_suite_tree_input(MAC, path), path)
+
+
 if __name__ == "__main__":
     unittest.main()
