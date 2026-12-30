@@ -95,6 +95,7 @@ import SwiftUI
     /// A gesture: it ends any fly-to in progress.
     func steer(_ change: (inout SceneOrbit) -> Void) {
         guard !released else { return }
+        manuallySteered = true
         flight?.cancel()
         var next = orbit
         change(&next)
