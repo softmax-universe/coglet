@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Offline avatar-pack v1 inspection. Never loads a renderer or executes pack code."""
 import argparse
 import itertools
