@@ -101,15 +101,22 @@ func listenUnix(path string, runtimeUID uint32, runtimePID int32, chmod func(str
 		return nil, err
 	}
 	l.SetUnlinkOnClose(false)
-	fail := func(e error) (*UnixListener, error) { _ = l.Close(); _ = os.Remove(path); return nil, e }
-	if err = os.Chmod(path, 0600); err != nil {
-		return fail(err)
-	}
-	st, err := os.Lstat(path)
+	// Identify the entry right after the bind. Without its identity this attempt
+	// cannot tell it from a replacement, so it leaves the path alone.
+	bound, err := os.Lstat(path)
 	if err != nil {
-		return fail(err)
+		_ = l.Close()
+		return nil, err
 	}
-	return &UnixListener{l, path, st.Sys().(*syscall.Stat_t).Ino, runtimeUID, runtimePID}, nil
+	if err = chmod(path, 0600); err != nil {
+		// Remove before closing: the open socket keeps its inode from being reused.
+		if st, e := os.Lstat(path); e == nil && st.Mode()&os.ModeSocket != 0 && os.SameFile(bound, st) {
+			_ = os.Remove(path)
+		}
+		_ = l.Close()
+		return nil, err
+	}
+	return &UnixListener{l, path, bound.Sys().(*syscall.Stat_t).Ino, runtimeUID, runtimePID}, nil
 }
 func (l *UnixListener) Accept() (*net.UnixConn, error) {
 	c, err := l.listener.AcceptUnix()
