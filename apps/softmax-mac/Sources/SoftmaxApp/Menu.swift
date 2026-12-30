@@ -271,6 +271,8 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         }
         if model.handsFreeLive {
             animation?.invalidate(); animation = nil; presentation = nil
+            // The override replaces the cached asset even if activity stays Ready.
+            iconName = nil
             button.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Microphone live")
             return
         }
