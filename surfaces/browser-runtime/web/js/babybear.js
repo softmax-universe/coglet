@@ -840,9 +840,12 @@ class Babybear extends HTMLElement {
     this.#unwatchFace?.(); this.#unwatchFace = undefined;
     // DOM moves disconnect and reconnect synchronously. Keep their participation;
     // a genuinely removed last consumer leaves at the microtask checkpoint.
-    queueMicrotask(() => { if (!this.isConnected && faces.delete(this) && !faces.size) leaveFace(); });
-    this.#drop(); this.#quiet();
-    this.#settle();
+    queueMicrotask(() => {
+      if (this.isConnected) return;
+      if (faces.delete(this) && !faces.size) leaveFace();
+      this.#settle();
+    });
+    this.#quiet(); // Input and late audio are gated by isConnected immediately.
     document.removeEventListener("visibilitychange", this.#visible);
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
   }
