@@ -1,6 +1,5 @@
 use coglet_types::{BrowserBrowserEdit, BrowserEdit};
 use serde_json::{Value, json};
-
 fn wire(value: &Value) -> Vec<u8> {
     fn profile(value: &Value) -> ciborium::Value {
         match value {
@@ -16,7 +15,6 @@ fn wire(value: &Value) -> Vec<u8> {
     }
     coglet_types::encode_profile(&profile(value)).unwrap()
 }
-
 #[test]
 fn label_targeted_undo_selects_its_variant_in_both_enums() {
     let value = json!({"kind": "undo", "label": "Grey"});
@@ -44,7 +42,6 @@ fn label_targeted_undo_selects_its_variant_in_both_enums() {
         assert_eq!(serde_json::to_value(&target).unwrap(), value);
     }
 }
-
 #[test]
 fn removal_legacy_undo_and_id_undo_remain_distinct() {
     for (value, expected) in [
@@ -76,7 +73,6 @@ fn removal_legacy_undo_and_id_undo_remain_distinct() {
         assert_eq!(branch, expected);
     }
 }
-
 #[test]
 fn literal_kind_cannot_be_spoofed_by_shape() {
     let wrong = json!({"kind": "unknown", "label": "Grey"});

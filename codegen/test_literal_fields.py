@@ -1,10 +1,7 @@
 """Rust record unions must discriminate literal fields without changing APIs."""
 import unittest
-
 from cddl import parse
 from generate import generate
-
-
 class LiteralFieldTests(unittest.TestCase):
     def test_overlapping_union_fields_get_literal_readers(self):
         outputs = generate(parse('edit = {kind: "remove", ? label: tstr} / '
@@ -15,7 +12,6 @@ class LiteralFieldTests(unittest.TestCase):
         self.assertIn('mod literal_fields {', rust)
         self.assertIn('"remove", "undo"', rust)
         self.assertIn('if value == VALUES[N]', rust)
-
     def test_no_literals_needs_no_reader_module(self):
         outputs = generate(parse('sample = {text: tstr}'))
         self.assertFalse(any(k.endswith('literal_fields.rs') for k in outputs))
