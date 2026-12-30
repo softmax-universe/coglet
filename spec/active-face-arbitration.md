@@ -13,30 +13,27 @@ Arbitration changes only which face draws, listens to the talk key and speaks.
 It grants no tool access, execution, microphone access, conversation sharing,
 page reporting or provider disclosure. Hidden is not unavailable.
 
-The server's election key is `(Principal, peer_key)`. `Principal` is the exact
-authenticated principal variant and identifier, not a client-supplied owner name.
-A user principal and an anonymous web-session principal are not interchangeable.
-`peer_key` is an opaque, random, account-scoped computer binding, exactly 32
-lowercase hexadecimal characters. It is NOT an IP address, the peer address used
-for rate limiting, a hardware identifier, a fingerprint, or an authentication
-secret. Possessing its text alone proves nothing.
+The production server's election key is `(Principal, face_peer)`. `Principal`
+is the exact authenticated principal variant and identifier, not a client-supplied
+owner name. A user principal and an anonymous web-session principal are not
+interchangeable. `face_peer` is transport-derived and held server-side in memory;
+the consumer neither discovers nor supplies it. This is proximity arbitration,
+not proof of a unique computer: computers behind the same network may share an
+election. No hardware identifier, pairing token or persistent device record is
+introduced.
 
-Enrollment must independently authenticate that this principal and connection
-may use that binding and face kind. The registration name, runtime path,
-`compute_mode`, namespace, origin and claimed kind alone cannot prove this.
-A web page cannot register as `mac_app` or `extension` merely by saying so.
-Existing transport admission, path coverage and session expiry checks all remain.
-Only members of the same verified binding may receive its winner; never return
-a list of other computers or principals. No ownership is inferred from `here`,
-network address, `visible`, `focused`, `focused_ms`, browser family, platform,
-foreground-app timing, site name or icon.
+The legacy `peer_key` field remains exactly 32 lowercase hexadecimal characters
+for wire compatibility, but its claim is not grouping authority. Softmax.app sends
+`00000000000000000000000000000000`. `face_kind` is runtime-declared rank, not
+kind attestation or tool authority. Existing transport admission, path coverage
+and session expiry checks remain. Missing transport binding can still produce
+`binding_required`; there is no separate consumer enrollment ceremony.
 
-**Reserved boundary:** this contract does not establish computer enrollment,
-principal linking, cross-profile pairing, or kind attestation. Those need a
-separately reviewed identity/privacy design and any required owner approval.
-Until such a binding exists, refuse participation with `binding_required`; do
-not manufacture a binding from page reports or enable a metadata collector.
-No credential, pairing token or hardware identifier is introduced here.
+Only members of the same authenticated principal and transport binding receive
+its winner; never return a list of other computers or principals. No ownership
+is inferred from page reports, `here`, `visible`, `focused`, `focused_ms`, browser
+family, platform, foreground-app timing, site name or icon. Joining never opens
+a page listener or adds a metadata collector.
 
 ## Negotiation without breaking old registration
 
