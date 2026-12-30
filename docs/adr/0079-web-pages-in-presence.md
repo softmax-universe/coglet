@@ -93,9 +93,10 @@ The server must bound and rate-limit reports and retain them **only in memory**:
 logs, durable members, grants, receipts, audit or outbox (nor as hashes of sites). A server
 without this lifecycle must not advertise `page-listener-v1`.
 
-- `site` is an origin, never a URL. Only the runtime in Softmax Connect's frame reports: that
-  is how a site has a runtime. It does so only when an account is signed in there. A runtime that is a tab of its own, or in an extension, sends
-  nothing yet. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
+- `site` is an origin, never a URL. A runtime in Softmax Connect's frame reports the embedding site;
+  an own-origin top-level web runtime reports its own origin through that same
+  collector. Both disclose only when an account is signed in and its listener is
+  present. An extension runtime sends nothing. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
   parent), not from what the parent writes in a message. Cogora admits such a runtime only
   from its own pages (the `Origin` check), so a site cannot name another one.
 - `visible` is true only if the frame's own document is visible too, which the browser
