@@ -314,7 +314,7 @@ class Babybear extends HTMLElement {
     });
   }
 
-  get #onlyWords() { return this.hasAttribute("words") || this.hasAttribute("arbitration-suspended"); }
+  get #onlyWords() { return this.hasAttribute("words") || this.hasAttribute("arbitration-suspended") || !this.isConnected || this.theirs !== false; }
 
   #converse() {
     this.#button.addEventListener("click", () => {
