@@ -8,6 +8,7 @@ mod bridge;
 pub use bridge::Bridge;
 mod resources;
 pub use resources::AdapterResource;
+pub mod apps;
 mod chrome;
 mod cleaner;
 pub mod clock;

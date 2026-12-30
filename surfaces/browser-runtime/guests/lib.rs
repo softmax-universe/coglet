@@ -64,6 +64,10 @@ mod picture_tests;
 #[cfg(feature = "cogent")]
 mod primer;
 
+#[cfg(any(feature = "cogent", feature = "babybear"))]
+mod app_question;
+#[cfg(feature = "cogent")]
+mod app_relay;
 #[cfg(feature = "cogent")]
 mod attached_stores;
 #[cfg(feature = "cogent")]

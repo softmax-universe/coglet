@@ -94,6 +94,93 @@ impl Fake {
     }
 }
 
+#[cfg(feature = "babybear")]
+#[test]
+fn app_question_owner_runtime_correlation_and_reply() {
+    let mut f = Fake::new(&["router.send", "page.render"]);
+    let wake = crate::babybear::wake;
+    f.step(wake, "page.submit", json!({"target":"app-question","text":json!({"bind":"/user/u/cogent","runtime_id":"r1"}).to_string()}));
+    let q = json!({"id":"q1","runtime_id":"r1","target_path":"/user/u/runtimes/r1/babybear","text":"What is on screen?"});
+    let message = |from: &str, q: &Value| json!({"kind":"athena.question","sender_path":from,"payload_json":q.to_string()});
+    assert!(
+        f.step(wake, "router.message", message("/user/other/cogent", &q))
+            .is_empty()
+    );
+    let mut stale = q.clone();
+    stale["runtime_id"] = "old".into();
+    assert!(
+        f.step(wake, "router.message", message("/user/u/cogent", &stale))
+            .is_empty()
+    );
+    let shown = f.step(wake, "router.message", message("/user/u/cogent", &q));
+    assert_eq!(shown[0].1, "page.render");
+    assert_eq!(inner(&shown[0].2, "text")["app_question"]["id"], "q1");
+    assert!(
+        f.step(wake, "router.message", message("/user/u/cogent", &q))
+            .is_empty()
+    );
+    assert!(
+        f.step(
+            wake,
+            "page.submit",
+            json!({"target":"app-question","text":"{\"id\":\"wrong\",\"say\":\"no\"}"})
+        )
+        .is_empty()
+    );
+    let reply = f.step(
+        wake,
+        "page.submit",
+        json!({"target":"app-question","text":"{\"id\":\"q1\",\"say\":\"Screen answer\"}"}),
+    );
+    assert_eq!(reply[0].1, "router.send");
+    assert_eq!(reply[0].2["target_path"], "/user/u/cogent");
+    assert_eq!(inner(&reply[0].2, "payload_json")["id"], "q1");
+}
+
+#[cfg(feature = "cogent")]
+#[test]
+fn app_relay_keeps_reply_face_and_rejects_wrong_owner_or_runtime() {
+    let mut f = Fake::new(&["router.send"]);
+    let wake = crate::cogent::wake;
+    let q = json!({"id":"q1","runtime_id":"r1","target_path":"/user/u/runtimes/r1/babybear","text":"What is on screen?"});
+    let ask = f.step(wake,"router.message",json!({"kind":"cogent.ask","sender_path":"/user/u/face","payload_json":json!({"number":7,"app_question":q}).to_string()}));
+    assert_eq!(ask[0].2["target_path"], q["target_path"]);
+    let wrong = f.step(wake,"router.message",json!({"kind":"cogent.ask","sender_path":"/user/other/face","payload_json":json!({"number":9,"app_question":q}).to_string()}));
+    assert!(wrong.is_empty());
+    let answer = |from: &str, runtime: &str| json!({"kind":"athena.answer","sender_path":from,"payload_json":json!({"id":"q1","runtime_id":runtime,"say":"Answer"}).to_string()});
+    assert!(
+        f.step(wake, "router.message", answer("/user/other/face", "r1"))
+            .is_empty()
+    );
+    assert!(
+        f.step(
+            wake,
+            "router.message",
+            answer(q["target_path"].as_str().unwrap(), "old")
+        )
+        .is_empty()
+    );
+    let reply = f.step(
+        wake,
+        "router.message",
+        answer(q["target_path"].as_str().unwrap(), "r1"),
+    );
+    assert_eq!(reply[0].2["target_path"], "/user/u/face");
+    let mut next = q.clone();
+    next["id"] = "q2".into();
+    let session = f.step(wake,"router.message",json!({"kind":"cogent.ask","sender_path":"/sys/session/fixture","payload_json":json!({"number":8,"app_question":next}).to_string()}));
+    assert_eq!(session[0].2["target_path"], q["target_path"]);
+    assert_eq!(inner(&reply[0].2, "payload_json")["number"], 7);
+    assert!(
+        f.step(
+            wake,
+            "router.message",
+            answer(q["target_path"].as_str().unwrap(), "r1")
+        )
+        .is_empty()
+    );
+}
+
 fn inner(args: &Value, name: &str) -> Value {
     serde_json::from_str(args[name].as_str().unwrap()).unwrap()
 }

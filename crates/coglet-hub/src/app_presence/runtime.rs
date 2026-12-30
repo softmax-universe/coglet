@@ -331,6 +331,18 @@ impl Runtime {
                                     cogent.joined(prior, places, &withheld)
                                 } else { (prior, places) };
                                 let image_shown = image.is_some();
+                                if target == "computer" && backend.athena_in_front() && !image_shown {
+                                    let answer = if let Some(c) = cogent.clone() {
+                                        let (text, id) = (text.clone(), turn_id.clone());
+                                        tokio::task::spawn_blocking(move || c.ask_athena(&text, &id)).await.unwrap_or(Err("Athena request failed."))
+                                    } else { Err("Connect your Cogent to ask Athena from this face.") };
+                                    if !*cancelled.borrow() && backend.computer_session() == epoch && handle.generation() == generation {
+                                        let said = answer.unwrap_or_else(str::to_owned);
+                                        let _ = handle.speak(&turn_id, &said, true).await;
+                                    }
+                                    let _ = backend.attention_call(&target, &turn_id, true).await;
+                                    return turn_id;
+                                }
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),

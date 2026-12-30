@@ -5,6 +5,7 @@ import { loadCore } from "./core.js";
 import { openSocket, openStream, signedOut } from "./link.js";
 import { hex } from "./wasi.js";
 import { startupBuffer } from "./startup-buffer.js";
+import { appClaim } from "./app-claim.js";
 
 const asked = new URL(self.location.href).searchParams;
 const COGORA = new URL(asked.get("cogora") ?? "/", import.meta.url);
@@ -194,6 +195,7 @@ function connection() {
   return new Promise((resolve) => {
     let registered = false, active = true;
     const register = { type: "register", compute_mode: "browser-block-fuel-v1", namespaces: ["page"] };
+    if (asked.has("app_claim")) register.app_claim = appClaim(JSON.parse(asked.get("app_claim")));
     send = open(COGORA, register, {
       frame(message) {
         if (!active) return;

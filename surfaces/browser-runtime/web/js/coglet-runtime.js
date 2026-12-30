@@ -34,6 +34,8 @@ function run() {
   if (named) url.searchParams.set("cogora", named);
   const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
   for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
+  const claim = document.querySelector('meta[name="coglet-app"]')?.content;
+  if (claim) url.searchParams.set("app_claim", claim);
   const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
   mine.onmessage = ({ data }) => {
     wait = 1000;

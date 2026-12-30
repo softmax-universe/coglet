@@ -6,6 +6,10 @@
 - Signing: distinguish login, secret-read ceiling, item-read gates before authentication retries. Public/private pins fail closed; use authorized owner/broker, never print keys, require explicit rotation authority. Source-pin landing != signed-release qualification. Three escalation observations: quiz ledger/[PR483 review](https://github.com/softmax-universe/coglet/pull/483#issuecomment-7455731090).
 - Keep `MAX_WORK_RECOVERY_BYTES` finite; test exact/over-limit offline-reader/verifier framing. Original signed-install/history bindings may exceed ordinary 1MiB service-config limits: never truncate custody, loosen ordinary Work framing or substitute caller claims.
 
+## First-party app runtime questions
+
+- [Wire and computer-local ID](../../surfaces/browser-runtime/APP-QUESTIONS.md): bounded `app_claim`, owner SSE snapshot, unique same-device runtime only. Presence never grants router targets or delegation. HTTP `:ask` uses `/sys/session/` reply-to addresses (not user paths); preserve that original face and correlate request/runtime/number. Athena packages must re-pin matching Babybear/template bytes, never patch vendor files.
+
 ## Verification and CI
 
 - Avatar authoring guide (not a strategy runner): `python3 -B -m unittest discover -s skills/avatar-maker -v` validates all ten bundled BEA1 avatars and hostile pack fixtures. `spec/avatar-pack.md` is offline-only; passing it does not admit uploads to native renderers.

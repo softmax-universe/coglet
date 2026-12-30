@@ -324,6 +324,39 @@ impl Cogent {
             .send()
             .map_err(|_| "unreachable")
     }
+    pub(super) fn with_app_connection<T>(
+        &self,
+        call: impl FnOnce(
+            &dyn Fn(&str, Option<&Value>) -> Result<reqwest::blocking::Response, &'static str>,
+            &str,
+        ) -> Result<T, &'static str>,
+    ) -> Result<T, &'static str> {
+        let mut state = State {
+            token: Some(self.token()?),
+            ..State::default()
+        };
+        let path = self.whose(&mut state)?;
+        state.client = Some(
+            reqwest::blocking::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(3))
+                .timeout(Duration::from_secs(125))
+                .build()
+                .map_err(|_| "unreachable")?,
+        );
+        let state = Mutex::new(state);
+        call(
+            &|path, body| {
+                let response = self.send(&mut state.lock().unwrap(), path, body)?;
+                if response.status().is_success() {
+                    Ok(response)
+                } else {
+                    Err(refused(response.status().as_u16()))
+                }
+            },
+            &path,
+        )
+    }
     pub(super) fn token(&self) -> Result<String, &'static str> {
         let app = format!("--app={}", self.settings.url);
         let mut child = Command::new(&self.settings.cloudflared)

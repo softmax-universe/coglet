@@ -247,6 +247,10 @@ impl AppPresenceBackend {
         }
         Ok((target, app_name))
     }
+    pub fn athena_in_front(&self) -> bool {
+        let l = self.local.lock().unwrap();
+        l.face_present && l.foreground == super::apps::ATHENA
+    }
     /// Reset on a new Face session so sequence numbers cannot alias an old PTT.
     pub fn reset_session(&self) {
         self.local.lock().unwrap().ring.clear();

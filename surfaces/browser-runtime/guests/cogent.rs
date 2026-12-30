@@ -196,6 +196,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
+        if crate::app_relay::receive(ctx, &manifest, event, &payload)? {
+            continue;
+        }
         if event.kind == "runtime.timer" {
             form_details::expire(ctx, &manifest, event)?;
             if !helpers::configured(ctx)?.is_empty() {
