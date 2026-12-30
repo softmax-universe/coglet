@@ -34,7 +34,7 @@ public struct LocalPageAction: Equatable, Sendable {
             name = found[0]
         }
         // The snapshot's `query` takes at most 128 characters.
-        guard !name.isEmpty, name.unicodeScalars.count <= 128,
+        guard !name.isEmpty, name.utf8.count <= 128,
               !hasWord(unsafe, in: name), !hasWord(compound, in: name) else { return nil }
         return Self(kind: kind, name: name)
     }
@@ -86,7 +86,7 @@ public struct LocalPageAction: Equatable, Sendable {
     public func confirms(_ page: [String: Any], ref: String) -> Bool? {
         guard let node = (page["nodes"] as? [[String: Any]])?.first(where: { $0["ref"] as? String == ref }) else { return nil }
         switch kind {
-        case .click: return true
+        case .click: return nil
         case .check(let checked): return node["checked"] as? String == String(checked)
         case .type(let text): return (node["value"] as? String ?? "") == text
         }
