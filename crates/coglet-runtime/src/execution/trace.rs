@@ -120,7 +120,7 @@ fn exact_database_record_bytes(
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CompletedSegment {
-    pub(super) initial_setup: Value,
+    pub(super) initial_setup: std::sync::Arc<Value>,
     pub(super) trace_id: Value,
     pub(super) end: usize,
     #[serde(default)]
@@ -140,7 +140,7 @@ impl RuntimeService {
         store: &DurableStore,
     ) -> Result<usize> {
         let heads = store.record_heads();
-        let mut expected = root.clone();
+        let mut expected: std::sync::Arc<Value> = root.clone().into();
         let mut offset = 0;
         let base = state.checkpoint.as_ref();
         let mut time_floor = base.map_or(0, |b| b.time);

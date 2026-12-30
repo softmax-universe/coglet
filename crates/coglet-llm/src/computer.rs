@@ -42,8 +42,12 @@ pub const CAPABILITIES: &[&str] = &[
     private::GITHUB,
     private::GMAIL,
     CLIPBOARD,
+<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
     "media.generate_video",
     "media.generate_audio",
+=======
+    private::FILES,
+>>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
     "browser.open",
     "browser.use_open_tab",
     "browser.continue_tab",

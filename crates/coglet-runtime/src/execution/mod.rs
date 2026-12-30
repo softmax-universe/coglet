@@ -488,7 +488,7 @@ pub struct RuntimeService {
     state: ServiceState,
     store: DurableStore,
     #[cfg(feature = "native-engine")]
-    configured: Runtime,
+    configured_setup: std::sync::Arc<Value>,
     #[cfg(feature = "native-engine")]
     native: Option<(native_engine::NativeSchedule, native_engine::NativeEngine)>,
     #[cfg(feature = "native-engine")]
@@ -544,7 +544,7 @@ impl Engine for MockEngine {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Runtime {
-    initial_setup: Value,
+    initial_setup: std::sync::Arc<Value>,
     #[serde(default)]
     contract_profile: crate::ContractProfile,
     // Archive observation only; never authority to admit a live database.

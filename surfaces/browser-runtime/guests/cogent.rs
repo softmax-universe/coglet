@@ -118,6 +118,9 @@ struct Waiting {
     /// Whether the model was told of the helpers, so that it may ask one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     helpers: bool,
+    /// A site question isolated from owner history, private context and helper news.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    scoped: bool,
     /// The face asked again since. Set only while there are helpers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     older: bool,
@@ -209,6 +212,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form_details::heard(ctx, &manifest, from, kind, &body, event)?;
                     continue;
                 }
+                // A site is not an owner face. Keep only its question and number;
+                // parsing Turn also drops Chrome and helper controls inside ask.
+                let scoped = kind == "vulcan.ask";
+                let site_json;
+                let json = if scoped {
+                    let (Ok(turn), Some(number)) = (
+                        serde_json::from_value::<Turn>(body["ask"].clone()),
+                        body["number"].as_u64(),
+                    ) else {
+                        continue;
+                    };
+                    site_json = json!({"ask": turn, "number": number}).to_string();
+                    site_json.as_str()
+                } else {
+                    json
+                };
                 let attached = crate::attached_stores::configured(ctx)?
                     .iter()
                     .any(|s| s.path == from);
@@ -280,7 +299,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                     // From a site that this one does not know. Only its owner's faces talk to it.
-                    kind if kind.ends_with(".ask") && !OWNERS.contains(&kind) => continue,
+                    kind if kind.ends_with(".ask") && !OWNERS.contains(&kind) && !scoped => {
+                        continue;
+                    }
                     _ => {}
                 }
                 match serde_json::from_str(json) {
@@ -385,11 +406,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                     let mut rules = instructions.trim().to_owned();
-                    if elsewhere {
+                    if !scoped && elsewhere {
                         rules += "\n\n";
                         rules += ELSEWHERE;
                     }
-                    if let Some(primer) = primer::about(ctx)? {
+                    if !scoped && let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
                         rules += &primer;
                     }
@@ -430,7 +451,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         rules += "\n\n";
                     }
-                    let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
+                    // A site sees only its current turn, not the owner's conversation.
+                    let empty = Past::default();
+                    let past = if scoped { &empty } else { &talk.past };
+                    let id = ask_model(ctx, &manifest, &rules, past, &turn, event)?;
                     let said = match picture {
                         true => format!("{SHOWN}{}", turn.text),
                         false => turn.text,
@@ -448,6 +472,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form,
                     picture,
                     helpers: may_ask,
+                    scoped,
                     older: false,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
@@ -477,7 +502,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let older = talk
                         .waiting
                         .iter()
-                        .any(|w| w.older && outcome["id"] == *w.id);
+                        .any(|w| (w.older || w.scoped) && outcome["id"] == *w.id);
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
                         && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
                     {
@@ -568,8 +593,11 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 json!({"_helper": {"words": words, "path": path, "request": request}})
             }
             None => {
-                talk.past.push((asked.said, cut(&text).to_owned()));
-                forget(&mut talk.past);
+                // Site words must never be remembered as the owner's instructions.
+                if !asked.scoped {
+                    talk.past.push((asked.said, cut(&text).to_owned()));
+                    forget(&mut talk.past);
+                }
                 let (say, done) = split(&text);
                 json!({"say": say, "do": done})
             }
