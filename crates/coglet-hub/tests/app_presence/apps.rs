@@ -145,6 +145,31 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     assert!(backend.runtime_app_at(Some(4)).is_none());
     assert!(backend.runtime_app_at(Some(5)).is_none());
 }
+#[tokio::test]
+async fn page_precedence_is_shared_by_display_routing_and_capture() {
+    let root = tempfile::tempdir().unwrap();
+    let backend = backend(root.path()).await;
+    let browser = app("w1", "com.google.Chrome");
+    backend.set_runtime_apps(vec![browser.clone()]).await.unwrap();
+    backend.runtime_app_ready(&browser).await.unwrap();
+    backend.foreground(1, browser.app_claim.app_id.clone()).await.unwrap();
+    assert_eq!(backend.runtime_app_at(None), Some(browser.clone()));
+    backend.set_pages(vec![serde_json::from_value(json!({
+        "site":"https://example.com", "visible":true, "focused":true,
+        "focused_ms":0, "browser":"chrome", "platform":"mac", "here":true
+    })).unwrap()]).await.unwrap();
+    backend.foreground(2, browser.app_claim.app_id.clone()).await.unwrap();
+    assert!(backend.places().iter().any(|p| p.in_front && p.id == "https://example.com"));
+    assert!(shown(&backend).is_empty());
+    assert!(backend.runtime_app_at(None).is_none());
+    assert!(backend.runtime_app_at(Some(2)).is_none());
+    assert_eq!(backend.runtime_app_at(Some(1)), Some(browser.clone()));
+    backend.set_pages(vec![]).await.unwrap();
+    assert_eq!(backend.runtime_app_at(None), Some(browser.clone()));
+    assert!(backend.runtime_app_at(Some(2)).is_none());
+    backend.foreground(3, browser.app_claim.app_id.clone()).await.unwrap();
+    assert_eq!(backend.runtime_app_at(Some(3)), Some(browser));
+}
 #[test]
 fn the_computer_id_is_made_once() {
     let home = tempfile::tempdir().unwrap();
