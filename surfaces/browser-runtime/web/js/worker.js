@@ -172,6 +172,7 @@ const fromCogora = {
     status("connected", { runtime, path, owner });
   },
   face_joined({ generation }) {
+    if (face === null) return send({ type: "face_leave", generation }); // It left meanwhile.
     if (!face || face.generation || !/^[0-9a-f]{32}$/.test(generation)) return;
     face.generation = generation;
     clearTimeout(face.timer);

@@ -21,7 +21,8 @@ test("superseded helper news preserves the current question, timer and streaming
       "babybear/voice.js": `export const canListen = () => true, canSpeak = () => false, early = () => 0,
         hush = () => {}, listen = (_, __, done) => { window.heard = done; return { finish() {}, cancel() { done(""); return true; } }; }, soundHeld = () => false, speak = () => {};`,
       "coglet-runtime.js": `export const cogora = location.origin, check = () => {},
-        emit = (_, payload) => window.submits.push(JSON.parse(payload.text)), watch = tell => { window.runtime = tell; };`,
+        emit = (_, payload) => window.submits.push(JSON.parse(payload.text)), watch = tell => { window.runtime = tell; },
+        joinFace = () => {}, watchFace = () => {};`,
       "softmax-app.js": "export const watchSoftmaxApp = () => {};",
     };
     await page.route("http://helper.test/**", async route => {
