@@ -132,6 +132,7 @@ impl Accounts {
                     memory.kept.chosen = Some(id.into());
                     memory.revision += 1;
                     memory.save()?;
+                    memory.load_failed = false;
                 }
                 self.gmail_list(service)
             }
