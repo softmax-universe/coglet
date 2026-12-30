@@ -255,8 +255,10 @@ Portable checks:
 python3 -m unittest discover -s apps/softmax-mac/scripts/tests -v
 ```
 
-The separate `softmax-mac.yml` workflow compiles Swift and runs selected unit
-tests on main after each merge. The release proof exercises the production archive/signing
+The separate `softmax-mac.yml` workflow is a fast Linux context, not native
+qualification. `softmax-mac-deep.yml` qualifies changed main every two hours or on
+an explicit label/dispatch. Select a fully qualified commit for a cut; newest
+main may not yet have native evidence. The release proof exercises the production archive/signing
 layout with ad-hoc identity, but only a tag run proves Apple notarization.
 
 ## Updates
