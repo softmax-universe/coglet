@@ -69,7 +69,7 @@ final class BearAppearanceSyncTests: XCTestCase {
             XCTAssertEqual(change.colors, "panda")
             var saved = look(1, avatar: bear); saved.colors = "panda"
             sync.finish(saved, conflict: false, owner: "a", generation: sync.generation)
-            XCTAssertEqual(preferences.bear, saved.catalogBear)
+            XCTAssertEqual(preferences.bear, bear, "Babybear must not come back as Biscuit")
             XCTAssertEqual(preferences.scheme, "panda")
             XCTAssertFalse(sync.hasPendingChoice)
             XCTAssertFalse(preferences.appearanceCache.hasLocalChoice)
