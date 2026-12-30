@@ -151,6 +151,137 @@
     }
   },
   "rules": {
+    "browser-ad-location": {
+      "fields": [
+        {
+          "name": "x_milli",
+          "optional": false,
+          "type": {
+            "name": "browser-milli",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "y_milli",
+          "optional": false,
+          "type": {
+            "name": "browser-milli",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "width_milli",
+          "optional": false,
+          "type": {
+            "max": 10000,
+            "min": 1,
+            "op": "range"
+          }
+        },
+        {
+          "name": "height_milli",
+          "optional": false,
+          "type": {
+            "max": 10000,
+            "min": 1,
+            "op": "range"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-ad-report": {
+      "items": [
+        {
+          "fields": [
+            {
+              "name": "step",
+              "optional": false,
+              "type": {
+                "max": 19,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "count",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": 0
+              }
+            },
+            {
+              "name": "locations",
+              "optional": false,
+              "type": {
+                "item": {
+                  "name": "browser-ad-location",
+                  "op": "ref"
+                },
+                "max": 0,
+                "min": 0,
+                "op": "array"
+              }
+            },
+            {
+              "name": "truncated",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": false
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "step",
+              "optional": false,
+              "type": {
+                "max": 19,
+                "min": 0,
+                "op": "range"
+              }
+            },
+            {
+              "name": "count",
+              "optional": false,
+              "type": {
+                "max": 256,
+                "min": 1,
+                "op": "range"
+              }
+            },
+            {
+              "name": "locations",
+              "optional": false,
+              "type": {
+                "item": {
+                  "name": "browser-ad-location",
+                  "op": "ref"
+                },
+                "max": 32,
+                "min": 1,
+                "op": "array"
+              }
+            },
+            {
+              "name": "truncated",
+              "optional": false,
+              "type": {
+                "name": "bool",
+                "op": "primitive"
+              }
+            }
+          ],
+          "op": "record"
+        }
+      ],
+      "op": "union"
+    },
     "browser-batch": {
       "fields": [
         {
@@ -282,6 +413,19 @@
           "type": {
             "item": {
               "name": "browser-ref",
+              "op": "ref"
+            },
+            "max": 20,
+            "min": 1,
+            "op": "array"
+          }
+        },
+        {
+          "name": "ads",
+          "optional": true,
+          "type": {
+            "item": {
+              "name": "browser-ad-report",
               "op": "ref"
             },
             "max": 20,
