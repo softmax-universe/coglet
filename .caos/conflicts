@@ -1,7 +1,0 @@
-100644 07af201b1793018afa64b39c082d3f1a60091a90 1	crates/coglet-proto/src/conversation.rs
-100644 ffcb5f37681e4049628d41b5f4b34fad0f8223ad 2	crates/coglet-proto/src/conversation.rs
-100644 89fa6392306e4603685006d7afb9bf220ff5c5cb 3	crates/coglet-proto/src/conversation.rs
-
-Auto-merging apps/softmax-mac/README.md
-Auto-merging crates/coglet-proto/src/conversation.rs
-CONFLICT (content): Merge conflict in crates/coglet-proto/src/conversation.rs

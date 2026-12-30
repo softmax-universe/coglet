@@ -41,21 +41,14 @@ pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 pub const VERSION_V8: u32 = 8;
 /// v9 unifies application, game and page display records.
 pub const VERSION_V9: u32 = 9;
-<<<<<<< 692b7987785c75c873959dc2810895b9eb1be439
-/// v10 is v9 plus open, bounded mood names and one-shot gestures in `FaceMood`.
-/// Older peers get the six legacy moods.
-pub const VERSION_V10: u32 = 10;
-/// `OFFER_V9` plus v10, within the eight-entry Hello bound. v8 makes room: it only
-/// adds `SitePresence`, which the Mac app does not show.
-pub const OFFER_MAC_MOODS: [u32; 8] = [1, 3, 4, 5, 6, 7, VERSION_V9, VERSION_V10];
-=======
 /// v10 adds `TurnProgress` and the longer mood list.
 pub const VERSION_V10: u32 = 10;
 /// Everything the server speaks.
 pub const SUPPORTED_V10: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 // Within the eight-entry bound: a v3-only router negotiates text v1.
 pub const OFFER_V10: [u32; 8] = [1, 4, 5, 6, 7, 8, 9, 10];
->>>>>>> 74fb7525bc7b832c0806046d309d603cc8b15973
+/// Mac offer preserves v3 while omitting v8-only site frames, which it does not show.
+pub const OFFER_MAC_MOODS: [u32; 8] = [1, 3, 4, 5, 6, 7, VERSION_V9, VERSION_V10];
 /// Server support is not constrained by the Hello array bound.
 pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 // Keep Hello within the eight-entry bound understood by older routers.
@@ -683,8 +676,6 @@ mod tests {
         assert!(Message::Selected { version: 9 }.valid());
         assert!(Message::Selected { version: 10 }.valid());
         assert!(!Message::Selected { version: 11 }.valid());
-<<<<<<< 692b7987785c75c873959dc2810895b9eb1be439
-=======
         let progress = Message::TurnProgress {
             turn_id: "t".into(),
             step: ProgressStep::Searching,
@@ -694,7 +685,6 @@ mod tests {
             serde_json::to_string(&progress).unwrap(),
             r#"{"type":"turn_progress","turn_id":"t","step":"searching"}"#
         );
->>>>>>> 74fb7525bc7b832c0806046d309d603cc8b15973
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
