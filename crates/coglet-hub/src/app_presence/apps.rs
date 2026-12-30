@@ -426,39 +426,18 @@ mod tests {
         // A successful probe followed by a failed question keeps the turn open for computer use.
         let app = backend.runtime_app_at(None).unwrap();
         let (cancel, cancelled) = signal::channel(false);
-        assert_eq!(
-            request(
-                &backend,
-                cogent.clone(),
-                app.clone(),
-                "hello",
-                false,
-                || true,
-                cancelled.clone()
-            )
-            .await,
-            AppReply::Fallback
-        );
-        assert!(backend.runtime_app_at(None).is_none());
-        backend.runtime_app_ready(&app).await.unwrap();
-        assert_eq!(
-            request(
-                &backend,
-                cogent.clone(),
-                app.clone(),
-                "hello",
-                false,
-                || false,
-                cancelled.clone()
-            )
-            .await,
-            AppReply::Stopped
-        );
-        cancel.send(true).unwrap();
-        assert_eq!(
-            request(&backend, cogent, app, "hello", false, || true, cancelled).await,
-            AppReply::Stopped
-        );
+        for (current, stop, expected) in [
+            (true, false, AppReply::Fallback),
+            (false, false, AppReply::Stopped),
+            (true, true, AppReply::Stopped),
+        ] {
+            backend.runtime_app_ready(&app).await.unwrap();
+            cancel.send(stop).unwrap();
+            let reply = request(&backend, cogent.clone(), app.clone(), "hello", false,
+                || current, cancelled.clone()).await;
+            assert_eq!(reply, expected);
+            if !stop { assert!(backend.runtime_app_at(None).is_none()); }
+        }
         // Losing the face forgets it.
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
