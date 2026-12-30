@@ -121,7 +121,8 @@ final class FaceArbitrationTests: XCTestCase {
 @MainActor private final class ArbitrationPlayback: FacePlaybackDevice {
     var renderedFrames: Int64 = 0
     var stops = 0
+    var scheduled = 0
     var onOutputChange: (@MainActor () -> Void)?
-    func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws {}
+    func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws { scheduled += 1 }
     func stop() { stops += 1 }
 }
