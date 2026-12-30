@@ -127,11 +127,7 @@ import SwiftUI
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-<<<<<<< e67b95cff42eeff3a7e23a39716d5ca46139b34e
-        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : content.kindName == "pdf" ? 480 : 240)
-=======
-        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : (content.kindName == "whiteboard" ? 360 : 240))
->>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : content.kindName == "pdf" ? 480 : content.kindName == "whiteboard" ? 360 : 240)
         if compact {
             win.level = .floating
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
