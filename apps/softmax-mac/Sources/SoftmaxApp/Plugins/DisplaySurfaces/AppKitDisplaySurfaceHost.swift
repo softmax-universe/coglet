@@ -9,6 +9,7 @@ import SwiftUI
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var sourceSession: SourceSurfaceSession?
+    private(set) var pdfSession: PDFSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private(set) var audioSession: AudioSurfaceSession?
     private let player: (any MoviePlayerHandle)?
@@ -51,6 +52,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .pdf(let url):
+            let session = PDFSurfaceSession(url: url, policy: policy)
+            pdfSession = session
+            root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
         case .code, .diff, .log:
             let session = SourceSurfaceSession(content: content)
             sourceSession = session
@@ -115,6 +120,13 @@ import SwiftUI
         }
     }
 
+    func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
+        guard !closing else { return nil }
+        return pdfSession?.apply(update)
+    }
+
+    func pdfState() -> DisplayPDFState? { closing ? nil : pdfSession?.snapshot() }
+
     func updateLog(_ log: DisplayLog) -> Bool {
         guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
         sourceSession.content = .log(log)
@@ -142,6 +154,7 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        pdfSession?.release(); pdfSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
@@ -160,6 +173,7 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        pdfSession?.release(); pdfSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         if let win = window {

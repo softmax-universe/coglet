@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidPDF
     case invalidAudio
     case invalidMap
     case invalidText
@@ -19,6 +20,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 /// One open surface window. The AppKit implementation lives in the app target; tests inject a fake.
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
+    func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState?
+    func pdfState() -> DisplayPDFState?
     func close()
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
@@ -29,6 +32,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+    public func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? { nil }
+    public func pdfState() -> DisplayPDFState? { nil }
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
@@ -103,6 +108,7 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .pdf(let url): _ = try DisplayPDFFile.read(url, policy: policy)
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
@@ -208,12 +214,14 @@ extension DisplaySurfaceWindow {
 
     static func content(for url: URL, kind: String?) -> DisplayContent {
         switch kind?.lowercased() {
+        case "pdf": return .pdf(url)
         case "image": return .image(url)
         case "movie": return .movie(url)
         case "web": return .web(url)
         default: break
         }
         let ext = url.pathExtension.lowercased()
+        if ext == "pdf" { return .pdf(url) }
         if imageExtensions.contains(ext) { return .image(url) }
         if audioExtensions.contains(ext) { return .audio(DisplayAudio(url: url)) }
         if movieExtensions.contains(ext) { return .movie(url) }
