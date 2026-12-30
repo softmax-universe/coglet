@@ -6,7 +6,7 @@ final class PluginPresentationTests: XCTestCase {
         let builtIn = [MusicControlCore.descriptor, RemindersCore.descriptor, CalendarCore.descriptor,
                        AppLauncherCore.descriptor, SystemVolumeCore.descriptor, ScreenSharingCore.descriptor,
                        AppleScriptTools.descriptor, ClipboardCore.descriptor, WindowArrangeCore.descriptor]
-            + AccountService.allCases.map(\.descriptor)
+            + [ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor)
         for descriptor in builtIn {
             let text = PluginPresentation(descriptor)
             XCTAssertNotEqual(text.line, descriptor.summary, descriptor.id)

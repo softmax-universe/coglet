@@ -25,6 +25,7 @@ type Outcome<T> = Result<T, &'static str>;
 
 pub(super) struct Media {
     key: SecretResolver,
+    endpoint: String,
     folder: Option<PathBuf>,
     // Serialize requests and filesystem housekeeping; a second caller never queues a paid request.
     gate: Mutex<()>,
@@ -34,6 +35,7 @@ impl Media {
     pub fn new(key: SecretResolver) -> Self {
         Self {
             key,
+            endpoint: ENDPOINT.into(),
             folder: std::env::home_dir()
                 .map(|h| h.join("Library/Application Support/Softmax/surfaces/generated")),
             gate: Mutex::new(()),
@@ -78,7 +80,7 @@ impl Media {
             return Err("cancelled");
         }
         let reply = client
-            .post(ENDPOINT)
+            .post(&self.endpoint)
             .header("x-goog-api-key", key)
             .json(&body)
             .send()
