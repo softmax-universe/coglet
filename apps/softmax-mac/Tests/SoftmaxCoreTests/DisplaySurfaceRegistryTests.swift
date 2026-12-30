@@ -52,7 +52,7 @@ import SwiftUI
 
     func testNewNativeKindsRemainReservedAndDiscoverable() throws {
         let registry = DisplaySurfaceRegistry()
-        for name in ["scene3d", "live_stream"] {
+        for name in ["scene3d", "live_stream", "whiteboard"] {
             XCTAssertTrue(registry.kinds.contains(name))
             XCTAssertThrowsError(try registry.register([kind(name)], owner: "fixture", enabled: { true }))
             XCTAssertNil(registry.owner(of: name))

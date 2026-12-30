@@ -101,7 +101,13 @@ import XCTest
             "display.annotate_screen marks,targetFrame,ttl;marks", "display.clear_annotations ;",
             "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
             "display.append_log id,text,title;text", "display.diff_decisions id;id",
+<<<<<<< 2867bd612cba399189c8aeb979d3b058873d9741
             "display.show_ui html,state,title;html", "display.update_ui id,patch,state;id,state",
+=======
+            "display.draw commands,id,title;commands", "display.read_whiteboard id;id",
+            "display.open_live_stream source_id;source_id", "display.kinds ;",
+            "display.present kind,text,title,url;kind", "display.update_presentation id,kind,text,title,url;id,kind",
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",

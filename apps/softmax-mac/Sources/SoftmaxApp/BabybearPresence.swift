@@ -84,22 +84,21 @@ struct BabybearPresence: View {
                 listening: state.mode == .mic ? state.level : 0,
                 speaking: state.mode == .reply, calm: freezeMotion || reduceMotion))
             .environment(\.faceSceneVisible, visible)
+            .overlay(alignment: .topTrailing) {
+                if host.liveMicrophone {
+                    Image(systemName: "mic.fill").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.primary).padding(4).background(.regularMaterial, in: Circle())
+                        .accessibilityLabel("Microphone live — talk shortcut to mute")
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {
                     Text(status).font(.caption2).multilineTextAlignment(.center)
                         .padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if host.handsFreeMicLive {
-                    Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.primary).padding(5)
-                        .background(.regularMaterial, in: Circle())
-                        .accessibilityLabel("Microphone live")
-                }
-            }
             .accessibilityElement(children: .ignore)
-            .accessibilityValue(host.handsFreeMicLive ? "Microphone live. Press the talk key or Escape to stop." : "Microphone closed")
-            .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.voiceStatus ?? host.driver.state.label)" } ?? "Babybear, \(host.voiceStatus ?? host.driver.state.label)")
+            .accessibilityValue(host.liveMicrophone ? "Microphone live. Press the talk key or Escape to stop." : "Microphone closed")
+            .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.liveMicrophone ? "microphone live" : (host.voiceStatus ?? host.driver.state.label))" } ?? "Babybear, \(host.liveMicrophone ? "microphone live" : (host.voiceStatus ?? host.driver.state.label))")
     }
 }

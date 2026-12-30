@@ -18,7 +18,11 @@ public enum DisplayContent: Equatable, Sendable {
     case code(DisplayCode)
     case diff(DisplayDiff)
     case log(DisplayLog)
+<<<<<<< 2867bd612cba399189c8aeb979d3b058873d9741
     case liveUI(DisplayLiveUI)
+=======
+    case whiteboard(DisplayWhiteboard)
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
 
     public var url: URL? {
         switch self {
@@ -27,7 +31,11 @@ public enum DisplayContent: Equatable, Sendable {
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
         case .audio(let audio): return audio.url
+<<<<<<< 2867bd612cba399189c8aeb979d3b058873d9741
         case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log, .liveUI: return nil
+=======
+        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log, .whiteboard: return nil
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
         }
     }
 
@@ -48,7 +56,11 @@ public enum DisplayContent: Equatable, Sendable {
         case .code: return "code"
         case .diff: return "diff"
         case .log: return "log"
+<<<<<<< 2867bd612cba399189c8aeb979d3b058873d9741
         case .liveUI: return "liveUI"
+=======
+        case .whiteboard: return "whiteboard"
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
         }
     }
 }
