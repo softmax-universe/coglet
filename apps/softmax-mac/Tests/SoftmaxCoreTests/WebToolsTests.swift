@@ -177,6 +177,19 @@ final class WebToolsTests: XCTestCase {
         }
         let result = try await reader.fetch(url)
         XCTAssertEqual(result["untrusted_text"] as? String, "Hello")
+        XCTAssertEqual(result["truncated"] as? Bool, false)
+        for (body, expectedText, truncated) in [
+            ("<script>" + String(repeating: "x", count: 9000) + "</script><p>Hi</p>", "Hi", false),
+            (String(repeating: "a", count: 8_000), String(repeating: "a", count: 8_000), false),
+            (String(repeating: "猫", count: 3_000), String(repeating: "猫", count: 2_666), true)
+        ] {
+            let fixture = WebSearchReader { url in
+                WebHTTP.Response(url: url, mime: "text/html", data: Data(body.utf8))
+            }
+            let fetched = try await fixture.fetch(url)
+            XCTAssertEqual(fetched["untrusted_text"] as? String, expectedText)
+            XCTAssertEqual(fetched["truncated"] as? Bool, truncated)
+        }
         let binary = WebSearchReader { url in WebHTTP.Response(url: url, mime: "image/png", data: Data()) }
         do { _ = try await binary.fetch(url); XCTFail() } catch WebToolFailure.unsupportedContent {} catch { XCTFail("\(error)") }
     }
