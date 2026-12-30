@@ -217,10 +217,18 @@ final class BearLooksTests: XCTestCase {
         let driver = LocalFaceDriver()
         driver.setState(.speaking(level: 0.4))
         let state = BabybearPresentation(driver: driver)
+        let bear = state.floatingBear(freezeMotion: true)
+        let base = BearFaceRig.pose(BearLibrary.shared.resolve(bear.expression),
+                                    0.5, bear.mouth)
+        XCTAssertEqual(base.mo, 0.4, accuracy: 0.0001)
         for calm in [false, true] {
-            let pose = state.voicePose(cues: nil, calm: calm).apply(to: BearPose())
+            let projection = state.voicePose(cues: nil, calm: calm)
+            XCTAssertFalse(projection.speaking, "no acoustic override without playback")
+            let pose = projection.apply(to: base)
             XCTAssertGreaterThan(pose.mo, 0, "still and live speaking poses must articulate")
-            XCTAssertEqual(pose.mo, calm ? 0.22 : 0.4, accuracy: 0.0001)
+            XCTAssertEqual(pose.mo, base.mo, accuracy: 0.0001)
+            XCTAssertEqual(pose.mw, base.mw, accuracy: 0.0001)
+            XCTAssertEqual(pose.mouth, base.mouth)
         }
     }
 
