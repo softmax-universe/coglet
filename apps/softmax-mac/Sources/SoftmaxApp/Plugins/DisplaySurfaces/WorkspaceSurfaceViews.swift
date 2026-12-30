@@ -48,6 +48,8 @@ struct LiveWidgetSurfaceView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .frame(width: viewport.size.width, alignment: .leading)
+        }
         }
         .accessibilityIdentifier("live-widget")
     }
