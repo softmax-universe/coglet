@@ -50,6 +50,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .whiteboard(let board):
+            let session = WhiteboardSession(board)
+            whiteboardSession = session
+            root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):
