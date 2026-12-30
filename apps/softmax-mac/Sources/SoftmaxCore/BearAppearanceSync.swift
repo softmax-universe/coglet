@@ -25,6 +25,20 @@ public struct BearAppearanceSync {
         preferences = BearPreferences(defaults: defaults)
     }
     public var generation: UInt64 { state.generation }
+    public var hasPendingChoice: Bool { state.dirtyBear || state.dirtyColors }
+
+    /// Unverified claims only partition local state; never grant access.
+    public static func account(token: String) -> String? {
+        let parts = token.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
+        guard let data = Data(base64Encoded: payload),
+              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let issuer = claims["iss"] as? String, !issuer.isEmpty,
+              let subject = claims["sub"] as? String, !subject.isEmpty else { return nil }
+        return issuer + "\n" + subject
+    }
 
     public func choose(bear: Bool) {
         var s = state
