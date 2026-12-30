@@ -116,8 +116,6 @@ struct CogentState {
     hold_cap: usize,
     max_held_bytes: usize,
     outbox_capacity: usize,
-    non_empty_cadence_ms: u64,
-    empty_cadence_ms: u64,
 }
 
 impl CogentState {
@@ -353,8 +351,6 @@ fn load_state(tx: &Transaction<'_>, cogent: &str) -> Result<CogentState> {
         hold_cap: usize::try_from(row.4).map_err(|_| Error::Invalid)?,
         max_held_bytes: usize::try_from(row.5).map_err(|_| Error::Invalid)?,
         outbox_capacity: usize::try_from(row.6).map_err(|_| Error::Invalid)?,
-        non_empty_cadence_ms: parse_u64(&row.7)?,
-        empty_cadence_ms: parse_u64(&row.8)?,
     })
 }
 

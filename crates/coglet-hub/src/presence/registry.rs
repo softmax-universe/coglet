@@ -189,35 +189,6 @@ impl Store {
         Ok(())
     }
 
-    /// Register an authorized `presence.changed` subscriber device routing entry.
-    #[deprecated(note = "embedding-only subscription; app adapters use the watch stream")]
-    pub fn presence_subscribe_changed(
-        &mut self,
-        cogent: &str,
-        actor: &str,
-        device: &str,
-    ) -> Result<()> {
-        if !valid("hub-id", &json!(cogent))
-            || !valid("source-id", &json!(actor))
-            || !valid("node-id", &json!(device))
-        {
-            return Err(Error::Invalid);
-        }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let _ = load_state(&tx, cogent)?;
-        if !has_grant(&tx, cogent, actor, None, "presence.changed")? {
-            return Err(Error::Denied);
-        }
-        tx.execute(
-            "INSERT OR IGNORE INTO presence_subscribers(cogent, actor, device) VALUES(?1, ?2, ?3)",
-            params![cogent, actor, device],
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
     /// Look up the registered hosting device for a cogent member.
     pub fn presence_member_device(&self, cogent: &str, coglet: &str) -> Result<Option<String>> {
         self.db

@@ -346,44 +346,6 @@ impl Store {
         Ok((snapshot, outbox))
     }
 
-    /// Return absent coglets due for periodic check-in under router cadence
-    /// (slower cadence when hold is empty and dropped == 0).
-    #[deprecated(note = "no production scheduler; embeddings must own cadence")]
-    pub fn presence_due_check_ins(
-        &mut self,
-        cogent: &str,
-        sample: Option<&MonotonicSample>,
-    ) -> Result<Vec<String>> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let state = load_state(&tx, cogent)?;
-        let members = load_members(&tx, cogent)?;
-        let now_ms = advance_clock(&tx, sample)?;
-        let mut due = Vec::new();
-        for coglet in members.keys() {
-            if coglet == &state.attention || state.present.iter().any(|p| p == coglet) {
-                continue;
-            }
-            let holds = load_holds(&tx, cogent, coglet)?;
-            let (dropped, _, last_check_in_ms) = load_hold_meta(&tx, cogent, coglet)?;
-            let cadence = if !holds.is_empty() || dropped > 0 {
-                state.non_empty_cadence_ms
-            } else {
-                state.empty_cadence_ms
-            };
-            let is_due = match last_check_in_ms {
-                None => now_ms >= cadence,
-                Some(prev) => now_ms.saturating_sub(prev) >= cadence,
-            };
-            if is_due {
-                due.push(coglet.clone());
-            }
-        }
-        tx.commit()?;
-        Ok(due)
-    }
-
     /// Inspect retained outbox entries for retry with identical IDs and CBOR bytes.
     pub fn presence_pending_outbox(&self, cogent: &str) -> Result<Vec<PresenceOutboxEntry>> {
         let mut stmt = self.db.prepare(
