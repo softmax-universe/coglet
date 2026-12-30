@@ -79,6 +79,27 @@ pub enum InboxReply {
 pub mod conformance {
     use super::*;
 
+    /// Check a live update using a valid, owner-supplied nondefault rule value.
+    /// Call after the common suite, with fresh request ids reserved by this helper.
+    pub fn check_rules(
+        mut exchange: impl FnMut(Inbox) -> Inbox,
+        rules: InboxRules,
+    ) -> Result<(), String> {
+        for (id, query) in [
+            ("live-set-rules", InboxQuery::SetRules { rules: rules.clone() }),
+            ("live-get-rules", InboxQuery::GetRules),
+        ] {
+            let expected = Inbox::Answer {
+                id: id.into(),
+                result: Outcome::Ok(InboxReply::Rules { rules: rules.clone() }),
+            };
+            if exchange(Inbox::Ask { id: id.into(), query }) != expected {
+                return Err(format!("inbox contract case {id} failed"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn check(mut exchange: impl FnMut(Inbox) -> Inbox) -> Result<(), String> {
         let entry = InboxEntry {
             id: "contract-item".into(),
