@@ -288,6 +288,11 @@ viseme payload. Reduce Motion removes scale motion and transition interpolation;
 semantic mouth/eye changes remain visible. VoiceOver has a state label and native
 buttons. Hiding suspends the render timer; expression expiry uses monotonic time.
 
+The bear and its color scheme are two saved choices (`BearPreferences`), drawn
+through `BearAvatarProvider`. No build bundles one yet, so today's Babybear is
+drawn and no picker, menu or command for them appears. An unknown id or a bear
+that fails to load also draws today's Babybear.
+
 Runtime integration owns synthesis, grants, deadlines and action outcomes. Its
 `RuntimeSpeechPlayback` feeds mono Float32 PCM through
 `FacePlaybackSession`, using its fresh speech token for every frame and finish.
