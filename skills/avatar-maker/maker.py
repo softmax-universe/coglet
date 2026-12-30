@@ -280,7 +280,7 @@ def serve(maker, incoming, outgoing, *, dispatch=None):
             elif method == 'tools/call':
                 params = obj(request.get('params'), ['name', 'arguments'])
                 try:
-                    data = call(maker, params['name'], params['arguments'])
+                    data = dispatch(params['name'], params['arguments'])
                     result = {'content': [{'type': 'text', 'text': json.dumps(data)}]}
                 except (ValueError, TypeError, OSError, sqlite3.Error):
                     result = {'isError': True, 'content': [{'type': 'text', 'text': 'Avatar request refused; check arguments and private quotas.'}]}
