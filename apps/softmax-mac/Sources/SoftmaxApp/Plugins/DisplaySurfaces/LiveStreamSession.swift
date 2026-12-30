@@ -139,9 +139,9 @@ import SoftmaxCore
                 // The realtime callback has no network/companion work. One packet in flight maximum.
                 let mailbox = LiveMicMailbox()
                 self.mailbox = mailbox
-                try input.setVoiceProcessingEnabled(true)
                 input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in mailbox.offer(buffer) }
-                self.micActive = true
+                self.micActive = true // Own the installed tap even if start throws.
+                try engine.start()
                 self.send = Task { [weak self] in
                     while !Task.isCancelled {
                         guard let self, self.micActive, !self.ended else { return }
