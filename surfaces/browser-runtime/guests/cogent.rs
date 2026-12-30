@@ -625,8 +625,10 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
     if let Some(conversation) = asked.avatar {
         // Never retain authoring arguments or candidates in shared conversation history.
         let private = match crate::avatar_chat::requests(outcome) {
-            Ok(calls) if !calls.is_empty() => Some(json!({"say":"Preparing private avatar options.",
-                "avatar":{"conversation":conversation,"calls":calls}})),
+            Ok(calls) if !calls.is_empty() => {
+                Some(json!({"say":"Preparing private avatar options.",
+                "avatar":{"conversation":conversation,"calls":calls}}))
+            }
             // Availability of tools does not turn an ordinary answer into an
             // authoring exchange. Preserve its history, actions and helpers below.
             Ok(_) => None,

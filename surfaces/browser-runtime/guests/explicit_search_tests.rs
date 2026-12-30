@@ -5,14 +5,25 @@ const QUERY: &str = "Search the attached notes Store for SCHEMA.md. Does it ment
 #[test]
 fn direct_search_does_not_call_a_model_and_correlates_the_answer() {
     for (kind, avatar) in ["babybear.ask", "cogent.ask"].into_iter().flat_map(|kind| {
-        [Value::Null, json!({"conversation":"chat-a","candidates":["private-token"]})]
-            .into_iter().map(move |avatar| (kind, avatar))
+        [
+            Value::Null,
+            json!({"conversation":"chat-a","candidates":["private-token"]}),
+        ]
+        .into_iter()
+        .map(move |avatar| (kind, avatar))
     }) {
         let mut f = attached();
-        f.put("/code/manifest.json", &json!({"id":format!("coglet:{}", "1".repeat(64)),
-            "required_capabilities":["chat.step"]}));
-        f.hears(FACE, kind, json!({"number":7,"ask":{"text":QUERY,
-            "avatar":avatar}}));
+        f.put(
+            "/code/manifest.json",
+            &json!({"id":format!("coglet:{}", "1".repeat(64)),
+            "required_capabilities":["chat.step"]}),
+        );
+        f.hears(
+            FACE,
+            kind,
+            json!({"number":7,"ask":{"text":QUERY,
+            "avatar":avatar}}),
+        );
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!((&*sent[0].1, &*sent[0].2), (STORE, "helper.ask"));
