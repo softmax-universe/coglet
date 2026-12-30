@@ -71,7 +71,8 @@ public struct CompanionAppContext: Equatable, Sendable {
     public mutating func routerReported(places: [HubPlace]) {
         hasPlaceSnapshot = true
         self.places = places
-        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:") {
+        // The `computer` record is this app's own computer use, not a connection at the app in front.
+        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:"), !front.isComputerUse {
             let domain = String(front.id.dropFirst(4))
             domains.insert(domain)
             if let foreground { domainByBundleID[foreground.bundleID] = domain }
@@ -94,12 +95,16 @@ public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
     public let pending: HubPendingDomainUpdate?
     public let place: HubPlace?
     public let isForeground: Bool
+    /// The router lists a live connection at the place in front. Never taken from what the
+    /// app or site says about itself, and it grants nothing.
+    public let isConnected: Bool
     public var unread: Int { pending?.count ?? 0 }
 
     public init(id: String, label: String, symbol: String, app: RunningCompanionApp?,
-                pending: HubPendingDomainUpdate?, isForeground: Bool, place: HubPlace? = nil) {
+                pending: HubPendingDomainUpdate?, isForeground: Bool, place: HubPlace? = nil,
+                isConnected: Bool = false) {
         self.id = id; self.label = label; self.symbol = symbol
-        self.place = place
+        self.place = place; self.isConnected = isConnected
         self.app = app; self.pending = pending; self.isForeground = isForeground
     }
 }
@@ -134,32 +139,40 @@ public enum CompanionApps {
             guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID || (context.hasPlaceSnapshot && app.bundleID == "com.google.Chrome") }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
+        // With place records, computer-use updates go on the front app's own icon.
+        let computerUpdate = context.hasPlaceSnapshot ? unread.first { $0.domain == computerID } : nil
         var icons: [CompanionAppIcon] = []
         func add(_ app: RunningCompanionApp, isForeground: Bool) {
             let domain = domain(for: app)
             let id = domain ?? app.bundleID
             guard !icons.contains(where: { $0.id == id }) else { return }
-            let update = unread.first { $0.domain == domain }
+            let update = unread.first { $0.domain == domain } ?? (isForeground && domain == nil ? computerUpdate : nil)
             let place = context.places.first { $0.id == "app:\(id)" }
             let label = place?.displayName ?? (domain == minecraftDomain ? "Minecraft" : domain == mindustryDomain ? "Mindustry" : app.name)
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
                                app: app, pending: update, isForeground: isForeground, place: place))
         }
-        if let place = context.places.first(where: \.inFront) {
+        // The router lists local registrations until they disconnect, and a page only while it
+        // is connected, so a record in front is itself the live connection.
+        if let place = context.places.first(where: \.inFront), !place.isComputerUse {
             let id = place.id.hasPrefix("app:") ? String(place.id.dropFirst(4)) : place.id
             icons.append(.init(id: id, label: place.displayName, symbol: symbol(place.name),
                                app: context.foreground, pending: unread.first { $0.domain == id },
-                               isForeground: true, place: place))
+                               isForeground: true, place: place, isConnected: true))
         }
         if icons.isEmpty, let foreground = context.foreground {
             if isConnected(foreground) {
                 add(foreground, isForeground: true)
+            } else if context.hasPlaceSnapshot {
+                // An ordinary app keeps its own icon.
+                icons.append(.init(id: foreground.bundleID, label: foreground.name, symbol: symbol(foreground.name),
+                                   app: foreground, pending: computerUpdate, isForeground: true))
             } else {
                 icons.append(.init(id: computerID, label: "Computer use: \(foreground.name)", symbol: "",
                                    app: foreground, pending: nil, isForeground: true))
             }
         }
-        for update in unread where !icons.contains(where: { $0.id == update.domain }) {
+        for update in unread where !icons.contains(where: { $0.id == update.domain || $0.pending?.domain == update.domain }) {
             if let app = context.running.first(where: { domain(for: $0) == update.domain }) {
                 add(app, isForeground: false)
             } else {
