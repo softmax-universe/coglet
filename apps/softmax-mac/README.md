@@ -7,12 +7,19 @@ some other shell surfaces remain placeholders pending design/polish integration.
 
 ## Next permitted release
 
-- Escape dismisses Babybear one layer at a time: close the bubble, stop a running
-  turn, then hide the face. Repeated Escape can finish dismissal for three seconds
-  after focus returns to the previous app; other typing/clicks end that sequence.
-  An unrelated Escape in another app only stops a running turn. Show Babybear and
-  the usual summon controls restore the face. In floating-orb mode the orb stays
-  available as a summon control; Escape never changes the saved orb setting.
+- Double-tap either Option key to hide Babybear (not a show toggle). Use two clean
+  taps of the same key, each under 250 ms, with at most 350 ms between taps.
+  Typing, clicking, other modifiers and long holds cancel the gesture. It uses
+  the existing Input Monitoring grant; without it, menu **Hide Babybear** still works.
+  Shortcut recording ignores the gesture. Show Babybear and normal summon paths
+  bring him back. With the floating orb enabled, the conversation closes and the
+  orb remains a summon control; the saved orb setting is unchanged.
+- Escape closes the bubble or stops the current turn; it never hides Babybear.
+  Closing the bubble does not also stop the turn.
+- For the next permitted app release: Option double-tap replaces Escape-to-hide.
+  Normal talk-key capture still starts immediately, so the first tap can stop
+  playback and play one start sound. The recognised second tap starts no capture,
+  plays no second sound and sends no speech (hold or toggle mode).
   No keyboard permission or launch behaviour changes are needed.
 
 ## Build and run

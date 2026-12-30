@@ -5,7 +5,7 @@ import XCTest
 
 final class EscapeDismissalTests: XCTestCase {
     @MainActor
-    func testRealBubbleClosesBeforeTurnStopsAndFaceHides() {
+    func testRealBubbleClosesBeforeTurnStopsAndEscapeNeverHides() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         let overlay = OrbOverlay(model: model)
@@ -26,7 +26,7 @@ final class EscapeDismissalTests: XCTestCase {
             XCTAssertNil(model.faceHost.hubConversation.turn)
             XCTAssertTrue(model.faceHost.visible)
             face.handleGlobalEscape()
-            XCTAssertFalse(model.faceHost.visible)
+            XCTAssertTrue(model.faceHost.visible)
         }
     }
 }
