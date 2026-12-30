@@ -165,7 +165,10 @@ try {
   });
   await fresh.goto(url); await fresh.waitForFunction(() => globalThis.world);
   assert.equal(await fresh.evaluate(() => bear.shadowRoot.querySelector('details').hidden), false, 'nothing chosen keeps this origin\'s pick');
+  await fresh.evaluate(() => { world.home = false; document.body.classList.remove('home'); document.body.dataset.bear = 'ours'; });
+  assert.equal(await fresh.locator('#tag').isVisible(), true);
   await fresh.getByRole('tab', { name: 'Customize', exact: true }).click();
+  assert.equal(await fresh.locator('#box').isVisible(), false, "a visitor's box does not cover Save");
   await fresh.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
   await fresh.locator('coglet-babybear').locator('#bear').click();
   assert.equal(await fresh.locator('#customize').isVisible(), false, 'the corner bear leads back to Talk');
