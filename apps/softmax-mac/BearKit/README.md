@@ -1,6 +1,6 @@
 # BearKit
 
-A standalone Metal bear renderer, the `BearKit` library of the app package
+A standalone Metal bear renderer, the `BearKit` target of the app package
 (`../Package.swift`, macOS 14). It includes
 ten models (Biscuit, Mochi, Purl, Pebble, Pop, Nimbus, Bramble, Cocoa, Fig and Luna),
 shared props, 97 behaviors and eight independent color schemes. Model numbers
