@@ -42,6 +42,30 @@ final class BearKitTests: XCTestCase {
         XCTAssertEqual(behaviors.find("not-a-behavior", bear: 7).name, "idle")
     }
 
+    func testLoopingBehaviorPlayedOnceEndsAndBaseResumes() throws {
+        let bear = try BearModel(url: asset("07-bramble.bear"))
+        let behaviors = try BearBehaviors(url: asset("behaviors.json"))
+        func player() -> BearPlayer {
+            BearPlayer(behaviors, points: bear.h.points, num: bear.number, skip: Set(bear.h.skipProps))
+        }
+        let played = player(), idle = player()
+        let happy = behaviors.find("happy", bear: bear.number)
+        XCTAssertTrue(happy.loop)
+        func advance(_ seconds: Double) {
+            for _ in 0..<Int(seconds / BearPlayer.dt) { played.stepOnce(); idle.stepOnce() }
+        }
+        played.play("happy")
+        advance(happy.length - 0.1)
+        XCTAssertEqual(played.playing, happy.name)
+        advance(0.2)
+        XCTAssertNil(played.playing)
+        advance(10)
+        XCTAssertEqual(played.baseName, "idle")
+        for (value, expected) in zip(played.values, idle.values) {
+            XCTAssertEqual(value, expected, accuracy: 0.01)
+        }
+    }
+
     func testDamagedFilesThrow() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
