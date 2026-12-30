@@ -46,7 +46,7 @@ const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop com
 
 #[derive(Default, Deserialize, Serialize)]
 struct Talk {
-    /// Empty with a cogent, which keeps the conversation itself.
+    /// Page-only exchanges; a reachable cogent keeps its own conversation.
     past: Past,
     /// Questions so far.
     asked: u64,
@@ -252,7 +252,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     talk.form_from.clone_from(&cogent);
                 }
                 let fallback = (cogent.is_some() && can_fallback)
-                    .then(|| serde_json::from_value(serde_json::to_value(&turn).unwrap()).unwrap());
+                    .then(|| Turn {
+                        text: turn.text.clone(), voice: turn.voice, time: turn.time.clone(),
+                        page: turn.page.clone(), seen: turn.seen, image: None,
+                    });
                 let id = match &cogent {
                     Some(path) => {
                         let mut ask = json!({"number": talk.asked});
