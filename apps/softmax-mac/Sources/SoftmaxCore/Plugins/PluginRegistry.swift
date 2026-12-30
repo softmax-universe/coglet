@@ -90,7 +90,6 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// Registers a built-in implementation; it is activated now only if enabled.
     public func register(_ plugin: any SoftmaxPlugin) {
         let descriptor = plugin.descriptor
-        if active.contains(descriptor.id) { deactivate(descriptor.id) }
         plugins[descriptor.id] = plugin
         register(descriptor)
         if isEnabled(descriptor.id) { activate(descriptor.id) }

@@ -88,7 +88,6 @@ public enum DisplaySurfaceRegistrationError: Error, Equatable {
         guard entry.enabled() else { throw DisplaySurfaceError.pluginDisabled }
         return entry.definition
     }
-    func remove(owner: String) { entries = entries.filter { $0.value.owner != owner } }
 }
 
 extension DisplaySurfaceManager {
