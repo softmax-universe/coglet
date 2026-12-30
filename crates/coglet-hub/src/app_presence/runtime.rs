@@ -174,6 +174,7 @@ impl Runtime {
         let handle = face.handle();
         let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
         let logs = Logs::start(root.to_path_buf())?;
+        let arbitration = settings.web_presence.clone().map(super::arbitration::Participation::start);
         let pages = settings
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
