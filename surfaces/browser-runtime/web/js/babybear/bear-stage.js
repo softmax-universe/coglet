@@ -40,7 +40,8 @@ export class Stage3D {
   get solid() { return Boolean(this.#model) && !this.#failed; }
   select(choice) {
     const id = this.look?.id;
-    this.look = appearance(choice); this.#compact.select(choice); this.#still = undefined;
+    this.look = { ...appearance(choice), scheme: selection(choice).scheme };
+    this.#compact.select(choice); this.#still = undefined;
     if (this.look.id !== id || this.#failed) { this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
   }
   /** Fetches the chosen bear, once. draw() does this by itself. */
