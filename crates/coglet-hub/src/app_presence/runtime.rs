@@ -35,6 +35,10 @@ const DOMAIN_TURN: Duration = Duration::from_secs(120);
 const BROWSER_REPLY: Duration = Duration::from_secs(75);
 /// The same, plus the two minutes a person has to answer the app's card.
 const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
+/// Making a clip takes the app minutes: the key, then up to 180 seconds for Gemini.
+const MEDIA_REPLY: Duration = Duration::from_secs(200);
+/// Less than this is no time to make one, so none is started.
+const SHORTEST_MEDIA: Duration = Duration::from_secs(60);
 /// Kept free so a turn whose card nobody answers still ends with an answer.
 /// Shorter than the planner's own wrap-up time, so it takes no further step.
 const AFTER_BROWSER: Duration = Duration::from_secs(50);
@@ -59,6 +63,13 @@ fn browser_wait(asks: bool, left: Duration) -> Option<Duration> {
     (usable >= shortest).then(|| usable.min(longest))
 }
 
+/// How long to wait for the app to make a clip. `None` means too little time
+/// remains to start one, which would cost money for an answer nobody hears.
+fn media_wait(left: Duration) -> Option<Duration> {
+    let usable = left.saturating_sub(AFTER_BROWSER);
+    (usable >= SHORTEST_MEDIA).then(|| usable.min(MEDIA_REPLY))
+}
+
 /// An exchange of the app's own conversation, as long as the person stays with this face.
 struct Remembered {
     said: (String, String),
@@ -75,7 +86,7 @@ struct AppCalls {
     unanswered: bool,
 }
 impl AppCalls {
-    /// Sends one browser call and waits for its answer. An error code in place
+    /// Sends one browser or media call and waits for its answer. An error code in place
     /// of an answer lets the planner say what happened instead of losing the turn.
     async fn browser<F: Future<Output = Result<serde_json::Value, String>>>(
         &mut self,
@@ -678,6 +689,14 @@ async fn run_turn(
                             .await?
                         } else if app.unanswered {
                             not_sent()
+                        } else if cap.starts_with("media.") {
+                            let left =
+                                deadline.saturating_duration_since(std::time::Instant::now());
+                            app.browser(media_wait(left), || async {
+                                let mut reply = bridge.request("computer", call).await?;
+                                reply.next_within(COMPUTER_TURN).await
+                            })
+                            .await?
                         } else {
                             bridge.request("computer", call).await?.next().await?
                         };
