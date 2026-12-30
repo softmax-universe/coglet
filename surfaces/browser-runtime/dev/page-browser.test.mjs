@@ -81,9 +81,10 @@ try {
     await context.close();
     return { messages, icons };
   }
-  for (const choice of [undefined, "chosen", "invalid", "oversized", "wide", "animated", "blocked"]) {
+  for (const choice of [undefined, "chosen", "invalid", "oversized", "wide", "animated", "blocked", "none"]) {
     const active = await trace(true, choice), quiet = await trace(false, choice);
     assert.deepEqual(active, quiet, `identical parent-visible messages and icon requests (${choice})`);
+    if (choice === "none") { assert.deepEqual(active.icons, []); continue; }
     assert.ok(active.icons.some((url) => url.endsWith(`/${choice || "icon"}.png`)));
     if (choice === "chosen") assert.ok(!active.icons.some((url) => url.endsWith("/icon.png")), "chosen PNG takes precedence");
     else assert.ok(active.icons.some((url) => url.endsWith("/icon.png")), "favicon fallback");
