@@ -190,6 +190,17 @@ extension ShellModel {
         }
     }
 
+    /// Permission recovery resubmits only the person's words, not a browser restart
+    /// wrapper or any tool call. All existing action approvals run on the new turn.
+    func continueAfterPermissionGrant(_ request: String) {
+        do {
+            guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
+            try startRouterTurn(request, request: request, source: .text, on: connection)
+        } catch {
+            recordVoiceTurnFailed("Access was granted, but the request could not be sent. Please ask again.")
+        }
+    }
+
     /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.
     func browserToolbarClicked(_ click: BrowserToolbarClick) {
         switch click {
