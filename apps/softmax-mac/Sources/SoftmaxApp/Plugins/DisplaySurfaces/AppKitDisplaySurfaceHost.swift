@@ -52,17 +52,14 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
-<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
-        case .whiteboard(let board):
-            let session = WhiteboardSession(board)
-            whiteboardSession = session
-            root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
-=======
         case .code, .diff, .log:
             let session = SourceSurfaceSession(content: content)
             sourceSession = session
             root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
->>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
+        case .whiteboard(let board):
+            let session = WhiteboardSession(board)
+            whiteboardSession = session
+            root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):

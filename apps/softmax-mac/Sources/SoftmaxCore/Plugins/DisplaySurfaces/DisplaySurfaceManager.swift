@@ -19,23 +19,17 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
-<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
-    var whiteboardSession: WhiteboardSession? { get }
-=======
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
->>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
+    var whiteboardSession: WhiteboardSession? { get }
     func updateWidget(_ widget: DisplayWidget) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
 }
 
 extension DisplaySurfaceWindow {
-<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
-    public var whiteboardSession: WhiteboardSession? { nil }
-=======
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
->>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
+    public var whiteboardSession: WhiteboardSession? { nil }
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
     public func updateMap(_ map: DisplayMap) -> Bool { false }
 }
@@ -195,13 +189,10 @@ extension DisplaySurfaceWindow {
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }
-<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
-        if case .whiteboard = content { return "Whiteboard" }
-=======
         if case .code = content { return "Code" }
         if case .diff = content { return "Diff" }
         if case .log = content { return "Terminal Output" }
->>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
+        if case .whiteboard = content { return "Whiteboard" }
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }

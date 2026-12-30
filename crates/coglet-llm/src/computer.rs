@@ -25,10 +25,6 @@ pub const CAPABILITIES: &[&str] = &[
     "web.search_videos",
     "web.fetch",
     "display.show",
-<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
-    "display.draw",
-    "display.read_whiteboard",
-=======
     "display.show_code",
     "display.show_diff",
     "display.append_log",
@@ -38,7 +34,8 @@ pub const CAPABILITIES: &[&str] = &[
     "display.stage_files",
     "display.pin_widget",
     "display.update_widget",
->>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
+    "display.draw",
+    "display.read_whiteboard",
     "media.generate_image",
     "media.edit_image",
     "display.close",
