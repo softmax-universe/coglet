@@ -1,6 +1,8 @@
 //! Wake-level store/helper isolation with invented data only.
 use super::*;
 const STORE: &str = "/user/example/stores/notes";
+#[path = "explicit_search_tests.rs"]
+mod explicit_search_tests;
 fn attached() -> Fake {
     Fake::new(Some(json!({"stores":[{"name":"notes","path":STORE,
         "use":"Search blue notes.","details":true}]})))
