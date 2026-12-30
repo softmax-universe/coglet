@@ -123,10 +123,9 @@ public enum WebHTTP {
             cancelled = true
             if let process, process.isRunning { process.terminate() }
         }
-        func run(_ url: URL) throws -> Data {
+        func run(_ url: URL, address: String, remaining: TimeInterval) throws -> Data {
             try Task.checkCancellation()
             let host = url.host!
-            let address = try resolve(host)
             let child = Process(), pipe = Pipe()
             child.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
             child.environment = ["PATH": "/usr/bin:/bin", "LANG": "C"]
