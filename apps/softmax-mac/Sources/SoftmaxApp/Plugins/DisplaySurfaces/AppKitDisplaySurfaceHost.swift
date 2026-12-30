@@ -184,11 +184,8 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
-<<<<<<< abd0dcc3f4cc719e475af3e2989b872302d4db4d
         pdfSession?.release(); pdfSession = nil
-=======
         sceneSession?.release(); sceneSession = nil
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
@@ -209,11 +206,8 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
-<<<<<<< abd0dcc3f4cc719e475af3e2989b872302d4db4d
         pdfSession?.release(); pdfSession = nil
-=======
         sceneSession?.release(); sceneSession = nil
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
