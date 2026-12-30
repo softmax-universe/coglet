@@ -46,6 +46,33 @@ import XCTest
         XCTAssertThrowsError(try DisplayDiff(text: String(repeating: "@@ -1 +1 @@\n", count: 101)).validate())
     }
 
+    func testDiffHeaderPrefixesInsideHunksStayInTheirOwnColumn() throws {
+        let lines = ["--- a/first", "+++ b/first", "@@ -1,3 +1,3 @@",
+                     "---counter", "--- file-like content", "+++counter", "+++ file-like content", " context",
+                     "@@ -8 +8 @@", "----", "++++", "\\ No newline at end of file",
+                     "--- a/second", "+++ b/second", "@@ -0,0 +1 @@", "+++new file",
+                     "--- a/third", "+++ b/third", "@@ -1 +0,0 @@", "---deleted file"]
+        let diff = DisplayDiff(text: lines.joined(separator: "\n"), sideBySide: true)
+        try diff.validate()
+        let (left, right) = diff.columns
+        var expectedLeft = lines, expectedRight = lines
+        for index in [5, 6, 10, 15] { expectedLeft[index] = "" }
+        for index in [3, 4, 9, 19] { expectedRight[index] = "" }
+        XCTAssertEqual(left.components(separatedBy: "\n"), expectedLeft)
+        XCTAssertEqual(right.components(separatedBy: "\n"), expectedRight)
+    }
+
+    func testDiffWithoutFileHeadersAndNoNewlineMarkerPreservesHunkCounts() {
+        let lines = ["@@ -1 +1 @@", "---old", "\\ No newline at end of file", "+++new",
+                     "\\ No newline at end of file", "--- a/next", "+++ b/next", "@@ -1 +1 @@", "-x", "+y"]
+        let (left, right) = DisplayDiff(text: lines.joined(separator: "\n")).columns
+        var expectedLeft = lines, expectedRight = lines
+        for index in [3, 9] { expectedLeft[index] = "" }
+        for index in [1, 8] { expectedRight[index] = "" }
+        XCTAssertEqual(left.components(separatedBy: "\n"), expectedLeft)
+        XCTAssertEqual(right.components(separatedBy: "\n"), expectedRight)
+    }
+
     func testANSIStreamingSplitsAndControlSuppression() throws {
         var log = DisplayLog()
         try log.append("plain\u{1b}["); try log.append("31mred\u{1b}[0m normal")
