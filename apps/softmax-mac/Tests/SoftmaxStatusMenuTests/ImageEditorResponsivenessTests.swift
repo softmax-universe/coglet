@@ -8,6 +8,8 @@ private final class HeldImageRender: @unchecked Sendable {
     let entered = XCTestExpectation(description: "Off-main render entered")
     let returned = XCTestExpectation(description: "Held render returned")
     let gate = DispatchSemaphore(value: 0)
+    let fails: Bool
+    init(fails: Bool = true) { self.fails = fails }
     private let lock = NSLock()
     private var widths: [Int?] = []
     var calls: [Int?] { lock.lock(); defer { lock.unlock() }; return widths }
@@ -18,7 +20,7 @@ private final class HeldImageRender: @unchecked Sendable {
             entered.fulfill()
             XCTAssertEqual(gate.wait(timeout: .now() + 5), .success)
             defer { returned.fulfill() }
-            throw URLError(.cannotDecodeContentData)
+            if fails { throw URLError(.cannotDecodeContentData) }
         }
         return try ImageEditorRenderer.render(image, recipe: recipe)
     }
@@ -77,7 +79,7 @@ private final class HeldImageRender: @unchecked Sendable {
         session.release()
     }
     func testReleaseDropsHeldAndPendingResults() async throws {
-        let held = HeldImageRender()
+        let held = HeldImageRender(fails: false)
         let session = ImageEditorSession(original: try fixture(), render: held.render)
         try await settle(session)
         session.replace(.init(outputWidth: 200))
