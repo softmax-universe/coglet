@@ -114,7 +114,7 @@ private final class HeldImageRender: @unchecked Sendable {
                 window.contentView = host; window.setContentSize(NSSize(width: 320, height: 240))
                 window.orderBack(nil)
                 defer { window.contentView = nil; window.close() }
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                try await Task.sleep(for: .milliseconds(50))
                 host.layoutSubtreeIfNeeded()
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
                 XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
