@@ -249,7 +249,7 @@
   .look-actions { position: sticky; bottom: 0; display: flex; align-items: center; gap: .7rem; padding: 1rem 0; background: var(--bg); border-top: 1px solid var(--line); z-index: 2; }
   #look-status { flex: 1; font-size: .85rem; }
   #look-save { background: #0b4f4a; color: #96f7e4; }
-  .customizing #tag { display: none; }
+  .customizing #box, .customizing #hat { display: none !important; } /* They would cover Save. */
   /* The corner bear keeps clear of Save. A click on it goes back to Talk, where its field is. */
   .customizing coglet-babybear::part(bubble), .customizing coglet-babybear::part(voice), .customizing coglet-babybear::part(form) { display: none; }
   .customizing .look-actions { padding-right: calc(var(--bear) + 30px); }
