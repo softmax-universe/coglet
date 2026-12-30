@@ -72,12 +72,8 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
-<<<<<<< 72533990349be671c2b5f916ea19710e55117a0e
-        return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
-=======
         let cues = host.voiceCues
-        return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
->>>>>>> 20a83eacb1e847be33d86c7da8366d5658addd3b
+        return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
             .environment(\.bearVoicePose, BearVoicePose(
