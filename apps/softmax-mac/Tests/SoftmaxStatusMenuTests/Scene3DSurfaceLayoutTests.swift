@@ -190,7 +190,9 @@ import XCTest
                 XCTAssertNotNil(window.contentView, "failed admission must not close an original window")
             }
             XCTAssertNil(try XCTUnwrap(host.windows.last).sceneParts)
-            XCTAssertFalse(session.update(DisplayScene3D(model: url.absoluteString, camera: .init(yaw: 10))))
+            let changedURL = folder.appendingPathComponent("changed.obj")
+            try text.write(to: changedURL, atomically: true, encoding: .utf8)
+            XCTAssertFalse(session.update(DisplayScene3D(model: changedURL.absoluteString)))
             XCTAssertEqual(session.parts, ["first", "second"], "failed update retains the loaded scene")
         }
     }
