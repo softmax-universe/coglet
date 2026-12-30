@@ -49,7 +49,9 @@ public enum BearBehaviour {
     public static let gestures: [String: Double] = [
         "yes": 1.2, "nod": 1.2, "no": 1.6, "wink": 2.4, "dizzy": 2,
         "perk": 0.9, "time": 2.4, "lights": 2.2, "oops": 2.2, "question": 1.8,
-        "poke": 1.1, "wave": 2.4, "hello": 2.4, "clap": 2.4
+        "poke": 1.1, "wave": 2.8, "hello": 2.8, "clap": 2.4,
+        "peek": 2.6, "yawn": 3.2, "wiggle": 2, "sneeze": 2.6,
+        "blep": 2.4, "doze": 4, "bop": 3
     ]
     private static let aliases = ["nod": "yes", "wave": "hello", "clap": "happy", "sleep": "sleeping"]
     public static func resolve(_ name: String, available: Set<String>) -> String {

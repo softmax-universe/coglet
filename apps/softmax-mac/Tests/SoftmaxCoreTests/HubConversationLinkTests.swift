@@ -51,6 +51,24 @@ final class HubConversationLinkTests: XCTestCase {
         }
     }
 
+    @MainActor func testRichMoodVersionAndLegacyRouterStaySupported() async throws {
+        for version in [1, 7, 10] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":\(version)}\n", in: directory)
+            let link = ProcessHubLink(executable: helper)
+            defer { link.stop() }
+            let connected = expectation(description: "version \(version)")
+            try link.start(key: Data(repeating: 3, count: 32)) { event in
+                if case .connected = event { connected.fulfill() }
+            }
+            await fulfillment(of: [connected], timeout: 3)
+            XCTAssertTrue(link.conversationSupported)
+            XCTAssertEqual(link.conversationImagesSupported, version >= 7)
+        }
+    }
+
     /// A presence line of exactly `bytes` bytes, padded with JSON whitespace.
     private func presenceLine(revision: Int, bytes: Int? = nil) -> String {
         let head = "{\"type\":\"presence_update\",\"revision\":\(revision),\"active_app\":\"fixture\""
