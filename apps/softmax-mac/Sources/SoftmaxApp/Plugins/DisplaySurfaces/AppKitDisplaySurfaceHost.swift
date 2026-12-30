@@ -57,61 +57,6 @@ import SwiftUI
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
-<<<<<<< 5984efd39a0bab426d60a9ce064d87727139560a
-        switch content {
-        case .liveStream(let stream):
-            let session = LiveStreamSession(source: stream, policy: policy,
-                companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
-            liveSession = session
-            // WindowBox is weak: SwiftUI closures must not keep a closed NSWindow alive.
-            let box = LiveStreamWindowBox()
-            liveWindowBox = box
-            root = AnyView(SoftmaxWindowRoot {
-                LiveStreamSurfaceView(session: session,
-                    end: { session.end(); box.window?.performClose(nil) },
-                    pictureInPicture: { box.toggleFloating() },
-                    fullscreen: { box.window?.toggleFullScreen(nil) })
-            }); player = nil
-        case .code, .diff, .log:
-            let session = SourceSurfaceSession(content: content)
-            sourceSession = session
-            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
-        case .whiteboard(let board):
-            let session = WhiteboardSession(board)
-            whiteboardSession = session
-            root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
-        case .shelf(let urls):
-            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
-        case .widget(let value):
-            let model = LiveWidgetModel(value)
-            widgetModel = model
-            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
-        case .map(let map):
-            let session = MapSurfaceSession(map: map)
-            mapSession = session
-            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
-        case .scene3d(let scene):
-            let session = Scene3DSession(scene: scene)
-            sceneSession = session
-            root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
-        case .audio(let audio):
-            let session = AudioSurfaceSession(audio: audio, policy: policy)
-            audioSession = session
-            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
-        case .imageCollection(let collection):
-            root = AnyView(ImageSurfaceView(collection: collection, policy: policy)); player = nil
-        case .image(let url):
-            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
-        case .movie(let url):
-            let session = MoviePlayerSession(url: url)
-            root = AnyView(MovieSurfaceView(session: session)); player = session
-        case .text(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: false) }); player = nil
-        case .table(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: true) }); player = nil
-        case .web(let url):
-            root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
-=======
         if let builtIn = BuiltInDisplayViews.factories[content.kindName]?(content, policy) {
             root = builtIn.view; player = builtIn.player
         } else {
@@ -145,6 +90,10 @@ import SwiftUI
                 let session = SourceSurfaceSession(content: content)
                 sourceSession = session
                 root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
+            case .whiteboard(let board):
+                let session = WhiteboardSession(board)
+                whiteboardSession = session
+                root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
             case .shelf(let urls):
                 root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
             case .widget(let value):
@@ -166,7 +115,6 @@ import SwiftUI
             case .image, .imageCollection, .movie, .text, .table, .web:
                 preconditionFailure("Missing built-in display factory")
             }
->>>>>>> 99572c3662a355358bf0a513ed37f211e20b8232
         }
         super.init()
         let compact = content.kindName == "widget" || content.kindName == "shelf"
