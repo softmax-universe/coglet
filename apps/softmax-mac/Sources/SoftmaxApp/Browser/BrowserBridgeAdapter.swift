@@ -144,6 +144,7 @@ public actor BrowserBridgeAdapter {
     private var killGeneration: UInt64 = 0
     private var pending: [String: CheckedContinuation<BrowserJSON, Swift.Error>] = [:]
     private var pendingOperation: [String: String] = [:]
+    private var disabledReasonRequests: Set<String> = []
     private var frames: [String: String] = [:]
     private var commitInFlight = false
     private var activeTasks: [String: String] = [:]
@@ -230,7 +231,10 @@ public actor BrowserBridgeAdapter {
     public func receive(_ data: Data, generation: UInt64) async {
         guard generation == transportGeneration else { return }
         let message: BrowserInbound
-        do { message = try BrowserEnvelope.decodeInbound(data, disabledReasons: true) } catch { return }   // drop malformed
+        do {
+            let id = try BrowserJSON.parse(data, maxBytes: BrowserLimits.maxFromBrowserMessageBytes)["id"]?.stringValue
+            message = try BrowserEnvelope.decodeInbound(data, disabledReasons: id.map { disabledReasonRequests.contains($0) } ?? false)
+        } catch { return }   // drop malformed
         switch message {
         case .response(let id, let result):
             resume(id, .success(result))
@@ -754,6 +758,7 @@ public actor BrowserBridgeAdapter {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<BrowserJSON, Swift.Error>) in
                 pending[id] = continuation
                 pendingOperation[id] = operation
+                if context.disabledReasons { disabledReasonRequests.insert(id) }
                 if Task.isCancelled { resume(id, .failure(.cancelled)); return }
                 do {
                     if let dispatchPolicy, let policyAuthority {
@@ -814,6 +819,7 @@ public actor BrowserBridgeAdapter {
 
     private func resume(_ id: String, _ result: Result<BrowserJSON, BrowserBridgeError>) {
         guard let continuation = pending.removeValue(forKey: id) else { return }
+        disabledReasonRequests.remove(id)
         // Keep pendingOperation/frames for screenshot handling until the caller's defer runs.
         var failed = false
         if case .failure = result { failed = true; frames[id] = nil }
