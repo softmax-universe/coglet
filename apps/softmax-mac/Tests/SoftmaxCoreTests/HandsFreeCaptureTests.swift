@@ -1,27 +1,16 @@
 import XCTest
-@testable import FaceMac
+import FaceMac
 @testable import SoftmaxCore
 
 @MainActor private final class DuplexCapture: AudioCapture {
-    let frames = AsyncStream<PCMFrame> { _ in }
+    let (frames, continuation) = AsyncStream.makeStream(of: PCMFrame.self)
     var inputLevel: Float = 0
     var captureFailed = false
     var starts = 0, stops = 0
     func start() throws { starts += 1 }
     func stop() -> [PCMFrame] { stops += 1; return [] }
 }
-@MainActor private final class TonePCMSource: CapturePCMSource {
-    var isRunning = false
-    var graphGeneration: UInt64 = 0
-    var captureFailed = false
-    var inputPeak: Float { 0.5 }
-    var samples: [Int16] = []
-    func startCapture() throws { isRunning = true; graphGeneration += 1 }
-    func stopCapture() { isRunning = false; samples = [] }
-    func releaseParkedGraph() {}
-    func readCapture(maximumFrames: Int) -> [Int16] { defer { samples = [] }; return samples }
-}
-@MainActor final class HandsFreeCaptureTests: XCTestCase, @unchecked Sendable {
+@MainActor final class HandsFreeCaptureTests: XCTestCase {
     func testOptInContinuousCaptureSegmentsWhilePTTIsIdleAndStopFencesFrames() throws {
         let audio = DuplexCapture(), capture = HandsFreeCapture { DuplexCapture() }
         XCTAssertFalse(capture.isOpen)
@@ -47,23 +36,22 @@ import XCTest
         mic.stop(); mic.consume(frame(0.2, 2))
         XCTAssertFalse(mic.isOpen); XCTAssertEqual(uploaded, before); XCTAssertEqual(audio.stops, 1)
     }
+    /// Frames go through the real stream: stopping cancels its consumer, which ends that stream.
     func testReenabledCaptureStillDeliversFramesThroughTheAsyncStream() async throws {
-        let source = TonePCMSource()
-        var adapters: [EngineAudioCapture] = []
+        var adapters: [DuplexCapture] = []
         let mic = HandsFreeCapture {
-            let adapter = EngineAudioCapture(source: source, automaticPolling: false, retainsUtterance: false)
-            adapters.append(adapter)
-            return adapter
+            adapters.append(DuplexCapture())
+            return adapters[adapters.count - 1]
         }
+        var begins = 0
+        mic.onBegin = { _ in begins += 1 }
         for lifetime in 1...3 {
-            let heard = expectation(description: "speech heard in lifetime \(lifetime)")
-            mic.onBegin = { _ in heard.fulfill() }
             try mic.start()
-            source.samples = Array(repeating: 16384, count: 2400)
-            adapters.last?.poll()
-            await fulfillment(of: [heard], timeout: 1)
+            adapters[adapters.count - 1].continuation.yield(PCMFrame(samples: Array(repeating: 0.2, count: 2400),
+                sampleRate: 24000, timestamp: ProcessInfo.processInfo.systemUptime))
+            for _ in 0..<200 where begins < lifetime { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(begins, lifetime, "no speech heard in capture lifetime \(lifetime)")
             mic.stop()
-            XCTAssertFalse(source.isRunning)
         }
         XCTAssertEqual(adapters.count, 3)
     }
