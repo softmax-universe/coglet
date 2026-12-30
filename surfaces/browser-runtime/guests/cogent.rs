@@ -212,6 +212,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form_details::heard(ctx, &manifest, from, kind, &body, event)?;
                     continue;
                 }
+                // A site is not an owner face. Keep only its question and number;
+                // parsing Turn also drops Chrome and helper controls inside ask.
+                let scoped = kind == "vulcan.ask";
+                let site_json;
+                let json = if scoped {
+                    let (Ok(turn), Some(number)) = (
+                        serde_json::from_value::<Turn>(body["ask"].clone()),
+                        body["number"].as_u64(),
+                    ) else {
+                        continue;
+                    };
+                    site_json = json!({"ask": turn, "number": number}).to_string();
+                    site_json.as_str()
+                } else {
+                    json
+                };
                 let attached = crate::attached_stores::configured(ctx)?
                     .iter()
                     .any(|s| s.path == from);
