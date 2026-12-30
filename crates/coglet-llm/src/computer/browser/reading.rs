@@ -32,7 +32,7 @@ impl Reading {
         let offset = self.offset.take()?;
         let tab = raw["tab_id"].as_u64()?;
         let text = clip(raw["text"].as_str().unwrap_or(""), MAX_SOURCE_BYTES);
-        let changed = self.previous.get(&tab).is_some_and(|old| old != text);
+        let changed = self.previous.get(&tab).is_none_or(|old| old != text);
         self.previous.insert(tab, text.to_owned());
         if offset > 0 && changed {
             return Some(json!({"tab_id":tab,"text_changed":true,"note":"Text changed. Restart chrome_look at text_offset 0 before selecting passages."}));
