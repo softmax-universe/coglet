@@ -3,6 +3,55 @@ from test_browser import launch_browser, start_server
 from playwright.sync_api import sync_playwright
 
 
+def check_summary_and_teardown(page):
+    page.evaluate("""async () => {
+        const { createTable } = await import('./table.mjs');
+        const { normalizeSnapshot } = await import('./model.mjs');
+        localStorage.clear();
+        localStorage.setItem('coglet-console-columns', JSON.stringify({ waiting: 'line' }));
+        const media = matchMedia('(max-width: 760px)'), listeners = new Set();
+        const nativeMatchMedia = window.matchMedia.bind(window);
+        const add = media.addEventListener.bind(media), remove = media.removeEventListener.bind(media);
+        media.addEventListener = (type, fn, ...args) => { if (type === 'change') listeners.add(fn); add(type, fn, ...args); };
+        media.removeEventListener = (type, fn, ...args) => { if (type === 'change') listeners.delete(fn); remove(type, fn, ...args); };
+        window.matchMedia = query => query === media.media ? media : nativeMatchMedia(query);
+        const probe = window.fleetProbe = { reads: 0, changes: 0, listeners, tables: [] };
+        add('change', () => probe.changes++);
+        const mount = () => {
+            const host = document.createElement('div'); document.body.append(host);
+            const table = createTable(host, { fleet: { actions: [], rowHeight: () => {
+                probe.reads++; return media.matches ? 30 : 22;
+            } } });
+            host.append(table.toolbar); table.show(true);
+            table.render(normalizeSnapshot({ scope: 'summary', root: { id: 'one', label: 'one', kind: 'coglet',
+                cogletType: 'coglet', status: 'running', stats: { at: 1000, waiting: 7 } } }), true);
+            probe.tables.push(table);
+            return host;
+        };
+        probe.host = mount();
+        probe.mount = mount;
+    }""")
+    # Persisted Line must still leave a visible number in the compact fleet summary.
+    summary = page.locator('.tp-run .tp-sums > span').filter(has_text='waiting')
+    assert summary.locator('b').inner_text() == '7'
+    assert summary.locator('b').is_visible()
+    assert page.evaluate('fleetProbe.listeners.size') == 1
+    page.set_viewport_size({'width': 700, 'height': 900})
+    page.wait_for_function('fleetProbe.changes === 1')
+    assert page.evaluate("fleetProbe.tables[0].element.style.getPropertyValue('--tp-row')") == '30px'
+    reads = page.evaluate("""() => {
+        fleetProbe.tables[0].destroy();
+        // A second mount must remove its own callback too, without retaining either table.
+        fleetProbe.mount(); fleetProbe.tables[1].destroy();
+        return fleetProbe.reads;
+    }""")
+    assert page.evaluate('fleetProbe.listeners.size') == 0
+    page.set_viewport_size({'width': 1200, 'height': 900})
+    page.wait_for_function('fleetProbe.changes === 2')
+    assert page.evaluate('fleetProbe.reads') == reads
+    assert page.locator('.tp-run').count() == 0
+
+
 def main():
     server = start_server()
     try:
