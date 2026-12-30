@@ -51,6 +51,7 @@ import SoftmaxCore
               softmax.emit('layout', {marker, count:softmax.state.count,
                 draft:document.querySelector('#draft').value, clicks, reachable, draftReachable,
                 textHeight:t.height, buttonWidth:b.width, buttonHeight:b.height,
+                buttonTop:b.top, buttonBottom:b.bottom, viewportHeight:innerHeight,
                 horizontalOverflow:document.documentElement.scrollWidth > innerWidth,
                 contrast:(Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05),
                 background});
@@ -101,7 +102,8 @@ import SoftmaxCore
                 XCTAssertEqual(report["count"] as? Int, 7)
                 XCTAssertEqual(report["draft"] as? String, "unsent edit")
                 XCTAssertEqual(report["clicks"] as? Int, 1)
-                XCTAssertEqual(report["reachable"] as? Bool, true)
+                XCTAssertEqual(report["reachable"] as? Bool, true,
+                               "\(appearance) at \(scale)×: \(report)")
                 XCTAssertEqual(report["draftReachable"] as? Bool, true)
                 XCTAssertEqual(report["horizontalOverflow"] as? Bool, false)
                 let parentMarker = try await view.evaluateJavaScript("window.layoutMarker")
