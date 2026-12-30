@@ -214,6 +214,35 @@ fn a_single_account_that_was_replaced_elsewhere_is_still_read() {
 }
 
 #[test]
+fn status_preserves_a_missing_default_until_an_explicit_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let mut connections = two();
+    connections.push(connection(
+        "ca_selected", "ACTIVE", "2026-03", "selected@example.com",
+    ));
+    let (accounts, asked, world) = keeping(connections);
+    let accounts = accounts.kept_at(file.clone());
+    ask(&accounts, "default", Some("ca_selected"));
+    world.lock().unwrap().retain(|a| a["id"] != "ca_selected");
+    assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    for _ in 0..2 {
+        let listed = ask(&accounts, "status", None);
+        let rows = listed["accounts"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|a| a["default"] == false));
+        assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    }
+    // Status must also preserve the unresolved choice on disk across a restart.
+    let (accounts, asked, _) = keeping(two());
+    let accounts = accounts.kept_at(file);
+    assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    let listed = ask(&accounts, "default", Some("ca_new"));
+    assert_eq!(listed["accounts"][1]["default"], true);
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+}
+
+#[test]
 fn the_choice_outlasts_the_hub() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
