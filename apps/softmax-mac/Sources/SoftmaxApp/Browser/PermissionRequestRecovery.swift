@@ -30,7 +30,15 @@ public final class PermissionRequestRecovery {
                      openPermission: @escaping @MainActor () -> Void,
                      isGranted: @escaping @MainActor () -> Bool,
                      continueRequest: @escaping @MainActor (String) -> Void) {
-        guard let request, pending == nil, eligible() else { return }
+        guard pending == nil, eligible() else { return }
+        guard let request else {
+            // Older/local ingress may not retain the person's words. Keep the
+            // useful settings action without inventing a request to continue.
+            notices.show(notice, turn: turn) {
+                if eligible() { openPermission() }
+            }
+            return
+        }
         let token = generation
         notices.show(notice, turn: turn) { [weak self] in
             guard let self, token == generation, eligible() else { return }
