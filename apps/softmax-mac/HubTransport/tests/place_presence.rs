@@ -32,8 +32,8 @@ async fn relays_place(supported: &'static [u32], expected: u32) {
             let connection = loop {
                 if let Ok(connection) = server.accept().await.unwrap().await { break connection; }
             };
-            let (mut send, mut recv, version) = conversation::accept_versioned_with(&connection, device, &conversation::OFFER_V9).await.unwrap();
-            assert_eq!(version, 9);
+            let (mut send, mut recv, version) = conversation::accept_versioned_with(&connection, device, supported).await.unwrap();
+            assert_eq!(version, expected);
             conversation::write(&mut send, &Message::PlacePresence {
                 revision: 1,
                 places: vec![],
