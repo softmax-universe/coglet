@@ -496,7 +496,6 @@ With a version 9 router the icon of the place in front carries a small Softmax m
 the router lists a live connection there: a registered app or game, or a connected page. An
 ordinary app keeps its own icon without the mark, and older routers show no mark. The mark
 means connected, not permitted.
->>>>>>> a0ed729ce304f19e70eb32a38cd66d3aa43f77ea
 
 The app in front shows its unread updates as text bubbles above Babybear: the newest three,
 each with a close button, and the rest in a stack that opens on click. Other apps show a dot
