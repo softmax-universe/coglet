@@ -166,7 +166,10 @@ public enum WhiteboardNotation {
         for (command, symbol) in [("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("theta", "θ"),
                                   ("pi", "π"), ("sum", "∑"), ("infty", "∞"), ("times", "×"),
                                   ("cdot", "·"), ("leq", "≤"), ("geq", "≥"), ("neq", "≠"), ("sqrt", "√")] {
-            text = text.replacingOccurrences(of: "\\" + command, with: symbol)
+            // TeX control words consume the entire ASCII letter sequence, not a known prefix.
+            let expression = try NSRegularExpression(
+                pattern: NSRegularExpression.escapedPattern(for: "\\" + command) + "(?![A-Za-z])")
+            text = expression.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: symbol)
         }
         let fraction = try NSRegularExpression(pattern: #"\\frac\{([^{}]+)\}\{([^{}]+)\}"#)
         text = fraction.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "($1)/($2)")
