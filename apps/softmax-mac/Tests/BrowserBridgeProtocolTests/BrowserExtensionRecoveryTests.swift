@@ -111,6 +111,7 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
             let reply = try XCTUnwrap(peer.lock.withLock { peer.heldEnableReply })
             await adapter.receive(reply, generation: connection)
             try await Task.sleep(for: .milliseconds(30))
+            let failure = try XCTUnwrap(card("extension_enable_failed"))
             XCTAssertTrue(failure.isVisible)
             XCTAssertEqual(buttons(try XCTUnwrap(failure.contentView)).filter { !$0.title.isEmpty }.map(\.title), ["OK"])
             XCTAssertEqual(peer.log, ["extension.status", "extension.status", "extension.enable"])
