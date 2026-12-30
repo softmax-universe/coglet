@@ -45,6 +45,45 @@
     // If it cannot be loaded, the frame goes on without.
     load().then(() => frame.contentWindow?.postMessage({ cogent: "look", id: data.id, page: softmaxLook(document.body, frame) }, page.origin), () => {});
   });
+  // Never react to listener state. In particular there is no page? handler.
+  let focused = document.hasFocus(), focusedAt = Date.now(), generation = 0;
+  const facts = () => {
+    const focus = document.hasFocus();
+    if (focus && !focused) focusedAt = Date.now();
+    focused = focus;
+    return {
+      cogent: "page", visible: !document.hidden, focused, focused_at: focusedAt,
+      name: document.querySelector('meta[property="og:site_name"], meta[name="application-name"]')?.content?.slice(0, 128),
+      browser: /Firefox\//.test(navigator.userAgent) ? "firefox" : /Chrome\//.test(navigator.userAgent) ? "chrome" : /Safari\//.test(navigator.userAgent) ? "safari" : "other",
+      platform: /Mac/.test(navigator.platform) ? "mac" : "other",
+    };
+  };
+  const publish = () => {
+    const mine = ++generation;
+    frame.contentWindow?.postMessage(facts(), page.origin);
+    // Read the site's icon at each publication, not at a private interval edge.
+    const icon = document.querySelector('link[rel~="icon"]')?.href;
+    if (!icon) return;
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      if (mine !== generation) return;
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 64;
+        canvas.getContext("2d").drawImage(image, 0, 0, 64, 64);
+        const png = canvas.toDataURL("image/png").split(",")[1];
+        if (png.length <= 10924) frame.contentWindow?.postMessage({ ...facts(), icon: png }, page.origin);
+      } catch { /* A tainted or oversized icon is absent, not a URL to fetch elsewhere. */ }
+    };
+    image.src = icon;
+  };
+  frame.addEventListener("load", publish);
+  for (const type of ["focus", "blur", "pageshow"]) addEventListener(type, publish);
+  document.addEventListener("visibilitychange", publish);
+  new MutationObserver(publish).observe(document.head, {
+    subtree: true, childList: true, attributes: true, attributeFilter: ["content", "href", "rel"],
+  });
   const show = () => document.body.append(frame);
   if (document.body) show(); else addEventListener("DOMContentLoaded", show);
 })();
