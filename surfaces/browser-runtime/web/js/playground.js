@@ -33,8 +33,8 @@ let who = { state: "nobody" }; // what GET /v1/connect says
 let away; // whether that is so, undefined until known
 /** What this page has to say about the papers, also while its bear is not drawn. */
 const tell = (text) => { if (away) $("wrong").textContent = text; else bear.say(text); };
-$("act").addEventListener("submit", async (event) => {
-  event.preventDefault();
+// Button inside a plain div (not a submit form) so the Chrome extension's batch barrier lets the bear press it.
+$("act").querySelector("button").addEventListener("click", async () => {
   const lines = $("what").value.split("\n").map((line) => line.replace(/^[\s>-]+/, "").trim()).filter(Boolean).slice(0, 40);
   $("did").textContent = "";
   const missed = await world.act(lines);

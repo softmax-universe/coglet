@@ -13,6 +13,12 @@ public enum VoiceNotices {
     public static let provider = "The voice provider stopped before it finished. Try again."
     public static let microphone = "The microphone didn't work. Check it in System Settings, under Sound."
 
+    /// Returns true when a voice transcript contains at least one letter or digit
+    /// (rejecting empty, whitespace-only, or pure-punctuation ASR artifacts such as ".").
+    public static func isSpokenTranscript(_ text: String) -> Bool {
+        text.contains { $0.isLetter || $0.isNumber }
+    }
+
     /// Why the chosen voice route is not the one in use. Codes come from the voice session.
     public static func fallback(_ code: String) -> String {
         switch code {

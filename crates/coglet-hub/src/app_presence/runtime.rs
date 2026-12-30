@@ -174,8 +174,16 @@ impl Runtime {
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
         let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
+<<<<<<< 9955591c1b86708da50f787e0ebd0b17face750b
         let shares = settings.web_presence.is_some();
         let apps = apps::start(backend.clone(), cogent.clone(), shares);
+=======
+        if let Some(c) = cogent.clone() {
+            tokio::task::spawn_blocking(move || {
+                let _ = c.warm();
+            });
+        }
+>>>>>>> cb8ee366d737a3c05e83a6e363828793c720bf5d
         let logs = Logs::start(root.to_path_buf())?;
         let arbitration = settings
             .web_presence
