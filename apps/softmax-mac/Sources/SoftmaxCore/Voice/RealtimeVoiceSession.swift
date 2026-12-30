@@ -217,7 +217,10 @@ import FoundationNetworking
     /// Newer speech replaces the current input. Self-segmenting capture can start an utterance while
     /// the provider is still connecting: nothing to cancel there, and `cancelTurn` would close the setup.
     public func replaceTurn(operation: UInt64) {
-        if hasReplyInFlight { interrupt() } else if ready { cancelTurn() }
+        // An expiring socket is renewed by `begin`; cancelling on it first would report it lost.
+        if ready && !manager.tokenStillUsable(margin: 15) { close() }
+        else if hasReplyInFlight { interrupt() }
+        else if ready { cancelTurn() }
         begin(operation: operation)
     }
     public func submit(_ utterance: Utterance) {
