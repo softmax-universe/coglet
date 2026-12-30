@@ -170,6 +170,11 @@ def _generate(rules):
                     if ident in seen: raise ValueError(f'field identifier collision in {name}: {key!r} -> {ident}')
                     seen.add(ident)
                     if ident != key: rust.append(f'#[serde(rename = {json.dumps(key)})]')
+                    if (len(variants) > 1 and not f['optional']
+                            and f['type']['op'] == 'literal'
+                            and isinstance(f['type']['value'], str)):
+                        reader = literal_readers[f['type']['value']]
+                        rust.append(f'#[serde(deserialize_with = "literal_fields::{reader}")]')
                     if f['optional']:
                         rust.append('#[serde(default, skip_serializing_if = "Option::is_none")]')
                         rt = f'Option<{rt}>'
