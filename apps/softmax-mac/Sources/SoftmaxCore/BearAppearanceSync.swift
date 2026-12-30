@@ -78,6 +78,7 @@ public struct BearAppearanceSync {
                           avatar: s.dirtyBear ? preferences.bear : nil,
                           colors: s.dirtyColors ? preferences.scheme : nil)
         }
+        cache.acknowledgeLocalChoice(appearance)
         _ = cache.receive(appearance)
         return nil
     }
