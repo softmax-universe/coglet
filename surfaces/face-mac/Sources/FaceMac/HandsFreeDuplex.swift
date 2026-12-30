@@ -60,7 +60,7 @@ extension FaceAudioKit: HandsFreePCMSource {}
     }
     private func poll() {
         guard kit.isRunning, !kit.captureFailed, kit.graphGeneration == graph else {
-            stopCapture(); onOutputChange?(); onFailure?(); return
+            fail(); return
         }
         let pcm = kit.readCapture(maximumFrames: 2400)
         if !pcm.isEmpty {
