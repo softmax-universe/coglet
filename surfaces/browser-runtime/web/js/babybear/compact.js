@@ -18,8 +18,12 @@ export class CompactPlayer {
   show(name, clock) {
     name = this.#library._aliases[name] ?? name;
     if (!Object.hasOwn(this.#library, name) || name.startsWith("_")) name = "idle";
-    if (this.#state !== name) { this.#since = clock; this.#step = undefined; }
-    this.#state = name;
+    // One-shot beats overlay the persistent state without restarting its wait clock.
+    const beat = Object.hasOwn(this.#library._beats, name) || this.#library._v2_beats.includes(name);
+    if (!beat) {
+      if (this.#state !== name) { this.#since = clock; this.#step = undefined; }
+      this.#state = name;
+    }
     this.#player.show(name, clock);
   }
   pose(clock, still = false, attention) {
