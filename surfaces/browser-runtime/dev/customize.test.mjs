@@ -291,7 +291,25 @@ try {
     await three.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
     await three.goto(url); await three.waitForFunction(() => globalThis.world); await three.evaluate(() => initialWear);
     assert.deepEqual(loaded, []);
-    await three.getByRole('tab', { name: 'Customize', exact: true }).click();
+    let release, requested;
+    const held = new Promise(r => { release = r; }), started = new Promise(r => { requested = r; });
+    await three.route('**/models/bear-2.js', async route => { requested(); await held; await route.continue(); });
+    await three.evaluate(async () => {
+      const { BearRenderer } = await import('/runtime/js/babybear/bear-renderer.js'), draw = BearRenderer.prototype.draw;
+      window.portraits = 0;
+      BearRenderer.prototype.draw = function(size, ...args) { if (size === 160) window.portraits++; return draw.call(this, size, ...args); };
+    });
+    await three.getByRole('tab', { name: 'Customize', exact: true }).click(); await started;
+    const hide = value => three.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange'));
+    }, value);
+    if (width === 1280) await three.getByRole('tab', { name: 'Talk', exact: true }).click(); else await hide(true);
+    const before = await three.evaluate(() => window.portraits), requests = loaded.length;
+    release(); await three.waitForTimeout(1500);
+    assert.equal(await three.evaluate(() => window.portraits), before, 'in-flight model does not draw a hidden portrait');
+    assert.equal(loaded.length, requests, 'hidden portraits fetch no further models');
+    assert.ok(before < 10, 'interrupted before completion');
+    if (width === 1280) await three.getByRole('tab', { name: 'Customize', exact: true }).click(); else await hide(false);
     const drawn = () => three.waitForFunction(() => document.querySelectorAll('#look-avatar canvas[data-renderer="3d"]').length === 10
       && document.querySelector('#look-preview').dataset.renderer === '3d', null, { timeout: 120000 });
     await drawn();
