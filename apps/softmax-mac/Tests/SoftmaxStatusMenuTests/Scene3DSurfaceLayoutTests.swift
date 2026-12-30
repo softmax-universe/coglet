@@ -174,7 +174,6 @@ import XCTest
         for index in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep \(index)")) }
         let original = manager.list()
         let originalWindows = host.windows.compactMap(\.window)
-        let tool = try XCTUnwrap(DisplayTools(surfaces: manager).sceneTools.first { $0.name == "display.show_3d" })
         // Also reject a quad when only one triangle remains: a face cannot overshoot the budget.
         let overBudget = [atLimit + "g third\n" + triangle,
                           String(atLimit.dropLast(triangle.count)) + "f 1 2 3 1\n"]
