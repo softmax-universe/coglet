@@ -19,17 +19,17 @@ fn two() -> Vec<Value> {
 
 /// A Composio that keeps these sign-ins and forgets the ones it is told to.
 fn keeping(connections: Vec<Value>) -> (Accounts, Asked, World) {
-    keeping_with_hook(connections, |_| {})
+    keeping_with_hook(connections, |_, _| {})
 }
 
 fn keeping_with_hook(
     connections: Vec<Value>,
-    before: impl Fn(&str) + Send + Sync + 'static,
+    before: impl Fn(&str, &Value) + Send + Sync + 'static,
 ) -> (Accounts, Asked, World) {
     let world = Arc::new(Mutex::new(connections));
     let kept = world.clone();
     let (accounts, asked) = composio(move |asked, body| {
-        before(asked);
+        before(asked, &body);
         let mut kept = kept.lock().unwrap();
         let found = if asked.contains("/auth_configs") {
             json!({"items":[{"id":"ac_1","name":"softmax-gmail-full-1"}]})
@@ -265,7 +265,7 @@ fn held_status_cannot_restore_the_previous_default() {
     let (release, resume) = std::sync::mpsc::channel();
     let resume = Mutex::new(resume);
     let once = AtomicBool::new(false);
-    let (accounts, asked, world) = keeping_with_hook(two(), move |path| {
+    let (accounts, asked, world) = keeping_with_hook(two(), move |path, _| {
         if path == "DELETE /api/v3.1/connected_accounts/ca_old"
             && !once.swap(true, Ordering::SeqCst)
         {
@@ -303,6 +303,45 @@ fn held_status_cannot_restore_the_previous_default() {
     // Reconciliation must also preserve the explicit choice on disk.
     let connections = world.lock().unwrap().clone();
     let (restarted, asked, _) = keeping(connections);
+    assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+}
+
+#[test]
+fn held_status_from_before_a_new_account_keeps_it_chosen() {
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::Duration,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let (entered, held) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let resume = Mutex::new(resume);
+    let once = AtomicBool::new(false);
+    let first = vec![two().remove(1)];
+    let (accounts, asked, world) = keeping_with_hook(first, move |_, body| {
+        if body["endpoint"] == PROFILE && !once.swap(true, Ordering::SeqCst) {
+            entered.send(()).unwrap();
+            let resume = resume.lock().unwrap();
+            resume.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+    });
+    let accounts = accounts.kept_at(file.clone());
+    std::thread::scope(|scope| {
+        let status = scope.spawn(|| ask(&accounts, "status", None));
+        // The status has listed one account only and waits for its address.
+        held.recv_timeout(Duration::from_secs(10)).unwrap();
+        world.lock().unwrap().push(two().remove(0));
+        let selected = ask(&accounts, "default", Some("ca_new"));
+        assert_eq!(selected["accounts"][1]["default"], true);
+        release.send(()).unwrap();
+        let listed = status.join().unwrap();
+        assert_eq!(listed["accounts"][1]["id"], "ca_new");
+        assert_eq!(listed["accounts"][1]["default"], true);
+        assert_eq!(listed["accounts"][0]["default"], false);
+    });
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    let (restarted, asked, _) = keeping(two());
     assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
 }
 

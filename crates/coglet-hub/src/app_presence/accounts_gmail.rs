@@ -24,6 +24,8 @@ struct Kept {
 pub(super) struct Memory {
     file: Option<PathBuf>,
     kept: Kept,
+    /// Counts the changes to `kept`, so that a list from before one isn't used.
+    revision: u64,
 }
 
 impl Memory {
@@ -74,7 +76,11 @@ impl Accounts {
             .unwrap_or_default();
         let file = Some(file);
         Self {
-            gmail: Mutex::new(Memory { file, kept }),
+            gmail: Mutex::new(Memory {
+                file,
+                kept,
+                revision: 0,
+            }),
             ..self
         }
     }
@@ -118,6 +124,7 @@ impl Accounts {
                 {
                     let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
                     memory.kept.chosen = Some(id.into());
+                    memory.revision += 1;
                     memory.save()?;
                 }
                 self.gmail_list(service)
@@ -206,17 +213,43 @@ impl Accounts {
         let Some(config) = self.config(service)? else {
             return Ok(json!({"state": "not_connected", "accounts": []}));
         };
-        let mut listed = self.listed(&config)?;
+        // Another request may change what is kept while this one waits on the network.
+        // Then the list is read again, a few times at most.
+        let mut tries = 0;
+        let (listed, chosen) = loop {
+            if let Some(read) = self.reconciled(&config)? {
+                break read;
+            }
+            tries += 1;
+            if tries == 3 {
+                return Err("unavailable");
+            }
+        };
+        let state = match listed.iter().any(Linked::works) {
+            true => "connected",
+            false => "not_connected",
+        };
+        let accounts: Vec<Value> = listed
+            .iter()
+            .map(|a| {
+                json!({"id": a.id, "address": a.address, "expired": !a.works(),
+                    "default": Some(&a.id) == chosen.as_ref()})
+            })
+            .collect();
+        Ok(json!({"state": state, "accounts": accounts}))
+    }
+
+    /// One reading of the accounts and of which one is read, which is saved. Nothing if
+    /// what is kept changed meanwhile: a newer choice must not be judged by an older list.
+    fn reconciled(&self, config: &str) -> Outcome<Option<(Vec<Linked>, Option<String>)>> {
+        // Taken before the first request, so that no change in between goes unnoticed.
+        let revision = self.gmail.lock().map_err(|_| "unavailable")?.revision;
+        let mut listed = self.listed(config)?;
         for account in &mut listed {
             if account.works() && account.address.is_empty() {
                 account.address = self.address(&account.id);
             }
         }
-        let captured_choice = {
-            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
-            memory.kept.chosen.clone()
-        };
-        let mut chosen = captured_choice.clone();
         // Signed in again: the ended sign-in of the same mailbox goes. It is only forgotten,
         // because ending it at Google would end the new one too.
         let mut index = 0;
@@ -230,8 +263,13 @@ impl Accounts {
                 Some((new, created)) if !old.works() && created >= old.created => {
                     let path = format!("/connected_accounts/{}", old.id);
                     if self.call("DELETE", &path, &[], None).is_ok() {
-                        if chosen.as_deref() == Some(old.id.as_str()) {
-                            chosen = Some(new);
+                        // Saved at once: a list read again no longer has the old
+                        // sign-in to tell which one took its place.
+                        let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+                        if memory.kept.chosen.as_deref() == Some(old.id.as_str()) {
+                            memory.kept.chosen = Some(new);
+                            memory.revision += 1;
+                            memory.save()?;
                         }
                         listed.remove(index);
                         continue;
@@ -241,6 +279,11 @@ impl Accounts {
             }
             index += 1;
         }
+        let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+        if memory.revision != revision {
+            return Ok(None);
+        }
+        let mut chosen = memory.kept.chosen.clone();
         // Status must not resolve a missing saved choice by picking another mailbox.
         // As in chosen(), a replacement is unambiguous only with one active account.
         if chosen.is_none()
@@ -249,33 +292,17 @@ impl Accounts {
         {
             chosen = listed.iter().find(|a| a.works()).map(|a| a.id.clone());
         }
-        {
-            let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
-            // Network cleanup can overlap Make default (or disconnect). Reconcile only
-            // the choice we captured; a newer selection wins, including in this reply.
-            if memory.kept.chosen == captured_choice {
-                memory.kept.chosen = chosen.clone();
-            } else {
-                chosen = memory.kept.chosen.clone();
-            }
-            memory.kept.seen = listed
-                .iter()
-                .map(|a| (a.id.clone(), a.address.clone()))
-                .collect();
-            memory.save()?;
-        }
-        let state = match listed.iter().any(Linked::works) {
-            true => "connected",
-            false => "not_connected",
-        };
-        let accounts: Vec<Value> = listed
+        let seen: BTreeMap<String, String> = listed
             .iter()
-            .map(|a| {
-                json!({"id": a.id, "address": a.address, "expired": !a.works(),
-                    "default": Some(&a.id) == chosen.as_ref()})
-            })
+            .map(|a| (a.id.clone(), a.address.clone()))
             .collect();
-        Ok(json!({"state": state, "accounts": accounts}))
+        if memory.kept.chosen != chosen || memory.kept.seen != seen {
+            memory.revision += 1;
+        }
+        memory.kept.chosen = chosen.clone();
+        memory.kept.seen = seen;
+        memory.save()?;
+        Ok(Some((listed, chosen)))
     }
 
     fn disconnect_one(&self, service: &Service, id: &str) -> Outcome<Value> {
@@ -304,6 +331,7 @@ impl Accounts {
         {
             let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
             memory.kept.seen.remove(id);
+            memory.revision += 1;
             if memory.kept.chosen.as_deref() == Some(id) {
                 memory.kept.chosen = None;
             }
