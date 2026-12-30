@@ -10,11 +10,7 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-<<<<<<< 444a89a7efeac84060de013ad2a3ae5c0a047c9a
-    public var conversationSupported: Bool { ((1...7).contains(conversationVersion) || conversationVersion == 10) }
-=======
-    public var conversationSupported: Bool { (1...9).contains(conversationVersion) }
->>>>>>> f3596a878017bdc858f5e52b768f0d90d108a8ed
+    public var conversationSupported: Bool { (1...10).contains(conversationVersion) }
     public var conversationImagesSupported: Bool { conversationVersion >= 7 }
     public var domainUpdatesSupported: Bool { conversationVersion >= 4 }
     nonisolated static func isValidCompanionDomain(_ domain: String) -> Bool {
@@ -282,11 +278,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-<<<<<<< 444a89a7efeac84060de013ad2a3ae5c0a047c9a
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { ((1...7).contains($0) || $0 == 10) ? $0 : nil } ?? 0; event = .connected
-=======
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...9).contains($0) ? $0 : nil } ?? 0; event = .connected
->>>>>>> f3596a878017bdc858f5e52b768f0d90d108a8ed
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...10).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
