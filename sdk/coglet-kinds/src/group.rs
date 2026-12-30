@@ -591,7 +591,17 @@ impl<P: Policy> Group<P> {
                 if let Some((name, _)) = &request.member {
                     cx.send(&state.members[name].path, &m.kind, body.clone());
                 }
-                if full {
+                if full && self.contract.cancels(&m.kind) {
+                    // Cancellation must survive a lost member even at capacity. Keep
+                    // only the contract fields, bounded to the two moved variants.
+                    let cancel = self.contract.cancel(&request.name(*key), body["moved"] == true);
+                    if let Some((kind, body)) = cancel {
+                        let follow = (kind.to_owned(), body);
+                        if !request.follows.contains(&follow) {
+                            request.follows.push(follow);
+                        }
+                    }
+                } else if full {
                     cx.log(format!("{} will not be repeated to another member", m.kind));
                 } else {
                     request.follows.push((m.kind, body));
