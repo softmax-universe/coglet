@@ -882,8 +882,14 @@ async fn steps_are_limited_in_rate_and_end_with_words_and_the_turn() {
     handle.progress("done", Searching);
     assert!(handle.finish_turn("done").await.unwrap());
     handle.progress("done", Reading);
-    assert!(matches!(conv.next().await.unwrap(), Message::TurnProgress { .. }));
-    assert!(matches!(conv.next().await.unwrap(), Message::TurnDone { .. }));
+    assert!(matches!(
+        conv.next().await.unwrap(),
+        Message::TurnProgress { .. }
+    ));
+    assert!(matches!(
+        conv.next().await.unwrap(),
+        Message::TurnDone { .. }
+    ));
     assert!(tokio::time::timeout(quiet, conv.next()).await.is_err());
 
     // A failed turn takes its waiting step with it.

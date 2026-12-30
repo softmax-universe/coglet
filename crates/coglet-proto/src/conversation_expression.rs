@@ -138,9 +138,12 @@ mod wire_tests {
         ] {
             assert!(serde_json::from_str::<Message>(bad).is_err());
         }
-        assert!(!Message::TurnProgress {
-            turn_id: "x".repeat(129),
-            step: ProgressStep::Thinking,
-        }.valid());
+        assert!(
+            !Message::TurnProgress {
+                turn_id: "x".repeat(129),
+                step: ProgressStep::Thinking,
+            }
+            .valid()
+        );
     }
 }
