@@ -98,6 +98,35 @@ import XCTest
         XCTAssertFalse(press(), "nothing left to dismiss")
     }
 
+    func testLocalEscapeDismissesAnnotationsAndExistingOverlayInEitherStartOrder() throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        for annotationsFirst in [true, false] {
+            let dispatcher = OverlayEscapeDispatcher()
+            let annotations = ScreenAnnotationOverlay(screens: { self.displays },
+                escape: AppKitOverlayEscapeKeyMonitor(dispatcher: dispatcher))
+            let existing = OverlayAdapter(escapeMonitor: AppKitOverlayEscapeKeyMonitor(dispatcher: dispatcher))
+            defer { annotations.clear(); existing.shutdown() }
+            let display = try XCTUnwrap(existing.windowManager.activeDisplays.first)
+            let card = try OverlayCardPayload(id: "escape-card", displayID: display.displayID,
+                xMilli: 2000, yMilli: 2000, title: "Hint", markdown: "Look here", pinnable: true)
+            if annotationsFirst { annotations.show(batch()) }
+            try existing.card(card, owner: "escape-test")
+            if !annotationsFirst { annotations.show(batch()) }
+            XCTAssertTrue(existing.isVisible)
+            XCTAssertFalse(annotations.panels.isEmpty)
+
+            // Exercise the same fan-out path as the real consuming AppKit local monitor.
+            XCTAssertNil(dispatcher.handleLocalEvent(event))
+            XCTAssertTrue(annotations.panels.isEmpty)
+            XCTAssertFalse(existing.isVisible)
+            XCTAssertFalse(existing.windowManager.hasVisiblePanels)
+            XCTAssertTrue(dispatcher.handleLocalEvent(event) === event, "unhandled Escape passes through")
+        }
+    }
+
     func testMarksExpire() async throws {
         let overlay = ScreenAnnotationOverlay(screens: { self.displays }, escape: Escape())
         let gone = expectation(description: "expired")
