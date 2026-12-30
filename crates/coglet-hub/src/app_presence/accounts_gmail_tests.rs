@@ -582,7 +582,10 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
     let saved = std::fs::read(&file).unwrap();
     world.lock().unwrap()[1]["status"] = json!("EXPIRED");
     world.lock().unwrap().push(connection(
-        "ca_again", "ACTIVE", "2026-03", "home@example.com",
+        "ca_again",
+        "ACTIVE",
+        "2026-03",
+        "home@example.com",
     ));
     let _ = asked.try_iter().count();
     // A failed association save must prevent destructive cleanup entirely.
@@ -594,8 +597,15 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
     assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
     std::fs::remove_dir(&pending).unwrap();
     assert_eq!(ask(&accounts, "status", None)["error"], "unavailable");
-    assert_eq!(changes(&asked), ["DELETE /api/v3.1/connected_accounts/ca_old"]);
-    assert_eq!(world.lock().unwrap().len(), 2, "both active mailboxes remain");
+    assert_eq!(
+        changes(&asked),
+        ["DELETE /api/v3.1/connected_accounts/ca_old"]
+    );
+    assert_eq!(
+        world.lock().unwrap().len(),
+        2,
+        "both active mailboxes remain"
+    );
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
     let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
     let restarted = restarted.kept_at(file);
