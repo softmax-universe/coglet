@@ -35,7 +35,11 @@ final class HandsFreeMenuIconTests: XCTestCase {
         let model = ShellModel(testing: true, testingHubConnection: connection)
         defer { model.shutdownOverlayIfInitialized() }
         // Provide a named asset when the unit-test bundle does not load app resources.
-        let fixture = NSImage(size: NSSize(width: 18, height: 18))
+        let fixture = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            NSColor.black.setFill()
+            rect.fill()
+            return true
+        }
         let installedFixture = NSImage(named: "menu-idle") == nil
         if installedFixture { XCTAssertTrue(fixture.setName("menu-idle")) }
         defer { if installedFixture { fixture.setName(nil) } }
