@@ -33,6 +33,14 @@ pub(super) struct Media {
     // Serialize requests and filesystem housekeeping; a second caller never queues a paid request.
     gate: Mutex<()>,
     calls: Mutex<Vec<Instant>>,
+    probe: Arc<Mutex<Probe>>,
+}
+/// The last answer on whether there is a credential. A broker read can take ten seconds.
+#[derive(Default)]
+struct Probe {
+    found: bool,
+    running: bool,
+    due: Option<Instant>,
 }
 impl Media {
     pub fn new(key: SecretResolver) -> Self {
