@@ -25,6 +25,8 @@ pub const CAPABILITIES: &[&str] = &[
     "web.search_videos",
     "web.fetch",
     "display.show",
+    "display.draw",
+    "display.read_whiteboard",
     "media.generate_image",
     "media.edit_image",
     "display.close",
