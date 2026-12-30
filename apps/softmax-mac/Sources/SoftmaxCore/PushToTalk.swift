@@ -218,6 +218,12 @@ public struct Utterance: Sendable, Equatable {
         if let permissionProvider { permissions = permissionProvider() }
         guard let startedAt else { return }
         if audio.captureFailed { cancel(); state = .error; onChange?(); return }
+        if let stopTime = pendingToggleFinish {
+            // A second Option press cancels instead. A lone stop tap (or an
+            // interrupted/long press) commits only after recognition has ended.
+            if keys.allowsLiveFrames { finish(at: stopTime) }
+            return
+        }
         elapsed = min(120, max(0, now() - startedAt))
         if elapsed >= 120 { finish() } else { onChange?() }
     }
