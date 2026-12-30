@@ -76,6 +76,7 @@ enum ImageSurfaceLoader {
             // One byte past the limit is enough to know that the file is too large.
             let wanted = min(chunk.count, maxBytes + 1 - data.count)
             let count = chunk.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, wanted) }
+            try Task.checkCancellation()
             if count == 0 { return data }
             if count < 0 {
                 if errno == EINTR { continue }
