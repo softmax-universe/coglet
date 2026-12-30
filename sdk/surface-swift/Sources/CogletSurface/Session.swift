@@ -864,7 +864,7 @@ public final class SurfaceSession {
     }
     private func publishCapabilities(now: UInt64) throws {
         let activeEntries = Set(sessionOperations.values.map(\.entry))
-        let entries = activeEntries.sorted().map { entry in
+        var entries = activeEntries.sorted().map { entry in
             let selected = sessionOperations.values.filter { $0.entry == entry }.sorted { $0.name < $1.name }
             // History/work (and speech.session alongside speech.control) depend on leases
             // advertised by speech.control; avoid a duplicate exclusive claim on the same wire.
