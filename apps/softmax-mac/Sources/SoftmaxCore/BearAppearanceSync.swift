@@ -144,7 +144,7 @@ public struct BearAppearanceSync {
         }
         state = s
         if !dirty {
-            cache.clearLocalChoice()
+            cache.acknowledgeLocalChoice(appearance)
             _ = cache.receive(appearance)
         }
         return change
