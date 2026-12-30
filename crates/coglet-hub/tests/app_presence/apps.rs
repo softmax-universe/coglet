@@ -50,7 +50,7 @@ fn shown(backend: &AppPresenceBackend) -> Vec<Value> {
 async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     let root = tempfile::tempdir().unwrap();
     let backend = backend(root.path()).await;
-    backend.foreground(1, NOTES.into()).await.unwrap();
+    backend.foreground(0, NOTES.into()).await.unwrap();
     backend
         .set_runtime_apps(vec![app("w1", NOTES)])
         .await
