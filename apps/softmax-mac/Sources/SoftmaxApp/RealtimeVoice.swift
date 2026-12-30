@@ -21,6 +21,7 @@ import SoftmaxCore
     /// The router turn the current timings belong to.
     private var timedTurn: String?
     let session: RealtimeVoiceSession
+    var stopHandsFreeCapture: () -> Void
     private(set) var browserWork: BrowserWorkSettingsOwner!
     private var timer: Timer?
     private var sleepObserver: NSObjectProtocol?
