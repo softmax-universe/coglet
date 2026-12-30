@@ -47,6 +47,7 @@ struct BearAvatarInput: Equatable {
     /// Keep the saved choice untouched, including when a resource is unavailable.
     init(preferences: BearPreferences = BearPreferences(), provider: (any BearAvatarProvider)? = BundledBearProvider()) {
         self.preferences = preferences
+        self.appearanceCache = preferences.appearanceCache
         self.provider = provider
         let bears = Self.bears(provider), schemes = Self.schemes(provider)
         bear = BearPreferences.resolve(preferences.bear, offered: bears, fallback: BearCatalog.classic.id)
