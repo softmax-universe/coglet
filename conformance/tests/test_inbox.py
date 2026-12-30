@@ -13,7 +13,7 @@ from wire import decode, encode  # noqa: E402
 
 class InboxWireTests(unittest.TestCase):
     def test_goldens_and_suite_coverage(self):
-        fixtures = json.loads((CONF.parent / 'spec/fixtures/user-inbox/wire.json').read_text())
+        fixtures = json.loads((CONF.parent / 'spec/user-inbox/wire.json').read_text())
         for fixture in fixtures:
             raw = bytes.fromhex(fixture['cbor_hex'])
             self.assertEqual(decode(raw), fixture['value'])
