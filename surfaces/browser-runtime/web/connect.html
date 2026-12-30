@@ -109,8 +109,8 @@
     }
   }
   /** Starts over as whoever the browser is now. */
-  let avatar;
-  const clearAvatar = () => { avatar?.close(); avatar = undefined; $("avatar").hidden = true; };
+  let avatar, avatarEpoch = 0;
+  const clearAvatar = () => { avatarEpoch++; avatar?.close(); avatar = undefined; $("avatar").hidden = true; };
   addEventListener('pagehide', clearAvatar);
   const again = () => { clearAvatar(); if (!claiming) location.reload(); };
   // Adopting ends the visitor's session, and a reload then would lose the answer with the new one.
