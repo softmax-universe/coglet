@@ -69,7 +69,7 @@ function fixture(t) {
     stats: { at: at + n * 5000, steps: n * 10, failed: 0, waiting: 0 },
   } }), scope);
   const bars = () => root.querySelector('.tp-body').querySelector('.tp-line.rate').dataset.d;
-  const window = w => root.querySelectorAll('button').find(b => b.dataset.window === w).listeners.get('click')();
+  const window = w => table.toolbar.querySelectorAll('button').find(b => b.dataset.window === w).listeners.get('click')();
   render(); table.show(true);
   return { requests, render, bars, window, advance: ms => { now += ms; } };
 }
