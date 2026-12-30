@@ -72,6 +72,11 @@ import SoftmaxCore
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: URL(string: "https://cogora.nexus.softmax.com/v1/connect/appearance")!)
         request.setValue(token, forHTTPHeaderField: "cf-access-token")
+        if let change {
+            request.httpMethod = "PUT"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(change)
+        }
         // Stream with a bound: a failed/older server's HTML is not an appearance.
         let (bytes, response) = try await session.bytes(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
