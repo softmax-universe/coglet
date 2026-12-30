@@ -29,7 +29,9 @@ impl AppPresenceBackend {
     }
     pub fn runtime_app_at(&self, seq: Option<u64>) -> Option<apps::RuntimeApp> {
         let l = self.local.lock().unwrap();
-        let Some(seq) = seq else { return ready_front_app(&l).cloned() };
+        let Some(seq) = seq else {
+            return ready_front_app(&l).cloned();
+        };
         let pinned = l.ring.iter().find(|(s, ..)| *s == seq)?.3.as_ref()?;
         front_app(&l, &pinned.app_claim.app_id)
             .filter(|a| l.ready.contains(a) && pinned == *a)
@@ -49,8 +51,7 @@ impl AppPresenceBackend {
     }
 }
 pub(super) fn ready_front_app(l: &Local) -> Option<&apps::RuntimeApp> {
-    front_app(l, &l.foreground)
-        .filter(|a| super::focus(l).site.is_none() && l.ready.contains(a))
+    front_app(l, &l.foreground).filter(|a| super::focus(l).site.is_none() && l.ready.contains(a))
 }
 pub(super) fn front_app<'a>(l: &'a Local, bundle: &str) -> Option<&'a apps::RuntimeApp> {
     let local = l
