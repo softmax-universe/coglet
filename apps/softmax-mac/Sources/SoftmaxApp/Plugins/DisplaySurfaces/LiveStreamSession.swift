@@ -175,7 +175,7 @@ import SoftmaxCore
         requestingMic = false
         send?.cancel(); send = nil
         mailbox?.retire(); mailbox = nil
-        if micActive { engine?.inputNode.removeTap(onBus: 0) }
+        captureNode?.removeTap(onBus: 0); captureNode = nil
         micActive = false
         // Release the input device, not merely its tap. Output resumes on the next packet.
         releaseOutput()
