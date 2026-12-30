@@ -92,4 +92,59 @@ private struct MuteTokens: RealtimeTokenSource {
         XCTAssertEqual(truncations.first?["item_id"] as? String, "duplex-reply")
         XCTAssertEqual(truncations.first?["audio_end_ms"] as? Int, 600)
     }
+
+    func testCaptureFailureTruncatesAtDuplexPositionBeforeReleasingTheGraph() async throws {
+        try await assertFailureTruncates { $0.captureFailed = true }
+    }
+
+    func testLostGraphTruncatesAtDuplexPositionBeforeReleasingTheGraph() async throws {
+        // A device change whose rebuild failed: the kit is already stopped when the poll sees it.
+        try await assertFailureTruncates { $0.isRunning = false; $0.graphGeneration += 1 }
+    }
+
+    private func assertFailureTruncates(_ breakGraph: (FailingPCMSource) -> Void) async throws {
+        let shell = ShellModel(testing: true), source = FailingPCMSource(), socket = MuteSocket()
+        let duplex = HandsFreeDuplex(kit: source)
+        shell.replies.modes.voice = true
+        shell.replies.modes.outputMuted = false
+        shell.faceHost = FaceHost(shell: shell, playbackDevice: CaptureModePlayback(duplex: duplex))
+        shell.handsFree = true
+        var receive: (@MainActor (String) -> Void)?
+        let session = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: MuteTokens()),
+            sockets: { _, handler, _ in receive = handler; return socket })
+        func truncations() -> [[String: Any]] {
+            socket.sent.filter { $0["type"] as? String == "conversation.item.truncate" }
+        }
+        var truncationAtHardwareStop: Int?
+        let voice = AppRealtimeVoice(shell: shell, session: session, stopHandsFreeCapture: {
+            truncationAtHardwareStop = truncations().last?["audio_end_ms"] as? Int
+            duplex.stopCapture()
+        })
+        shell.realtimeVoice = voice
+        defer { voice.close(); duplex.stopCapture() }
+        duplex.onFailure = { [weak shell] in shell?.handsFree = false } // The app's wiring.
+        try duplex.startCapture()
+        session.warm()
+        for _ in 0..<1000 { if receive != nil { break }; await Task.yield() }
+        XCTAssertNotNil(receive)
+        receive?("{\"type\":\"session.updated\"}")
+        session.openSpeechSession(id: String(repeating: "d", count: 32), route: VoiceRoute.openaiRealtime.rawValue) { XCTAssertTrue($0) }
+        session.begin(operation: 1)
+        session.submit(Utterance(operationID: 1, frames: [PCMFrame(samples: [0.1], sampleRate: 24000, timestamp: 0)], startedAt: 0, endedAt: 0.1))
+        let audio = try JSONSerialization.data(withJSONObject: ["type": "response.output_audio.delta",
+            "item_id": "duplex-reply", "delta": Data(count: 96_000).base64EncodedString()])
+        receive?(String(decoding: audio, as: UTF8.self))
+        receive?("{\"type\":\"response.done\"}")
+        XCTAssertTrue(shell.faceHost.speech.active)
+        shell.handsFreeLive = true; shell.faceHost.liveMicrophone = true
+        source.renderedPlaybackFrames = 14_400
+        breakGraph(source)
+        try XCTUnwrap(source.handler)() // The capture wakeup polls the graph synchronously.
+        XCTAssertFalse(shell.handsFree); XCTAssertFalse(shell.handsFreeLive)
+        XCTAssertFalse(duplex.ownsPlayback); XCTAssertFalse(shell.faceHost.speech.active)
+        XCTAssertNil(source.handler); XCTAssertGreaterThan(source.stops, 0)
+        XCTAssertEqual(truncationAtHardwareStop, 600)
+        XCTAssertEqual(truncations().count, 1)
+        XCTAssertEqual(truncations().first?["audio_end_ms"] as? Int, 600)
+    }
 }
