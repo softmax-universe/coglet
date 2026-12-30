@@ -144,7 +144,7 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
-/** Enable only for an account-owned Connect frame. */
+/** Connect enables after account ownership is known; the server fences disclosure. */
 export function reportPage() { presence.enable(); }
 
 /** Send one page event to every coglet subscribed to it. */
