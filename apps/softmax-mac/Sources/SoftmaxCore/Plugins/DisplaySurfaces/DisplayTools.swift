@@ -3,7 +3,10 @@ import Foundation
 extension AgentToolArguments {
     static let kinds: Set<String> = ["image", "movie", "web", "text", "table"]
 
-    struct Show: Equatable { let kind: String; let url: String?; let text: String?; let title: String?; let replaceID: String? }
+    struct Show: Equatable {
+        let kind: String; let url: String?; let text: String?; let title: String?; let replaceID: String?
+        var collection: DisplayImageCollection? = nil
+    }
 
     static func show(_ args: [String: Any]) throws -> Show {
         guard let kind = args["kind"] as? String, kinds.contains(kind) else { throw Failure.invalid }
