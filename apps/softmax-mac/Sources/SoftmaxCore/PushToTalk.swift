@@ -190,6 +190,7 @@ public struct Utterance: Sendable, Equatable {
         }
         willStartCapture?()
         captureOpenedAt = now(); liveForwarded = false
+        liveStartDeferred = !keys.allowsLiveFrames
         do { try audio.start() }
         catch {
             _ = audio.stop(); state = .error; onChange?(); return
