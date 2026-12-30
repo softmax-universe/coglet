@@ -168,8 +168,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             deliver(.failed, generation: current); return
         }
         if isPlace || object["type"] as? String == "presence_update" {
-            // v10 adds rich moods to v7, not v9's place/display records.
-            guard isPlace ? conversationVersion == 9 : (conversationVersion < 9 || conversationVersion == 10) else { return }
+            guard isPlace ? conversationVersion >= 9 : conversationVersion < 9 else { return }
             let places: [HubPlace]?
             if isPlace {
                 guard let parsed = Self.decodePlaces(object) else {
