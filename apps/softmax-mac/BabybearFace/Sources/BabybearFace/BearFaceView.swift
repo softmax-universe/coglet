@@ -323,7 +323,7 @@ public struct BearFaceFrame: View {
         let pose: BearPose = {
             var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
             pose = voicePose.apply(to: pose)
-        pose.badge = badge ?? environmentBadge
+            pose.badge = badge ?? environmentBadge
             return pose
         }()
         GeometryReader { geo in
