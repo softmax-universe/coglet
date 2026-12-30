@@ -6,7 +6,7 @@ import FaceAudioKit
 /// keeps its fast half-duplex graph; hands-free never starts that graph too.
 @MainActor public final class HandsFreeAudio: FacePlaybackDevice {
     private let kit = FaceAudioKit(configuration: .init(echoCancellation: true, requiresEchoCancellation: true))
-    public lazy var capture = EngineAudioCapture(source: kit, retainsUtterance: false)
+    public func makeCapture() -> any AudioCapture { EngineAudioCapture(source: kit, retainsUtterance: false) }
     public var onOutputChange: (@MainActor () -> Void)?
     private var baseline: UInt64 = 0
     private var scheduled: UInt64 = 0

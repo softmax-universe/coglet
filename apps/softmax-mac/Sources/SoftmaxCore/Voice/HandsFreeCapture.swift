@@ -4,7 +4,9 @@ import FaceMac
 /// Native, opt-in capture owner. Energy segmentation is local; providers retain
 /// their existing manual-turn protocol and SDK admission gate. No audio is saved.
 @MainActor public final class HandsFreeCapture {
-    private let audio: any AudioCapture
+    /// A cancelled consumer ends an adapter's `frames` for good, so each start makes a new one.
+    private let makeAudio: () -> any AudioCapture
+    private var audio: (any AudioCapture)?
     public private(set) var isOpen = false
     public private(set) var operation: UInt64 = 0
     public var onBegin: ((UInt64) -> Void)?
@@ -19,14 +21,15 @@ import FaceMac
     private var task: Task<Void, Never>?
     private var health: Task<Void, Never>?
     private var openedAt = 0.0
-    public var level: Float { isOpen ? audio.inputLevel : 0 }
-    public init(audio: any AudioCapture) { self.audio = audio }
+    public var level: Float { isOpen ? audio?.inputLevel ?? 0 : 0 }
+    public init(makeAudio: @escaping () -> any AudioCapture) { self.makeAudio = makeAudio }
     /// The caller must check native consent/route and finish the mode/epoch
     /// transition before calling. Warming a socket never calls this method.
     public func start() throws {
         guard !isOpen else { return }
         openedAt = ProcessInfo.processInfo.systemUptime
-        try audio.start(); isOpen = true; onChange?()
+        let audio = makeAudio()
+        try audio.start(); self.audio = audio; isOpen = true; onChange?()
         task = Task { [weak self, stream = audio.frames] in
             for await frame in stream {
                 guard !Task.isCancelled, let self, isOpen else { return }
@@ -47,7 +50,7 @@ import FaceMac
     public func stop() {
         isOpen = false; operation &+= 1
         task?.cancel(); task = nil; health?.cancel(); health = nil
-        _ = audio.stop(); audio.discardParkedGraph()
+        _ = audio?.stop(); audio?.discardParkedGraph(); audio = nil
         frames = []; preRoll = []; silent = 0; duration = 0; onChange?()
     }
     // Internal deterministic PCM seam: tests exercise the same segmentation.

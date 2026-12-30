@@ -214,7 +214,7 @@ import FaceMac
                 shell.handsFree = false; return
             }
             guard requested else { activity(); return }
-            let capture = HandsFreeCapture(audio: shell.handsFreeAudio.capture)
+            let capture = HandsFreeCapture(makeAudio: shell.handsFreeAudio.makeCapture)
             handsFreeCapture = capture
             capture.onBegin = { [weak self, weak shell] operation in
                 guard let self, let shell, self.handsFreeCapture?.isOpen == true else { return }
