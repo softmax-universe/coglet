@@ -16,6 +16,9 @@ private final class HeldCall {
 }
 
 final class ComputerBridgeUIEventTests: XCTestCase {
+    private static func waitForPressure(_ signal: DispatchSemaphore) -> Bool {
+        signal.wait(timeout: .now() + 1) == .success
+    }
     @MainActor
     func testBackpressuredObservationEndsSessionPromptlyAndToolResultRecovers() async throws {
         let server = try ComputerTestSocket()
