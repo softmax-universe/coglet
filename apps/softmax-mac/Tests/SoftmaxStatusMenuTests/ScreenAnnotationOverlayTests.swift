@@ -104,10 +104,9 @@ import XCTest
             windowNumber: 0, context: nil, characters: "\u{1b}",
             charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
         for annotationsFirst in [true, false] {
-            let dispatcher = OverlayEscapeDispatcher()
-            let annotations = ScreenAnnotationOverlay(screens: { self.displays },
-                escape: AppKitOverlayEscapeKeyMonitor(dispatcher: dispatcher))
-            let existing = OverlayAdapter(escapeMonitor: AppKitOverlayEscapeKeyMonitor(dispatcher: dispatcher))
+            let dispatcher = OverlayEscapeDispatcher.shared
+            let annotations = ScreenAnnotationOverlay(screens: { self.displays })
+            let existing = OverlayAdapter()
             defer { annotations.clear(); existing.shutdown() }
             let displayID = try XCTUnwrap(existing.windowManager.activeDisplayIDs.first)
             let card = try OverlayCardPayload(id: "escape-card", displayID: displayID,
