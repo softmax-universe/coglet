@@ -1,7 +1,9 @@
 # BearKit
 
 A standalone Metal bear renderer for macOS 14 / iOS 17. This package includes
-Bramble (bear 7), shared props, 97 behaviors and eight independent color schemes.
+ten models (Biscuit, Mochi, Purl, Pebble, Pop, Nimbus, Bramble, Cocoa, Fig and Luna),
+shared props, 97 behaviors and eight independent color schemes. Model numbers
+1–10 identify geometry, not schemes: every model supports all eight palettes.
 It is not connected to the Softmax picker or app face yet.
 
 Use `BearKitResources.folder` with `BearAssets(folder:)`, then create a
