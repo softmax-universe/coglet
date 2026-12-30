@@ -232,8 +232,11 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain
             ON domain_unread_updates(cogent, domain, id);",
     )?;
+    waiting::initialize(db)?;
     Ok(())
 }
+
+mod waiting;
 
 fn valid(rule: &str, value: &Value) -> bool {
     encode(value).is_ok_and(|bytes| {
