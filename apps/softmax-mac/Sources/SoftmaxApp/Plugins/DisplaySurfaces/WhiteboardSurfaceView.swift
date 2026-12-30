@@ -146,6 +146,7 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
                 @MainActor func current() -> Bool {
                     self.generation == token && session?.released == false && window != nil && self.window === window
                 }
+                guard current() else { return }
                 let data = await self.render(board, png)
                 guard current() else { return }
                 guard let data else { self.busy = false; report("Could not render export."); return }
