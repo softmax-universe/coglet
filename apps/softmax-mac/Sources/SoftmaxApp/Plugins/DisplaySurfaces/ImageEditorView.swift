@@ -128,26 +128,73 @@ struct ImageEditorView: View {
         }
         session.replace(r)
     }
-    private func copy(_ image: NSImage) {
-        guard let data = ImageEditorRenderer.png(image) else { exportError = "Unable to encode PNG"; return }
+    private func copy() {
+        guard let data = session.exportPNG(for: session.revision) else { return }
         NSPasteboard.general.clearContents(); NSPasteboard.general.setData(data, forType: .png)
     }
-    private func provider(_ image: NSImage) -> NSItemProvider {
+    private func provider() -> NSItemProvider {
         let item = NSItemProvider()
-        if let data = ImageEditorRenderer.png(image) {
+        if let data = session.exportPNG(for: session.revision) {
             item.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in done(data, nil); return nil }
             item.suggestedName = "Edited.png"
         }
         return item
     }
-    private func save(_ image: NSImage) {
+    private func save() {
+        guard session.canExport else { return }
+        let revision = session.revision
         let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = "Edited.png"
         panel.begin { response in
             guard response == .OK, let destination = panel.url else { return }
             do {
-                guard let data = ImageEditorRenderer.png(image) else { throw URLError(.cannotDecodeContentData) }
+                // A recipe change or close while the panel was open invalidates this export.
+                guard let data = session.exportPNG(for: revision) else {
+                    exportError = "Image changed. Save the latest preview again."; return
+                }
                 try data.write(to: destination, options: .atomic); exportError = nil
             } catch { exportError = "Unable to save edited image" }
+        }
+    }
+}
+
+/// Outside the preview scroll region so busy state and export availability are
+/// discoverable even at the minimum window size. Wrap rather than clip controls.
+struct ImageEditorExportControls: View {
+    @ObservedObject var session: ImageEditorSession
+    var copy: () -> Void
+    var save: () -> Void
+    var provider: () -> NSItemProvider
+    @Environment(\.softmaxTextScale) private var textScale
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if session.busy {
+                Text("Rendering latest edit… Export unavailable.")
+                    .accessibilityIdentifier("image-editor.busy")
+            } else if session.failed {
+                Text("Unable to render latest edit. Export unavailable.")
+                Button("Retry render") { session.retry() }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack { buttons }
+                VStack(alignment: .leading) { buttons }
+            }
+        }
+        .font(.system(size: 13 * textScale))
+        .foregroundStyle(.primary)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+    @ViewBuilder private var buttons: some View {
+        Button("Copy PNG", action: copy).disabled(!session.canExport)
+            .accessibilityIdentifier("image-editor.copy")
+        Button("Save as…", action: save).disabled(!session.canExport)
+            .accessibilityIdentifier("image-editor.save")
+        if session.canExport {
+            Text("Drag edited PNG").onDrag(provider)
+                .accessibilityIdentifier("image-editor.drag")
+        } else {
+            Text("Drag unavailable").accessibilityIdentifier("image-editor.drag-unavailable")
         }
     }
 }
