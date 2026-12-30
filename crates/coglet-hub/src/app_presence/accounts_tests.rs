@@ -16,8 +16,12 @@ pub(super) fn composio(
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let (tell, asked) = mpsc::channel();
+    let answer = Arc::new(answer);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
+            let answer = answer.clone();
+            let tell = tell.clone();
+            std::thread::spawn(move || {
             let mut stream = stream.unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let (mut first, mut length, mut key) = (String::new(), 0, false);
