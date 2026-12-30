@@ -119,7 +119,7 @@ export function customize({ bear, meet, stage }) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
     cancelAnimationFrame(frame);
-    if (!custom) return;
+    if (!custom) { wanted = undefined; return; }
     if (!draft) {
       if (!loading) loading = (async () => { if (await meet()) await load(); else say("Meet your Cogent in Talk first, then try again."); })().finally(() => { loading = undefined; });
       await loading;
