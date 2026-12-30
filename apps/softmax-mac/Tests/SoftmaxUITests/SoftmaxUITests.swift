@@ -718,6 +718,20 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
             let scroll = settings.scrollViews.firstMatch
+            if id == "connections" {
+                // Audit the production disclosure inside Settings too, not just
+                // calibration or a clipped row at the end of the document.
+                let picture = settings.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@",
+                    "After some changes to a page, Softmax sends a small picture")).firstMatch
+                reveal(picture, in: scroll)
+                XCTAssertTrue(scroll.frame.contains(picture.frame), "Audit the entire provider disclosure")
+                try activateForAudit(app)
+                try app.performAccessibilityAudit(for: .contrast) { issue in
+                    if self.isSystemChrome(issue) { return true }
+                    self.recordContrastFailure(issue)
+                    return false
+                }
+            }
             for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
             try activateForAudit(app)
             let scrolled = XCTAttachment(screenshot: settings.screenshot())
@@ -1224,6 +1238,10 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(footer.exists, "Calibrate the complete production footer, not a short substitute")
             XCTAssertTrue(window.scrollViews.firstMatch.frame.contains(footer.frame),
                 "Calibration must render every footer line inside the actual Form viewport")
+            let picture = window.staticTexts["calibration-browser-picture"]
+            XCTAssertTrue(picture.exists, "Calibrate the complete browser provider disclosure")
+            XCTAssertTrue(window.scrollViews.firstMatch.frame.contains(picture.frame),
+                "Calibration must render every disclosure line inside the Form viewport")
             let image = XCTAttachment(screenshot: window.screenshot())
             image.name = "\(appearance)-contrast-calibration"; image.lifetime = .keepAlways; add(image)
             try app.performAccessibilityAudit(for: .contrast) { issue in

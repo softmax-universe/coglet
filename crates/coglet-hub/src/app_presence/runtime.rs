@@ -17,7 +17,7 @@ use crate::{
     },
     operator::socket::StateLock,
 };
-use coglet_llm::computer::TurnModality;
+use coglet_llm::computer::{TurnModality, browser, browser::look::CAPABILITY as LOOK};
 use coglet_proto::conversation::{ProgressStep, SUPPORTED_V10, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -704,7 +704,7 @@ async fn run_turn(
                         let mut call =
                             json!({"kind":"tool_call","capability":cap,"arguments":args});
                         let press = cap == super::chrome::PRESS;
-                        let value = if press || coglet_llm::computer::browser::is_browser(cap) {
+                        let value = if press || cap == LOOK || browser::is_browser(cap) {
                             // The app ties the browser task to its own live turn.
                             call["turn_id"] = json!(app_turn);
                             let left =
@@ -783,8 +783,9 @@ async fn run_turn(
                                 let result = perform(cap, args.clone())?;
                                 let took = called.elapsed().as_millis() as u64;
                                 let mut kept = result.clone();
-                                if cap == "browser.picture" && let Some(data) = kept.get_mut("data") {
-                                    // The model saw it, but it says nothing in a log.
+                                let pictured = ["browser.picture", LOOK].contains(&cap);
+                                if pictured && let Some(data) = kept.get_mut("data") {
+                                    // The model sees it, but no log holds it.
                                     *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
                                 }
                                 log.step("chrome", json!({"tool":cap,"took_ms":took,"args":args,"result":kept}));

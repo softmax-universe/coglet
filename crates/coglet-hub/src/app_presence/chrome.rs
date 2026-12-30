@@ -79,7 +79,7 @@ pub use graph::{Task, Warm};
 mod graph {
     use super::*;
     use coglet_graph::{Failure, Graph, Host, Member, Reply};
-    use coglet_llm::computer::{browser::CARD_EACH_TIME, local_wall_clock};
+    use coglet_llm::computer::{browser::CARD_EACH_TIME, browser::look, local_wall_clock};
     use std::cell::RefCell;
     use std::collections::BTreeMap;
     use std::io::Read;
@@ -174,6 +174,8 @@ mod graph {
                 may_have_acted,
                 lost: &lost,
                 replies: channel(),
+                check: look::Check::default(),
+                editor: String::new(),
             };
             let mut graph = warm.ready()?;
             let mut text = self.task.to_owned();
@@ -260,18 +262,38 @@ mod graph {
         /// From the threads that wait for the model. They may outlive the turn, so they
         /// do not get its log.
         replies: (Sender<Value>, Receiver<Value>),
+        /// An edit to look at, and the coglet that made it.
+        check: look::Check,
+        editor: String,
     }
     impl Outside<'_> {
         fn replied(&self) {
             self.replies.1.try_iter().for_each(self.task.replied);
         }
+
+        /// Adds the picture to the editor's next model request. It is added here, so no
+        /// coglet holds it.
+        fn look(&mut self, request: &mut Value) {
+            let Some(args) = self.check.take() else {
+                return;
+            };
+            if let Ok(answer) = (self.browser)(look::CAPABILITY, args)
+                && let Some(message) = self.check.message(&answer)
+                && let Some(messages) = request["messages"].as_array_mut()
+            {
+                messages.push(message);
+            }
+        }
     }
 
     impl Host for Outside<'_> {
-        fn call(&mut self, _: &str, capability: &str, request: Value, reply: Reply) {
+        fn call(&mut self, from: &str, capability: &str, request: Value, reply: Reply) {
             self.replied();
             if capability == "model.chat" {
                 let mut request = request;
+                if from == self.editor && self.lost.borrow().is_none() {
+                    self.look(&mut request);
+                }
                 request["model"] = json!(self.task.model);
                 let (key, endpoint) = (self.task.key, self.task.endpoint);
                 let call = self.client.post(endpoint).bearer_auth(key);
@@ -299,7 +321,15 @@ mod graph {
             if self.lost.borrow().is_some() {
                 return reply.send(Err(refusal("cancelled")));
             }
+            let edits = (operation == "browser.edit").then(|| args["edits"].clone());
             let mut result = (self.browser)(operation, args);
+            if let Ok(result) = &result {
+                if edits.is_some() {
+                    self.editor = from.to_owned();
+                }
+                let edits = edits.as_ref().unwrap_or(&Value::Null);
+                self.check.after(operation, edits, result);
+            }
             if operation == SEARCH {
                 result = result.map(search_answer);
             }
@@ -527,6 +557,89 @@ mod graph {
             assert_eq!(
                 *args,
                 json!({"tab_id": 1, "nav_seq": 4, "ref": "e2", "summary": "Send it"})
+            );
+        }
+
+        /// ADR-0081: the coglet that edited gets the picture with its next model request.
+        #[test]
+        fn an_edit_by_the_coglets_is_looked_at() {
+            let edit = json!({"tab_id": 1, "edits": [{"kind": "remove", "xpath": "//aside"}]});
+            let endpoint = model(vec![
+                uses("edit", edit),
+                json!({"role": "assistant", "content": "I removed it."}),
+                json!({"role": "assistant", "content": "{\"ok\":true}"}),
+            ]);
+            let offered = [
+                "browser.use_open_tab".to_owned(),
+                "browser.edit".into(),
+                "browser.extract".into(),
+            ];
+            let mut calls = Vec::new();
+            let mut app = |operation: &str, _: Value| {
+                calls.push(operation.to_owned());
+                Ok(match operation {
+                    "browser.use_open_tab" => page(),
+                    "browser.edit" => {
+                        json!({"tab_id": 1, "nav_seq": 4, "completed": 1, "changed": 1,
+                        "undoable": 1, "stop": "done", "snapshot": page()})
+                    }
+                    look::CAPABILITY => json!({"tab_id": 1, "data": "cGljdHVyZQ"}),
+                    _ => json!({"tab_id": 1, "nav_seq": 4, "text": "Send", "truncated": false}),
+                })
+            };
+            let mut task = task(&endpoint, &offered);
+            task.first = Some("use_open_tab");
+            let _ = task.run(Warm::start(&offered), &mut app, &|| true);
+            let edited = calls
+                .iter()
+                .position(|call| call == "browser.edit")
+                .unwrap();
+            let looked = calls.iter().position(|call| call == look::CAPABILITY);
+            assert!(looked.is_some_and(|looked| looked > edited), "{calls:?}");
+        }
+
+        #[test]
+        fn a_press_after_an_edit_drops_the_picture() {
+            let edit = json!({"tab_id": 1, "edits": [{"kind": "remove", "xpath": "//aside"}]});
+            let mut both = uses("edit", edit);
+            let press = json!({"tab_id": 1, "ref": "e2", "summary": "Send it"});
+            let mut press = uses("commit", press)["tool_calls"][0].clone();
+            press["id"] = json!("d");
+            both["tool_calls"].as_array_mut().unwrap().push(press);
+            let fine = json!({"role": "assistant", "content": "{\"ok\":true}"});
+            let endpoint = model(vec![
+                both,
+                fine.clone(),
+                json!({"role": "assistant", "content": "I removed it and sent it."}),
+                fine,
+            ]);
+            let offered = [
+                "browser.use_open_tab".to_owned(),
+                "browser.edit".into(),
+                "browser.extract".into(),
+                COMMIT.into(),
+            ];
+            let mut calls = Vec::new();
+            let mut app = |operation: &str, _: Value| {
+                calls.push(operation.to_owned());
+                Ok(match operation {
+                    "browser.use_open_tab" => page(),
+                    "browser.edit" => {
+                        json!({"tab_id": 1, "nav_seq": 4, "completed": 1, "changed": 1,
+                        "undoable": 1, "stop": "done", "snapshot": page()})
+                    }
+                    _ => json!({"tab_id": 1, "nav_seq": 4, "text": "Send", "truncated": false}),
+                })
+            };
+            let mut task = task(&endpoint, &offered);
+            task.first = Some("use_open_tab");
+            let _ = task.run(Warm::start(&offered), &mut app, &|| true);
+            let at = |op: &str| calls.iter().position(|call| call == op);
+            assert!(at("browser.edit") < at(PRESS), "{calls:?}");
+            assert!(at("browser.edit").is_some(), "{calls:?}");
+            assert!(
+                !calls.iter().any(|call| call == look::CAPABILITY),
+                "{calls:?}"
             );
         }
 

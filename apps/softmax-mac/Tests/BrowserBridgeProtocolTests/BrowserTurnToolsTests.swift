@@ -41,6 +41,10 @@ final class BrowserTurnToolsTests: XCTestCase {
         /// What a named action reads back, and how its one batch ends.
         let batch = LockedBox<[String: BrowserJSON]?>(nil)
         let editChanged = LockedBox<Int64>(1)
+        /// The page that a picture is of.
+        let seenURL = LockedBox("https://shop.example/lamps")
+        /// Arms a held policy lookup only after the picture request was dispatched.
+        let onLook = LockedBox<(@Sendable () -> Void)?>(nil)
         /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
@@ -95,6 +99,9 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "task.join_active", "task.join_earlier":
                 return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"), "truncated": .bool(false),
                                               "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
+            case "task.look":
+                onLook.value?()
+                return ["tab_id": .int(3), "url": .string(seenURL.value), "data": .string("cGljdHVyZQ"), "extra": .string("x")]
             case "browser.edit":
                 return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1),
                     "stop": .string("done"), "completed": .int(1), "changed": .int(editChanged.value),
@@ -666,6 +673,131 @@ final class BrowserTurnToolsTests: XCTestCase {
         chrome.unknown.mutate { $0 = ["task.media"] }
         let outdated = await tools.perform("browser.media", ["tab_id": 7, "action": "look"], turn: "a")
         XCTAssertEqual(code(outdated), "extension_outdated")
+    }
+
+    /// ADR-0081.
+    func testPasswordPaymentAndSensitivePagesArePicturedAndBlockedSitesAreNot() async {
+        let adapter = BrowserBridgeAdapter(
+            policy: { BrowserPolicySnapshot(allSites: true, blockedOrigins: ["https://blocked.example"],
+                                            sensitiveOrigins: ["https://bank.example"]) }, consent: Person(false))
+        let chrome = Extension()
+        await chrome.inbox.set(adapter, await adapter.attach(chrome))
+        var checks = true
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                                     checksEdits: { checks })
+        turn = "a"
+        // No task yet, so no picture starts one.
+        let early = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+        XCTAssertEqual(code(early), "cancelled")
+        XCTAssertEqual(chrome.log.value, [])
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        let seen = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+        XCTAssertEqual(seen["data"] as? String, "cGljdHVyZQ")
+        XCTAssertEqual(Set(seen.keys), ["tab_id", "data"], "no address and no frame to keep")
+        for url in ["https://shop.example/login", "https://shop.example/checkout/payment", "https://bank.example/a"] {
+            chrome.seenURL.mutate { $0 = url }
+            let pictured = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+            XCTAssertEqual(pictured["data"] as? String, "cGljdHVyZQ", url)
+        }
+        // Softmax may not use these at all, so the tab has left the task's reach.
+        for url in ["https://blocked.example/", "chrome://settings/"] {
+            chrome.seenURL.mutate { $0 = url }
+            let refused = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+            XCTAssertEqual(code(refused), "permission_denied", url)
+            XCTAssertNil(refused["data"], url)
+        }
+        // The extension still hears which sites are sensitive, for its rules about actions.
+        XCTAssertEqual(chrome.sent.value.last?["context"]?["sensitive_origins"], .array([.string("https://bank.example")]))
+        checks = false
+        let before = chrome.log.value
+        let off = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+        XCTAssertEqual(code(off), "turned_off")
+        XCTAssertEqual(chrome.log.value, before)
+        // An extension from before this is asked, says so, and the task goes on.
+        checks = true
+        chrome.unknown.mutate { $0 = ["task.look"] }
+        let old = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+        XCTAssertEqual(code(old), "extension_outdated")
+        let next = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertNil(code(next))
+    }
+
+    func testCancellingHeldPictureKeepsTheBrowserTaskAlive() async throws {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        chrome.silent.mutate { $0 = ["task.look"] }
+        let capture = Task { () -> String? in
+            let answer = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+            XCTAssertNil(answer["data"])
+            return self.code(answer)
+        }
+        defer { capture.cancel() }
+        try await wait(for: chrome) { $0.contains("task.look") }
+        let picture = try XCTUnwrap(chrome.sent.value.last)
+        capture.cancel()
+        let error = await capture.value
+        XCTAssertEqual(error, "cancelled")
+        // Use the normal closed snapshot arguments; a rejected request would not
+        // demonstrate that cancellation left the task usable.
+        let next = await tools.perform("browser.snapshot", ["tab_id": 7, "max_nodes": 256], turn: "a")
+        XCTAssertNil(code(next))
+        XCTAssertEqual(next["tab_id"] as? Int64, 7)
+        let snapshot = try XCTUnwrap(chrome.sent.value.last)
+        XCTAssertEqual(snapshot["operation"]?.stringValue, "browser.snapshot")
+        let taskID = try XCTUnwrap(picture["context"]?["task_id"]?.stringValue)
+        XCTAssertEqual(snapshot["context"]?["task_id"]?.stringValue, taskID)
+        XCTAssertFalse(chrome.log.value.contains("kill"))
+        XCTAssertEqual(chrome.log.value.filter { $0 == "task.begin" }.count, 1)
+        XCTAssertFalse(chrome.log.value.contains("task.end"))
+    }
+
+    func testPictureRevocationDuringFinalPolicyLookup() async {
+        for revoke in ["stop", "replace", "off", "none"] {
+            let armed = LockedBox(false), timedOut = LockedBox(false)
+            let entered = expectation(description: "final policy lookup: \(revoke)")
+            let release = DispatchSemaphore(value: 0)
+            let adapter = BrowserBridgeAdapter(policy: {
+                var hold = false
+                armed.mutate { value in hold = value; value = false }
+                if hold {
+                    entered.fulfill()
+                    if release.wait(timeout: .now() + 5) != .success { timedOut.mutate { $0 = true } }
+                }
+                return BrowserPolicySnapshot(allSites: true)
+            }, consent: Person(false))
+            let chrome = Extension()
+            await chrome.inbox.set(adapter, await adapter.attach(chrome))
+            var checks = true
+            let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+                                         checksEdits: { checks })
+            turn = "a"
+            _ = await tools.perform("browser.open", lamp, turn: "a")
+            chrome.onLook.mutate { $0 = { armed.mutate { $0 = true } } }
+            let capture = Task { () -> (String?, String?) in
+                let answer = await tools.look(["tab_id": 3, "nav_seq": 1], turn: "a")
+                return (self.code(answer), answer["data"] as? String)
+            }
+            // Hold the real policy closure on the adapter actor, not a delay before capture.
+            let reachedPolicy = await XCTWaiter.fulfillment(of: [entered], timeout: 3)
+            XCTAssertEqual(reachedPolicy, .completed)
+            switch revoke {
+            case "stop": tools.turnCancelled()
+            case "replace": turn = "b"; tools.turnChanged()
+            case "off": checks = false
+            default: break
+            }
+            release.signal()
+            let (error, data) = await capture.value
+            XCTAssertFalse(timedOut.value, revoke)
+            if revoke == "none" {
+                XCTAssertNil(error)
+                XCTAssertEqual(data, "cGljdHVyZQ")
+            } else {
+                XCTAssertEqual(error, "cancelled", revoke)
+                XCTAssertNil(data, revoke)
+            }
+        }
     }
 
     func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {

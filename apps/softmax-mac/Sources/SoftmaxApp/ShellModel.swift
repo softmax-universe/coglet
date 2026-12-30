@@ -102,6 +102,7 @@ final class ShellModel: ObservableObject {
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
         },
+        checksEdits: { [unowned self] in browserService.checksEdits },
         blocked: { [unowned self] notice, turn in
             guard !testing else { return }
             if notice.id == BlockedNotice.extensionOff.id {

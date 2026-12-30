@@ -708,6 +708,12 @@ public actor BrowserBridgeAdapter {
 
     var allowsEverySite: Bool { policy().allSites }
 
+    /// Whether the pictured page is still one that Softmax may use at all (ADR-0081). Sensitive
+    /// sites are: the person's rules for them are about actions, not about looking.
+    func mayPicture(url: String) -> Bool {
+        (try? checkNavigable(url: url, policy())) != nil
+    }
+
     /// True for a site the person could add in Settings: a web address on neither list.
     /// Never when every site is allowed.
     func needsAllowing(url: String) -> Bool {
@@ -770,6 +776,8 @@ public actor BrowserBridgeAdapter {
         let timeout: UInt64
         switch operation {
         case "browser.tabs", "extension.status": timeout = min(requestTimeoutNs, 500_000_000)
+        // The answer waits for this picture, so it gives up early (ADR-0081).
+        case "task.look": timeout = min(requestTimeoutNs, 3_000_000_000)
         // The person looks for a file while this waits (ADR-0075).
         case "task.attach_file": timeout = requestTimeoutNs + fileCardNs
         default: timeout = requestTimeoutNs
@@ -808,9 +816,9 @@ public actor BrowserBridgeAdapter {
 
     private func timeoutRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "extension.status" {
+        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "task.look" || pendingOperation[id] == "extension.status" {
             // An optional, fixed read has no physical effects to revoke. Its
-            // failed cache refresh must not stop an otherwise live task.
+            // failure must not stop an otherwise live task.
             resume(id, .failure(.deadlineExceeded))
             return
         }
@@ -831,7 +839,8 @@ public actor BrowserBridgeAdapter {
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "extension.status" {
+        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "task.look" || pendingOperation[id] == "extension.status" {
+            // Cancelling an optional picture read must not revoke the live task.
             resume(id, .failure(.cancelled))
             return
         }

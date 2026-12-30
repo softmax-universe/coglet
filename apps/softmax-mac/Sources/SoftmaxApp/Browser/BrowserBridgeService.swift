@@ -56,6 +56,11 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
         get { lock.withLock { defaults.object(forKey: "browser.wholeTasks") as? Bool ?? true } }
         set { lock.withLock { defaults.set(newValue, forKey: "browser.wholeTasks") } }
     }
+    /// On by default: after an edit the router may get one small picture of the tab (ADR-0081).
+    public var checksEdits: Bool {
+        get { lock.withLock { defaults.object(forKey: "browser.checksEdits") as? Bool ?? true } }
+        set { lock.withLock { defaults.set(newValue, forKey: "browser.checksEdits") } }
+    }
     /// On by default: a request may say where the person is looking (ADR-0063).
     public var sharesAttention: Bool {
         get { lock.withLock { defaults.object(forKey: "context.enabled") as? Bool ?? true } }
@@ -209,6 +214,14 @@ public final class BrowserBridgeService: ObservableObject {
             objectWillChange.send()
             store.wholeTasks = newValue
             wholeTasksChanged?()
+        }
+    }
+
+    var checksEdits: Bool {
+        get { store.checksEdits }
+        set {
+            objectWillChange.send()
+            store.checksEdits = newValue
         }
     }
 
