@@ -116,6 +116,7 @@ import SwiftUI
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
         // An occluded/resizing view may temporarily have no drawable. That is not
         // an allocation failure and must not discard the selected bear.
+        updateRenderSize()
         guard let d = currentDrawable else { return }
         guard let cb = commandBufferForFrame() else { return }
         guard encodeFrame(into: d.texture, commandBuffer: cb) else { return }
