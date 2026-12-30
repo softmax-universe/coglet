@@ -118,6 +118,9 @@ struct Waiting {
     /// Whether the model was told of the helpers, so that it may ask one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     helpers: bool,
+    /// A site question that must not receive helper news.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    scoped: bool,
     /// The face asked again since. Set only while there are helpers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     older: bool,
