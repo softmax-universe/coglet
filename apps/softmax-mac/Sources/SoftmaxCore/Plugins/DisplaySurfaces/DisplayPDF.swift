@@ -86,8 +86,7 @@ extension DisplayTools {
         let strings = try AgentToolArguments.strings(args.filter { $0.key != "page" },
             required: [showing ? "url" : "id": showing ? AgentToolArguments.maxURLBytes : AgentToolArguments.maxIDBytes],
             optional: showing ? ["title": AgentToolArguments.maxTitleBytes, "search": 256, "callout": 1024, "sidebar": 16]
-                              : ["search": 256, "callout": 1024, "sidebar": 16],
-            allowing: ["page"])
+                              : ["search": 256, "callout": 1024, "sidebar": 16])
         let page = try args["page"].map { try AgentToolArguments.integer($0, in: 1...2000) }
         let sidebar = strings["sidebar"].flatMap(DisplayPDFUpdate.Sidebar.init(rawValue:))
         guard strings["sidebar"] == nil || sidebar != nil else { throw AgentToolArguments.Failure.invalid }
