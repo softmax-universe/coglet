@@ -54,6 +54,22 @@ extension DisplaySurfaceWindow {
     public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
 
+    public private(set) var liveStreams: [String: LiveStreamRegistration] = [:]
+
+    /// Replace/revoke only after retiring every window tied to the previous registration.
+    public func registerLiveStream(_ registration: LiveStreamRegistration) throws {
+        try registration.surface.validate(policy: policy)
+        unregisterLiveStream(registration.surface.id)
+        liveStreams[registration.surface.id] = registration
+    }
+
+    public func unregisterLiveStream(_ sourceID: String) {
+        for info in surfaces {
+            if case .liveStream(let stream) = info.content, stream.id == sourceID { close(info.id) }
+        }
+        liveStreams.removeValue(forKey: sourceID)
+    }
+
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
     private let host: any DisplaySurfaceHost
@@ -103,6 +119,9 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .liveStream(let stream):
+            try stream.validate(policy: policy)
+            guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
@@ -191,6 +210,7 @@ extension DisplaySurfaceWindow {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .liveStream(let stream) = content { return stream.title }
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }
