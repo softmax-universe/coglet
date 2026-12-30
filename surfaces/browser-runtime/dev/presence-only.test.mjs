@@ -12,6 +12,7 @@ try {
     const requests = [], errors = [], sent = [];
     let socket, closed = false;
     page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await context.routeWebSocket("wss://cogora.test/v1/runtimes/ws", (ws) => {
       socket = ws;
       ws.onClose(() => { closed = true; });
