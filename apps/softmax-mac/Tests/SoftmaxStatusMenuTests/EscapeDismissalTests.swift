@@ -13,7 +13,6 @@ final class EscapeDismissalTests: XCTestCase {
         var dismissals = 0
         face.onEscape = { dismissals += 1; return true }
         for global in [false, true] {
-            face.endEscapeSequence()
             dismissals = 0
             model.handsFree = true
             face.onEscape = {
@@ -28,11 +27,13 @@ final class EscapeDismissalTests: XCTestCase {
             XCTAssertTrue(model.faceHost.visible)
             face.handleGlobalEscape()
             XCTAssertEqual(dismissals, 1, "after mute, the next Escape dismisses the reply layer")
+            face.handleGlobalEscape()
+            XCTAssertTrue(model.faceHost.visible, "repeated Escape must never hide Babybear")
         }
     }
 
     @MainActor
-    func testRealBubbleClosesBeforeTurnStopsAndFaceHides() {
+    func testRealBubbleClosesBeforeTurnStopsAndEscapeNeverHides() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         let overlay = OrbOverlay(model: model)
@@ -53,7 +54,7 @@ final class EscapeDismissalTests: XCTestCase {
             XCTAssertNil(model.faceHost.hubConversation.turn)
             XCTAssertTrue(model.faceHost.visible)
             face.handleGlobalEscape()
-            XCTAssertFalse(model.faceHost.visible)
+            XCTAssertTrue(model.faceHost.visible)
         }
     }
 }

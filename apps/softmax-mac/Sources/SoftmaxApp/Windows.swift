@@ -243,7 +243,7 @@ struct SettingsView: View {
             .sheet(isPresented: $model.keyboardShortcutsOpen) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Keyboard shortcuts").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or stop Babybear talking\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
+                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Close bubble or stop turn (never hide)\nDouble-tap either Option  Hide Babybear\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
                     CogletButton("Done", id: "keyboard_shortcuts.done", registry: model.appControls,
                         window: "keyboard_shortcuts", route: "shortcuts", failure: model.appControlFailure) {
                             model.keyboardShortcutsOpen = false

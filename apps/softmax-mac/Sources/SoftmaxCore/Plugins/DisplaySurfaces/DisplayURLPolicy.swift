@@ -4,6 +4,7 @@ import Foundation
 public enum DisplayContent: Equatable, Sendable {
     case presentation(DisplayPresentation)
     case image(URL)
+    case imageEditor(URL, DisplayImageEdit)
     case imageCollection(DisplayImageCollection)
     case movie(URL)
     case web(URL)
@@ -22,7 +23,7 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var url: URL? {
         switch self {
-        case .image(let url), .movie(let url), .web(let url): return url
+        case .imageEditor(let url, _), .image(let url), .movie(let url), .web(let url): return url
         case .presentation(let value): return value.url
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
@@ -35,6 +36,7 @@ public enum DisplayContent: Equatable, Sendable {
         switch self {
         case .presentation(let value): return value.kind
         case .image, .imageCollection: return "image"
+        case .imageEditor: return "image-editor"
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"

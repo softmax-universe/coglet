@@ -15,7 +15,11 @@ import FoundationNetworking
     }
     func close() { closed = true }
 }
+<<<<<<< bf7a26e1acb49e4c5e4c21d373065aa964a22cb8
 @MainActor private final class HandsFreeSessionHarness {
+=======
+@MainActor private final class HandsFreeSessionSocketHarness {
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
     let socket = HandsFreeSocket()
     var receive: (@MainActor (String) -> Void)?
     var requests = 0
@@ -31,15 +35,26 @@ private struct HandsFreeTokens: RealtimeTokenSource {
     }
 }
 @MainActor final class HandsFreeSessionTests: XCTestCase, @unchecked Sendable {
+<<<<<<< bf7a26e1acb49e4c5e4c21d373065aa964a22cb8
     private func session(_ h: HandsFreeSessionHarness, route: VoiceRoute) -> RealtimeVoiceSession {
         RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: route, tokens: HandsFreeTokens(route: route)), sockets: h.make)
     }
     private func settle(_ h: HandsFreeSessionHarness) async {
+=======
+    private func session(_ h: HandsFreeSessionSocketHarness, route: VoiceRoute) -> RealtimeVoiceSession {
+        RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: route, tokens: HandsFreeTokens(route: route)), sockets: h.make)
+    }
+    private func settle(_ h: HandsFreeSessionSocketHarness) async {
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
         for _ in 0..<1000 { if h.receive != nil { return }; await Task.yield() }
         XCTFail("socket did not start")
     }
     func testFinishedReplyBargeInTruncatesAfterSynchronousPlaybackStop() async throws {
+<<<<<<< bf7a26e1acb49e4c5e4c21d373065aa964a22cb8
         let h = HandsFreeSessionHarness(), voice = session(h, route: .openaiRealtime)
+=======
+        let h = HandsFreeSessionSocketHarness(), voice = session(h, route: .openaiRealtime)
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
         voice.requiresSessionAdmission = true
         voice.warm(); await settle(h)
         h.receive?("{\"type\":\"session.updated\"}")
@@ -80,7 +95,11 @@ private struct HandsFreeTokens: RealtimeTokenSource {
         // Exercise both live capture and release-only input before the server can
         // acknowledge interruption: Gemini's VAD cannot interrupt without audio.
         for live in [true, false] {
+<<<<<<< bf7a26e1acb49e4c5e4c21d373065aa964a22cb8
             let h = HandsFreeSessionHarness(), voice = session(h, route: .geminiLive)
+=======
+            let h = HandsFreeSessionSocketHarness(), voice = session(h, route: .geminiLive)
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
             voice.requiresSessionAdmission = true
             voice.warm(); await settle(h)
             h.receive?("{\"setupComplete\":{}}")
@@ -143,7 +162,11 @@ private struct HandsFreeTokens: RealtimeTokenSource {
     }
     func testHandsFreeEndpointBargeInRetainsAdmittedSocketForBothRoutes() async {
         for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+<<<<<<< bf7a26e1acb49e4c5e4c21d373065aa964a22cb8
             let h = HandsFreeSessionHarness(), voice = session(h, route: route)
+=======
+            let h = HandsFreeSessionSocketHarness(), voice = session(h, route: route)
+>>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
             voice.requiresSessionAdmission = true
             voice.warm(); await settle(h)
             h.receive?(route == .openaiRealtime ? "{\"type\":\"session.updated\"}" : "{\"setupComplete\":{}}")

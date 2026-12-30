@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidImageEdit
     case invalidImage
     case invalidAudio
     case invalidMap
@@ -28,6 +29,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     var whiteboardSession: WhiteboardSession? { get }
     func updateWidget(_ widget: DisplayWidget) -> Bool
+    func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
     func updateScene(_ scene: DisplayScene3D) -> Bool
     /// The named parts of the scene shown, or nil when there is none or its model could not be read.
@@ -42,6 +44,7 @@ extension DisplaySurfaceWindow {
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public var whiteboardSession: WhiteboardSession? { nil }
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
+    public func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool { false }
     public func updateMap(_ map: DisplayMap) -> Bool { false }
     public func updateScene(_ scene: DisplayScene3D) -> Bool { false }
     public var sceneParts: [String]? { nil }
@@ -159,6 +162,7 @@ extension DisplaySurfaceWindow {
                 guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
+        case .imageEditor(_, let recipe): try recipe.validate()
         case .map(let map): try map.validate()
         case .scene3d(let scene):
             try scene.validate()
@@ -197,6 +201,15 @@ extension DisplaySurfaceWindow {
               case .map = surfaces[index].content,
               windows[id]?.updateMap(map) == true else { return false }
         surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .map(map))
+        return true
+    }
+
+    public func updateImageEdit(_ id: SurfaceID, recipe: DisplayImageEdit) throws -> Bool {
+        guard let index = surfaces.firstIndex(where: { $0.id == id }),
+              case .imageEditor(let url, _) = surfaces[index].content else { return false }
+        try validate(.imageEditor(url, recipe))
+        guard windows[id]?.updateImageEdit(recipe) == true else { return false }
+        surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .imageEditor(url, recipe))
         return true
     }
 

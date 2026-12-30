@@ -1,0 +1,8 @@
+100644 61d2d34c97fc86908c61e81f437e8d5e944f3622 1	apps/softmax-mac/Tests/SoftmaxCoreTests/HandsFreeSessionTests.swift
+100644 d1a1384b2cd5e7b42b36f9a4cbdbe39c067d9095 2	apps/softmax-mac/Tests/SoftmaxCoreTests/HandsFreeSessionTests.swift
+100644 a48a8f36254e3c28aa215d3312fcbaedadf4aa2b 3	apps/softmax-mac/Tests/SoftmaxCoreTests/HandsFreeSessionTests.swift
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/HandsFreeSessionTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/HandsFreeSessionTests.swift
