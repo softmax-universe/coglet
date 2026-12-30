@@ -274,26 +274,15 @@ impl Bridge {
         if reg.kind != "register" {
             return Err("invalid registration".into());
         }
-<<<<<<< 1c3ed2b88df93762a331c1de648c6cb38984d6a6
-        let mut caps = std::collections::BTreeSet::new();
-        for cap in &reg.catalog {
-            let name = cap["name"].as_str().ok_or("invalid capability")?;
-            // The planner never gets `PRESS`, so it is not one of its capabilities.
-            if !(coglet_llm::computer::CAPABILITIES.contains(&name) || name == super::chrome::PRESS)
-                || !caps.insert(name)
-                || cap["parameters"]["type"] != "object"
-            {
-                return Err("unsupported capability".into());
-            }
-        }
-        // Probe for the credential now, so that the first request can already use it.
-        if caps.iter().any(|name| super::media::handles(name)) {
-            self.media.available();
-        }
-=======
         validate_catalog(&reg.domain, &reg.catalog)?;
         validate_resources(&reg.docs)?;
         validate_resources(&reg.skills)?;
+        // Start the nonblocking credential probe without delaying registration.
+        if reg.catalog.iter().any(|cap| {
+            cap["name"].as_str().is_some_and(super::media::handles)
+        }) {
+            self.media.available();
+        }
         let (tx, mut rx) = mpsc::channel(32);
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
