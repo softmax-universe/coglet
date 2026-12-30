@@ -7,6 +7,8 @@ import SoftmaxCore
 /// No caller HTML is inserted into the privileged parent document.
 @MainActor final class LiveUISession: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
     private(set) var webView: WKWebView?
+    private(set) var receivedMessageCount = 0
+    private static let bridgeWorld = WKContentWorld.world(name: "SoftmaxLiveUIBridge")
     private var state: DisplayUIState
     private var handler: (@MainActor (DisplayUIEvent) -> Void)?
     private var ready = false
@@ -27,7 +29,7 @@ import SoftmaxCore
     private func sendState() {
         guard ready, !closed else { return }
         webView?.callAsyncJavaScript("window.sendState(JSON.parse(value))", arguments: ["value": state.json],
-                                    in: nil, in: .page, completionHandler: nil)
+                                    in: nil, in: Self.bridgeWorld, completionHandler: nil)
     }
     func makeWebView() -> WKWebView {
         if let webView { return webView }
@@ -39,7 +41,11 @@ import SoftmaxCore
         config.defaultWebpagePreferences.isLockdownModeEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.mediaTypesRequiringUserActionForPlayback = .all
-        config.userContentController.add(self, name: "liveUI")
+        // Only this isolated world can access the native handler. Caller page-world
+        // scripts (including subframes and fresh realms) cannot address it.
+        config.userContentController.add(self, contentWorld: Self.bridgeWorld, name: "liveUI")
+        config.userContentController.addUserScript(WKUserScript(source: Self.relayScript,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.bridgeWorld))
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self; view.uiDelegate = self
         view.setAccessibilityLabel("Interactive UI — offline sandbox")
@@ -87,9 +93,12 @@ import SoftmaxCore
         <meta http-equiv='Content-Security-Policy' content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-src about:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
         <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>
         <iframe title="Interactive UI" sandbox="allow-scripts" srcdoc="\(encoded)"></iframe>
-        <script>
-        const box = document.querySelector('iframe');
-        window.sendState = state => box.contentWindow.postMessage({method:'display.update',state}, '*');
+        """
+    }
+    // Runs at document start in the trusted main frame only; DOM messages cross
+    // worlds, but the handler and relay globals never enter caller's page world.
+    static let relayScript = """
+        window.sendState = state => document.querySelector('iframe')?.contentWindow.postMessage({method:'display.update',state}, '*');
         (() => {
           let readyForwarded = false, tokens = 20, tokenTime = performance.now();
           const encoder = new TextEncoder();
@@ -127,7 +136,8 @@ import SoftmaxCore
             return JSON.parse(json);
           };
           addEventListener('message', e => {
-            if (e.source !== box.contentWindow) return;
+            const box = document.querySelector('iframe');
+            if (!box || e.source !== box.contentWindow) return;
             const value = e.data;
             if (!value || typeof value !== 'object' || Array.isArray(value)) return;
             if (value.ready === true) {
@@ -157,10 +167,9 @@ import SoftmaxCore
             } catch { /* Invalid, deep, cyclic or oversized observations are dropped. */ }
           });
         })();
-        </script>
         """
-    }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        receivedMessageCount += 1
         guard !closed, message.frameInfo.isMainFrame, let value = message.body as? [String: Any] else { return }
         if value.count == 1, value["ready"] as? Bool == true {
             // Defense in depth: readiness cannot schedule another state transfer,
@@ -197,7 +206,8 @@ import SoftmaxCore
         guard !closed else { return }
         closed = true; handler = nil; ready = false
         webView?.stopLoading()
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "liveUI")
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "liveUI", contentWorld: Self.bridgeWorld)
+        webView?.configuration.userContentController.removeAllUserScripts()
         webView?.navigationDelegate = nil; webView?.uiDelegate = nil
         webView = nil
     }

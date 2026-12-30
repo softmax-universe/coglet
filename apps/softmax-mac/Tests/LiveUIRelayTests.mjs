@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 
 // Execute the actual trusted parent script, not a separately maintained model.
 const source = readFileSync(new URL('../Sources/SoftmaxApp/Plugins/DisplaySurfaces/LiveUISurfaceView.swift', import.meta.url), 'utf8');
-const start = source.indexOf("        const box = document.querySelector('iframe');");
+const start = source.indexOf('    static let relayScript = """');
 assert.ok(start > 0);
-const script = source.slice(start, source.indexOf('</script>', start));
+const script = source.slice(source.indexOf('\n', start) + 1, source.indexOf('        """', start));
 function relay() {
   let now = 0, receive;
   const forwarded = [], updates = [], child = {};
