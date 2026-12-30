@@ -15,7 +15,23 @@ import SwiftUI
     @Published private(set) var truncated = false
     private var callouts: [(PDFPage, PDFAnnotation)] = []
     private var released = false
-    @Published private(set) var searching = false
+    enum SearchOutcome: Equatable {
+        case idle
+        case pending
+        case completed(matches: Int, truncated: Bool)
+
+        var status: String? {
+            switch self {
+            case .idle: return nil
+            case .pending: return "Searching…"
+            case .completed(let matches, let truncated):
+                if matches == 0 && !truncated { return "No matches" }
+                return "\(matches) matches\(truncated ? " (search limit reached)" : "")"
+            }
+        }
+    }
+    @Published private(set) var searchOutcome: SearchOutcome = .idle
+    var searching: Bool { searchOutcome == .pending }
     private var searchData: Data?
     private let worker: PDFSearchWorker
     private var cancellation: PDFSearchWorker.Cancellation?
@@ -94,7 +110,7 @@ import SwiftUI
             retireSearch()
             clearHighlights()
             if !query.isEmpty, let data = searchData {
-                searching = true
+                searchOutcome = .pending
                 navigateToMatch = update.page == nil
                 let token = PDFSearchWorker.Cancellation()
                 cancellation = token
@@ -123,7 +139,7 @@ import SwiftUI
     private func retireSearch() {
         generation = UUID()
         cancellation?.cancel(); cancellation = nil
-        searching = false
+        searchOutcome = .idle
         let retired = waiters; waiters = []
         for waiter in retired { waiter.resume(returning: nil) }
     }
@@ -143,7 +159,7 @@ import SwiftUI
         matches = highlights.count; truncated = result.truncated
         view.highlightedSelections = highlights
         if navigateToMatch, let first = highlights.first { view.go(to: first) }
-        searching = false; cancellation = nil
+        searchOutcome = .completed(matches: matches, truncated: truncated); cancellation = nil
         let completed = waiters; waiters = []
         let state = snapshot()
         for waiter in completed { waiter.resume(returning: state) }
@@ -190,10 +206,6 @@ struct PDFSurfaceView: View {
                     HStack {
                         Button("Find", action: search)
                         Button("Clear") { query = ""; search() }
-                        if session.searching {
-                            Text("Searching…").foregroundStyle(.primary)
-                                .accessibilityIdentifier("pdf-searching")
-                        }
                     }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
                 Picker("Sidebar", selection: Binding(get: { session.sidebar }, set: {
@@ -204,9 +216,13 @@ struct PDFSurfaceView: View {
                     Text("Thumbnails").tag(DisplayPDFUpdate.Sidebar.thumbnails)
                 }.padding(.horizontal, 8).padding(.bottom, 8)
                 if navigationError { Text("Page or search is out of range.").modifier(SoftmaxErrorText()).padding(8) }
-                if session.matches > 0 || session.truncated {
-                    Text("\(session.matches) matches\(session.truncated ? " (search limit reached)" : "")")
-                        .fixedSize(horizontal: false, vertical: true).padding(8)
+                // A separate wrapping row never takes width from Find/Clear.
+                if let status = session.searchOutcome.status {
+                    Text(status).foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .accessibilityLabel(status)
+                        .accessibilityIdentifier(session.searching ? "pdf-searching" : "pdf-search-outcome")
                 }
                 Divider()
                 // Sidebar sits above, not beside the PDF: it cannot squeeze out the page at 320 pt.
