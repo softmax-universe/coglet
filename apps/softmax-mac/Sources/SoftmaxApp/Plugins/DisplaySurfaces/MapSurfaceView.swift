@@ -56,15 +56,17 @@ struct MapSurfaceView: View {
             Divider()
             NativeMapSurface(session: session)
                 .frame(minHeight: 80)
-            if let label = session.selectedLabel {
-                MapSurfaceCallout(text: label)
-            }
-            if let route = session.map.route {
-                MapSurfaceCallout(text: route.label + (route.etaSeconds.map {
-                    " — supplied ETA: \(Int(($0 / 60).rounded(.up))) min"
-                } ?? ""))
-            }
+            if !callout.isEmpty { MapSurfaceCallout(text: callout) }
         }
+    }
+    private var callout: String {
+        var labels = session.selectedLabel.map { [$0] } ?? []
+        if let route = session.map.route {
+            labels.append(route.label + (route.etaSeconds.map {
+                " — supplied ETA: \(Int(($0 / 60).rounded(.up))) min"
+            } ?? ""))
+        }
+        return labels.joined(separator: "\n")
     }
 }
 
