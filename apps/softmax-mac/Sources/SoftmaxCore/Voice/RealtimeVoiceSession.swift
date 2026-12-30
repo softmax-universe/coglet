@@ -76,6 +76,8 @@ import FoundationNetworking
     private var responseActive = false
     private var injectionPlayback = false
     private var discardingResponse = false
+    /// Gemini follows `interrupted` with a `turnComplete` for the old turn.
+    private var staleTurnComplete = false
     private var injections: [(String, RealtimeInjectionMode)] = []
     private var injectionIDs: [String] = []
     private var openCompletion: ((Bool) -> Void)?
@@ -323,9 +325,15 @@ import FoundationNetworking
             if output.failed { failed(reason: "provider_error"); return }
             if output.outputFinished || output.providerInterrupted {
                 discardingResponse = false; responseActive = false
+                if !output.outputFinished, let gemini { staleTurnComplete = true; gemini.retireInterruptedTurn() }
                 beginProviderTurn(); flushLive(); sendPending(); flushInjections()
             }
             return
+        }
+        if staleTurnComplete, let message = jsonObject(text) {
+            let content = message["serverContent"] as? [String: Any]
+            if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
+            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
         }
         // Do not attribute a previous item's queued audio to a new item.
         // This bounded S1 renderer supports one provider item at a time.
@@ -497,7 +505,7 @@ import FoundationNetworking
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
         if let closed { onSessionClosed?(closed) }
         onFence?(generation)
-        responseActive = false; injectionPlayback = false; discardingResponse = false
+        responseActive = false; injectionPlayback = false; discardingResponse = false; staleTurnComplete = false
         injections = []; injectionIDs = []
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil
         ready = false; settingUp = false; turn = nil; pending = nil; began = false; calls.removeAll(); bridge = nil

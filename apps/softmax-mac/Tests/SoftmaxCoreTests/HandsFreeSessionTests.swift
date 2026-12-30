@@ -127,6 +127,10 @@ private struct HandsFreeTokens: RealtimeTokenSource {
             XCTAssertEqual(commits(), 2)
             XCTAssertEqual(audioMessages(), uploaded, "ack must not replay the uploaded prefix")
             XCTAssertEqual(finished, 0)
+            let ackEvents = events
+            h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+            XCTAssertEqual(finished, 0, "the interrupted turn's completion must not end the new turn")
+            XCTAssertEqual(events, ackEvents)
             h.receive?(String(decoding: oldOutput, as: UTF8.self))
             XCTAssertEqual(audio, 2); XCTAssertEqual(replies, 2)
             h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
