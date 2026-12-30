@@ -17,9 +17,8 @@ Softmax Mac deep retains automatic `main` push qualification: finish the active
 run, keep the latest pending push, and inspect the full diff since the last
 successful main run. Relevant or uncertain changes still select all four native
 jobs. This scheduling change does not replace the newest-main invariant in
-AGENTS.md or OPTIMIZE.md. PR/merge-group selector and attestation compatibility
-logic remains for existing evidence consumers; those events no longer start
-these deep workflows.
+AGENTS.md or OPTIMIZE.md. A labelled PR run of Softmax Mac deep selects from the
+PR's own diff. No merge-group event starts these deep workflows.
 
 Every native producer and aggregate checks out that same SHA. Required inputs
 fail closed except for the explicitly versioned recall addition: a PR head that
