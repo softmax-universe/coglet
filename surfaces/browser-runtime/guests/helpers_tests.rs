@@ -2,6 +2,9 @@
 use super::*;
 use coglet_guest_rust::{Action, Operation};
 
+#[path = "vulcan_tests.rs"]
+mod vulcan_tests;
+
 const HELPER: &str = "/user/alex/cards";
 const FACE: &str = "/user/alex/runtimes/one/babybear";
 

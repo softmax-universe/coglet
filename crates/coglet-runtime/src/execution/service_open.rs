@@ -324,7 +324,7 @@ impl RuntimeService {
                 );
             }
             Self::validate_gateway_origin(&original, std::iter::empty(), gateway_origin.as_ref())?;
-            let mut expected_root = configured.initial_setup.clone();
+            let mut expected_root = configured.initial_setup.as_ref().clone();
             let original_root = original
                 .completed_segments
                 .first()
@@ -338,7 +338,7 @@ impl RuntimeService {
                 }
                 expected_root["manifest"]["version"] = original_root["manifest"]["version"].clone();
             }
-            if *original_root != expected_root {
+            if original_root.as_ref() != &expected_root {
                 return Err("original WAL setup differs from configuration".into());
             }
             Self::validate_checkpoint(
@@ -391,7 +391,13 @@ impl RuntimeService {
             } else if install.is_some() {
                 return Err("permission_denied: existing unmanaged WAL cannot be rebound".into());
             }
-            Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
+            Self::restore(
+                &store,
+                &configured.initial_setup,
+                saved,
+                &catalog,
+                &configured_reads,
+            )?
         } else {
             Self::bootstrap(
                 setup,
@@ -570,8 +576,10 @@ impl RuntimeService {
             state,
             store,
             catalog,
+            // Database recovery can reconstruct the immutable normalized root.
+            // Do not retain another Runtime (and its decoded file tree) per guest.
             #[cfg(feature = "native-engine")]
-            configured,
+            configured_setup: configured.initial_setup,
             #[cfg(feature = "native-engine")]
             native: None,
             #[cfg(feature = "native-engine")]

@@ -129,7 +129,7 @@ impl Runtime {
         let mut old = self.clone();
         old.sealed = true;
         let mut next = historical_scope(true, || old.start_segment(trace_id))?;
-        next.initial_setup["manifest"]["version"] =
+        std::sync::Arc::make_mut(&mut next.initial_setup)["manifest"]["version"] =
             json!(current_version(&self.manifest["version"])?);
         let checked = historical_scope(false, || Self::from_fixture(&next.initial_setup))?;
         next.files = checked.files;

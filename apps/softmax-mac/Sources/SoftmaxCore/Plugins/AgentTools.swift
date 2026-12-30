@@ -6,8 +6,13 @@ import Foundation
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
+<<<<<<< 70a1660990dfdc3d85c8d91b3c116bb66197fdca
         + [ClipboardCore.writeTool]
         + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + WebTools.names
+=======
+        + [ClipboardCore.writeTool, FileFindCore.findTool]
+        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
+>>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -25,8 +30,13 @@ public enum AgentToolName {
 
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
+<<<<<<< 70a1660990dfdc3d85c8d91b3c116bb66197fdca
                 calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
                 windows: WindowArranging? = nil, web: (any WebReading)? = nil,
+=======
+                calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, files: FileSearching, appleScript: AppleScriptControlling? = nil,
+                windows: WindowArranging? = nil,
+>>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -39,7 +49,7 @@ public enum AgentToolName {
             SystemVolumeCore(controller: volume, batteryDisk: batteryDisk).toolSet,
             reminders.toolSet,
             calendar.toolSet
-        ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
+        ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet, FileFindCore(searcher: files).toolSet]
         if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
