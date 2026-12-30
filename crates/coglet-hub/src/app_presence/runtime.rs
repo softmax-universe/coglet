@@ -70,6 +70,19 @@ fn media_wait(left: Duration) -> Option<Duration> {
     (usable >= SHORTEST_MEDIA).then(|| usable.min(MEDIA_REPLY))
 }
 
+/// Give the app the same expiration as the reply wait, including time queued on the socket.
+fn bind_media_call(call: &mut Value, turn: &str, wait: Option<Duration>) {
+    if let Some(wait) = wait {
+        call["turn_id"] = json!(turn);
+        call["expires_at"] = json!(
+            (std::time::SystemTime::now() + wait)
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs_f64()
+        );
+    }
+}
+
 /// An exchange of the app's own conversation, as long as the person stays with this face.
 struct Remembered {
     said: (String, String),
