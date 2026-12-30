@@ -31,6 +31,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+    public func updateUI(_ state: DisplayUIState) -> Bool { false }
+    public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
@@ -55,6 +57,8 @@ extension DisplaySurfaceWindow {
     /// Set by the app; `display.annotate_screen` is unavailable without one.
     public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
+
+    public var onUIEvent: (@MainActor (SurfaceID, DisplayUIEvent) -> Void)?
 
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
@@ -95,6 +99,12 @@ extension DisplaySurfaceWindow {
                 self.decisions[id, default: [:]][hunk] = approved
             }
         }
+        if case .liveUI = content {
+            windows[id]?.configureUIEvents { [weak self] event in
+                guard let self, self.isEnabled, self.windows[id] != nil else { return }
+                self.onUIEvent?(id, event)
+            }
+        }
         return id
     }
 
@@ -114,6 +124,7 @@ extension DisplaySurfaceWindow {
                 guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
+        case .liveUI(let ui): try ui.validate()
         case .map(let map): try map.validate()
         case .audio(let audio): try audio.validate()
         case .text(let text): try DisplayTextPolicy.validate(text)

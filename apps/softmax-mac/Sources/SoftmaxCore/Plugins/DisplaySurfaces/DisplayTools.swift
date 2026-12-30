@@ -60,7 +60,7 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
-        ] + workspaceTools + mapTools + audioTools + annotationTools + sourceTools)
+        ] + workspaceTools + mapTools + audioTools + annotationTools + sourceTools + uiTools)
     }
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }

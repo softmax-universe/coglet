@@ -20,7 +20,7 @@ public enum DisplayContent: Equatable, Sendable {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
         case .audio(let audio): return audio.url
-        case .text, .table, .shelf, .widget, .map, .code, .diff, .log: return nil
+        case .text, .table, .shelf, .widget, .map, .code, .diff, .log, .liveUI: return nil
         }
     }
 
@@ -38,6 +38,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .code: return "code"
         case .diff: return "diff"
         case .log: return "log"
+        case .liveUI: return "liveUI"
         }
     }
 }
