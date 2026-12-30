@@ -58,6 +58,7 @@ import XCTest
         XCTAssertThrowsError(try WhiteboardNotation.mermaid("click A https://example.org", origin: .init(0, 0), prefix: "d", step: 0))
         XCTAssertThrowsError(try WhiteboardNotation.math(#"\href{https://example.org}{x}"#))
         XCTAssertEqual(try WhiteboardNotation.math(#"\alpha + \frac{1}{2}"#), "α + (1)/(2)")
+        XCTAssertEqual(try WhiteboardNotation.math(#"x^{2} + y_1 + \sqrt{4}"#), "x² + y₁ + √(4)")
         let board = DisplayWhiteboard(elements: [.init(kind: .label, points: [.init(-10, -20)], text: "<script>&\"")])
         let svg = String(decoding: WhiteboardExport.svg(board), as: UTF8.self)
         XCTAssertTrue(svg.contains("&lt;script&gt;&amp;&quot;"))
