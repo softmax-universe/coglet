@@ -32,6 +32,7 @@ struct SourceSurfaceView: View {
     @State private var follow = true
     @State private var sideBySide = false
     @State private var exportError: String?
+    @State private var scrollSync = SourceScrollSync()
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
@@ -65,9 +66,9 @@ struct SourceSurfaceView: View {
             Divider()
             if case .diff(let diff) = session.content, sideBySide {
                 HStack(spacing: 1) {
-                    source(diff.columns.0, language: "diff")
+                    source(diff.columns.0, language: "diff", sync: scrollSync)
                     Divider()
-                    source(diff.columns.1, language: "diff")
+                    source(diff.columns.1, language: "diff", sync: scrollSync)
                 }
             } else {
                 switch session.content {
@@ -106,8 +107,8 @@ struct SourceSurfaceView: View {
         }
     }
 
-    private func source(_ text: String, language: String) -> some View {
-        SourceTextView(text: text, language: language, line: line, jumpRevision: jumpRevision)
+    private func source(_ text: String, language: String, sync: SourceScrollSync? = nil) -> some View {
+        SourceTextView(text: text, language: language, line: line, jumpRevision: jumpRevision, sync: sync)
     }
     private func jumpToLine() {
         guard let requested = Int(jump) else { return }
@@ -135,6 +136,7 @@ struct SourceTextView: NSViewRepresentable {
     var line = 1
     var jumpRevision = 0
     var follow = false
+    var sync: SourceScrollSync?
     @Environment(\.softmaxTextScale) private var scale
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -151,6 +153,7 @@ struct SourceTextView: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
         guard let view = scroll.documentView as? NSTextView else { return scroll }
+        sync?.add(scroll)
         view.isEditable = false; view.isSelectable = true; view.isRichText = false
         view.isAutomaticLinkDetectionEnabled = false; view.isAutomaticDataDetectionEnabled = false
         view.isHorizontallyResizable = true; view.isVerticallyResizable = true
@@ -180,7 +183,34 @@ struct SourceTextView: NSViewRepresentable {
         if language != "log", c.jump != jumpRevision {
             let lines = view.string.components(separatedBy: "\n")
             let offset = lines.prefix(max(0, min(line, lines.count) - 1)).reduce(0) { $0 + $1.utf16.count + 1 }
-            view.scrollRangeToVisible(NSRange(location: offset, length: 0)); c.jump = jumpRevision
+            c.jump = jumpRevision
+            if language != "diff" {
+                // Select the line so that the target is visible, after AppKit has sized the view.
+                let length = lines.isEmpty ? 0 : lines[max(0, min(line, lines.count) - 1)].utf16.count
+                let range = NSRange(location: offset, length: length)
+                view.setSelectedRange(range)
+                DispatchQueue.main.async { view.scrollRangeToVisible(range) }
+            }
+        }
+    }
+}
+
+/// Keeps the two diff columns on the same rows. Both hold equally many unwrapped lines.
+@MainActor final class SourceScrollSync: NSObject {
+    private let views = NSHashTable<NSScrollView>.weakObjects()
+    func add(_ scroll: NSScrollView) {
+        views.add(scroll)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled(_:)),
+                                               name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    }
+    @objc private func scrolled(_ notification: Notification) {
+        guard let source = notification.object as? NSClipView else { return }
+        for scroll in views.allObjects where scroll.contentView !== source {
+            let origin = scroll.contentView.bounds.origin
+            guard abs(origin.y - source.bounds.origin.y) > 0.5 else { continue }
+            scroll.contentView.scroll(to: NSPoint(x: origin.x, y: source.bounds.origin.y))
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
 }
@@ -190,6 +220,7 @@ struct SourceTextView: NSViewRepresentable {
 enum SourceSurfaceStyle {
     static func color(_ tone: Int, dark: Bool, high: Bool) -> NSColor {
         if high { return .textColor }
+        if tone == 3 { return NSColor(dark ? SoftmaxDesignTokens.Dark.muted : SoftmaxDesignTokens.Light.muted) }
         if tone == 1 { return NSColor(dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger) }
         if tone == 2 { return NSColor(dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent) }
         return NSColor(dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
@@ -210,7 +241,10 @@ enum SourceSurfaceStyle {
         let lines = text.components(separatedBy: "\n")
         let digits = String(lines.count).count
         let keywords = "\\b(?:let|var|func|struct|class|enum|public|private|import|return|if|else|for|while|try|throw|def|from|as|in|fn|pub|use|impl|const|function|async|await|true|false|null|None|nil)\\b"
-        let expressions = language == "plain" || language == "diff" ? [] : [keywords, "\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'", language == "python" || language == "shell" ? "#.*$" : "//.*$"]
+        // Keywords, then strings, then comments: a later tone wins where they overlap.
+        let patterns: [(String, Int)] = language == "plain" || language == "diff" ? []
+            : [(keywords, 2), ("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'", 1), (language == "python" || language == "shell" ? "#.*$" : "//.*$", 3)]
+        let expressions = patterns.compactMap { pattern, tone in (try? NSRegularExpression(pattern: pattern)).map { ($0, tone) } }
         for (index, line) in lines.enumerated() {
             let prefix = String(repeating: " ", count: digits - String(index + 1).count) + "\(index + 1)  "
             result.append(NSAttributedString(string: prefix, attributes: base))
@@ -219,10 +253,9 @@ enum SourceSurfaceStyle {
             if language == "diff", line.hasPrefix("+") || line.hasPrefix("-") {
                 result.addAttribute(.foregroundColor, value: color(line.hasPrefix("-") ? 1 : 2, dark: dark, high: highContrast), range: NSRange(location: start, length: line.utf16.count))
             }
-            for pattern in expressions {
-                let regex = try? NSRegularExpression(pattern: pattern)
-                for match in regex?.matches(in: line, range: NSRange(location: 0, length: line.utf16.count)) ?? [] {
-                    result.addAttribute(.foregroundColor, value: color(2, dark: dark, high: highContrast), range: NSRange(location: start + match.range.location, length: match.range.length))
+            for (regex, tone) in expressions {
+                for match in regex.matches(in: line, range: NSRange(location: 0, length: line.utf16.count)) {
+                    result.addAttribute(.foregroundColor, value: color(tone, dark: dark, high: highContrast), range: NSRange(location: start + match.range.location, length: match.range.length))
                 }
             }
             if index < lines.count - 1 { result.append(NSAttributedString(string: "\n", attributes: base)) }

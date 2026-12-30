@@ -305,6 +305,10 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
+| `display.show_code` | `text`, `language?`, `line?`, `title?` | `{id, kind}`; read-only, line numbers, jump-to-line |
+| `display.show_diff` | `text` (unified diff), `layout?` (`unified`\|`side_by_side`), `review?`, `title?` | `{id, kind}`; no patch is applied |
+| `display.append_log` | `text`, `id?`, `title?` (new window only) | `{id, kind}`; keeps the newest 64 KiB / 2000 lines |
+| `display.diff_decisions` | `id` | `{id, decisions: [{hunk, approved}]}`; polled, agent-opened review diffs only |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `apps.quit` | `name` (<= 200 B) | `{quit}` after exit; `{error: "Ambiguous", candidates}`, `"NotRunning"`, `"Denied"`, `"Refused"` or `"StillRunning"` |
 | `system.battery_disk` | none | `{battery_percent, charging, on_mains, minutes_left` or `minutes_to_full, disk_free_bytes, disk_total_bytes}`; no battery fields without a battery; `unreadable: [names]`; nothing readable: `{error: "Unavailable"}` |

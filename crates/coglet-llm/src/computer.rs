@@ -728,7 +728,10 @@ impl Planner {
                     .as_str()
                     .ok_or_else(|| refused("invalid tool arguments"))?;
                 let long = matches!(cap, "browser.edit" | "browser.save_text");
-                let display = cap == "display.show";
+                let display = matches!(
+                    cap,
+                    "display.show" | "display.show_code" | "display.show_diff" | "display.append_log"
+                );
                 let copies = cap == CLIPBOARD;
                 if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err(refused("tool arguments too large"));

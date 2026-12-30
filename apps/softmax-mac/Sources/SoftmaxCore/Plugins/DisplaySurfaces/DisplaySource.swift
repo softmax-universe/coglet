@@ -6,7 +6,7 @@ public struct DisplayCode: Equatable, Sendable {
     public let language: String
     public let line: Int
     public init(text: String, language: String = "plain", line: Int = 1) {
-        self.text = text; self.language = language; self.line = line
+        self.text = DisplaySourcePolicy.normalized(text); self.language = language; self.line = line
     }
     public func validate() throws {
         try DisplaySourcePolicy.validate(text)
@@ -18,6 +18,9 @@ public struct DisplayCode: Equatable, Sendable {
 public enum DisplaySourcePolicy {
     public static let maxBytes = 8192
     public static let languages = ["plain", "swift", "python", "javascript", "typescript", "rust", "json", "shell"]
+    static func normalized(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
     public static func validate(_ text: String) throws {
         guard !text.isEmpty, text.utf8.count <= maxBytes,
               !text.unicodeScalars.contains(where: { ($0.value < 32 && $0 != "\t" && $0 != "\n" && $0 != "\r") || $0.value == 127 })
@@ -30,7 +33,7 @@ public struct DisplayDiff: Equatable, Sendable {
     public let sideBySide: Bool
     public let review: Bool
     public init(text: String, sideBySide: Bool = false, review: Bool = false) {
-        self.text = text; self.sideBySide = sideBySide; self.review = review
+        self.text = DisplaySourcePolicy.normalized(text); self.sideBySide = sideBySide; self.review = review
     }
     public var hunks: [String] { text.components(separatedBy: "\n").filter { $0.hasPrefix("@@ ") } }
     public func validate() throws {
@@ -78,13 +81,16 @@ public struct DisplayLog: Equatable, Sendable {
             switch mode {
             case 1:
                 if scalar == "[" { mode = 2; escape = "" }
-                else if scalar == "]" { mode = 3 }
-                else { mode = 0 }
+                else if "]P_^X".unicodeScalars.contains(scalar) { mode = 3 } // OSC and other control strings
+                else if !(0x20...0x2f).contains(scalar.value) { mode = 0 } // intermediates precede one final byte
             case 2:
                 if (0x40...0x7e).contains(scalar.value) {
                     if scalar == "m" {
                         flush()
-                        for code in (escape.isEmpty ? "0" : escape).split(separator: ";").compactMap({ Int($0) }) {
+                        var codes = (escape.isEmpty ? "0" : escape).split(separator: ";").compactMap({ Int($0) })[...]
+                        while let code = codes.popFirst() {
+                            // 256-colour and RGB operands are not colour codes of their own.
+                            if code == 38 || code == 48 { codes = codes.dropFirst(codes.first == 5 ? 2 : codes.first == 2 ? 4 : 0); continue }
                             if code == 0 || code == 39 { color = nil }
                             else if (30...37).contains(code) { color = code - 30 }
                             else if (90...97).contains(code) { color = code - 90 }
@@ -93,8 +99,12 @@ public struct DisplayLog: Equatable, Sendable {
                     mode = 0; escape = ""
                 } else if escape.utf8.count < 128 { escape.unicodeScalars.append(scalar) }
                 else { escape = ""; mode = 0 }
-            case 3: if scalar.value == 7 { mode = 0 } else if scalar.value == 27 { mode = 4 }
-            case 4: mode = scalar == "\\" ? 0 : 3
+            // A newline ends an unterminated string, so one stray escape cannot hide the rest of the log.
+            case 3, 4:
+                if scalar == "\n" { mode = 0; pending.unicodeScalars.append(scalar) }
+                else if mode == 4 && scalar == "\\" { mode = 0 }
+                else if scalar.value == 7 { mode = 0 }
+                else { mode = scalar.value == 27 ? 4 : 3 }
             default:
                 if scalar.value == 27 { mode = 1 }
                 else if scalar == "\n" || scalar == "\t" || (scalar.value >= 32 && scalar.value != 127 && !(0x80...0x9f).contains(scalar.value)) {

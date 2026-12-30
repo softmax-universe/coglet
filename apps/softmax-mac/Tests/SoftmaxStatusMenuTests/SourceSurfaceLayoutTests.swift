@@ -47,7 +47,7 @@ import XCTest
     func testSyntaxAndANSITonesHaveWCAGContrastInBothAppearances() throws {
         for dark in [false, true] {
             let background = NSColor(dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
-            for tone in 0...2 {
+            for tone in 0...3 {
                 let foreground = SourceSurfaceStyle.color(tone, dark: dark, high: false)
                 let a = try luminance(foreground), b = try luminance(background)
                 XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5)

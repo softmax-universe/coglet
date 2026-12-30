@@ -58,6 +58,17 @@ import XCTest
         XCTAssertTrue(log.text.hasSuffix("label"))
     }
 
+    func testExtendedColoursControlStringsAndCRLF() throws {
+        var log = DisplayLog()
+        try log.append("\u{1b}[38;5;31ma\u{1b}[48;2;1;2;31mb\u{1b}(Bc\u{1b}Phidden\u{1b}\\d")
+        XCTAssertEqual(log.text, "abcd")
+        XCTAssertEqual(log.runs.map(\.color), [nil])
+        try log.append("\u{1b}]0;unterminated\r\nvisible")
+        XCTAssertEqual(log.text, "abcd\nvisible")
+        XCTAssertEqual(DisplayCode(text: "a\r\nb", line: 2).text, "a\nb")
+        XCTAssertEqual(DisplayDiff(text: "@@ -1 +1 @@\r\n-a\r\n+b").hunks, ["@@ -1 +1 @@"])
+    }
+
     func testLogEvictsAtUnicodeAndLineBoundsAndRejectsBeforeMutation() throws {
         var log = DisplayLog()
         for _ in 0..<12 { try log.append(String(repeating: "🙂", count: 2048)) }
@@ -90,12 +101,9 @@ import XCTest
         XCTAssertEqual(wrongKind["error"] as? String, "Denied")
         let diff = try await call(tools, "display.show_diff", ["text": patch, "review": true, "layout": "side_by_side"])
         let diffID = try XCTUnwrap(diff["id"] as? String)
-        var callbacks = 0
-        owned.onDiffDecision = { _, hunk, approved in XCTAssertEqual(hunk, 0); XCTAssertTrue(approved); callbacks += 1 }
         host.windows.last?.review?(100, true)
         host.windows.last?.review?(0, true)
         host.windows.last?.review?(0, false)
-        XCTAssertEqual(callbacks, 1)
         let result = try await call(tools, "display.diff_decisions", ["id": diffID])
         let decisions = try XCTUnwrap(result["decisions"] as? [[String: Any]])
         XCTAssertEqual(decisions.count, 1); XCTAssertEqual(decisions.first?["approved"] as? Bool, true)

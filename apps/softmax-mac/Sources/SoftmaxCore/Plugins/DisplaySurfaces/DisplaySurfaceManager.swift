@@ -46,7 +46,6 @@ extension DisplaySurfaceWindow {
     public private(set) var isEnabled: Bool
     public private(set) var policy: DisplayURLPolicy
 
-    public var onDiffDecision: (@MainActor (SurfaceID, Int, Bool) -> Void)?
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
     private let host: any DisplaySurfaceHost
@@ -84,7 +83,6 @@ extension DisplaySurfaceWindow {
                 guard let self, self.isEnabled, self.windows[id] != nil,
                       diff.hunks.indices.contains(hunk), self.decisions[id]?[hunk] == nil else { return }
                 self.decisions[id, default: [:]][hunk] = approved
-                self.onDiffDecision?(id, hunk, approved)
             }
         }
         return id
