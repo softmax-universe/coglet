@@ -463,7 +463,7 @@ impl Runtime {
         Ok(Self {
             face,
             stop: Some(stop),
-            bridge,
+            bridge: runtime_bridge,
             tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
         })
