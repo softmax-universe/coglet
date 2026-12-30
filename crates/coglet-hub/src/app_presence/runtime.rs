@@ -179,13 +179,9 @@ impl Runtime {
                 let _ = c.warm();
             });
         }
-<<<<<<< 46cb19e3be519af7f6b9f5c3fcb523d5679e95e8
         let shares = settings.web_presence.is_some();
         let apps = apps::start(backend.clone(), cogent.clone(), shares);
-        let logs = Logs::start(root.to_path_buf())?;
-=======
         let logs = Logs::start(root.to_path_buf(), cogent.clone())?;
->>>>>>> 571bcde539db3ee7f93a78a9d9fe9d5e8a88cf28
         let arbitration = settings
             .web_presence
             .clone()
