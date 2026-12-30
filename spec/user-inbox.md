@@ -60,10 +60,39 @@ Public Rust types are exported both by `coglet_kinds::inbox` and
 checks through a supplied dispatcher against an isolated, initially empty
 inbox. `inbox::conformance::check_rules` additionally checks a live replacement
 and subsequent read using an owner-supplied valid, nondefault rule value.
-Use the same checks for real implementations and test doubles. It is a
-reusable SDK test helper, not evidence of a deployed inbox. The wire/default
-fixtures and helper regression tests are in
+These Rust helpers supplement, not replace, the language-neutral wire suite in
+[`conformance/inbox/cases.json`](../conformance/inbox/cases.json). Every real
+implementation and test double runs that same suite through the existing harness:
+
+```sh
+cargo build --locked -p coglet-kinds --example inbox_conformance
+python3 conformance/run --registry conformance/impls-inbox.toml
+python3 conformance/run --impl 'path/to/bridge --stdio' --suite inbox
+python3 conformance/run --socket /path/to/inbox.sock --suite inbox
+```
+
+The bridge exchanges the above message values as deterministic CBOR using the
+harness's existing u32be framing (a test adapter setting, not a new transport).
+It unwraps/forwards messages to the implementation's normal dispatcher; it must
+not synthesize expected answers. Each case gets an isolated, initially empty
+inbox and default rules. No Rust imports are needed by the runner or bridge.
+The suite checks all six operations, omitted fields, unknown fields, repeated
+put, ordering, cursor boundaries, replacement, invalid limits and nonmutation.
+[`spec/fixtures/user-inbox/wire.json`](fixtures/user-inbox/wire.json) pins message
+values and CBOR bytes; Rust and Python tests independently check those goldens.
+
+Rules have no common nonempty language. The `inbox-rules-example` fixture opts
+into the sample `{\"example_label\":\"new\"}` rule content used by the test double's
+live replacement/readback case. Consumers may accept that sample as opaque test
+policy or leave that case explicitly skipped and add cases exercising their own
+valid/invalid rule language, atomic rejection and subsequent effects. A skipped
+case is never a pass. The separate
+[`conformance/impls-inbox.toml`](../conformance/impls-inbox.toml) registry claims
+only the isolated in-memory SDK test double; it is not a deployed implementation,
+persistent store or rule engine. Its pass does not qualify a consumer.
+
+Helper regression tests remain in
 [`sdk/coglet-kinds/tests/inbox_contract.rs`](../sdk/coglet-kinds/tests/inbox_contract.rs).
-Owners additionally qualify their rule language, invalid input handling,
-pagination, restart persistence and authorization in their implementation's
-normal environment. No live service or deployment is part of this contract.
+Owners additionally qualify their rule language, restart persistence and
+authorization in their implementation's normal environment. No live service or
+deployment is part of this contract.
