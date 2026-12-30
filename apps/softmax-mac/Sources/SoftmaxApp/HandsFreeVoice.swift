@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SoftmaxCore
 import CogletSurface
@@ -21,22 +22,23 @@ import FaceMac
     func captureModeChanged() {
         guard let shell else { return }
         stopHandsFree()
-        if shell.testing { return }
         shell.ptt.cancel(); shell.faceHost.stopRealtime()
         shell.cancelHubConversation(); shell.runtime.cancelOutput()
         warm.close(); session.cancelTurn(); session.close()
         let selection = UUID(); captureSelection = selection
+        if shell.testing { return }
         let previous = captureSwitch
+        let observations = shell.realtimeEventDelivery
         let requested = shell.handsFree
         captureSwitch = Task { [weak self, weak shell] in
-            await previous?.value
+            await previous?.value; await observations?.value
             guard let self, let shell, self.captureSelection == selection else { return }
             // Closing the old SDK session drains its work, advances the durable
             // grant/work epochs, then advertises the new marker before new capture.
             let ready = await shell.runtime.selectCaptureMode(requested ? .handsFree : .pushToTalk)
             guard self.captureSelection == selection else { return }
             guard requested else { self.activity(); return }
-            guard ready, !shell.testing, shell.permissions.microphone == .granted,
+            guard ready, !shell.testing, !self.sleeping, !NSApp.isHidden, !self.browserWork.selected, shell.permissions.microphone == .granted,
                   shell.permissions.canUseGlobalPushToTalk,
                   shell.hasWorkingRouter, !self.session.transcriptionOnly,
                   shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive else {

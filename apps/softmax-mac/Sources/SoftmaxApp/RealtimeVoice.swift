@@ -34,7 +34,7 @@ import FaceMac
     private var localTask: Task<Void, Never>?
     private var transcriptHold: Task<Void, Never>?
     private var enabled = true
-    private var sleeping = false
+    var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
     private var replyTurn: String?
@@ -173,7 +173,9 @@ import FaceMac
                 guard let self, self.enabled, self.shell != nil else { return }
                 if self.shell?.handsFreeLive == true {
                     let permissions = self.shell?.ptt.permissionProvider?() ?? self.shell?.permissions
-                    if permissions?.canUseGlobalPushToTalk != true || self.shell?.runtime.state != .running {
+                    if permissions?.canUseGlobalPushToTalk != true || self.shell?.runtime.state != .running
+                        || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
+                        || !CGPreflightListenEventAccess() || NSApp.isHidden {
                         self.shell?.handsFree = false
                     }
                 }
