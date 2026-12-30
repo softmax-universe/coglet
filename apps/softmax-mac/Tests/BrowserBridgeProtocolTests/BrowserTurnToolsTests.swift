@@ -748,6 +748,29 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(cards.count, 2)
     }
 
+    func testEachDisabledReasonIsClosedAndNotAnEnableOperation() async {
+        for (reason, expected) in [
+            ("Softmax is turned off in the extension", "extension_off"),
+            ("bookmarks is turned off in the extension", "bookmarks_off"),
+            ("history is turned off in the extension", "history_off"),
+            ("cookies is turned off in the extension", "cookies_off"),
+            ("adding scripts is turned off in the extension", "scripts_off"),
+            ("unknown setting is turned off in the extension", "turned_off"),
+            ("origin not permitted in the extension", "not_permitted_in_chrome"),
+            ("something unknown", "permission_denied")
+        ] {
+            let (tools, _, chrome) = await rig()
+            turn = "a"
+            chrome.refused.mutate { $0 = ["task.begin": reason] }
+            let result = await tools.perform("browser.use_open_tab", [:], turn: "a")
+            XCTAssertEqual(code(result), expected, reason)
+            XCTAssertEqual(Set(result.keys), ["error"], "raw extension text never reaches the reply")
+            let unsupported = await tools.perform("host.enable_extension", [:], turn: "a")
+            XCTAssertEqual(code(unsupported), "unsupported")
+            XCTAssertEqual(chrome.log.value, ["task.begin"])
+        }
+    }
+
     func testTheSwitchedOffExtensionKeepsItsReasonAndTellsThePerson() async {
         let (_, adapter, chrome) = await rig()
         var told: [(BlockedNotice, String)] = []
