@@ -138,7 +138,7 @@ private enum ImageEditorExecutor {
     private var task: Task<Void, Never>?
     private var generation = UUID()
     private var pending: Request?
-    private var working = false
+    private(set) var working = false
     private let render: Render
     init(recipe: DisplayImageEdit = .init(), original: CGImage? = nil,
          render: @escaping Render = ImageEditorRenderer.render) {
