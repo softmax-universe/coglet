@@ -124,7 +124,7 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
-            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V7).await {
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_MAC_MOODS).await {
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {

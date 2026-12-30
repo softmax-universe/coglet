@@ -39,6 +39,11 @@ pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 pub const VERSION_V8: u32 = 8;
 /// v9 unifies application, game and page display records.
 pub const VERSION_V9: u32 = 9;
+/// v10: the Mac presentation accepts open, bounded mood names and one-shot gestures.
+/// This is separate from v9's display records. Older peers keep the six legacy moods.
+pub const VERSION_V10: u32 = 10;
+/// The Mac currently implements v1-v7 plus rich face presentation.
+pub const OFFER_MAC_MOODS: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, VERSION_V10];
 /// Server support is not constrained by the Hello array bound.
 pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 // Keep Hello within the eight-entry bound understood by older routers.
@@ -291,7 +296,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V9).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V10).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -654,7 +659,8 @@ mod tests {
         assert!(Message::Selected { version: 7 }.valid());
         assert!(Message::Selected { version: 8 }.valid());
         assert!(Message::Selected { version: 9 }.valid());
-        assert!(!Message::Selected { version: 10 }.valid());
+        assert!(Message::Selected { version: 10 }.valid());
+        assert!(!Message::Selected { version: 11 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);

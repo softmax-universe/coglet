@@ -64,6 +64,22 @@ final class BearChoicesTests: XCTestCase {
         }
     }
 
+    @MainActor func testGestureReturnsToMoodWithoutChangingSpeech() throws {
+        var time = 0.0
+        let driver = LocalFaceDriver(now: { time })
+        driver.setState(.speaking(level: 0.8))
+        try driver.setExpression("love", intensity: 700, durationMS: 10000)
+        XCTAssertEqual(driver.behaviour, "love")
+        try driver.setExpression("nod", intensity: 1000, durationMS: 5000)
+        XCTAssertEqual(driver.behaviour, "nod")
+        time = 1.21; driver.tick()
+        XCTAssertEqual(driver.behaviour, "love")
+        XCTAssertEqual(driver.intensity, 0.7)
+        XCTAssertEqual(driver.state, .speaking(level: 0.8))
+        time = 10; driver.tick()
+        XCTAssertEqual(driver.behaviour, "neutral")
+    }
+
     @MainActor func testAnUnknownMoodShowsANearFaceAndTheReplyKeepsPlaying() throws {
         let ptt = PushToTalk(keys: BearKeys(), audio: BearCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
