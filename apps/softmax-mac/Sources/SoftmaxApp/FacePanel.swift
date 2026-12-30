@@ -264,6 +264,12 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     var frame: CGRect { panel.frame }
     private var localEscape: Any?
     private var globalEscape: Any?
+    // A short dismissal sequence survives the nonactivating bubble returning focus
+    // to the previous app. Unrelated input ends it; passive presentation never arms it.
+    private var escapeSequenceUntil: TimeInterval = 0
+    var escapeClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    func beginEscapeSequence() { escapeSequenceUntil = escapeClock() + 3 }
+    func endEscapeSequence() { escapeSequenceUntil = 0 }
     private let persist: Bool
     struct Screens {
         var visible: [CGRect]
