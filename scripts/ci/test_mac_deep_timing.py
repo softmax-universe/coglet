@@ -15,7 +15,7 @@ class TimingTests(unittest.TestCase):
                  'started_at': '2026-12-30T00:01:00Z', 'completed_at': '2026-12-30T00:03:00Z',
                  'steps': [{'name': 'UI', 'conclusion': 'failure',
                              'started_at': '2026-12-30T00:02:00Z', 'completed_at': '2026-12-30T00:03:00Z'}]},
-            {'id': 2, 'name': 'changes', 'status': 'completed', 'conclusion': 'success',
+            {'id': 2, 'run_attempt': 1, 'name': 'changes', 'status': 'completed', 'conclusion': 'success',
                  'started_at': '2026-12-30T00:00:00Z', 'completed_at': '2026-12-30T00:00:30Z'}]}
 
     def test_wall_includes_queue_but_mac_minutes_do_not(self):
