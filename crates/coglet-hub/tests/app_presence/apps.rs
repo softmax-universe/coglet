@@ -1,5 +1,3 @@
-//! The person's apps (ADR-0072): listed by Cogora, shown once they answer through the
-//! cogent. A local server stands in for Cogora.
 use coglet_hub::{
     Kernel,
     app_presence::{AppPresenceBackend, apps, clock},
@@ -129,7 +127,6 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     backend.foreground(4, NOTES.into()).await.unwrap();
     assert!(shown(&backend).is_empty(), "new path must be probed");
     assert!(backend.runtime_app_at(Some(4)).is_none());
-    // A probe launched before the update finishes after it: only the old route answered.
     backend.runtime_app_ready(&app("w2", NOTES)).await.unwrap();
     backend.foreground(5, NOTES.into()).await.unwrap();
     assert!(shown(&backend).is_empty(), "stale completion is ignored");
@@ -139,7 +136,6 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     backend.foreground(6, NOTES.into()).await.unwrap();
     assert_eq!(backend.runtime_app_at(Some(6)), Some(changed.clone()));
     assert!(!shown(&backend).is_empty());
-    // A stale failed question must not revoke the newly probed route either.
     backend.runtime_app_silent(&app("w2", NOTES)).await.unwrap();
     backend
         .set_runtime_apps(vec![changed.clone()])

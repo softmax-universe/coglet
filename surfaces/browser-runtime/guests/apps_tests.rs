@@ -1,4 +1,3 @@
-//! A question for another app, from the asking face to that app's page and back.
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
