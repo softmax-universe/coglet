@@ -12,10 +12,15 @@ impl Step {
     /// What running `capability` is. One that isn't known to look something up is work.
     pub fn of(capability: &str) -> Self {
         match capability {
-            "files.find" | "slack.search" | "gmail.search" | "applescript.search_notes" => {
-                Self::Searching
-            }
-            "screen.active_window"
+            "files.find"
+            | "slack.search"
+            | "gmail.search"
+            | "applescript.search_notes"
+            | "web.search"
+            | "web.search_images"
+            | "web.search_videos" => Self::Searching,
+            "web.fetch"
+            | "screen.active_window"
             | "display.list"
             | "music.now_playing"
             | "system.battery_disk"
