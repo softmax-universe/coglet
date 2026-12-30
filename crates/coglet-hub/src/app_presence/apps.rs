@@ -82,6 +82,12 @@ pub(super) fn shared_question(quiet: &super::secret_talk::Quiet, text: &str) -> 
         .then(|| super::turn_log::scrub(text))
 }
 
+fn hold_after_answer(quiet: &super::secret_talk::Quiet, question: &str, answer: &str) {
+    if super::secret_talk::names_secret(question, answer) {
+        quiet.start();
+    }
+}
+
 /// Asks `app` the question of `turn` and speaks what it answers, unless the turn is cancelled
 /// or no longer `current`.
 #[allow(clippy::too_many_arguments)]
