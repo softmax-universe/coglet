@@ -426,7 +426,7 @@ final class SoftmaxUITests: XCTestCase {
             // because they lack a registration; native classification is retained.
             let types: [XCUIElement.ElementType] = [.button, .checkBox, .switch, .segmentedControl, .radioGroup, .radioButton,
                 .popUpButton, .comboBox, .textField, .secureTextField, .textView,
-                .slider, .stepper, .link, .disclosureTriangle]
+                .slider, .stepper, .link, .disclosureTriangle, .menuButton]
             var actual: [String] = []
             var nativeNodes: [MCPNativeControlCensus.Node] = []
             var records: [[String: Any]] = []
