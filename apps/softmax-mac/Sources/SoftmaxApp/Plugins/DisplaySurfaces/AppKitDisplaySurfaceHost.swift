@@ -55,40 +55,40 @@ import SwiftUI
         if let builtIn = BuiltInDisplayViews.factories[content.kindName]?(content, policy) {
             root = builtIn.view; player = builtIn.player
         } else {
-        switch content {
-        case .presentation(let value):
-            // Manager admission resolved this exact kind before window creation.
-            if let definition = try? surfaceRegistry?.definition(for: value.kind) {
-                let session = definition.makeSession(value)
-                presentationSession = session
-                let model = DisplayPresentationViewModel(session.view)
-                presentationModel = model
-                root = AnyView(SoftmaxWindowRoot { DisplayPresentationView(model: model) })
-            } else {
-                root = AnyView(SoftmaxWindowRoot { Text("Presentation unavailable") })
+            switch content {
+            case .presentation(let value):
+                // Manager admission resolved this exact kind before window creation.
+                if let definition = try? surfaceRegistry?.definition(for: value.kind) {
+                    let session = definition.makeSession(value)
+                    presentationSession = session
+                    let model = DisplayPresentationViewModel(session.view)
+                    presentationModel = model
+                    root = AnyView(SoftmaxWindowRoot { DisplayPresentationView(model: model) })
+                } else {
+                    root = AnyView(SoftmaxWindowRoot { Text("Presentation unavailable") })
+                }
+                player = nil
+            case .code, .diff, .log:
+                let session = SourceSurfaceSession(content: content)
+                sourceSession = session
+                root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
+            case .shelf(let urls):
+                root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
+            case .widget(let value):
+                let model = LiveWidgetModel(value)
+                widgetModel = model
+                root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
+            case .map(let map):
+                let session = MapSurfaceSession(map: map)
+                mapSession = session
+                root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+            case .audio(let audio):
+                let session = AudioSurfaceSession(audio: audio, policy: policy)
+                audioSession = session
+                root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
+            case .image, .movie, .text, .table, .web:
+                preconditionFailure("Missing built-in display factory")
             }
-            player = nil
-        case .code, .diff, .log:
-            let session = SourceSurfaceSession(content: content)
-            sourceSession = session
-            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
-        case .shelf(let urls):
-            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
-        case .widget(let value):
-            let model = LiveWidgetModel(value)
-            widgetModel = model
-            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
-        case .map(let map):
-            let session = MapSurfaceSession(map: map)
-            mapSession = session
-            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
-        case .audio(let audio):
-            let session = AudioSurfaceSession(audio: audio, policy: policy)
-            audioSession = session
-            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
-        case .image, .movie, .text, .table, .web:
-            preconditionFailure("Missing built-in display factory")
-        }
         }
         super.init()
         let compact = content.kindName == "widget" || content.kindName == "shelf"
