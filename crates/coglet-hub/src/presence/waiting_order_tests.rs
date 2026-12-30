@@ -69,11 +69,11 @@ fn preceding_binary_sql_sees_only_unread_rows_and_remains_writable() {
         delivery_id TEXT NOT NULL,text TEXT NOT NULL,UNIQUE(cogent,delivery_id));
         CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain ON domain_unread_updates(cogent,domain,id);").unwrap();
     let pending: Vec<(String,i64)> = db.prepare("SELECT domain, COUNT(*) FROM domain_unread_updates WHERE cogent=?1 GROUP BY domain ORDER BY domain ASC LIMIT 8").unwrap()
-        .query_map(["c"], |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        .query_map(["c"], |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(|r| r.unwrap()).collect();
     assert_eq!(pending, [("app".into(), 2)]);
     for limit in [8, 128] {
         let items: Vec<String> = db.prepare(&format!("SELECT text FROM domain_unread_updates WHERE cogent=?1 ORDER BY id DESC LIMIT {limit}")).unwrap()
-            .query_map(["c"], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+            .query_map(["c"], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
         assert_eq!(items, ["update 1", "update 2"]);
     }
     db.execute("INSERT OR IGNORE INTO domain_unread_updates(cogent,domain,delivery_id,text) VALUES('c','game',?1,'update 3')",[format!("{:032x}",3)]).unwrap();
