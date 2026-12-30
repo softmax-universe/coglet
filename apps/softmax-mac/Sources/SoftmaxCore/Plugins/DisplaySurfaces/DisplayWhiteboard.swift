@@ -133,7 +133,7 @@ public enum WhiteboardNotation {
         let horizontal = source.contains("graph LR") || source.contains("flowchart LR")
         func point(_ id: String) -> DisplayWhiteboard.Point {
             let index = nodes.firstIndex(where: { $0.0 == id }) ?? 0
-            return .init(origin.x + (horizontal ? Double(index) * 240 : 0),
+            return .init(origin.x + (horizontal ? Double(index) * 340 : 0),
                          origin.y + (horizontal ? 0 : Double(index) * 130))
         }
         var result = nodes.map { id, label -> DisplayWhiteboard.Element in
