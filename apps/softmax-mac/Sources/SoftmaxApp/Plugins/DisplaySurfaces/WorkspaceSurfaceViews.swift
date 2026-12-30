@@ -86,6 +86,8 @@ struct FileStagingShelfView: View {
                     Divider()
                 }
             }.padding(12)
+            .frame(width: viewport.size.width, alignment: .leading)
+        }
         }.accessibilityIdentifier("file-staging-shelf")
     }
 }
