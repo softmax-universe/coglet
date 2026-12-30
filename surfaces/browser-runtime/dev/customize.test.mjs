@@ -144,6 +144,24 @@ try {
     })), true, 'the corner bear leaves Undo and Save free');
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('#customize button, #cogent-tabs button')]
       .every(b => b.getBoundingClientRect().height >= 44)), true, '44 px targets');
+    const layout = await page.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect(), row = document.querySelector('#look-behaviors');
+      return { stage: box('.look-stage'), fields: box('.look-fields'), scrolls: row.scrollWidth > row.clientWidth,
+        rows: new Set([...row.children].map(b => b.offsetTop)).size,
+        columns: new Set([...document.querySelectorAll('#look-avatar button')].map(b => b.offsetLeft)).size,
+        clipped: [...document.querySelectorAll('#look-avatar button')].filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent) };
+    });
+    assert.equal(layout.columns, 4); assert.deepEqual(layout.clipped, []);
+    if (width === 390) {
+      assert.ok(layout.stage.bottom <= layout.fields.top, 'the stage comes first');
+      assert.deepEqual([layout.rows, layout.scrolls], [1, true], 'behaviors are one row that scrolls');
+    } else {
+      assert.ok(layout.stage.right <= layout.fields.left, 'two columns');
+      await page.setViewportSize({ width, height: 700 }); await page.evaluate(() => scrollTo(0, 250));
+      const top = await page.locator('.look-stage').evaluate(e => Math.round(e.getBoundingClientRect().top));
+      assert.ok(top >= 0, `the stage stays on screen while the page scrolls (${top})`);
+      await page.setViewportSize({ width, height: 900 }); await page.evaluate(() => scrollTo(0, 0));
+    }
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Talk', exact: true }).click();
     const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);

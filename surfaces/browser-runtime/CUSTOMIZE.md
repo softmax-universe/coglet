@@ -2,7 +2,7 @@
 
 The public page has Talk and Customize tabs. Save uses the session-authenticated
 GET/PUT `/v1/connect/appearance`; Undo restores the saved draft. Failed saves
-keep the draft. Outfits and unknown fields/names survive changes to other fields.
+keep the draft. Outfits and unknown names survive changes to other fields.
 No avatar packs, scripts, uploads, runtime, talk key, microphone or speech are
 added by the preview. The corner face's presence arbitration is unchanged.
 
