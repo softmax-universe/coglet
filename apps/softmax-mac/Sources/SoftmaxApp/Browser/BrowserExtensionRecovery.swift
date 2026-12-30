@@ -51,8 +51,6 @@ public final class BrowserExtensionRecovery {
                         continueRequest(request)
                     } catch {
                         guard let self, token == generation, !Task.isCancelled else { return }
-                        // The timeout observer publishes the uncertain outcome after kill cleanup.
-                        if case BrowserBridgeError.deadlineExceeded = error { return }
                         notices.show(.extensionEnableFailed, turn: nil)
                     }
                 }
