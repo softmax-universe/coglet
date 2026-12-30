@@ -1,4 +1,5 @@
 import AVKit
+import Darwin
 import SoftmaxCore
 import SwiftUI
 import WebKit
