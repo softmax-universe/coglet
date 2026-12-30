@@ -206,11 +206,28 @@ impl Accounts {
         Ok(json!({"state": "not_connected"}))
     }
 
+    /// Ends one sign-in, and says whether the service confirmed it.
+    fn end(&self, account: &Value) -> Outcome<bool> {
+        let path = format!("/connected_accounts/{}", id_of(account)?);
+        let revoke = [("revoke_on_delete", "true")];
+        // A service can refuse to end a sign-in that has already ended there. Composio
+        // still has to forget it, or the person could never sign in again.
+        if self.call("DELETE", &path, &revoke, None).is_err() {
+            let _ = self.call("DELETE", &path, &[], None);
+            return Ok(account["status"] != "ACTIVE");
+        }
+        Ok(true)
+    }
+
     fn signed_in(&self, service: &Service) -> Outcome<Option<String>> {
         let Some(config) = self.config(service)? else {
             return Ok(None);
         };
-        self.accounts(&config, true)?.first().map(id_of).transpose()
+        let active = self.accounts(&config, true)?;
+        if service.tool == private::GMAIL {
+            return self.chosen(active);
+        }
+        active.first().map(id_of).transpose()
     }
 
     /// The set of permissions at Composio that has this service's name.
