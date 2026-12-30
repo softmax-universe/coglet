@@ -462,7 +462,7 @@ fn small_changes_of_a_large_state_write_little() {
     }
     for step in 0..100 {
         let name = format!("job{}", step * 7 % 100);
-        note(&mut host, true, &name, json!(format!("{step}"))).unwrap();
+        note(&mut host, true, &name, json!(format!("{step}{large}"))).unwrap();
         let paths: Vec<_> = host.changed.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(paths, [format!("/data/state/{name}").as_str(), STATE_PATH]);
         let bytes: usize = host.changed.iter().map(|(_, n)| n).sum();
