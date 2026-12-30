@@ -65,7 +65,6 @@ public struct GeminiKeyBroker: Sendable {
             }
         }
         guard spawned == 0 else { return nil }
-        var reaped = false
         defer {
             // Always kill the group, even if its leader exited but a child holds
             // stdout. Keep the leader unreaped until cleanup to reserve its PID.
