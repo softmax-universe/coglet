@@ -48,9 +48,11 @@ import XCTest
             metrics: [.init(key: "Build", value: String(repeating: "Result ", count: 20))]))
         for scale in [0.85, 1.0, 1.3, 1.6] {
             for scheme in [ColorScheme.light, .dark] {
+                let shelf = FileStagingShelfView(urls: [URL(fileURLWithPath: "/tmp/" + String(repeating: "Long filename ", count: 20))],
+                                                 policy: DisplayURLPolicy(allowedFolders: []))
+                for view in [AnyView(LiveWidgetSurfaceView(model: widget)), AnyView(shelf)] {
                 let root = AnyView(SoftmaxWindowRoot {
-                    LiveWidgetSurfaceView(model: widget).environment(\.softmaxTextScale, scale)
-                        .environment(\.colorScheme, scheme)
+                    view.environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme)
                 })
                 let host = NSHostingView(rootView: root)
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 160),
@@ -63,6 +65,7 @@ import XCTest
                 XCTAssertTrue(host.fittingSize.width.isFinite)
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 280)
                 window.contentView = nil; window.close()
+                }
             }
         }
     }

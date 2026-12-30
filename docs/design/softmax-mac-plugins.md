@@ -268,6 +268,35 @@ No new plugin or permission is added; the existing Display surfaces switch owns 
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
 
+### Workspace shelf and live cards
+
+The same Display surfaces switch, eight-window cap, close/list ownership and
+capture-exclusion registry also cover two compact floating workspace windows:
+
+- `display.stage_files` takes `urls` (1–32 local file URLs). The existing
+  `DisplayURLPolicy` admits only the surfaces folder or user-chosen paths, not
+  arbitrary search results. The shelf offers QuickLook thumbnails, Finder reveal
+  and native file-URL drag-out. It neither copies nor moves the source files.
+  Reveal, drag and thumbnail requests recheck the file policy. Missing previews
+  use a document placeholder; files remain subject to normal filesystem access.
+- `display.pin_widget` takes a literal `title` (160 UTF-8 bytes), optional `detail`
+  (2048 bytes), `progress` (0–1), `deadline` (Unix seconds), and `metrics` (up to
+  eight `{key, value}` pairs, 80/160 bytes). It returns an `id`.
+- `display.update_widget` takes that `id` and the same fields, replacing data
+  in place without creating, focusing or moving a window. Omitted optional fields
+  clear. Only agent-opened live cards can be updated. Timers count down locally;
+  build/CI/Forge status and metrics are pushed by the caller, never polled by
+  the view. There are no embedded scripts, links or automatic actions.
+
+Both use Settings Text size and Appearance, wrap literal labels inside a
+vertical scroll view, and initially align along the visible screen edge.
+Screen changes and resizing reclamp them to the visible work area. Close via
+its native window button or `display.close`; disabling the plugin closes all
+windows and releases thumbnail tasks, live views and screen observers. These
+are ephemeral windows, not persisted desktop widgets. No new permission or
+entitlement is required.
+
+
 ## Agent tools (Computer planner)
 
 Voice phrasings such as "run X" are handled locally by the voice-command router. Everything
@@ -521,31 +550,3 @@ permission a new use: moving and resizing another app's window. No new entitleme
   [external-adapters.md](../external-adapters.md).
 - No new operations in the frozen surface catalog (`apps/softmax-mac/Surface/catalog.v1.json`).
   It only knows the route of the Plugins page, so that the page's controls can register.
-
-### Workspace shelf and live cards
-
-The same Display surfaces switch, eight-window cap, close/list ownership and
-capture-exclusion registry also cover two compact floating workspace windows:
-
-- `display.stage_files` takes `urls` (1–32 local file URLs). The existing
-  `DisplayURLPolicy` admits only the surfaces folder or user-chosen paths, not
-  arbitrary search results. The shelf offers QuickLook thumbnails, Finder reveal
-  and native file-URL drag-out. It neither copies nor moves the source files.
-  Reveal, drag and thumbnail requests recheck the file policy. Missing previews
-  use a document placeholder; files remain subject to normal filesystem access.
-- `display.pin_widget` takes a literal `title` (160 UTF-8 bytes), optional `detail`
-  (2048 bytes), `progress` (0–1), `deadline` (Unix seconds), and `metrics` (up to
-  eight `{key, value}` pairs, 80/160 bytes). It returns an `id`.
-- `display.update_widget` takes that `id` and the same fields, replacing data
-  in place without creating, focusing or moving a window. Omitted optional fields
-  clear. Only agent-opened live cards can be updated. Timers count down locally;
-  build/CI/Forge status and metrics are pushed by the caller, never polled by
-  the view. There are no embedded scripts, links or automatic actions.
-
-Both use Settings Text size and Appearance, wrap literal labels inside a
-vertical scroll view, and initially align along the visible screen edge.
-Screen changes and resizing reclamp them to the visible work area. Close via
-its native window button or `display.close`; disabling the plugin closes all
-windows and releases thumbnail tasks, live views and screen observers. These
-are ephemeral windows, not persisted desktop widgets. No new permission or
-entitlement is required.
