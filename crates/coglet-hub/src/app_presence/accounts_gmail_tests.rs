@@ -66,6 +66,12 @@ fn keeping_with_hook(
     (accounts, asked, world)
 }
 
+/// The hub started anew on the choice kept in `file`.
+fn restart(connections: Vec<Value>, file: std::path::PathBuf) -> (Accounts, Asked) {
+    let (accounts, asked, _) = keeping(connections);
+    (accounts.kept_at(file), asked)
+}
+
 fn ask(accounts: &Accounts, action: &str, id: Option<&str>) -> Value {
     let mut asked = json!({"kind":"account","service":"gmail","do":action});
     if let Some(id) = id {
@@ -217,8 +223,7 @@ fn an_expired_default_beyond_the_first_page_is_never_replaced() {
     assert_eq!(listed["accounts"][0]["default"], true);
     assert_eq!(listed["accounts"][1]["default"], false);
     refused(&accounts, &asked, "sign_in_again");
-    let (restarted, asked, _) = keeping(world.lock().unwrap().clone());
-    let restarted = restarted.kept_at(file);
+    let (restarted, asked) = restart(world.lock().unwrap().clone(), file);
     refused(&restarted, &asked, "sign_in_again");
     state(&restarted, "default", Some("ca_new"), "connected");
     reads(&restarted, &asked, "ca_new");
@@ -365,8 +370,7 @@ fn status_preserves_a_missing_default_until_an_explicit_choice() {
         refused(&accounts, &asked, "sign_in_again");
     }
     // Status must also preserve the unresolved choice on disk across a restart.
-    let (accounts, asked, _) = keeping(two());
-    let accounts = accounts.kept_at(file);
+    let (accounts, asked) = restart(two(), file);
     refused(&accounts, &asked, "sign_in_again");
     let listed = ask(&accounts, "default", Some("ca_new"));
     assert_eq!(listed["accounts"][1]["default"], true);
@@ -480,8 +484,7 @@ fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
         } else {
             std::fs::write(&file, b"{broken").unwrap();
         }
-        let (restarted, asked, _) = keeping(two());
-        let restarted = restarted.kept_at(file.clone());
+        let (restarted, asked) = restart(two(), file.clone());
         refused(&restarted, &asked, "unavailable");
         for _ in 0..2 {
             let listed = ask(&restarted, "status", None);
@@ -526,8 +529,7 @@ fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
 fn a_failed_default_save_keeps_the_previous_choice() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("gmail-accounts.json");
-    let (accounts, asked, _) = keeping(two());
-    let accounts = accounts.kept_at(file.clone());
+    let (accounts, asked) = restart(two(), file.clone());
     state(&accounts, "default", Some("ca_old"), "connected");
     let saved = std::fs::read(&file).unwrap();
     let revision = accounts.gmail.lock().unwrap().revision;
@@ -595,14 +597,12 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
         "both active mailboxes remain"
     );
     reads(&accounts, &asked, "ca_again");
-    let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
-    let restarted = restarted.kept_at(file.clone());
+    let (restarted, restarted_asked) = restart(world.lock().unwrap().clone(), file.clone());
     reads(&restarted, &restarted_asked, "ca_again");
     // The replacement expires before any final status save can recover. Its identity
     // must already be durable, or status would silently select the other mailbox.
     world.lock().unwrap()[1]["status"] = json!("EXPIRED");
-    let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
-    let restarted = restarted.kept_at(file.clone());
+    let (restarted, restarted_asked) = restart(world.lock().unwrap().clone(), file.clone());
     refused(&restarted, &restarted_asked, "sign_in_again");
     std::fs::remove_dir(&pending).unwrap();
     let listed = ask(&restarted, "status", None);
@@ -611,8 +611,7 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
     assert_eq!(listed["accounts"][1]["expired"], true);
     assert_eq!(listed["accounts"][1]["address"], "home@example.com");
     refused(&restarted, &restarted_asked, "sign_in_again");
-    let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
-    let restarted = restarted.kept_at(file);
+    let (restarted, restarted_asked) = restart(world.lock().unwrap().clone(), file);
     refused(&restarted, &restarted_asked, "sign_in_again");
 }
 
@@ -637,8 +636,7 @@ fn explicit_choice_identity_survives_failed_status_save_and_expiry() {
     world.lock().unwrap()[0]["status"] = json!("EXPIRED");
     std::fs::remove_dir(&pending).unwrap();
     for _ in 0..2 {
-        let (restarted, asked, _) = keeping(world.lock().unwrap().clone());
-        let restarted = restarted.kept_at(file.clone());
+        let (restarted, asked) = restart(world.lock().unwrap().clone(), file.clone());
         refused(&restarted, &asked, "sign_in_again");
         let listed = ask(&restarted, "status", None);
         assert_eq!(
@@ -659,7 +657,6 @@ fn the_choice_outlasts_the_hub() {
     ask(&accounts.kept_at(file.clone()), "default", Some("ca_new"));
     let mode = std::fs::metadata(&file).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
-    let (accounts, asked, _) = keeping(two());
-    let accounts = accounts.kept_at(file);
+    let (accounts, asked) = restart(two(), file);
     reads(&accounts, &asked, "ca_new");
 }

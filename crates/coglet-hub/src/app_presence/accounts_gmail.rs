@@ -137,19 +137,13 @@ impl Accounts {
                 let (_, listed) = self.listed_of(service)?;
                 let found = listed.iter().find(|a| a.id == id && a.works());
                 let found = found.ok_or("unknown_account")?;
-                let address = self.address(id);
+                let known = Some(found.address.clone()).filter(|a| !a.is_empty());
+                let address = known.unwrap_or_else(|| self.address(id));
                 {
                     let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
                     let mut kept = memory.kept.clone();
                     kept.chosen = Some(id.into());
-                    kept.seen.insert(
-                        id.into(),
-                        if address.is_empty() {
-                            found.address.clone()
-                        } else {
-                            address
-                        },
-                    );
+                    kept.seen.insert(id.into(), address);
                     memory.commit(kept)?;
                     memory.load_failed = false;
                 }
