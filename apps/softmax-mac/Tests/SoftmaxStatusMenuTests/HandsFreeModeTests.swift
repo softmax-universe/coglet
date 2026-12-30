@@ -82,7 +82,9 @@ import SoftmaxCore
     func testLiveMicBadgeFitsOrbAtEveryTextSizeAndAppearance() {
         _ = NSApplication.shared
         let model = ShellModel(testing: true)
-        model.handsFreeLive = true; model.faceHost.updateFromShell()
+        let voice = AppRealtimeVoice(shell: model)
+        defer { voice.close() }
+        voice.showHandsFreeLive(true)
         for scale in [1.0, 1.3, 1.6] {
             for scheme in [ColorScheme.light, .dark] {
                 let view = NSHostingView(rootView: BabybearPresence(host: model.faceHost, visible: true)
