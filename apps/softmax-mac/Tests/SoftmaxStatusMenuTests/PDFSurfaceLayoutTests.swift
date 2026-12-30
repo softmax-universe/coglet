@@ -157,7 +157,13 @@ import XCTest
         XCTAssertNil(retired)
         _ = session.apply(.init(search: ""))
         XCTAssertFalse(session.searching)
+        _ = session.apply(.init(search: "Hello", callout: "Closed"))
+        XCTAssertTrue(session.searching)
+        let closing = Task { @MainActor in await session.finishSearch() }
+        await Task.yield()
         session.dispose()
+        let closed = await closing.value
+        XCTAssertNil(closed)
         gate.signal()
         // Drain past the cancelled requests before asserting no late document mutation.
         let drained = expectation(description: "worker drained")
