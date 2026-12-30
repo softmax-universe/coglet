@@ -6,16 +6,22 @@ inputs:
     default: 'false'
 outputs:
   swift-primary-key:
+    description: Shared setup cache key
     value: ${{ steps.swift-cache.outputs.cache-primary-key }}
   swift-matched-key:
+    description: Shared setup cache key
     value: ${{ steps.swift-cache.outputs.cache-matched-key }}
   gui-primary-key:
+    description: Shared setup cache key
     value: ${{ steps.gui-cache.outputs.cache-primary-key }}
   gui-matched-key:
+    description: Shared setup cache key
     value: ${{ steps.gui-cache.outputs.cache-matched-key }}
   rust-primary-key:
+    description: Shared setup cache key
     value: ${{ steps.rust-bins.outputs.cache-primary-key }}
   rust-matched-key:
+    description: Shared setup cache key
     value: ${{ steps.rust-bins.outputs.cache-matched-key }}
 runs:
   using: composite
@@ -23,7 +29,7 @@ runs:
     - name: Detect Swift/Xcode toolchain and compilation cache support
       id: toolchain
       shell: bash
-    run: |
+      run: |
         set -euo pipefail
         swift_ver="$(swift --version)"
         xcode_ver="$(xcodebuild -version)"
@@ -70,7 +76,7 @@ runs:
     - name: Key Rust binary inputs
       id: rust-inputs
       shell: bash
-    run: |
+      run: |
         set -euo pipefail
         hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
         echo "hash=$hash" >> "$GITHUB_OUTPUT"
