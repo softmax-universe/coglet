@@ -100,7 +100,7 @@ public final class BearPlayer {
         seqt = 0
     }
     /// Plays a behaviour once over the base, then returns to it. Interrupts any other one-shot.
-    public func play(_ name: String, intensity k: Double = 1) { over?.on = false; over = start(library.find(name, bear: num), k) }
+    public func play(_ name: String, intensity k: Double = 1) { over?.on = false; over = start(library.find(name, bear: num), k); over?.once = true }
     /// Ends a one-shot early.
     public func stop() { over?.on = false; over = nil }
 
