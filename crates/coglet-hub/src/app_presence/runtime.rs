@@ -471,6 +471,7 @@ impl Runtime {
             bridge: runtime_bridge,
             tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
+            arbitration,
         })
     }
     /// Keeps what is known of the requests that this stop cuts short. Call it first:
