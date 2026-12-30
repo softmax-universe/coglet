@@ -139,7 +139,7 @@ import XCTest
                            line: fixture.line, jumpRevision: fixture.jump, follow: fixture.follow)
                 .environment(\.softmaxTextScale, fixture.scale)
                 .environment(\.colorScheme, fixture.dark ? .dark : .light)
-                .environment(\.colorSchemeContrast, fixture.high ? .increased : .standard)
+                .environment(\._colorSchemeContrast, fixture.high ? .increased : .standard)
         }
     }
 
