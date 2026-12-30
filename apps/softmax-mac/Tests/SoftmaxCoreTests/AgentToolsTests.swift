@@ -92,13 +92,10 @@ import XCTest
         }
         XCTAssertEqual(offered, [
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
-<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
             "display.stage_files urls;urls",
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
-=======
             "display.show_map map,title;map", "display.update_map id,map;id,map",
->>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
