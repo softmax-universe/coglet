@@ -145,7 +145,9 @@ def bear(path):
         blobs[k] = raw[a:a + n]
         spans.append((a, a + n))
     spans.sort()
-    need(spans[0][0] == 0 and spans[-1][1] == rn and all(a[1] == b[0] for a, b in zip(spans, spans[1:])), 'blob coverage')
+    need(spans[0][0] == 0 and spans[-1][1] == rn, 'blob coverage')
+    for a, b in zip(spans, spans[1:]):
+        need(a[1] <= b[0] <= a[1] + 15 and not any(raw[a[1]:b[0]]), 'blob overlap/padding')
     need(len(blobs['vertices']) == nv * 36 and len(blobs['texture']) == w * w * 4, 'mesh/texture layout')
     ni = len(blobs['indices']) // 4
     need(len(blobs['indices']) % 12 == 0, 'triangle layout')
