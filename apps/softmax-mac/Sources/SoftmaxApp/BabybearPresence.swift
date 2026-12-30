@@ -82,7 +82,7 @@ struct BabybearPresence: View {
     var body: some View {
         let state = BabybearPresentation(driver: host.driver, routerInjured: host.routerInjured)
         let bear = state.floatingBear(freezeMotion: freezeMotion, reduceMotion: reduceMotion)
-        let cues = host.voiceCues
+        let cues = host.speech.active ? host.speech.cues : nil
         return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
