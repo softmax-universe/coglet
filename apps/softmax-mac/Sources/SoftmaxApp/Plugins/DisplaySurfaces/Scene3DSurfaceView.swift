@@ -273,7 +273,12 @@ import SwiftUI
                 let label = fields.dropFirst().joined(separator: " ")
                 name = DisplayScene3D.validName(label) ? label : "part-\(root.childNodes.count + 1)"
             case "f":
-                guard (4...257).contains(fields.count), indices.count < 600_000 else { return nil }
+                guard (4...257).contains(fields.count) else { return nil }
+                // Fan triangulation adds n-2 triangles. Reject the whole face before allocating
+                // or appending indices, including when only part of it would fit the budget.
+                let addedIndices = (fields.count - 3) * 3
+                guard addedIndices <= maxIndices - totalIndices else { return nil }
+                totalIndices += addedIndices
                 var face: [Int32] = []
                 for field in fields.dropFirst() {
                     guard let token = field.split(separator: "/", omittingEmptySubsequences: false).first,
