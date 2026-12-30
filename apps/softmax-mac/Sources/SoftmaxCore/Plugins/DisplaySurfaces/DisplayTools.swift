@@ -95,8 +95,13 @@ extension AgentToolArguments {
         }
         let base = request.title.flatMap { $0.isEmpty ? nil : $0 } ?? DisplaySurfaceManager.title(nil, for: content)
         do {
-            let id = try await surfaces.openAsync(content, title: Self.titlePrefix + base)
-            if let replacement { surfaces.close(replacement); opened.removeAll { $0 == replacement } }
+            let id: SurfaceID
+            if case .pdf = content {
+                id = try await surfaces.openAsync(content, title: Self.titlePrefix + base, replacing: replacement)
+            } else {
+                if let replacement { surfaces.close(replacement); opened.removeAll { $0 == replacement } }
+                id = try surfaces.open(content, title: Self.titlePrefix + base)
+            }
             prune(); opened.append(id)
             var result: [String: Any] = ["id": id.uuidString, "kind": content.kindName]
             if let url = content.url { result["url"] = url.absoluteString }

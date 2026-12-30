@@ -186,22 +186,25 @@ extension DisplaySurfaceHost {
     /// Preparation may suspend; close-all/disable and task cancellation retire its publication.
     @discardableResult
     public func openAsync(_ content: DisplayContent, title: String? = nil,
-                          pdfUpdate: DisplayPDFUpdate = .init()) async throws -> SurfaceID {
+                          pdfUpdate: DisplayPDFUpdate = .init(), replacing: SurfaceID? = nil) async throws -> SurfaceID {
         guard case .pdf(let url) = content else { return try open(content, title: title) }
         try validate(content)
         try pdfUpdate.validate()
         try Task.checkCancellation()
+        guard replacing.map({ windows[$0] != nil }) ?? true else { throw CancellationError() }
         let epoch = preparationEpoch
         let prepared = try await host.preparePDF(url: url, policy: policy, update: pdfUpdate)
         var published = false
         defer { if !published { prepared.dispose() } }
         try Task.checkCancellation()
-        guard isEnabled, epoch == preparationEpoch else { throw CancellationError() }
+        guard isEnabled, epoch == preparationEpoch,
+              replacing.map({ windows[$0] != nil }) ?? true else { throw CancellationError() }
         guard prepared.snapshot() != nil else { throw DisplaySurfaceError.invalidPDF }
         let id = SurfaceID(), resolved = Self.title(title, for: content)
         let window = host.makePDFWindow(id: id, content: content, title: resolved, prepared: prepared) { [weak self] in
             self?.windowClosedByUser($0)
         }
+        if let replacing { close(replacing) }
         while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
         windows[id] = window
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
