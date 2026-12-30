@@ -1,0 +1,55 @@
+import Foundation
+
+/// The shared appearance route's string values, not renderer IDs. Unknown names and
+/// outfit are kept verbatim; an older renderer only falls back while drawing.
+public struct BearAppearance: Codable, Equatable, Sendable {
+    public var avatar: String
+    public var colors: String
+    public var outfit: String?
+
+    public init(avatar: String, colors: String, outfit: String? = nil) {
+        self.avatar = avatar
+        self.colors = colors
+        self.outfit = outfit
+    }
+
+    /// CUSTOMIZE.md: classic is an existing alias for catalog bear 1 (Biscuit).
+    public var catalogBear: String { avatar == "classic" ? "biscuit" : avatar }
+}
+
+/// Read/cache compatibility for servers without explicit-choice/revision metadata.
+/// A local explicit choice always wins until conditional saves can be supported.
+/// Cache provenance is separate from the values: downloading a look is not a choice.
+public struct BearAppearanceCache {
+    private static let cachedKey = "cogentAppearanceCache"
+    private static let localKey = "cogentAppearanceLocalChoice"
+    private let defaults: UserDefaults
+    private let preferences: BearPreferences
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        preferences = BearPreferences(defaults: defaults)
+    }
+
+    public var saved: BearAppearance? {
+        defaults.data(forKey: Self.cachedKey).flatMap { try? JSONDecoder().decode(BearAppearance.self, from: $0) }
+    }
+
+    public var hasLocalChoice: Bool {
+        if defaults.bool(forKey: Self.localKey) { return true }
+        // Migrate existing app choices, including explicitly picked defaults.
+        return saved == nil && (preferences.bear != nil || preferences.scheme != nil)
+    }
+
+    public func choseLocally() { defaults.set(true, forKey: Self.localKey) }
+
+    /// Nil/failed reads never call this. A late reply cannot overwrite a local edit.
+    @discardableResult public func receive(_ appearance: BearAppearance) -> Bool {
+        guard !hasLocalChoice else { return false }
+        guard let data = try? JSONEncoder().encode(appearance) else { return false }
+        defaults.set(data, forKey: Self.cachedKey)
+        preferences.bear = appearance.catalogBear
+        preferences.scheme = appearance.colors
+        return true
+    }
+}
