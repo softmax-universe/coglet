@@ -1,7 +1,8 @@
 name: Softmax Mac
 # The Swift build alone takes over two minutes, so the Mac tests run on main
 # after each merge. Pull requests and the merge queue only report the gate.
-# Dispatch softmax-mac-deep.yml at the branch revision for full pre-merge qualification.
+# For full pre-merge qualification, add the mac-ci label (again after each push) or
+# dispatch softmax-mac-deep.yml at the branch revision.
 on:
   push:
     branches: [main]

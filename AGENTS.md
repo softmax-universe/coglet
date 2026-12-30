@@ -104,8 +104,10 @@ weaken security, required tests, independent review, or merge-queue gates.
   limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
   check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
   Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
-  so run the affected Swift tests locally or dispatch `softmax-mac-deep.yml` on
-  your branch before merging a Mac change. The `release`, `Apple runtime
+  so run the affected Swift tests locally or request `softmax-mac-deep.yml`
+  with the `mac-ci` PR label (or dispatch on your branch) before merging a Mac
+  change. Label qualification is explicit deep work, not a required fast PR or
+  queue context. The `release`, `Apple runtime
   release` and `Home production runtime` workflows also run on main when their
   paths change: dispatch them on your branch before merging a change to release
   tooling.
@@ -134,11 +136,15 @@ weaken security, required tests, independent review, or merge-queue gates.
   The Go deep workflow runs all module and emitter tests. The Swift workflow
   runs the full Swift SDK tests on matching main pushes and on demand.
 - Dispatch individual deep workflows for cross-platform checks.
-  `rust-deep.yml`, `docs-browser.yml` and `softmax-mac-deep.yml` do not run on
-  PR labels: before merge, dispatch them on your branch and record each run URL
-  and qualified SHA in the PR. Dispatch again after a new push. Adding
-  `full-ci` to a ready PR requests the conformance, Go and Hub work host
-  workflows. Label runs cover the head at request time. Dispatch `stability` or `surface-readiness`
+  `rust-deep.yml` and `docs-browser.yml` do not run on PR labels: before merge,
+  dispatch them on your branch and record each run URL and qualified SHA in the
+  PR. Dispatch again after a new push. `softmax-mac-deep.yml` also accepts the
+  `mac-ci` or `full-ci` label on a ready, non-draft PR. Record its run URL and
+  qualified SHA; after every new push, remove and reapply the label, since a
+  synchronize event does not start deep work. An unrelated label or a skipped
+  draft run provides no native qualification. Adding
+  `full-ci` to a ready PR requests the conformance, Go, Hub work host and Softmax
+  Mac deep workflows. Label runs cover the head at request time. Dispatch `stability` or `surface-readiness`
   for repeated stress tests. A green core check does not qualify a release or
   a cross-architecture publication.
 - Optimize CI cost per landed change alongside time to green. Count PR updates,
