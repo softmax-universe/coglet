@@ -66,7 +66,7 @@ final class ComputerBridgeUIEventTests: XCTestCase {
         bridge.sendUIEvent(surface: UUID(),
             event: try DisplayUIEvent(name: "click", payload: DisplayUIState(["value": true])))
         let backpressured = await Task.detached {
-            Self.waitForPressure(full)
+            ComputerBridgeUIEventTests.waitForPressure(full)
         }.value
         XCTAssertTrue(backpressured, "fixture must reach real socket backpressure")
         held.release() // Tool result is now ready behind the observation.
