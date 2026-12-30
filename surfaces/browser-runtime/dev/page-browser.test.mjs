@@ -50,10 +50,13 @@ try {
     const frame = page.frames().find((f) => f.url().includes("connect.html"));
     await frame.waitForFunction(() => window.runtime);
     await page.waitForTimeout(100);
-    await frame.waitForFunction(() => {
+    await frame.waitForFunction((none) => {
       signal("probe"); const m = workers.at(-1).sent.at(-1); signal();
-      return m && (typeof m.page.icon === "string" || !document.referrer.includes("private"));
-    });
+      return m && (none || typeof m.page.icon === "string");
+    }, choice === "none");
+    if (choice === "none") assert.equal(await frame.evaluate(() => {
+      signal("probe"); const m = workers.at(-1).sent.at(-1); signal(); return m.page.icon;
+    }), undefined);
     const focusAt = await frame.evaluate(() => {
       signal("probe"); const m = workers.at(-1).sent.at(-1); signal(); return m.page.focused_ms;
     });
