@@ -33,6 +33,25 @@ final class PluginRowTests: XCTestCase {
         }
     }
 
+    func testAccountRowsFitAndSayWhichSignInEnded() {
+        let account = LinkedAccount(id: "ca_1", address: "a.rather.long.example.address@example.com", expired: true)
+        XCTAssertEqual(LinkedAccountRows.notes(account), [PluginNote(text: "Sign-in expired", isError: true)])
+        XCTAssertEqual(LinkedAccountRows.name(LinkedAccount(id: "ca_2", address: ""), number: 2), "Account 2")
+        XCTAssertFalse(AccountRow.hasButton(.connected, listed: true))
+        XCTAssertTrue(AccountRow.hasButton(.signingIn, listed: true))
+        XCTAssertTrue(AccountRow.hasButton(.connected, listed: false))
+        for scale in [1.0, 1.6] {
+            let row = PluginRow(symbol: "", title: account.address, summary: "",
+                                notes: LinkedAccountRows.notes(account), initial: "A") {
+                HStack(spacing: 8) { Button("Sign in again") {}; Button("Disconnect") {} }
+            }
+            let size = NSHostingController(rootView: row.environment(\.softmaxTextScale, scale))
+                .sizeThatFits(in: CGSize(width: width, height: 2000))
+            XCTAssertLessThanOrEqual(size.width, width + 0.5)
+            XCTAssertGreaterThanOrEqual(size.height, 54)
+        }
+    }
+
     /// Without a title, the text column holds only the muted or the error line.
     func testDescriptionAndErrorInkHaveContrastAt1x() throws {
         for scheme in [ColorScheme.light, .dark] {

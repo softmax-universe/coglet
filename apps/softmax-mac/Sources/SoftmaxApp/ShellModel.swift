@@ -335,9 +335,9 @@ final class ShellModel: ObservableObject {
     private let calendar = CalendarCore(reader: EventKitCalendar())
     lazy var accounts: ConnectedAccounts = makeAccounts()
     private func makeAccounts() -> ConnectedAccounts {
-        ConnectedAccounts(ask: { [weak self] service, action in
+        ConnectedAccounts(ask: { [weak self] service, action, account in
             guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
-            return await HubAccounts.ask(service, action, root: root)
+            return await HubAccounts.ask(service, action, account: account, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
     /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange, media.*), gated per plugin.
