@@ -28,7 +28,6 @@ export function settled(lib, header, name) {
   for (let i = 0; i < Math.trunc(Math.min(b.length * 0.45, 2.4) * 240); i++) player.step();
   return player;
 }
-const header = model => ({ ...model.h, num: model.h.num });
 
 function compact(g, look, name, elapsed, clock) {
   draw(g, { ...poseOf(behaviors[name] ?? behaviors.idle, elapsed, clock), appearance: look });
