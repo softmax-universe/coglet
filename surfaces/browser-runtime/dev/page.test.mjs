@@ -42,7 +42,7 @@ test("Connect publication and icon requests do not depend on private intervals",
       origin: "https://cogora.test", data: { cogent: "page?", session } });
     events.focus(); mutate();
     await new Promise(setImmediate);
-    return { icons, messages };
+    return JSON.parse(JSON.stringify({ icons, messages }));
   }
   const quiet = await trace(false), active = await trace(true);
   assert.deepEqual(active, quiet);
@@ -55,6 +55,7 @@ test("frame keeps only current facts, never asks parent, and gates/fences privat
   let receive, visible;
   globalThis.parent = {};
   globalThis.addEventListener = (_, f) => receive = f;
+  globalThis.document = { addEventListener() {} };
   const { pagePresence } = await import(pathToFileURL(`${js}/page-presence.js`));
   const sent = [];
   const doc = { hidden: false, addEventListener: (_, f) => visible = f };
