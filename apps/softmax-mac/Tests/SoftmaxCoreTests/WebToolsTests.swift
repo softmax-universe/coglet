@@ -19,7 +19,7 @@ final class WebToolsTests: XCTestCase {
 
     func testExtractDoesNotExecuteOrRetainScriptsAndBoundsBytes() {
         XCTAssertEqual(WebText.extract("<h1>Cat &amp; dog</h1><script>bad()</script><style>evil</style><!-- hidden -->", html: true), "Cat & dog")
-        XCTAssertLessThanOrEqual(WebText.extract(String(repeating: "猫", count: 8000), html: false).utf8.count, 12_000)
+        XCTAssertLessThanOrEqual(WebText.extract(String(repeating: "猫", count: 8000), html: false).utf8.count, 8_000)
         XCTAssertEqual(WebText.extract("<b>literal</b>", html: false), "<b>literal</b>")
     }
 
@@ -70,6 +70,37 @@ final class WebToolsTests: XCTestCase {
         XCTAssertEqual(clips[0]["duration_seconds"] as? Double, 12.5)
         XCTAssertEqual(clips[0]["display_kind"] as? String, "web")
         XCTAssertEqual(clips[0]["watch_url"] as? String, clips[0]["display_url"] as? String)
+    }
+
+    func testRedirectPolicyAndWireBounds() async throws {
+        for target in ["http://example.org", "https://127.0.0.1", "file:///tmp/private", "https://user:pass@example.org"] {
+            do {
+                _ = try await WebHTTP.get(URL(string: "https://example.org")!) { url in
+                    XCTAssertEqual(url.host, "example.org")
+                    return Data("HTTP/1.1 302 Found\r\nLocation: \(target)\r\n\r\n".utf8)
+                }
+                XCTFail("redirect accepted")
+            } catch {}
+        }
+        let redirected = try await WebHTTP.get(URL(string: "https://example.org/start")!) { url in
+            if url.path == "/start" { return Data("HTTP/1.1 302 Found\r\nLocation: /end\r\n\r\n".utf8) }
+            return Data("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nSet-Cookie: a=b\r\nSet-Cookie: c=d\r\n\r\nhello".utf8)
+        }
+        XCTAssertEqual(redirected.url.path, "/end")
+        XCTAssertEqual(redirected.mime, "text/plain")
+        XCTAssertEqual(String(data: redirected.data, encoding: .utf8), "hello")
+        do {
+            _ = try await WebHTTP.get(URL(string: "https://example.org")!) { _ in
+                Data("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n".utf8) + Data(repeating: 65, count: WebHTTP.maxBytes + 1)
+            }
+            XCTFail("oversize accepted")
+        } catch WebToolFailure.tooLarge {} catch { XCTFail("\(error)") }
+        do {
+            _ = try await WebHTTP.get(URL(string: "https://example.org")!) { _ in
+                Data("HTTP/1.1 302 Found\r\nLocation: /loop\r\n\r\n".utf8)
+            }
+            XCTFail("redirect loop accepted")
+        } catch {}
     }
 
     @MainActor func testFetchMIMEAndExtraction() async throws {

@@ -17,8 +17,9 @@ public enum WebHTTP {
     public static let maxBytes = 512 * 1024
 
     public static func isPublicIPv4(_ address: String) -> Bool {
-        let parts = address.split(separator: ".").compactMap { UInt8($0) }
-        guard parts.count == 4 else { return false }
+        let raw = address.split(separator: ".", omittingEmptySubsequences: false)
+        let parts = raw.compactMap { UInt8($0) }
+        guard raw.count == 4, parts.count == 4 else { return false }
         let a = parts[0], b = parts[1], c = parts[2]
         return !(a == 0 || a == 10 || a == 127 || a >= 224
             || (a == 100 && (64...127).contains(b)) || (a == 169 && b == 254)
@@ -93,13 +94,20 @@ public enum WebHTTP {
     }
 
     public static func get(_ initial: URL) async throws -> Response {
-        var url = try WebTools.publicURL(initial.absoluteString)
-        for hop in 0...3 {
-            try Task.checkCancellation()
-            let transfer = Transfer(), target = url
-            let raw = try await withTaskCancellationHandler {
-                try await Task.detached { try transfer.run(target) }.value
+        try await get(initial) { url in
+            let transfer = Transfer()
+            return try await withTaskCancellationHandler {
+                try await Task.detached { try transfer.run(url) }.value
             } onCancel: { transfer.cancel() }
+        }
+    }
+
+    // Test seam around one pinned hop, not URL admission or redirect policy.
+    static func get(_ initial: URL, hop: @Sendable (URL) async throws -> Data) async throws -> Response {
+        var url = try WebTools.publicURL(initial.absoluteString)
+        for index in 0...3 {
+            try Task.checkCancellation()
+            let raw = try await hop(url)
             try Task.checkCancellation()
             guard let split = raw.range(of: Data("\r\n\r\n".utf8)), split.lowerBound <= 16_384,
                   let header = String(data: raw[..<split.lowerBound], encoding: .utf8) else { throw WebToolFailure.unavailable }
@@ -109,11 +117,12 @@ public enum WebHTTP {
             for line in lines.dropFirst() {
                 guard let colon = line.firstIndex(of: ":") else { continue }
                 let key = line[..<colon].lowercased()
+                guard ["location", "content-type"].contains(key) else { continue }
                 guard headers[key] == nil else { throw WebToolFailure.unavailable }
                 headers[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             }
             if [301, 302, 303, 307, 308].contains(status) {
-                guard hop < 3, let location = headers["location"],
+                guard index < 3, let location = headers["location"],
                       let next = URL(string: location, relativeTo: url)?.absoluteURL else { throw WebToolFailure.invalidURL }
                 url = try WebTools.publicURL(next.absoluteString)
                 continue
