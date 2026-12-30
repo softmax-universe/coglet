@@ -129,7 +129,9 @@ import SoftmaxCore
             guard granted else { self.failure = "Microphone permission denied"; return }
             do {
                 let engine = try self.audioEngine()
+                engine.stop()
                 let input = engine.inputNode
+                try input.setVoiceProcessingEnabled(true)
                 let format = input.outputFormat(forBus: 0)
                 guard format.channelCount > 0, (8000...96000).contains(format.sampleRate) else {
                     throw LiveStreamError.unavailable
