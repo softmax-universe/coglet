@@ -204,7 +204,7 @@ extension DisplaySurfaceWindow {
 
 /// Built-in plugin wrapper: disabling closes every surface and refuses `open`.
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
-    public static let descriptor = PluginDescriptor(
+    public nonisolated static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
         summary: "Show media, pages, text, tables, maps, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }
