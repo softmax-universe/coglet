@@ -457,7 +457,9 @@ no `ref`; `hide {ref}` is unchanged. Nothing here authorizes arbitrary hiding.
   holds a protected control, a consent or security warning, or a password,
   passkey, OTP or file field MUST be left alone and not counted. Discovery
   grants no reading of values, no clicks, no submissions, no consent and no
-  extra permission.
+  extra permission. As for `browser.edit`, the executor MUST compare protected
+  controls before and after the change, and roll the whole step back if a
+  control is disguised or hidden. A refusal leaves no undo entry or report.
 - One step hides at most 256 boxes, all or none. When more qualify it takes the
   first 256 in a deterministic order. `count` is the number this step newly hid,
   never an estimate of the ads on the page; already hidden boxes do not count.
