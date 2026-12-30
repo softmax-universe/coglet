@@ -28,6 +28,7 @@ final class FaceHost: ObservableObject {
     @Published var revision = 0
     @Published var compact = false
     @Published private(set) var voiceStatus: String?
+    @Published var handsFreeMicLive = false
     /// No working router: Babybear renders injured (head-wrap + dazed eyes) until it connects.
     @Published private(set) var routerInjured = false
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
@@ -54,7 +55,7 @@ final class FaceHost: ObservableObject {
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver(),
          playbackDevice: (any FacePlaybackDevice)? = nil) {
         self.shell = shell; self.driver = driver; looks = shell.bears
-        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? EngineFacePlayback())
+        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? shell.pttPlayback)
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
@@ -196,6 +197,7 @@ final class FaceHost: ObservableObject {
     func healRouterForDesignSnapshot() { routerInjured = false }
     func updateFromShell() {
         guard let shell else { return }
+        handsFreeMicLive = shell.handsFreeMicLive
         if routerInjured != shell.shouldShowRouterInjured { routerInjured = shell.shouldShowRouterInjured }
         switch shell.talkState {
         case .error: voiceStatus = "Audio stopped · check Settings"
@@ -342,10 +344,11 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
         }
     }
-    func handleGlobalEscape() { stopCurrentTurn() }
+    func handleGlobalEscape() { shell.stopHandsFree(); stopCurrentTurn() }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
+        shell.stopHandsFree()
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
         if addressed, onEscape?() == true { return true }
         // Meant for Babybear: stop everything, including a typed local turn that has not
