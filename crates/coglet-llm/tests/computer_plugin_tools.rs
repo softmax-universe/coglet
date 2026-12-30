@@ -217,10 +217,7 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         assert!(!private::allowed_after(name));
     }
     // Page or private words must not edit or annotate an image.
-    for name in [
-        "display.edit_image",
-        "display.annotate_image",
-    ] {
+    for name in ["display.edit_image", "display.annotate_image"] {
         assert!(!browser::allowed_after_page(name));
         assert!(!private::allowed_after(name));
     }
