@@ -83,7 +83,7 @@ extension DisplayTools {
         }
     }
     private func pdf(_ args: [String: Any], showing: Bool) throws -> [String: Any] {
-        let strings = try AgentToolArguments.strings(args,
+        let strings = try AgentToolArguments.strings(args.filter { $0.key != "page" },
             required: [showing ? "url" : "id": showing ? AgentToolArguments.maxURLBytes : AgentToolArguments.maxIDBytes],
             optional: showing ? ["title": AgentToolArguments.maxTitleBytes, "search": 256, "callout": 1024, "sidebar": 16]
                               : ["search": 256, "callout": 1024, "sidebar": 16],
