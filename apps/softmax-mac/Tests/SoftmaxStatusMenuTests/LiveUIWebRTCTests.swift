@@ -98,7 +98,9 @@ import SoftmaxCore
         await fulfillment(of: [probe], timeout: 5)
         // Give ICE gathering time to send if engine-level denial regresses.
         try await Task.sleep(nanoseconds: 1_000_000_000)
-        XCTAssertEqual(recv(receiver, &byte, 1, 0), -1, "No STUN datagram may reach loopback")
-        XCTAssertEqual(errno, EAGAIN)
+        let received = recv(receiver, &byte, 1, 0)
+        let receiveErrno = errno // Capture before XCTest can make another system call.
+        XCTAssertEqual(received, -1, "No STUN datagram may reach loopback")
+        XCTAssertEqual(receiveErrno, EAGAIN)
     }
 }
