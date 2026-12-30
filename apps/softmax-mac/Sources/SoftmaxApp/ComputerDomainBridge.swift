@@ -55,6 +55,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     init(registrationTimeout: TimeInterval = 2,
          pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
          wholeBrowserTasks: @escaping @Sendable () -> Bool = { true },
+         currentTurn: @escaping @MainActor @Sendable () -> String? = { nil },
          handler: @escaping Handler) {
         self.registrationTimeout = registrationTimeout
         self.pluginCatalog = pluginCatalog
