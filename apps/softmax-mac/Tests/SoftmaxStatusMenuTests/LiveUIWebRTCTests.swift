@@ -75,6 +75,8 @@ import SoftmaxCore
         let probe = expectation(description: "fresh realm WebRTC probe completed")
         session.configure { event in
             XCTAssertEqual(event.name, "rtc_probe")
+            XCTAssertEqual(event.payload.object["checked"] as? Int, 2)
+            XCTAssertNotNil(event.payload.object["denied"] as? Int)
             XCTAssertEqual(event.payload.object["fresh"] as? Bool, true)
             XCTAssertEqual(event.payload.object["available"] as? Bool, false)
             XCTAssertEqual(event.payload.object["attempted"] as? Bool, false)
