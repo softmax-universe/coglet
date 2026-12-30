@@ -1,35 +1,52 @@
 # Customize
 
-The public Cogent page has Talk and Customize tabs. Customize reads and writes
-Cogora's `/v1/connect/appearance` using the browser's existing session. Save
-persists the choice on the Cogent; Undo restores the last saved draft. A failed
-Save keeps the draft for retry. Colors and avatar are independent, including
-when a saved avatar is unavailable in this build. Outfits are retained but not
-offered until the renderer supports them.
+The public page has Talk and Customize tabs. Save uses the session-authenticated
+GET/PUT `/v1/connect/appearance`; Undo restores the saved draft. Failed saves
+keep the draft. Outfits and unknown fields/names survive changes to other fields.
+No avatar packs, scripts, uploads, runtime, talk key, microphone or speech are
+added by the preview. The corner face's presence arbitration is unchanged.
 
-This build offers today's Babybear and eight color schemes. It adds no second
-renderer or avatar pack loader: the existing flat and WebGL renderers take
-colors by role. Avatar creation, pack upload, custom scripts and shaders are
-out of scope. A future picker should extend `babybear/looks.js`'s available
-choices and reuse this tab, not replace the saved choice with its fallback.
+## Shared catalog and API mapping
 
-## One face
+`web/js/babybear/catalog.js` is the single registry of ten bears and eight
+schemes. API `avatar` is the decimal catalog ID as a string (`"1"` through
+`"10"`). The existing `"classic"` is an alias for ID 1 (Biscuit), retained until
+the person explicitly picks a bear. API `colors` is the scheme's `name`:
+`original`, `tuxedo`, `panda`, `cocoa`, `blossom`, `mint`, `midnight`, `sunshine`.
+`original` means that bear's own palette. Bear and colors are independent.
+Unknown names render with the default but are never written back as defaults;
+changing colors alone preserves an unknown avatar and outfit. Saving nothing
+is disabled. An account choice overrides `babybear-appearance-v1` local storage;
+the origin picker is hidden after the account choice loads and cannot replace it.
+A failed GET leaves the origin fallback alone and Customize cannot save it.
 
-The preview is explicitly a picture, not a face: it starts no runtime and has
-no speech, microphone or talk key. Idle is still. Try animates for 2.4 seconds
-only while the page knows its face is active. With the app/extension present,
-unknown presence, or Reduce Motion it shows a still pose. The page's active
-bear remains governed by ADR-0072 and ADR-0074.
+## Renderer seam
 
-## Verification
+`babybear/stage.js` exports `Stage(canvas)` with `select({bear, scheme})`,
+`show(behaviorName)` and `draw(clockSeconds, still)`. Customize also accepts a
+stage instance for replacement renderers. This is drawing only, not another
+active face under ADR-0072/0074. The visible preview moves even when another
+face is active; document/tab hiding cancels drawing. Reduce Motion samples
+still poses. Resting, thinking and speaking loop; other behavior buttons play
+once and return to resting. Tiles are drawn once on load/color change, not in
+the animation loop. A WebGL2 stage can replace this implementation independently.
 
-`dev/customize.test.mjs` exercises the real HTML, controller and renderer with
-a fixture session API, at desktop and phone widths. It checks pixel changes,
-Save, failed Save, Undo, reload, keyboard tabs, Reduce Motion, another active
-face and unavailable saved choices. Pass a screenshot directory to capture
-both widths. Cogora's `connect::tests::appearance` and placement tests cover
-the real API and storage. This fixture does not replace a full browser-to-real-
-Cogora integration run.
+World ignores zero-size reflows while Talk is hidden. ResizeObserver reflows
+against actual geometry when Talk is visible again, retaining saved placements.
+The Adopt me tag is hidden in Customize.
 
-Reverting the UI restores Talk without changing the saved labels. Older
-renderers ignore the choice; unavailable IDs remain saved.
+## Verification and delivery
+
+`dev/customize.test.mjs` runs Chromium on real markup, World, corner bear and
+stage with a fixture session API/Worker, at 1280 and 390 px. Pass a screenshot
+directory as its argument. It covers all 80 bear/scheme combinations, pixels,
+Save/failure/Undo/reload, keyboard, motion and placement retention. This does
+not replace integration with the real appearance service or live acceptance.
+
+After merge, the page operator must build this browser-runtime revision
+(`build.sh`, including generated pages and expressions) and serve its
+`build/web` through the page service's `--runtime-web-dir`. If that service
+pins Coglet, raise its pin to a revision containing this change before building.
+The appearance API must already be available. No deployment is performed here.
+Reverting the UI does not delete saved appearance values; old clients can
+still read the string fields and ignore unsupported IDs.
