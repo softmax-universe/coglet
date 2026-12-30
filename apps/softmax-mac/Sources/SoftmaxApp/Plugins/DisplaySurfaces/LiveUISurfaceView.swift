@@ -91,14 +91,70 @@ import SoftmaxCore
         const box = document.querySelector('iframe');
         window.sendState = state => box.contentWindow.postMessage({method:'display.update',state}, '*');
         (() => {
-          let readyForwarded = false;
+          let readyForwarded = false, tokens = 20, tokenTime = performance.now();
+          const encoder = new TextEncoder();
+          // Bound traversal before JSON.stringify: even rejected objects must not
+          // allocate an unbounded serialization in this trusted realm.
+          const boundedPayload = payload => {
+            let nodes = 512, characters = 0;
+            const visit = (value, depth) => {
+              if (--nodes < 0 || depth > 32) throw 0;
+              if (value === null || typeof value === 'boolean') return;
+              if (typeof value === 'number' && Number.isFinite(value)) return;
+              if (typeof value === 'string') {
+                characters += value.length;
+                if (characters > 4096) throw 0;
+                return;
+              }
+              if (!value || typeof value !== 'object') throw 0;
+              if (Array.isArray(value)) {
+                if (value.length > nodes) throw 0;
+                for (const item of value) visit(item, depth + 1);
+              } else {
+                const proto = Object.getPrototypeOf(value);
+                if (proto !== Object.prototype && proto !== null) throw 0;
+                for (const key in value) {
+                  if (!Object.hasOwn(value, key)) continue;
+                  characters += key.length;
+                  if (characters > 4096) throw 0;
+                  visit(value[key], depth + 1);
+                }
+              }
+            };
+            visit(payload, 0);
+            const json = JSON.stringify(payload);
+            if (encoder.encode(json).byteLength > 4096) throw 0;
+            return JSON.parse(json);
+          };
           addEventListener('message', e => {
             if (e.source !== box.contentWindow) return;
-            if (e.data?.ready === true) {
-              if (readyForwarded || Object.keys(e.data).length !== 1) return;
+            const value = e.data;
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+            if (value.ready === true) {
+              if (readyForwarded) return;
+              let count = 0;
+              for (const key in value) { if (Object.hasOwn(value, key) && ++count > 1) return; }
               readyForwarded = true;
+              window.webkit.messageHandlers.liveUI.postMessage({ready:true});
+              return;
             }
-            window.webkit.messageHandlers.liveUI.postMessage(e.data);
+            // Charge attempts before shape/size validation, not just accepted events.
+            const now = performance.now();
+            if (now - tokenTime >= 1000) { tokens = 20; tokenTime = now; }
+            if (tokens <= 0) return;
+            tokens--;
+            let count = 0;
+            for (const key in value) {
+              if (!Object.hasOwn(value, key)) continue;
+              if (++count > 2 || (key !== 'event' && key !== 'payload')) return;
+            }
+            if (count !== 2 || typeof value.event !== 'string' ||
+                !/^[A-Za-z0-9_-]{1,64}$/.test(value.event) ||
+                !value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) return;
+            try {
+              const payload = boundedPayload(value.payload);
+              window.webkit.messageHandlers.liveUI.postMessage({event:value.event, payload});
+            } catch { /* Invalid, deep, cyclic or oversized observations are dropped. */ }
           });
         })();
         </script>
