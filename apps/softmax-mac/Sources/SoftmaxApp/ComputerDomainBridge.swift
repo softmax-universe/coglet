@@ -41,6 +41,9 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     private var pendingUIEvents = 0
+    /// Set once the hub acknowledged `descriptor`; no observation is written before that.
+    private var acknowledged = false
+    private let writeEvent: @Sendable (Payload, Int32) throws -> Void
     private var epoch: UInt64 = 0
     private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
