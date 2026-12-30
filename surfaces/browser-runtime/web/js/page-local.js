@@ -39,7 +39,10 @@ export function localPage(publish, ownDocument = document) {
         canvas.getContext("2d").drawImage(image, 0, 0, 64, 64);
         const png = canvas.toDataURL("image/png").split(",")[1];
         const size = png.length * 3 / 4 - (png.endsWith("==") ? 2 : png.endsWith("=") ? 1 : 0);
-        if (size <= 8192) publish({ ...facts(), icon: png });
+        if (size <= 8192) {
+          cachedIcon = png;
+          publish({ ...facts(), icon: cachedIcon });
+        }
       } catch { /* An unavailable favicon leaves the first-letter tile. */ }
     };
     image.src = icon;
