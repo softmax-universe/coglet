@@ -5,6 +5,14 @@ import FaceMac
 import SoftmaxCore
 @testable import Softmax
 
+@MainActor private final class ReplyIdentityCapture: AudioCapture {
+    let (frames, continuation) = AsyncStream.makeStream(of: PCMFrame.self)
+    var inputLevel: Float = 0
+    var captureFailed = false
+    func start() throws {}
+    func stop() -> [PCMFrame] { [] }
+}
+
 @MainActor final class HandsFreeModeTests: XCTestCase {
     func testDefaultAndOpenStateAreIndependentOfPTTPlayback() {
         let model = ShellModel(testing: true)
