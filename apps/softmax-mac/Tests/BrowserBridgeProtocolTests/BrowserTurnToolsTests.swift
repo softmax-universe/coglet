@@ -38,6 +38,9 @@ final class BrowserTurnToolsTests: XCTestCase {
         /// Joins without returning a page, as extensions did before ADR-0061.
         let oldJoin = LockedBox(false)
         let badBatch = LockedBox(false)
+        /// What a named action reads back, and how its one batch ends.
+        let batch = LockedBox<[String: BrowserJSON]?>(nil)
+        let joinNav = LockedBox<Int64>(1)
         let editChanged = LockedBox<Int64>(1)
         /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
@@ -91,13 +94,14 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "browser.commit":
                 return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps")]
             case "task.join_active", "task.join_earlier":
-                return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"),
+                return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(joinNav.value), "title": .string("Open"), "truncated": .bool(false),
                                               "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
             case "browser.edit":
                 return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1),
                     "stop": .string("done"), "completed": .int(1), "changed": .int(editChanged.value),
                     "undoable": .int(1)]
             case "browser.batch":
+                if let ends = batch.value { return ends }
                 return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1)]
             case "browser.history": return ["visits": .array([]), "truncated": .bool(false)]
             case "browser.cookies": return ["cookies": .array([]), "truncated": .bool(false)]
@@ -900,6 +904,56 @@ final class BrowserTurnToolsTests: XCTestCase {
             })
             XCTAssertNotEqual(result, "changed")
             XCTAssertEqual(chrome.log.value.filter { $0 == "browser.edit" }.count, variant == 3 ? 1 : 0)
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    private let click: [String: Any] = ["kind": "click", "ref": "e1"]
+
+    func testNamedActionSendsOneBatchAndNeverRepeatsIt() async {
+        let done: [String: BrowserJSON] = ["tab_id": .int(3), "nav_seq": .int(1), "completed": .int(1), "stop": .string("done")]
+        let failed: [String: BrowserJSON] = ["tab_id": .int(3), "nav_seq": .int(1), "completed": .int(0), "stop": .string("error")]
+        let moved = done.merging(["nav_seq": .int(2), "stop": .string("navigated")]) { $1 }
+        for (ends, expected) in [(done, "returned"), (moved, "returned"), (failed, "uncertain"), ([:], "uncertain")] {
+            let (tools, _, chrome) = await rig()
+            chrome.batch.mutate { $0 = ends }
+            turn = "local"
+            let result = await tools.pageAction(named: "Details", turn: "local", eligible: { true }, plan: { _ in [self.click] })
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(chrome.log.value, ["task.begin", "task.join_active", "browser.batch"])
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    func testNamedActionConfirmsStateOrSaysUncertain() async {
+        for (shown, expected) in [(true, "changed"), (false, "uncertain")] {
+            let (tools, _, chrome) = await rig()
+            chrome.batch.mutate { $0 = ["tab_id": .int(3), "nav_seq": .int(1), "completed": .int(1),
+                                        "stop": .string("done"), "snapshot": .object([:])] }
+            turn = "local"
+            let result = await tools.pageAction(named: "News", turn: "local", eligible: { true },
+                plan: { _ in [["kind": "check", "ref": "e2"]] }, confirms: { _, _ in shown })
+            XCTAssertEqual(result, expected)
+            XCTAssertEqual(chrome.log.value.filter { $0 == "browser.batch" }.count, 1)
+            turn = nil; tools.turnChanged()
+        }
+    }
+
+    func testNamedActionSendsNoInputWhenUnsureStoppedOrMoved() async {
+        for variant in 0..<5 {
+            let (tools, _, chrome) = await rig()
+            turn = "local"
+            if variant == 1 { chrome.refused.mutate { $0 = ["task.join_active": "origin is blocked"] } }
+            var eligible = true
+            let result = await tools.pageAction(named: "Details", turn: "local", eligible: { eligible }, plan: { _ in
+                if variant == 2 { eligible = false }
+                if variant == 3 { self.turn = "next"; tools.turnChanged() }
+                if variant == 4 { return [] }
+                return variant == 0 ? nil : [self.click]
+            })
+            // Variants 2 and 3 lose the context between the plan and the batch.
+            XCTAssertEqual(result, ["hand_over", "hand_over", "cancelled", "cancelled", "unchanged"][variant])
+            XCTAssertFalse(chrome.log.value.contains("browser.batch"))
             turn = nil; tools.turnChanged()
         }
     }
