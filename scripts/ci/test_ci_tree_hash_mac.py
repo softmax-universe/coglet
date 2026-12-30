@@ -373,6 +373,29 @@ class ReuseVerificationTests(unittest.TestCase):
             self.assertEqual(srv.blob_requests[0]["auth"], "")
             self.assertTrue(all(r["auth"] == "Bearer ghs_secret_token" for r in srv.api_requests))
 
+    def test_deep_artifact_uses_deep_gate_and_retains_all_proofs(self):
+        for bad in (None, "wrong_sha", "missing_gate", "failed_shard", "missing_snapshot"):
+            with self.subTest(bad=bad), _MockGitHubServer() as srv:
+                self._register_valid_artifact_run(
+                    srv, workflow_path=".github/workflows/softmax-mac-deep.yml")
+                route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
+                jobs = srv.routes[route][1]["jobs"]
+                for job in jobs:
+                    if job["name"] == "softmax-mac-gate":
+                        job["name"] = "softmax-mac-deep-gate"
+                        if bad == "missing_gate":
+                            job["steps"] = []
+                    if job["name"] == "macos-runtime-conformance" and bad == "failed_shard":
+                        job["conclusion"] = "failure"
+                    if job["name"] == "macos-snapshots" and bad == "missing_snapshot":
+                        job["steps"] = []
+                ok, msg = th.check_reuse(
+                    suite=MAC, repo_slug=self.repo_slug, tree_hash=self.tree_hash,
+                    token="fixture", repo_dir=self.repo, current_run_id="2002",
+                    expected_sha="a" * 40 if bad == "wrong_sha" else self.c1,
+                    api_base=srv.api_base)
+                self.assertEqual(ok, bad is None, msg)
+
     def test_rejects_fork_pr_skipped_macos_cancelled_run_and_forged_payload(self):
         cases = [
             {"name": "fork_repo_id", "head_repo_id": 999},

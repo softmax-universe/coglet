@@ -265,7 +265,8 @@ def verify_suite_run(
     run = client.get_json(f"/repos/{repo_slug}/actions/runs/{run_id}")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         return False, f"run {run_id} status={run.get('status')} conclusion={run.get('conclusion')}"
-    if run.get("path") != expected_workflow:
+    mac_deep = suite == "softmax-mac" and run.get("path") == ".github/workflows/softmax-mac-deep.yml"
+    if run.get("path") != expected_workflow and not mac_deep:
         return False, f"run {run_id} workflow path={run.get('path')!r} != {expected_workflow!r}"
     base_repo = (run.get("repository") or {}).get("full_name")
     head_repo = (run.get("head_repository") or {}).get("full_name")
@@ -280,7 +281,10 @@ def verify_suite_run(
     jobs_by_name: dict[str, list[dict]] = {}
     for job in jobs:
         if isinstance(job, dict) and isinstance(job.get("name"), str):
-            jobs_by_name.setdefault(job["name"], []).append(job)
+            name = job["name"]
+            if mac_deep and name == "softmax-mac-deep-gate":
+                name = "softmax-mac-gate"
+            jobs_by_name.setdefault(name, []).append(job)
 
     if suite == "softmax-mac":
         return _verify_mac_jobs(
@@ -329,6 +333,7 @@ def _verify_attestation_zip(
     expected_run_id: int | str,
     require_xcframework: bool = False,
     require_ui_app: bool = True,
+    expected_sha: str = "",
 ) -> tuple[bool, str]:
     _validate_suite(expected_suite)
     try:
@@ -359,6 +364,8 @@ def _verify_attestation_zip(
     checked_out_sha = payload.get("checked_out_sha", "")
     if not isinstance(checked_out_sha, str) or not HEX_OID_RE.fullmatch(checked_out_sha):
         return False, f"invalid attestation checked_out_sha: {checked_out_sha!r}"
+    if expected_sha and checked_out_sha != expected_sha:
+        return False, "attestation checked_out_sha mismatch"
     if expected_suite == "softmax-mac":
         ui_app_val = payload.get("ui_app", True)
         if not isinstance(ui_app_val, bool):
@@ -381,6 +388,7 @@ def check_reuse(
     api_base: str = "https://api.github.com",
     require_xcframework: bool = False,
     require_ui_app: bool = True,
+    expected_sha: str = "",
 ) -> tuple[bool, str]:
     """Check whether `tree_hash` was already verified by a successful `suite` CI run."""
     try:
@@ -447,6 +455,7 @@ def check_reuse(
                     expected_suite=suite,
                     expected_tree_hash=tree_hash,
                     expected_run_id=run_id,
+                    expected_sha=expected_sha,
                     **mac_opts,
                 )
                 if not ok_zip:
@@ -479,6 +488,8 @@ def check_reuse(
                 if (run.get("head_repository") or {}).get("full_name") != repo_slug:
                     continue
                 head_sha = run.get("head_sha", "")
+                if expected_sha and head_sha != expected_sha:
+                    continue
                 if not commit_exists(repo_dir, head_sha):
                     continue
                 if compute_suite_tree_hash(repo_dir, suite, head_sha) != tree_hash:
@@ -529,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     p_reuse.add_argument("--tree-hash", required=True)
     p_reuse.add_argument("--repo-dir", type=Path, default=Path.cwd())
     p_reuse.add_argument("--current-run-id", default="")
+    p_reuse.add_argument("--expected-sha", default="")
     p_reuse.add_argument("--require-xcframework", action="store_true")
     p_reuse.add_argument("--require-ui-app", type=_parse_bool, default=True)
     p_reuse.add_argument("--api-base", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
@@ -554,6 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-reuse":
         token = os.environ.get("GITHUB_TOKEN", "")
         ok, message = check_reuse(
+            expected_sha=args.expected_sha,
             suite=args.suite,
             repo_slug=args.repo,
             tree_hash=args.tree_hash,
