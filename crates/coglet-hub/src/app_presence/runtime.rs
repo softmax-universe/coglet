@@ -284,8 +284,9 @@ impl Runtime {
                                     return turn_id;
                                 }
                                 // With an app in front that answers, the question is for that app.
-                                if target == "computer" && image.is_none() && !secret_talk::names_secret(&text, "")
+                                if target == "computer" && image.is_none()
                                     && !(bridge.offers_browser() && coglet_llm::computer::browser::names_chrome(&text))
+                                    && let Some(question) = apps::shared_question(&quiet, &text)
                                     && let Some((cogent, app)) = cogent.clone().zip(backend.runtime_app_at(focus_seq))
                                 {
                                     let current = || backend.computer_session() == epoch && handle.generation() == generation;
