@@ -257,7 +257,7 @@ fn integration_restore_maps_legacy_root_and_restores_cow_records() {
     assert_eq!(state.runtime.records(), std::slice::from_ref(&first));
     assert!(cloned.records().is_empty());
     let mut wrong = configured;
-    wrong["manifest"]["version"] = json!("1.1");
+    std::sync::Arc::make_mut(&mut wrong)["manifest"]["version"] = json!("1.1");
     let error = RuntimeService::restore(&store, &wrong, saved, &catalog, &BTreeMap::new())
         .err()
         .unwrap();
