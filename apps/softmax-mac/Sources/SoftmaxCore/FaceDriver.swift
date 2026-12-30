@@ -11,6 +11,8 @@ public enum FaceError: Error { case invalidArgument }
     var expression: FaceExpression { get }
     /// Open presentation name; the closed expression remains the legacy adapter projection.
     var behaviour: String { get }
+    /// Changes for each gesture event, including repeated identical gestures.
+    var animationSequence: Int { get }
     /// Strength of `expression`, 0 to 1.
     var intensity: Double { get }
     var onChange: (() -> Void)? { get set }
@@ -22,6 +24,7 @@ public enum FaceError: Error { case invalidArgument }
 
 extension FaceDriver {
     public var behaviour: String { expression.rawValue }
+    public var animationSequence: Int { 0 }
 }
 
 @MainActor public final class LocalFaceDriver: FaceDriver {
@@ -30,6 +33,7 @@ extension FaceDriver {
     public var onChange: (() -> Void)?
     public private(set) var intensity: Double = 0
     public private(set) var behaviour = "neutral"
+    public private(set) var animationSequence = 0
     private var mood = "neutral"
     private var moodIntensity: Double = 0
     private var gestureExpiry: TimeInterval?
@@ -51,6 +55,7 @@ extension FaceDriver {
             mood = "neutral"; moodIntensity = 0
             behaviour = "neutral"; self.intensity = 0
         } else if let seconds = BearBehaviour.gestures[name] {
+            animationSequence &+= 1
             behaviour = name
             self.intensity = Double(intensity) / 1000
             gestureExpiry = now() + min(seconds, Double(durationMS) / 1000)

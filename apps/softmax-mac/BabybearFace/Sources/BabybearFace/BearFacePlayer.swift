@@ -13,6 +13,7 @@ public final class BearFacePlayer {
     private var start = 0.0, prevStart = 0.0, switchAt = -1.0
     private var beatEnd: Double?
     private var requested: String?
+    private var animationSequence = 0
 
     // feature: face.idle-antics
     /// While on, holding `idle` with no beat playing plays one of `library.idleAntics` every `anticGap` seconds
@@ -99,7 +100,15 @@ public final class BearFacePlayer {
 
     /// v1 API (BearFaceView): `name` is the state to hold; a change switches to it. `settled` skips the cross-fade,
     /// for a still frame that nothing will redraw.
-    public func frame(_ name: String, now: Double, level: Double?, settled: Bool = false) -> BearPose {
+    public func frame(_ name: String, now: Double, level: Double?, settled: Bool = false, animationSequence: Int = 0) -> BearPose {
+        // The driver owns gesture lifetime; its event identity restarts even an
+        // identical requested expression without creating a second beat timer.
+        if animationSequence != self.animationSequence {
+            self.animationSequence = animationSequence
+            beatEnd = nil; inAntic = false
+            base = name; requested = name
+            go(name, now)
+        }
         if name != requested { requested = name; set(state: name, now: now) }
         if settled { prev = nil }
         return frame(now: now, level: level)

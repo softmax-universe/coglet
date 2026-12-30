@@ -7,6 +7,7 @@ import BabybearFace
 /// with FaceHost/FaceDriver; no procedural level is used for a quiet speaker.
 struct BabybearPresentation {
     let expression: String
+    let animationSequence: Int
     let mode: FloatingBearMode
     let level: Double
     let mouth: Double
@@ -28,6 +29,7 @@ struct BabybearPresentation {
         case .speaking(let output):
             mode = .reply; level = FloatingBearStyle.level(output); mouth = FloatingBearStyle.level(output)
         }
+        animationSequence = driver.animationSequence
         intensity = driver.behaviour == "neutral" ? 1 : driver.intensity
     }
 }
@@ -57,6 +59,7 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
+        bear.animationSequence = state.animationSequence
         return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
