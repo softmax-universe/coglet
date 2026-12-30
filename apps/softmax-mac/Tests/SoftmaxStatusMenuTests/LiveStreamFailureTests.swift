@@ -47,7 +47,9 @@ import XCTest
             permission: { grant }, load: { try frames.load($0, $1) }, startAudio: { engine in
                 if failAudio { throw LiveStreamError.unavailable }
                 let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
-                try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 2048)
+                if !engine.isInManualRenderingMode {
+                    try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 2048)
+                }
                 try engine.start()
             }, captureInput: { engine in
                 let node = AVAudioMixerNode()
