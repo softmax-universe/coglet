@@ -169,8 +169,9 @@ pub fn advice(reason: &str) -> &'static str {
 
 /// Scope is planner guidance, not an extension permission or a new wire field.
 pub fn scope(args: &mut serde_json::Map<String, Value>) -> Result<(), &'static str> {
-    match args.remove("scope").as_ref().and_then(Value::as_str) {
-        None | Some("whole_page" | "targeted") => Ok(()),
+    match args.remove("scope") {
+        None => Ok(()),
+        Some(Value::String(scope)) if matches!(scope.as_str(), "whole_page" | "targeted") => Ok(()),
         _ => Err("scope must be whole_page or targeted"),
     }
 }
