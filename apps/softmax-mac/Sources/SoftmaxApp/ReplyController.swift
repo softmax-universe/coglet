@@ -27,7 +27,7 @@ final class ReplyController: ObservableObject {
             mute = observer
             modes.outputMuted = observer.muted
         }
-        presenter.modes = modes
+        self.presenter.modes = modes
     }
 
     var voice: Bool {
