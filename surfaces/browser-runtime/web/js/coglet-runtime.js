@@ -17,6 +17,8 @@
 //   <meta name="coglets" content="babybear.wasm">
 //
 // The second one lists the coglets in its package. Cogora can launch nothing else there.
+import { pagePresence } from "./page-presence.js";
+const presence = pagePresence((message) => worker.postMessage(message));
 const named = document.querySelector("meta[name=cogora]")?.content;
 /** Where Cogora is. */
 export const cogora = new URL(named ?? "/", import.meta.url);
