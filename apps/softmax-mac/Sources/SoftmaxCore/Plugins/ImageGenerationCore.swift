@@ -7,7 +7,7 @@ public enum ImageGenerationCore {
     public static let toolNames = ["media.generate_image", "media.edit_image"]
     public static let descriptor = PluginDescriptor(
         id: pluginID, name: "Image generation and editing",
-        summary: "Create and edit pictures with Gemini. Prompts and source pictures are sent to Google; requires a Gemini credential on this Mac. Generated pictures are kept for up to a day, at most 32. Save pictures elsewhere to keep them.",
+        summary: "Create and edit pictures with Gemini. Prompts and source pictures are sent to Google; requires a Gemini credential on this Mac. Keeps at most 32 pictures; removes pictures older than a day when generating another. Save pictures elsewhere to keep them.",
         kinds: [.surface])
 
     @MainActor public static var toolSet: PluginToolSet {

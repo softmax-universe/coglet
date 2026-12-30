@@ -22,6 +22,9 @@ import XCTest
     func testReturnedMediaDirectoryIsAdmitted() throws {
         let home = URL(fileURLWithPath: "/tmp/softmax-image-test")
         let surfaces = DisplayURLPolicy.defaultSurfacesFolder(home: home)
+        let generated = surfaces.appendingPathComponent("generated/image.png")
+        XCTAssertNoThrow(try DisplayURLPolicy(allowedFolders: [surfaces]).validate(generated).get())
+        XCTAssertThrowsError(try DisplayURLPolicy(allowedFolders: [surfaces]).validate(home.appendingPathComponent("other.png")).get())
         XCTAssertTrue(surfaces.appendingPathComponent("generated/image.png").path.hasSuffix(
             "Library/Application Support/Softmax/surfaces/generated/image.png"))
     }
