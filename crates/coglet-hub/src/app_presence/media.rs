@@ -172,17 +172,36 @@ fn source_bytes(root: &Path, source: &Path) -> Outcome<Vec<u8>> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let relative = source.strip_prefix(&root).map_err(|_| "invalid_source")?;
     let components: Vec<_> = relative.components().collect();
-    if components.is_empty() { return Err("invalid_source"); }
-    let mut file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(&root).map_err(|_| "invalid_source")?;
+    if components.is_empty() {
+        return Err("invalid_source");
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(&root)
+        .map_err(|_| "invalid_source")?;
     for (index, part) in components.iter().enumerate() {
-        let std::path::Component::Normal(name) = part else { return Err("invalid_source"); };
+        let std::path::Component::Normal(name) = part else {
+            return Err("invalid_source");
+        };
         use std::os::unix::ffi::OsStrExt;
         let name = std::ffi::CString::new(name.as_bytes()).map_err(|_| "invalid_source")?;
-        let directory = if index + 1 < components.len() { libc::O_DIRECTORY } else { 0 };
+        let directory = if index + 1 < components.len() {
+            libc::O_DIRECTORY
+        } else {
+            0
+        };
         // SAFETY: file owns a valid directory descriptor and name is NUL-terminated.
-        let fd = unsafe { libc::openat(file.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | directory) };
-        if fd < 0 { return Err("invalid_source"); }
+        let fd = unsafe {
+            libc::openat(
+                file.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC | directory,
+            )
+        };
+        if fd < 0 {
+            return Err("invalid_source");
+        }
         // SAFETY: openat returned a new, exclusively owned descriptor.
         file = unsafe { fs::File::from_raw_fd(fd) };
     }

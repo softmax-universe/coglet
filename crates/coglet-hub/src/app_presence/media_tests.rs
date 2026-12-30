@@ -17,7 +17,9 @@ fn mocked_generation_and_edit_return_displayable_files_without_overwrite() {
     let thread = std::thread::spawn(move || {
         for edit in [false, true] {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut received = Vec::new();
             let mut buf = [0; 4096];
             loop {
@@ -26,8 +28,19 @@ fn mocked_generation_and_edit_return_displayable_files_without_overwrite() {
                 received.extend_from_slice(&buf[..n]);
                 let text = String::from_utf8_lossy(&received);
                 if let Some((headers, body)) = text.split_once("\r\n\r\n") {
-                    let length: usize = headers.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ").map(str::to_owned)).unwrap().parse().unwrap();
-                    if body.len() >= length { break; }
+                    let length: usize = headers
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length: ")
+                                .map(str::to_owned)
+                        })
+                        .unwrap()
+                        .parse()
+                        .unwrap();
+                    if body.len() >= length {
+                        break;
+                    }
                 }
             }
             let text = String::from_utf8(received).unwrap();
@@ -41,18 +54,30 @@ fn mocked_generation_and_edit_return_displayable_files_without_overwrite() {
     media.endpoint = endpoint;
     media.folder = Some(surfaces.join("generated"));
     for tool in ["media.generate_image", "media.edit_image"] {
-        let reply = media.run(tool, &json!({"prompt":"original landscape", "path":source}), || true);
+        let reply = media.run(
+            tool,
+            &json!({"prompt":"original landscape", "path":source}),
+            || true,
+        );
         // Generate does not accept a source argument.
         let reply = if tool == "media.generate_image" {
             assert_eq!(reply["error"], "invalid_argument");
             media.run(tool, &json!({"prompt":"original landscape"}), || true)
-        } else { reply };
+        } else {
+            reply
+        };
         assert_eq!(reply["width"], 1, "{reply}");
         assert_eq!(reply["height"], 1);
         let path = Path::new(reply["path"].as_str().unwrap());
         assert_ne!(path, source);
         assert_eq!(fs::read(path).unwrap(), png());
-        assert_eq!(reqwest::Url::parse(reply["url"].as_str().unwrap()).unwrap().to_file_path().unwrap(), path);
+        assert_eq!(
+            reqwest::Url::parse(reply["url"].as_str().unwrap())
+                .unwrap()
+                .to_file_path()
+                .unwrap(),
+            path
+        );
     }
     assert_eq!(fs::read(source).unwrap(), png());
     thread.join().unwrap();
