@@ -61,6 +61,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         self.pluginCatalog = pluginCatalog
         self.wholeBrowserTasks = wholeBrowserTasks
         self.handler = handler
+        self.currentTurn = currentTurn
     }
 
     /// Plugin tool names offered in the current registration (empty until registered).
