@@ -143,7 +143,7 @@ import FoundationNetworking
         var committed = false
         defer { if !committed { try? store.discard(url) } }
         let seconds = await duration(url)
-        guard !Task.isCancelled, let seconds, seconds.isFinite, seconds > 0,
+        guard !Task.isCancelled, MediaTurnCall.isActive(), let seconds, seconds.isFinite, seconds > 0,
               seconds <= (clip == .video ? 9 : clip == .music ? 31 : 120) else {
             return Self.unavailable("Gemini returned a clip that could not play or was too long.")
         }
