@@ -45,9 +45,19 @@ public struct MediaStore: Sendable {
         }
         let url = folder.appendingPathComponent("\(Self.prefix)\(UUID().uuidString.lowercased()).\(suffix)")
         try data.write(to: url, options: [.atomic])
-        try files.setAttributes([.posixPermissions: 0o600, .modificationDate: now()], ofItemAtPath: url.path)
-        prune(keeping: url.lastPathComponent)
+        do {
+            try files.setAttributes([.posixPermissions: 0o600, .modificationDate: now()], ofItemAtPath: url.path)
+        } catch {
+            try? files.removeItem(at: url)
+            throw error
+        }
         return url
+    }
+
+    /// No suspension between the caller's final cancellation check and retention cleanup.
+    func commit(_ url: URL) {
+        precondition(url.deletingLastPathComponent() == folder)
+        prune(keeping: url.lastPathComponent)
     }
 
     func discard(_ url: URL) throws {
