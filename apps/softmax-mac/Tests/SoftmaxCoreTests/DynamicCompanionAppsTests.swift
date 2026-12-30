@@ -43,6 +43,35 @@ final class DynamicCompanionAppsTests: XCTestCase {
         XCTAssertEqual(detached.last?.unread, 3)
     }
 
+    func testLateReportAboutThePreviousAppKeepsTheCompanionConnected() {
+        var context = CompanionAppContext(foreground: companion, running: [companion, notes])
+        context.routerReported(activeApp: "babybear")
+        context.updateApps(from: .init(foreground: notes, running: [companion, notes]))
+        context.routerReported(activeApp: "babybear") // Sent before the router saw the switch.
+        context.routerReported(activeApp: "computer")
+        XCTAssertEqual(context.domainByBundleID, [companion.bundleID: "babybear"])
+        XCTAssertEqual(context.domains, ["babybear"])
+        XCTAssertEqual(CompanionApps.icons(context: context, pending: []).map(\.id), ["computer", "babybear"])
+    }
+
+    func testReportAboutAFacelessAgentLeavesTheAppInFrontAlone() {
+        var context = CompanionAppContext(foreground: companion, running: [companion])
+        context.routerTold(bundleID: companion.bundleID)
+        context.routerReported(activeApp: "babybear")
+        context.routerTold(bundleID: "com.apple.Spotlight")
+        context.routerReported(activeApp: "computer")
+        context.routerReported(activeApp: "other")
+        XCTAssertEqual(context.domainByBundleID, [companion.bundleID: "babybear"])
+        XCTAssertEqual(CompanionApps.icons(context: context, pending: []).map(\.id), ["babybear"])
+
+        context.routerTold(bundleID: companion.bundleID)
+        context.routerTold(bundleID: "com.softmax.app.dev") // The router ignores Softmax too.
+        XCTAssertEqual(context.routerBundleID, companion.bundleID)
+        context.routerReported(activeApp: "computer")
+        XCTAssertTrue(context.domainByBundleID.isEmpty)
+        XCTAssertEqual(CompanionApps.icons(context: context, pending: []).map(\.id), ["computer"])
+    }
+
     func testDisconnectClearsDynamicMappingButPreservesBrowserConnection() {
         var context = CompanionAppContext(foreground: companion, running: [companion],
                                           browserBundleID: "com.google.Chrome")
