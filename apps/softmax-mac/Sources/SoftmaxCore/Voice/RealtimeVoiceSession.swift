@@ -231,7 +231,7 @@ import FoundationNetworking
         liveBuffer = []; liveStopped = false
     }
     private var mayUpload: Bool {
-        ready && !discardingResponse && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+        ready && (!discardingResponse || route == .geminiLive) && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
