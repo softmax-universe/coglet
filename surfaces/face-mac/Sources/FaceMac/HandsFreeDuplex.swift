@@ -12,7 +12,10 @@ extension FaceAudioKit: HandsFreePCMSource {}
 /// One VoiceProcessingIO graph for both capture and rendered audio (AEC reference).
 /// Playback stop/flush never stops capture; only the trusted local owner can start it.
 @MainActor public final class HandsFreeDuplex: FacePlaybackDevice {
-    private let kit = FaceAudioKit(configuration: .init(requireEchoCancellation: true))
+    private let kit: any HandsFreePCMSource
+    // Keep the playback clock selected even if the underlying graph has failed.
+    // The owner must sample it before stopCapture relinquishes playback ownership.
+    public private(set) var ownsPlayback = false
     private var timer: Task<Void, Never>?
     private var completions: [(UInt64, @MainActor () -> Void)] = []
     private var scheduled: UInt64 = 0
