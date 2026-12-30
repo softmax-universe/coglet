@@ -28,7 +28,14 @@ export function pagePresence(send, ownDocument = document) {
   });
   ownDocument.addEventListener("visibilitychange", report);
   return {
-    enable() { enabled = true; send({ type: "page-ready" }); report(); },
+    enable() {
+      if (enabled) return;
+      enabled = true;
+      if (parent === globalThis && /^https?:$/.test(location.protocol)) {
+        localPage((facts) => { latest = facts; report(); }, ownDocument);
+      }
+      send({ type: "page-ready" }); report();
+    },
     interval(value) { session = typeof value === "string" && value.length > 0 && value.length <= 128 ? value : undefined; report(); },
     reset() { session = undefined; },
     ready() { if (enabled) send({ type: "page-ready" }); },
