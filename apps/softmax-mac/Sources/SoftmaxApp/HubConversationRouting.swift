@@ -85,6 +85,7 @@ extension ShellModel {
     }
 
     func clearHubPresenceState() {
+        extensionRecovery.dismiss()
         updateCompanionAccess { $0.routerDisconnected() }
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
