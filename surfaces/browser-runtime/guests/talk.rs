@@ -147,7 +147,7 @@ pub fn ask_model<H: Host>(
             .as_array()
             .is_some_and(|a| a.iter().any(|c| c == "chat.step"))
     {
-        let mut all = messages(instructions, &[], turn);
+        let mut all = messages(instructions, past, turn);
         all[0]["content"] = json!(format!(
             "{} {}",
             all[0]["content"].as_str().unwrap_or_default(),
