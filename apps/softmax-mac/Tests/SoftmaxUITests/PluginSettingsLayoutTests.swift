@@ -82,7 +82,7 @@ final class PluginSettingsLayoutTests: XCTestCase {
                 let privacy = window.buttons["settings.plugins.google.privacy"]
                 reveal(privacy, in: scroll)
                 privacy.click()
-                reveal(window.staticTexts["Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."], in: scroll)
+                reveal(window.staticTexts["Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."].firstMatch, in: scroll)
                 let back = window.buttons["settings.plugins.google.back"]
                 reveal(back, in: scroll)
                 back.click()
