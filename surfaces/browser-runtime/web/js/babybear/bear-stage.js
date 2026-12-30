@@ -134,6 +134,7 @@ export async function pictures(scheme, size, picture, active = () => !document.h
     try {
       if (!renderer) throw Error("No 3D");
       const model = await loadBear(id);
+      if (!active()) break;
       renderer.use(model);
       renderer.draw(size, assets.lib, assets.schemes.find(s => s.name === scheme), settled(assets.lib, model.h, "idle"));
       if (renderer.lost) throw Error("WebGL context lost");
