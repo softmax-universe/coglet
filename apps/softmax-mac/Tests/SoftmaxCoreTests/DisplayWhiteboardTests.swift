@@ -66,6 +66,34 @@ import XCTest
         XCTAssertLessThan(WhiteboardExport.bounds(board).minX, -10)
         XCTAssertFalse(String(decoding: WhiteboardExport.svg(DisplayWhiteboard(elements: elements, step: 1)), as: UTF8.self).contains("Client"))
     }
+    func testTextNeverResizesShapes() throws {
+        let box = DisplayWhiteboard.Element(id: "box", kind: .box, points: [.init(0, 0), .init(200, 80)], text: "Client")
+        XCTAssertEqual(WhiteboardExport.shape(box), CGRect(x: 0, y: 0, width: 200, height: 80))
+        XCTAssertEqual(WhiteboardExport.bounds(box).width, 280)
+        var circle = box
+        circle.id = "circle"; circle.kind = .circle
+        let svg = String(decoding: WhiteboardExport.svg(DisplayWhiteboard(elements: [box, circle])), as: UTF8.self)
+        XCTAssertTrue(svg.contains("width=\"200.0\" height=\"80.0\""))
+        XCTAssertTrue(svg.contains("rx=\"100.0\" ry=\"40.0\""))
+        let long = String(repeating: "w", count: 100)
+        let diagram = try WhiteboardNotation.mermaid("graph TD\nA[\(long)] --> B", origin: .init(0, 0), prefix: "d", step: 0)
+        XCTAssertEqual(WhiteboardExport.bounds(diagram[0]), WhiteboardExport.shape(diagram[0]))
+        XCTAssertEqual(diagram[2].points[0].y, Double(WhiteboardExport.shape(diagram[0]).maxY))
+        XCTAssertEqual(diagram[2].points[1].y, Double(WhiteboardExport.shape(diagram[1]).minY))
+    }
+    func testUndoAfterOpeningRemovesOnlyTheLastInitialCommand() async throws {
+        let manager = DisplaySurfaceManager(host: Host())
+        let tools = DisplayTools(surfaces: manager).toolSet.tools
+        let draw = try XCTUnwrap(tools.first { $0.name == "display.draw" })
+        let commands: [[String: Any]] = ["first", "second"].map {
+            ["op": "label", "id": $0, "points": [["x": 0, "y": 0]]]
+        }
+        let result = try await draw.perform(["commands": commands])
+        let id = try XCTUnwrap((result["id"] as? String).flatMap(UUID.init(uuidString:)))
+        let session = try XCTUnwrap(manager.whiteboard(id))
+        _ = try await draw.perform(["id": id.uuidString, "commands": [["op": "undo"]]])
+        XCTAssertEqual(session.board.elements.map(\.id), ["first"])
+    }
     func testToolOwnershipSnapshotUserEditsAndTeardown() async throws {
         let host = Host(), manager = DisplaySurfaceManager(host: Host())
         let tools = DisplayTools(surfaces: manager).toolSet.tools
