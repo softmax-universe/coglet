@@ -31,7 +31,7 @@ const server = createServer(async (req, res) => {
       bear.setAttribute('always', ''); bear.hidden = false;
       globalThis.world = new World({ head: () => ({ left:0, right:0, top:0, bottom:0 }), feel() {} });
       world.home = true; world.load({ place: 'den' }); world.guest(true, true);
-      await wear(bear);
+      globalThis.initialWear = wear(bear);
       customize({ bear, meet: async () => true });`;
   } else if (req.url === "/runtime/js/softmax-app.js") text = 'export const watchSoftmaxApp=()=>{};';
   else if (req.url === "/runtime/js/babybear/expressions.js") {
@@ -174,7 +174,23 @@ try {
     assert.equal(await page.locator('#look-colors [data-value=original]').evaluate(b => getComputedStyle(b, '::after').content), '"O"');
     assert.equal(await page.locator('.look-later').count(), 1);
     assert.equal(await page.locator('.look-later button, .look-later a').count(), 0);
+    assert.equal(await page.locator('.look-actions').evaluate(e => getComputedStyle(e).backgroundColor),
+      'rgb(10, 10, 10)', 'persistent actions have an opaque ground');
+    assert.ok(await page.locator('#look-colors button').first().evaluate(e =>
+      getComputedStyle(e).boxShadow.includes('rgb(10, 10, 10)')), 'swatch inset uses the ground token');
     if (width === 390) {
+      // Put real controls behind the fixed bar, not just at their initial geometry.
+      await page.evaluate(() => {
+        const tile = document.querySelector('#look-avatar button');
+        const bar = document.querySelector('.look-actions').getBoundingClientRect();
+        scrollBy(0, tile.getBoundingClientRect().top - bar.top - 12);
+      });
+      assert.ok(await page.locator('#look-avatar button').first().evaluate(e => {
+        const tile = e.getBoundingClientRect(), bar = document.querySelector('.look-actions').getBoundingClientRect();
+        return tile.top < bar.bottom && tile.bottom > bar.top;
+      }), 'controls scroll underneath the fixed actions');
+      assert.equal(await page.locator('.look-actions').evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(10, 10, 10)');
+      if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-390-scrolled.png` });
       const bar = await page.locator('.look-actions').evaluate(e => ({ position: getComputedStyle(e).position, bottom: e.getBoundingClientRect().bottom }));
       assert.equal(bar.position, 'fixed'); assert.equal(bar.bottom, 900);
       const disabled = await page.locator('#look-save').evaluate(e => getComputedStyle(e).backgroundColor);
@@ -220,6 +236,33 @@ try {
   await fresh.locator('coglet-babybear').locator('#bear').click();
   assert.equal(await fresh.locator('#customize').isVisible(), false, 'the corner bear leads back to Talk');
   await fresh.close();
+  // The real startup does not await wear(). A held old GET must not undo Save.
+  saved = { avatar: 'classic', colors: 'original', outfit: null };
+  const race = await browser.newPage({ reducedMotion: 'reduce' });
+  await race.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+  let release, captured;
+  const held = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { captured = resolve; });
+  let initial = true;
+  await race.route('**/v1/connect/appearance', async route => {
+    if (initial && route.request().method() === 'GET') {
+      initial = false; const old = JSON.stringify(saved); captured(); await held;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: old });
+    } else await route.continue();
+  });
+  await race.goto(url); await started;
+  await race.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await race.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+  await race.locator('#look-avatar [data-value=mochi]').click();
+  await race.locator('#look-colors [data-value=mint]').click();
+  await race.locator('#look-save').click();
+  await race.getByText('Saved. Your Cogent keeps these looks.').waitFor();
+  const corner = () => race.locator('coglet-babybear').locator('canvas').first().evaluate(c => c.toDataURL());
+  const newCorner = await corner();
+  release(); await race.evaluate(() => initialWear);
+  assert.equal(await corner(), newCorner, 'late startup GET cannot replace the saved corner');
+  assert.deepEqual(saved, { avatar: 'mochi', colors: 'mint', outfit: null });
+  await race.close();
   saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf' };
   const page = await browser.newPage();
   await page.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
