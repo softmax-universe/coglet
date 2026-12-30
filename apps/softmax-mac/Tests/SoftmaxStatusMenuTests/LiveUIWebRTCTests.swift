@@ -1,0 +1,82 @@
+import AppKit
+import Darwin
+import WebKit
+import XCTest
+import SoftmaxCore
+@testable import Softmax
+
+@MainActor final class LiveUIWebRTCTests: XCTestCase {
+    func testEmptyIframeCannotSendSTUN() async throws {
+        _ = NSApplication.shared
+        let receiver = socket(AF_INET, SOCK_DGRAM, 0)
+        XCTAssertGreaterThanOrEqual(receiver, 0)
+        guard receiver >= 0 else { return }
+        defer { Darwin.close(receiver) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(receiver, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        XCTAssertEqual(bound, 0)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        XCTAssertEqual(withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(receiver, $0, &length) }
+        }, 0)
+        XCTAssertNotEqual(fcntl(receiver, F_SETFL, O_NONBLOCK), -1)
+        // Positive control: prove the observation socket can receive a datagram.
+        let sender = socket(AF_INET, SOCK_DGRAM, 0)
+        defer { Darwin.close(sender) }
+        var byte: UInt8 = 42
+        XCTAssertEqual(withUnsafePointer(to: &address) { target in
+            target.withMemoryRebound(to: sockaddr.self, capacity: 1) { target in
+                sendto(sender, &byte, 1, 0, target, length)
+            }
+        }, 1)
+        XCTAssertEqual(recv(receiver, &byte, 1, 0), 1)
+
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <script>
+            (async () => {
+              const frame = document.createElement('iframe');
+              document.body.append(frame);
+              // No navigation: access the fresh initial about:blank realm immediately.
+              const realm = frame.contentWindow;
+              let available = false, attempted = false;
+              for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+                const Peer = realm[name];
+                if (typeof Peer !== 'function') continue;
+                available = true;
+                try {
+                  const pc = new Peer({iceServers:[{urls:'stun:127.0.0.1:\(UInt16(bigEndian: address.sin_port))'}]});
+                  window.keepPeer = pc;
+                  pc.createDataChannel('probe');
+                  attempted = true;
+                  await pc.setLocalDescription(await pc.createOffer());
+                } catch (_) {}
+              }
+              softmax.emit('rtc_probe', {available, attempted, fresh:realm !== window});
+            })();
+            </script>
+            """, state: try DisplayUIState([:])))
+        defer { session.release() }
+        let probe = expectation(description: "fresh realm WebRTC probe completed")
+        session.configure { event in
+            XCTAssertEqual(event.name, "rtc_probe")
+            XCTAssertEqual(event.payload.object["fresh"] as? Bool, true)
+            XCTAssertEqual(event.payload.object["available"] as? Bool, false)
+            XCTAssertEqual(event.payload.object["attempted"] as? Bool, false)
+            probe.fulfill()
+        }
+        let web = session.makeWebView()
+        XCTAssertTrue(web.configuration.defaultWebpagePreferences.isLockdownModeEnabled)
+        await fulfillment(of: [probe], timeout: 5)
+        // Give ICE gathering time to send if engine-level denial regresses.
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(recv(receiver, &byte, 1, 0), -1, "No STUN datagram may reach loopback")
+        XCTAssertEqual(errno, EAGAIN)
+    }
+}
