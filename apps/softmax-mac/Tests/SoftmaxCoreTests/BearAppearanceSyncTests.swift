@@ -15,9 +15,7 @@ final class BearAppearanceSyncTests: XCTestCase {
         return appearance
     }
     func testSaveReadRoundTripAndPartialChangeKeepsUnknownParts() throws {
-        let d = storage(), sync = BearAppearanceSync(defaults: storage())
-        // Use one store for the real preference/sync pair.
-        _ = sync
+        let d = storage()
         let state = BearAppearanceSync(defaults: d), preferences = BearPreferences(defaults: d)
         state.bind(owner: "a")
         XCTAssertNil(state.read(look(4), owner: "a", generation: state.generation))
@@ -41,8 +39,7 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(preferences.appearanceCache.saved?.outfit, "future-coat")
     }
     func testFirstSyncNeverOverwritesTwoExplicitChoicesIncludingDefaults() {
-        let d = storage(), preferences = BearPreferences(defaults: storage())
-        _ = preferences
+        let d = storage()
         let p = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
         p.bear = "classic"; p.scheme = "original"
         sync.bind(owner: "a")
@@ -53,8 +50,7 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(sync.read(look(0), owner: "a", generation: sync.generation)?.avatar, "classic")
     }
     func testUnchosenDefaultsNeverUploadButExplicitDefaultsDo() {
-        let d = storage(), sync = BearAppearanceSync(defaults: storage())
-        _ = sync
+        let d = storage()
         let s = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
         s.bind(owner: "a")
         XCTAssertNil(s.read(look(0, explicit: false), owner: "a", generation: s.generation))
@@ -62,8 +58,7 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(s.read(look(0, explicit: false), owner: "a", generation: s.generation)?.colors, "original")
     }
     func testStaleWriteBlocksRetryUntilAnotherExplicitEdit() {
-        let d = storage(), s = BearAppearanceSync(defaults: storage())
-        _ = s
+        let d = storage()
         let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
         sync.bind(owner: "a")
         _ = sync.read(look(1), owner: "a", generation: sync.generation)
@@ -77,8 +72,7 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertNil(sync.read(look(3), owner: "a", generation: sync.generation))
     }
     func testAccountSwitchAndLateReadOrSaveCannotCarryQueuedChoice() {
-        let d = storage(), sync = BearAppearanceSync(defaults: storage())
-        _ = sync
+        let d = storage()
         let s = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
         s.bind(owner: "a")
         p.bear = "nimbus"; s.choose(bear: true)
@@ -97,8 +91,7 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(p.bear, "cocoa")
     }
     func testOldServerAndOfflineRestartKeepPendingChoice() {
-        let d = storage(), p = BearPreferences(defaults: storage())
-        _ = p
+        let d = storage()
         let prefs = BearPreferences(defaults: d), s = BearAppearanceSync(defaults: d)
         prefs.bear = "nimbus"; s.choose(bear: true); s.bind(owner: "a")
         XCTAssertNil(s.read(BearAppearance(avatar: "luna", colors: "original"), owner: "a", generation: s.generation))
