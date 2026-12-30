@@ -124,11 +124,10 @@ import SoftmaxCore
         pendingOutput = 0; outputGeneration = UUID()
     }
 
-    private func audioEngine() throws -> AVAudioEngine {
+    private func audioEngine() -> AVAudioEngine {
         if let engine { return engine }
         let engine = AVAudioEngine()
-        // Output-only until an explicit local talk action has microphone permission.
-        try engine.start()
+        // Retain before configuration so every failure path can tear down. Never start an empty graph.
         self.engine = engine
         return engine
     }
