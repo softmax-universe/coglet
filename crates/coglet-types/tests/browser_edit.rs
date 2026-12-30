@@ -2,9 +2,17 @@ use coglet_types::{BrowserBrowserEdit, BrowserEdit};
 use serde_json::{Value, json};
 
 fn wire(value: &Value) -> Vec<u8> {
-    let mut raw = Vec::new();
-    ciborium::into_writer(value, &mut raw).unwrap();
-    raw
+    fn profile(value: &Value) -> ciborium::Value {
+        match value {
+            Value::String(s) => ciborium::Value::Text(s.clone()),
+            Value::Number(n) => ciborium::Value::Integer(n.as_u64().unwrap().into()),
+            Value::Object(map) => ciborium::Value::Map(map.iter().map(|(k, v)| {
+                (ciborium::Value::Text(k.clone()), profile(v))
+            }).collect()),
+            other => panic!("unsupported test value: {other}"),
+        }
+    }
+    coglet_types::encode_profile(&profile(value)).unwrap()
 }
 
 #[test]
