@@ -66,6 +66,35 @@ import XCTest
         XCTAssertLessThan(WhiteboardExport.bounds(board).minX, -10)
         XCTAssertFalse(String(decoding: WhiteboardExport.svg(DisplayWhiteboard(elements: elements, step: 1)), as: UTF8.self).contains("Client"))
     }
+    func testDiagramNodeAndEdgeIDsStayDistinctInSession() throws {
+        let elements = try WhiteboardNotation.mermaid("graph TD\nA --> edge0", origin: .init(0, 0), prefix: "d", step: 0)
+        let session = WhiteboardSession(DisplayWhiteboard())
+        try session.apply([.putAll(elements)])
+        XCTAssertEqual(session.board.elements.map(\.id), ["d.node.A", "d.node.edge0", "d.edge.0"])
+        XCTAssertEqual(session.board.elements.map(\.kind), [.box, .box, .arrow])
+        XCTAssertEqual(session.board.elements.map(\.text), ["A", "edge0", ""])
+        try session.board.validate()
+    }
+    func testMathMatchesWholeControlWords() throws {
+        let symbols = [("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("theta", "θ"),
+                       ("pi", "π"), ("sum", "∑"), ("infty", "∞"), ("times", "×"),
+                       ("cdot", "·"), ("leq", "≤"), ("geq", "≥"), ("neq", "≠"), ("sqrt", "√")]
+        for (command, symbol) in symbols {
+            XCTAssertEqual(try WhiteboardNotation.math("\\" + command), symbol)
+            XCTAssertEqual(try WhiteboardNotation.math("\\" + command + "+1"), symbol + "+1")
+            for suffix in ["beta", "X"] {
+                XCTAssertThrowsError(try WhiteboardNotation.math("\\" + command + suffix)) { error in
+                    guard case WhiteboardError.unsupportedMath = error else {
+                        return XCTFail("Unexpected error for \(command + suffix): \(error)")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(try WhiteboardNotation.math(#"\alpha\beta + \frac{\pi}{2} + \sqrt{\theta}"#), "αβ + (π)/(2) + √(θ)")
+        for source in [#"\alphabeta"#, #"\sqrtExtra{4}"#, #"\fracExtra{1}{2}"#] {
+            XCTAssertThrowsError(try WhiteboardNotation.math(source))
+        }
+    }
     func testTextNeverResizesShapes() throws {
         let box = DisplayWhiteboard.Element(id: "box", kind: .box, points: [.init(0, 0), .init(200, 80)], text: "Client")
         XCTAssertEqual(WhiteboardExport.shape(box), CGRect(x: 0, y: 0, width: 200, height: 80))
