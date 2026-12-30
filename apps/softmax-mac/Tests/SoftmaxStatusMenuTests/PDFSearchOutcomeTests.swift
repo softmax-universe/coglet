@@ -124,7 +124,8 @@ import XCTest
                     host.frame = NSRect(x: 0, y: 0, width: 320, height: 480)
                     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     host.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                    try await Task.sleep(for: .milliseconds(50))
+                    host.layoutSubtreeIfNeeded()
                     let label = try XCTUnwrap(descendants(host).first {
                         $0.accessibilityIdentifier() == "pdf-search-outcome"
                     })
