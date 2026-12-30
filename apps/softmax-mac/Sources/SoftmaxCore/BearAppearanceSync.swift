@@ -46,6 +46,15 @@ public struct BearAppearanceSync {
 
     public func choose(bear: Bool) {
         var s = state
+        // Capture pre-sync explicit preferences before the first edit creates
+        // the state key and suppresses bind's migration. A downloaded cache is
+        // not evidence that its untouched fields were selected locally.
+        if defaults.data(forKey: key) == nil && cache.saved == nil {
+            s.dirtyBear = preferences.bear != nil
+            s.dirtyColors = preferences.scheme != nil
+            s.chosenBear = preferences.bear
+            s.chosenColors = preferences.scheme
+        }
         if bear { s.dirtyBear = true; s.chosenBear = preferences.bear }
         else { s.dirtyColors = true; s.chosenColors = preferences.scheme }
         s.blocked = false
