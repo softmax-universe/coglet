@@ -28,8 +28,8 @@ def generate():
     for i, f in enumerate(sorted(ASSETS.glob('[01]*.bear'))):
         raw = f.read_bytes()
         data = json.loads(raw[16:16 + struct.unpack_from('<I', raw, 4)[0]])
-        bears.append(dict(id=data['num'], name=data['name'], kind=data['kind'],
-                          palette=data['palette'], shape=SHAPES[i]))
+        bears.append({'id': data['num'], 'name': data['name'], 'kind': data['kind'],
+                          'palette': data['palette'], 'shape': SHAPES[i]})
     source = json.loads((ASSETS / 'behaviors.json').read_text())
     schemes = json.loads((ASSETS / 'schemes.json').read_text())['schemes']
     library = {'_aliases': source['aliases'], '_beats': {}, '_v2_beats': [],
@@ -49,7 +49,7 @@ def generate():
             pose['talk'] = 1
         if 'hap' in keys and max(row[1] for row in keys['hap']) > .7:
             pose.update(eyeL='happy', eyeR='happy')
-        library[behavior['name']] = dict(dur=behavior['length'], pose=pose, tracks=tracks, fx=effects)
+        library[behavior['name']] = {'dur': behavior['length'], 'pose': pose, 'tracks': tracks, 'fx': effects}
         if not behavior['loop']:
             library['_beats'][behavior['name']] = behavior['length']
         if 'steps' in behavior:
