@@ -189,6 +189,14 @@ fn one_of_two_sign_ins_of_a_mailbox_is_only_forgotten() {
 }
 
 #[test]
+fn a_single_account_that_was_replaced_elsewhere_is_still_read() {
+    let (accounts, asked, world) = keeping(vec![two().remove(1)]);
+    ask(&accounts, "status", None);
+    world.lock().unwrap()[0]["id"] = json!("ca_elsewhere");
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_elsewhere");
+}
+
+#[test]
 fn the_choice_outlasts_the_hub() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
