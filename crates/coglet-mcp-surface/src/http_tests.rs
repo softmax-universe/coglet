@@ -9,7 +9,7 @@ fn fixture(kind: &str, body: String) -> Result<Reply, Error> {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let kind = kind.to_owned();
-    let (release, hold) = std::sync::mpsc::channel();
+    let (release, hold) = std::sync::mpsc::channel::<()>();
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(stream);
