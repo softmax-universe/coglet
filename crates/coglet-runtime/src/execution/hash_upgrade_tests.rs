@@ -246,7 +246,7 @@ fn integration_restore_maps_legacy_root_and_restores_cow_records() {
     let path = dir.path().join("legacy-restore.wal");
     let (setup, first) = old_wal(&path, None, true);
     let store = DurableStore::open(&path).unwrap();
-    let configured = Runtime::from_fixture(&setup).unwrap();
+    let configured = Runtime::from_fixture(&setup).unwrap().initial_setup;
     let catalog = TrustedExtensionCatalog::default();
     let saved = store.state().unwrap();
     let state =
