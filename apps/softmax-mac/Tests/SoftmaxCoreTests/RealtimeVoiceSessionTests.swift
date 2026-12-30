@@ -41,6 +41,23 @@ import FoundationNetworking
         XCTFail("provider setup did not install its deterministic socket callback")
     }
 
+    func testHandsFreeBargeInKeepsAdmittedSocketAndCaptureOpenForBothRoutes() async throws {
+        for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+            let h = SessionSocketHarness(), voice = session(h, route: route)
+            voice.requiresSessionAdmission = true
+            voice.warm(); await settle(h)
+            h.receive?(route == .openaiRealtime ? "{\"type\":\"session.updated\"}" : "{\"setupComplete\":{}}")
+            voice.openSpeechSession(id: "hands-free", route: route.rawValue) { XCTAssertTrue($0) }
+            voice.begin(operation: 1); voice.submit(utterance())
+            let generation = voice.incarnation
+            voice.interrupt(); voice.begin(operation: 2)
+            h.receive?(route == .openaiRealtime ? "{\"type\":\"response.done\"}" : "{\"serverContent\":{\"turnComplete\":true}}")
+            voice.liveFrame(frames()[0], operation: 2)
+            XCTAssertEqual(voice.incarnation, generation)
+            XCTAssertEqual(voice.admittedSession, "hands-free")
+            XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
+        }
+    }
     func testConversationModeRequiresExplicitDelegation() {
         XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
         XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
