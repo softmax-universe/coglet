@@ -630,7 +630,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testEscapeNeverHidesBabybearAndReachesOtherWindows() {
+    func testEscapeDismissesOneLayerAndReachesOtherWindows() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         face.show()
