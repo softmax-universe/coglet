@@ -1,0 +1,89 @@
+import AppKit
+import SceneKit
+import SoftmaxCore
+import SwiftUI
+import XCTest
+@testable import Softmax
+
+@MainActor final class Scene3DSurfaceLayoutTests: XCTestCase {
+    private let parts: [DisplayScene3D.Part] = [
+        .init(id: "base", shape: .box, size: [2, 0.2, 2]),
+        .init(id: "ball", shape: .sphere, position: [0, 1, 0], color: "#FF0000")
+    ]
+
+    func testHighlightPinsAndCameraUpdates() throws {
+        let session = Scene3DSession(scene: DisplayScene3D(parts: parts))
+        session.reducesMotion = { true }
+        XCTAssertNil(session.failure)
+        XCTAssertEqual(session.parts, ["base", "ball"])
+        session.steer { $0.zoom(0.5) }
+        let steered = session.orbit
+        XCTAssertTrue(session.update(DisplayScene3D(parts: parts, pins: [.init(label: "Ball", part: "ball")],
+                                                    highlight: ["ball"])))
+        XCTAssertEqual(session.orbit, steered, "an unchanged camera keeps the person's view")
+        XCTAssertEqual(try XCTUnwrap(session.callouts.first).point.y, 1, accuracy: 0.01)
+        func emission(_ name: String) throws -> NSColor? {
+            let node = try XCTUnwrap(session.graph.rootNode.childNode(withName: name, recursively: true))
+            return node.geometry?.firstMaterial?.emission.contents as? NSColor
+        }
+        XCTAssertEqual(try emission("ball"), .systemOrange)
+        XCTAssertNotEqual(try emission("base"), .systemOrange)
+        XCTAssertTrue(session.update(DisplayScene3D(parts: parts, camera: .init(part: "ball", yaw: 90))))
+        XCTAssertEqual(session.orbit.yaw, 90)
+        XCTAssertEqual(session.orbit.target.y, 1, accuracy: 0.01)
+        XCTAssertNotEqual(try emission("ball"), .systemOrange)
+        session.steer { $0.orbit(dx: 40, dy: 0) }
+        session.reset()
+        XCTAssertEqual(session.orbit, session.home)
+        session.release()
+    }
+
+    func testUnreadableModelKeepsTheShownScene() {
+        let session = Scene3DSession(scene: DisplayScene3D(parts: parts))
+        XCTAssertFalse(session.update(DisplayScene3D(model: "file:///nonexistent/model.usdz")))
+        XCTAssertEqual(session.parts, ["base", "ball"])
+        session.release()
+        let broken = Scene3DSession(scene: DisplayScene3D(model: "file:///nonexistent/model.obj"))
+        XCTAssertNotNil(broken.failure)
+        broken.release()
+    }
+
+    func testWindowCloseReleasesSceneAndExclusion() throws {
+        let scene = DisplayScene3D(parts: parts)
+        let surface = AppKitDisplaySurfaceWindow(id: UUID(), content: .scene3d(scene), title: "3D",
+            policy: .standard(), after: nil, onClosed: { _ in })
+        let window = try XCTUnwrap(surface.window)
+        let number = window.windowNumber
+        XCTAssertEqual(surface.sceneParts, ["base", "ball"])
+        XCTAssertTrue(surface.updateScene(scene))
+        XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(
+            includeApplicationWindows: false).contains(number))
+        surface.close(); surface.close()
+        XCTAssertNil(window.contentView)
+        XCTAssertFalse(surface.updateScene(scene))
+        XCTAssertNil(surface.sceneParts)
+        XCTAssertFalse(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(
+            includeApplicationWindows: false).contains(number))
+    }
+
+    func testViewFitsMinimumWindowInBothAppearancesAndEveryTextSize() {
+        let long = String(repeating: "Long callout label ", count: 10)
+        let session = Scene3DSession(scene: DisplayScene3D(parts: parts, pins: [.init(label: long, part: "ball")]))
+        defer { session.release() }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            for scale in [1.0, 1.3, 1.6] {
+                let host = NSHostingView(rootView: Scene3DSurfaceView(session: session)
+                    .environment(\.softmaxTextScale, scale))
+                host.appearance = NSAppearance(named: appearance)
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                    styleMask: [.titled], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                XCTAssertLessThanOrEqual(host.frame.width, 320.5)
+                XCTAssertLessThanOrEqual(host.frame.height, 240.5)
+                window.contentView = nil; window.close()
+            }
+        }
+    }
+}
