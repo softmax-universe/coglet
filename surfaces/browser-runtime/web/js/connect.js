@@ -31,6 +31,13 @@
   // Not in rem, which is whatever the site around it says.
   frame.style.cssText = `position: fixed; right: 0; bottom: 0; width: min(100vw, 304px); height: 0;
     max-height: 100vh; border: 0; z-index: 2147483000; background: none; color-scheme: light;`;
+  if (presenceOnly) {
+    frame.title = "";
+    frame.tabIndex = -1;
+    frame.setAttribute("aria-hidden", "true");
+    // Keep a live document (not display:none), without pixels or a focus target.
+    frame.style.cssText = "position: fixed; width: 0; height: 0; border: 0; pointer-events: none;";
+  }
   let loaded; // look.js, once somebody asks
   const load = () => loaded ??= new Promise((resolve, reject) => {
     const look = document.createElement("script");
