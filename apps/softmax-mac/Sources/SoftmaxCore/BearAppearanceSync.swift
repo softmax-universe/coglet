@@ -58,10 +58,22 @@ public struct BearAppearanceSync {
             // Existing explicitly saved preferences predate account-aware sync.
             s.dirtyBear = s.dirtyBear || (cache.hasLocalChoice && preferences.bear != nil)
             s.dirtyColors = s.dirtyColors || (cache.hasLocalChoice && preferences.scheme != nil)
+            s.chosenBear = preferences.bear
+            s.chosenColors = preferences.scheme
         } else {
-            // Never carry an account's queued choice into another account.
-            s.dirtyBear = false
-            s.dirtyColors = false
+            // Retain offline choices for their account, never upload them as
+            // the next account. Returning to an account still re-reads first.
+            let archiveKey = key + ".accounts"
+            var accounts = defaults.data(forKey: archiveKey).flatMap {
+                try? JSONDecoder().decode([String: State].self, from: $0)
+            } ?? [:]
+            accounts[s.owner!] = s
+            let nextGeneration = s.generation &+ 1
+            s = accounts[owner] ?? State()
+            s.generation = nextGeneration
+            defaults.set(try? JSONEncoder().encode(accounts), forKey: archiveKey)
+            if s.dirtyBear { preferences.bear = s.chosenBear }
+            if s.dirtyColors { preferences.scheme = s.chosenColors }
         }
         s.owner = owner
         s.revision = nil
