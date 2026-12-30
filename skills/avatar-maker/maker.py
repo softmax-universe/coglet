@@ -250,8 +250,10 @@ def call(maker, name, arguments):
         raise Invalid('malformed arguments') from e
 
 
-def serve(maker, incoming, outgoing):
+def serve(maker, incoming, outgoing, *, dispatch=None):
     """MCP stdio JSON-RPC; supervisor owns process lifetime and owner binding."""
+    if dispatch is None:
+        dispatch = lambda name, arguments: call(maker, name, arguments)
     while True:
         line = incoming.readline(MAX_JSON + 2)
         if not line:
