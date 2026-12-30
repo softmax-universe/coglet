@@ -1,7 +1,25 @@
 import XCTest
-import FaceMac
+@testable import FaceMac
 import SoftmaxCore
 @testable import Softmax
+
+/// Native graph double. Its playback count stays monotonic after capture stops, like FaceAudioKit.
+@MainActor private final class FailingPCMSource: HandsFreePCMSource {
+    var isRunning = false
+    var graphGeneration: UInt64 = 0
+    var captureFailed = false
+    var inputPeak: Float { 0 }
+    var renderedPlaybackFrames: UInt64 = 0
+    var handler: (@MainActor () -> Void)?
+    var stops = 0
+    func startCapture() { isRunning = true; graphGeneration += 1 }
+    func stopCapture() { isRunning = false; stops += 1 }
+    func readCapture(maximumFrames: Int) -> [Int16] { [] }
+    func observeCapture(_ handler: (@MainActor () -> Void)?) { self.handler = handler }
+    func releaseParkedGraph() {}
+    func enqueuePlayback(_ samples: [Int16]) throws {}
+    func flushPlayback() {}
+}
 
 @MainActor private final class MutePlaybackDevice: FacePlaybackDevice {
     var captureRunning = true
