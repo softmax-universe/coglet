@@ -59,7 +59,7 @@ public struct DisplayMap: Codable, Equatable, Sendable {
 }
 
 extension DisplayTools {
-    static let mapToolNames = ["display.show_map", "display.update_map"]
+    nonisolated static let mapToolNames = ["display.show_map", "display.update_map"]
     var mapTools: [PluginTool] {
         Self.mapToolNames.map { name in
             let updating = name == "display.update_map"
