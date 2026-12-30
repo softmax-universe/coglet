@@ -5,15 +5,14 @@ import XCTest
 @testable import Softmax
 
 final class ImageGalleryDecodeTests: XCTestCase {
-    private func fixture(width: Int = 80, height: Int = 40, orientation: Int = 1,
-                         format: CFString = "public.tiff" as CFString) throws -> Data {
+    private func fixture(width: Int = 80, height: Int = 40, orientation: Int = 1) throws -> Data {
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
             bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let data = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, format, 1, nil))
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.tiff" as CFString, 1, nil))
         CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()),
                                   [kCGImagePropertyOrientation: orientation] as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
@@ -45,28 +44,20 @@ final class ImageGalleryDecodeTests: XCTestCase {
     }
 
     func testExtremeSourcePixelsAreRefusedBeforeCodecDecode() throws {
-        // TIFF readers can reject inconsistent strip sizes before exposing metadata,
-        // which tests the codec's refusal rather than our pixel limit. PNG exposes
-        // IHDR dimensions independently of IDAT; keep a real payload and valid CRC.
-        var data = try fixture(format: "public.png" as CFString)
-        XCTAssertEqual(String(data: data[12..<16], encoding: .ascii), "IHDR")
-        func store(_ value: UInt32, at offset: Int) {
-            for byte in 0..<4 { data[offset + byte] = UInt8((value >> (8 * (3 - byte))) & 255) }
-        }
-        store(16384, at: 16)
-        store(8192, at: 20)
-        var crc: UInt32 = 0xffff_ffff
-        for byte in data[12..<29] {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 { crc = (crc >> 1) ^ (crc & 1 == 1 ? 0xedb8_8320 : 0) }
-        }
-        store(crc ^ 0xffff_ffff, at: 29)
-        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData,
-            [kCGImageSourceShouldCache: false] as CFDictionary))
-        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
-        XCTAssertEqual((properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 16384)
-        XCTAssertEqual((properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 8192)
-        XCTAssertGreaterThan(16384 * 8192, ImageGalleryDecode.maxSourcePixels)
+        // A complete one-bit image over the limit. Patched dimensions over a small
+        // payload make ImageIO refuse the file itself, before our limit is reached.
+        let width = 16384, height = 8192
+        XCTAssertGreaterThan(width * height, ImageGalleryDecode.maxSourcePixels)
+        let pixels = try XCTUnwrap(CGDataProvider(data: Data(count: width / 8 * height) as CFData))
+        let image = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1,
+            bytesPerRow: width / 8, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            provider: pixels, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let encoded = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(encoded, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let data = encoded as Data
         XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
             XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
         }
