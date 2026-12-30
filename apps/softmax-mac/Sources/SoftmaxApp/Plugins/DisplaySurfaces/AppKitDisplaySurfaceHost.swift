@@ -8,9 +8,14 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var imageSession: ImageEditorSession?
+    private var presentationModel: DisplayPresentationViewModel?
+    private var presentationSession: (any DisplayPresentationSession)?
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
+    private var sceneSession: Scene3DSession?
     private(set) var audioSession: AudioSurfaceSession?
+    private(set) var whiteboardSession: WhiteboardSession?
     private(set) var liveSession: LiveStreamSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
@@ -45,58 +50,76 @@ import SwiftUI
         if let edgeObserver { NotificationCenter.default.removeObserver(edgeObserver) }
         edgeObserver = nil
         widgetModel = nil
+        whiteboardSession?.release(); whiteboardSession = nil
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         after previous: NSWindow?, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         surfaceRegistry: DisplaySurfaceRegistry? = nil, after previous: NSWindow?, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
-        switch content {
-        case .liveStream(let stream):
-            let session = LiveStreamSession(source: stream, policy: policy,
-                companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
-            liveSession = session
-            // WindowBox is weak: SwiftUI closures must not keep a closed NSWindow alive.
-            let box = LiveStreamWindowBox()
-            liveWindowBox = box
-            root = AnyView(SoftmaxWindowRoot {
-                LiveStreamSurfaceView(session: session,
-                    end: { session.end(); box.window?.performClose(nil) },
-                    pictureInPicture: { box.toggleFloating() },
-                    fullscreen: { box.window?.toggleFullScreen(nil) })
-            }); player = nil
-        case .code, .diff, .log:
-            let session = SourceSurfaceSession(content: content)
-            sourceSession = session
-            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
-        case .shelf(let urls):
-            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
-        case .widget(let value):
-            let model = LiveWidgetModel(value)
-            widgetModel = model
-            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
-        case .map(let map):
-            let session = MapSurfaceSession(map: map)
-            mapSession = session
-            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
-        case .audio(let audio):
-            let session = AudioSurfaceSession(audio: audio, policy: policy)
-            audioSession = session
-            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
-        case .imageCollection(let collection):
-            root = AnyView(ImageSurfaceView(collection: collection, policy: policy)); player = nil
-        case .image(let url):
-            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
-        case .movie(let url):
-            let session = MoviePlayerSession(url: url)
-            root = AnyView(MovieSurfaceView(session: session)); player = session
-        case .text(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: false) }); player = nil
-        case .table(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: true) }); player = nil
-        case .web(let url):
-            root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
+        if let builtIn = BuiltInDisplayViews.factories[content.kindName]?(content, policy) {
+            root = builtIn.view; player = builtIn.player
+        } else {
+            switch content {
+            case .presentation(let value):
+                // Manager admission resolved this exact kind before window creation.
+                if let definition = try? surfaceRegistry?.definition(for: value.kind) {
+                    let session = definition.makeSession(value)
+                    presentationSession = session
+                    let model = DisplayPresentationViewModel(session.view)
+                    presentationModel = model
+                    root = AnyView(SoftmaxWindowRoot { DisplayPresentationView(model: model) })
+                } else {
+                    root = AnyView(SoftmaxWindowRoot { Text("Presentation unavailable") })
+                }
+                player = nil
+            case .liveStream(let stream):
+                let session = LiveStreamSession(source: stream, policy: policy,
+                    companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
+                liveSession = session
+                // WindowBox is weak: SwiftUI closures must not keep a closed NSWindow alive.
+                let box = LiveStreamWindowBox()
+                liveWindowBox = box
+                root = AnyView(SoftmaxWindowRoot {
+                    LiveStreamSurfaceView(session: session,
+                        end: { session.end(); box.window?.performClose(nil) },
+                        pictureInPicture: { box.toggleFloating() },
+                        fullscreen: { box.window?.toggleFullScreen(nil) })
+                }); player = nil
+            case .code, .diff, .log:
+                let session = SourceSurfaceSession(content: content)
+                sourceSession = session
+                root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
+            case .whiteboard(let board):
+                let session = WhiteboardSession(board)
+                whiteboardSession = session
+                root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
+            case .shelf(let urls):
+                root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
+            case .widget(let value):
+                let model = LiveWidgetModel(value)
+                widgetModel = model
+                root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
+            case .map(let map):
+                let session = MapSurfaceSession(map: map)
+                mapSession = session
+                root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+            case .imageEditor(let url, let recipe):
+                let session = ImageEditorSession(recipe: recipe)
+                imageSession = session
+                root = AnyView(SoftmaxWindowRoot { ImageEditorView(url: url, policy: policy, session: session) }); player = nil
+            case .scene3d(let scene):
+                let session = Scene3DSession(scene: scene)
+                sceneSession = session
+                root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
+            case .audio(let audio):
+                let session = AudioSurfaceSession(audio: audio, policy: policy)
+                audioSession = session
+                root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
+            case .image, .imageCollection, .movie, .text, .table, .web:
+                preconditionFailure("Missing built-in display factory")
+            }
         }
         super.init()
         let compact = content.kindName == "widget" || content.kindName == "shelf"
@@ -104,7 +127,7 @@ import SwiftUI
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : 240)
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : (content.kindName == "whiteboard" ? 360 : 240))
         if compact {
             win.level = .floating
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -133,6 +156,18 @@ import SwiftUI
         }
     }
 
+    func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool {
+        guard !closing, let imageSession else { return false }
+        imageSession.replace(recipe); return true
+    }
+
+    func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
+        guard !closing else { return false }
+        guard let session = presentationSession, session.update(presentation) else { return false }
+        presentationModel?.view = session.view
+        return true
+    }
+
     func updateLog(_ log: DisplayLog) -> Bool {
         guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
         sourceSession.content = .log(log)
@@ -149,6 +184,13 @@ import SwiftUI
         return true
     }
 
+    var sceneParts: [String]? { sceneSession.flatMap { $0.failure == nil ? $0.parts : nil } }
+
+    func updateScene(_ scene: DisplayScene3D) -> Bool {
+        guard !closing, let sceneSession else { return false }
+        return sceneSession.update(scene)
+    }
+
     func seekAudio(seconds: Double, span: Int?) -> Bool {
         guard !closing, let audioSession else { return false }
         return audioSession.seek(to: seconds, span: span)
@@ -158,8 +200,11 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
+        imageSession?.release(); imageSession = nil
+        presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
@@ -178,8 +223,11 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        imageSession?.release(); imageSession = nil
+        presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
@@ -197,6 +245,7 @@ import SwiftUI
 
 @MainActor final class AppKitDisplaySurfaceHost: DisplaySurfaceHost {
     /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
+    var surfaceRegistry: DisplaySurfaceRegistry?
     var liveRegistrationProvider: (String) -> LiveStreamRegistration? = { _ in nil }
     var policyProvider: () -> DisplayURLPolicy = { .standard() }
 
@@ -240,7 +289,7 @@ import SwiftUI
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, liveRegistration: {
+                                                 surfaceRegistry: surfaceRegistry, after: opened.last?.window, liveRegistration: {
             if case .liveStream(let stream) = content { return liveRegistrationProvider(stream.id) }
             return nil
         }(), edgeIndex: slot, onClosed: onClosed)

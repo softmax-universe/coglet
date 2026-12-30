@@ -107,6 +107,8 @@ import FoundationNetworking
     }
     public func rendered(frames: Int) { ledger.rendered(frames: frames) }
     public func playbackFinished() { ledger.finish() }
+    /// The next reply needs its own item identity even before `turnComplete`.
+    public func retireInterruptedTurn() { outputTurn += 1 }
 
     public func toolResult(call nativeCall: String, output: [String: Any]) {
         guard let entry = calls[nativeCall] else { return }

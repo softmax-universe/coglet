@@ -1,0 +1,7 @@
+100644 4d9983348a5ea6674a4c5964e7ef00f40aff0804 1	.repopt/notes/project.md
+100644 5767dd3b8b8de6a4568c3db6986d241be03b9cf4 2	.repopt/notes/project.md
+100644 910e6d53a959e5305803c13af6acfa28485b351d 3	.repopt/notes/project.md
+
+Auto-merging .github/workflows/softmax-mac-deep.yml
+Auto-merging .repopt/notes/project.md
+CONFLICT (content): Merge conflict in .repopt/notes/project.md

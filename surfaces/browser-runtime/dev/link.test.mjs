@@ -370,7 +370,7 @@ test("unfinished inbound events overflow despite traffic and abort held writes o
   it.send({ result: 2 }); // Queued behind the held write.
   for (let n = 0; n < 4; n++) {
     await it.raw("x".repeat(EVENT_BYTES / 4));
-    await it.tick(20_000); // Each chunk arrives before the silence deadline.
+    await it.tick(1000); // Exercise the inbound cap before the write deadline.
     assert.deepEqual(it.closed, []);
   }
   await it.raw("x");
@@ -482,6 +482,85 @@ test("continuous pings cannot extend the bounded overload wait", async (t) => {
   await it.tick(1000);
   assert.equal(it.posts.length, 15);
   await ended(it);
+});
+
+for (const late of [200, 503, 401, "failure"]) {
+  test(`held first POST expires despite pings; late ${late} cannot revive it`, async (t) => {
+    let resolve, reject, writeSignal, aborts = 0;
+    const it = await connection(t, (_n, { signal }) => {
+      writeSignal = signal;
+      signal.addEventListener("abort", () => aborts++, { once: true });
+      // Deliberately ignore abort so the obsolete continuation can be exercised.
+      return new Promise((yes, no) => { resolve = yes; reject = no; });
+    });
+    it.send({ result: 1 });
+    await settle();
+    it.send({ result: 2 }); // Must be discarded, not sent after the held batch.
+    for (let n = 0; n < 14; n++) {
+      await it.tick(1000);
+      await it.feed({ type: "ping" });
+    }
+    assert.deepEqual(it.closed, []);
+    await it.tick(999);
+    assert.deepEqual(it.closed, []);
+    await it.tick(1);
+    // Check automatic cleanup before any explicit end (including ended()).
+    assert.deepEqual(it.closed, ["lost"]);
+    assert.equal(writeSignal.aborted, true);
+    assert.equal(aborts, 1);
+    assert.equal(it.posts.length, 1);
+    assert.equal(it.timers.size, 0);
+    await it.tick(60_000);
+    if (late === "failure") reject(new Error("late fetch failure"));
+    else resolve(new Response(null, { status: late }));
+    await settle();
+    assert.deepEqual(it.closed, ["lost"]);
+    assert.equal(it.posts.length, 1);
+    assert.equal(it.timers.size, 0);
+    await ended(it);
+    assert.equal(aborts, 1);
+  });
+}
+
+test("a held retry shares the deadline started before the first POST", async (t) => {
+  let first, writeSignal;
+  const it = await connection(t, (n, { signal }) => {
+    writeSignal = signal;
+    return n === 1 ? new Promise((resolve) => { first = resolve; }) : new Promise(() => {});
+  });
+  it.send({ result: 1 });
+  await settle();
+  await it.tick(10_000);
+  first(new Response(null, { status: 503 }));
+  await settle();
+  await it.tick(1000);
+  assert.equal(it.posts.length, 2);
+  assert.equal(it.posts[0], it.posts[1]);
+  await it.feed({ type: "ping" });
+  await it.tick(3999);
+  assert.deepEqual(it.closed, []);
+  await it.tick(1);
+  assert.deepEqual(it.closed, ["lost"]);
+  assert.equal(writeSignal.aborted, true);
+  assert.equal(it.timers.size, 0);
+  await ended(it);
+});
+
+test("successful batches cancel their deadlines and give the next batch a fresh bound", async (t) => {
+  const it = await connection(t, () => new Response(null, { status: 200 }));
+  it.send({ result: 1 });
+  await settle();
+  assert.equal(it.timers.size, 1, "only the inbound silence timer remains");
+  await it.tick(14_000);
+  it.send({ result: 2 });
+  await settle();
+  assert.equal(it.timers.size, 1);
+  for (let n = 0; n < 4; n++) {
+    await it.feed({ type: "ping" });
+    await it.tick(10_000);
+    assert.deepEqual(it.closed, []);
+    assert.equal(it.timers.size, 1);
+  }
 });
 
 test("transient 503 replays only the refused batch, then delivers exact FIFO once", async (t) => {

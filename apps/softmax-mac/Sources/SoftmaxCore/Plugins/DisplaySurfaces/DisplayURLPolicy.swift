@@ -2,7 +2,9 @@ import Foundation
 
 /// What a display surface shows. See docs/design/softmax-mac-plugins.md (Display surfaces).
 public enum DisplayContent: Equatable, Sendable {
+    case presentation(DisplayPresentation)
     case image(URL)
+    case imageEditor(URL, DisplayImageEdit)
     case imageCollection(DisplayImageCollection)
     case movie(URL)
     case web(URL)
@@ -11,25 +13,30 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
+    case scene3d(DisplayScene3D)
     case liveStream(LiveStreamSurface)
     case audio(DisplayAudio)
     case code(DisplayCode)
     case diff(DisplayDiff)
     case log(DisplayLog)
+    case whiteboard(DisplayWhiteboard)
 
     public var url: URL? {
         switch self {
-        case .image(let url), .movie(let url), .web(let url): return url
+        case .imageEditor(let url, _), .image(let url), .movie(let url), .web(let url): return url
+        case .presentation(let value): return value.url
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
         case .audio(let audio): return audio.url
-        case .text, .table, .shelf, .widget, .map, .code, .diff, .log: return nil
+        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log, .whiteboard: return nil
         }
     }
 
     public var kindName: String {
         switch self {
+        case .presentation(let value): return value.kind
         case .image, .imageCollection: return "image"
+        case .imageEditor: return "image-editor"
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"
@@ -37,11 +44,13 @@ public enum DisplayContent: Equatable, Sendable {
         case .shelf: return "shelf"
         case .widget: return "widget"
         case .map: return "map"
+        case .scene3d: return "scene3d"
         case .liveStream: return "live_stream"
         case .audio: return "audio"
         case .code: return "code"
         case .diff: return "diff"
         case .log: return "log"
+        case .whiteboard: return "whiteboard"
         }
     }
 }

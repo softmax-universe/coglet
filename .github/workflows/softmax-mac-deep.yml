@@ -482,6 +482,18 @@ jobs:
           export COGLET_QUALIFY_APPLE_GUEST="$PWD/target/debug/examples/qualify_apple_guest"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo" --wal "$RUNNER_TEMP/speech-echo/state.wal"
           python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-trap" --wal "$RUNNER_TEMP/speech-trap/state.wal" --trap-injection
+      # These exact-input caches contain build products, never test results.
+      # Seed after every producer succeeded, before unrelated native tests:
+      # a red UI/Swift test must not force the next run to rebuild identical Rust.
+      - name: Save prebuilt Rust binaries
+        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/helper
+            target/debug/examples/qualify_apple_guest
+          key: ${{ steps.rust-bins.outputs.cache-primary-key }}
+
       - name: RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)
         env:
           COGLET_RUNTIME_HELPER: ${{ runner.temp }}/helper/cogletd
@@ -530,15 +542,6 @@ jobs:
         with:
           path: ~/.cargo/bin/cbindgen
           key: ${{ steps.cbindgen-cache.outputs.cache-primary-key }}
-      - name: Save prebuilt Rust binaries
-        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ runner.temp }}/helper
-            target/debug/examples/qualify_apple_guest
-          key: ${{ steps.rust-bins.outputs.cache-primary-key }}
-
   macos-app-release:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
@@ -848,6 +851,18 @@ jobs:
           bash apps/softmax-mac/scripts/build-helper.sh browser "$out/browser-installed-host"
           bash apps/softmax-mac/scripts/build-helper.sh router-receiver "$out/coglet-router-receiver"
           bash apps/softmax-mac/scripts/build-helper.sh work-hub "$out/coglet-hub"
+      # These exact-input caches contain build products, never test results.
+      # Seed after every producer succeeded, before unrelated native tests:
+      # a red UI/Swift test must not force the next run to rebuild identical Rust.
+      - name: Save prebuilt Rust binaries
+        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/prebuilt-helpers
+            target/debug/examples/app_surface_peer
+            target/debug/examples/qualify_apple_guest
+          key: ${{ steps.rust-bins.outputs.cache-primary-key }}
       - name: Build and test app (UI smoke)
         working-directory: apps/softmax-mac
         env:
@@ -920,12 +935,3 @@ jobs:
             apps/softmax-mac/build/ModuleCache.noindex
             apps/softmax-mac/.build-arm64
           key: ${{ steps.gui-cache.outputs.cache-primary-key }}
-      - name: Save prebuilt Rust binaries
-        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ runner.temp }}/prebuilt-helpers
-            target/debug/examples/app_surface_peer
-            target/debug/examples/qualify_apple_guest
-          key: ${{ steps.rust-bins.outputs.cache-primary-key }}

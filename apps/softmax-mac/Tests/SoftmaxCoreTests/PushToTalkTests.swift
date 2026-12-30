@@ -4,6 +4,17 @@ import FaceMac
 
 @MainActor
 final class PushToTalkTests: XCTestCase, @unchecked Sendable {
+    func testHandsFreeShortcutAndTalkButtonMuteWithoutOpeningPTTCapture() {
+        let (ptt, keys, audio, _) = fixture()
+        defer { ptt.shutdown() }
+        var stops = 0
+        ptt.consumeKeyPress = { stops += 1; return true }
+        keys.send(.press); keys.send(.release)
+        ptt.toggleUICapture()
+        XCTAssertEqual(stops, 2)
+        XCTAssertEqual(audio.starts, 0)
+        XCTAssertEqual(ptt.state, .idle)
+    }
     func testEmptyAudioIsDiscarded() async {
         let keys = FakeKeys(); let audio = FakeAudio(); audio.result = []
         var time = 10.0
@@ -192,6 +203,79 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(marks, [.keyDown, .captureStart, .keyUp])
         ptt.shutdown()
     }
+    func testSingleOptionTapToggleResumesLiveFramesAfterGestureWindow() async {
+        for tapDuration in [0.150, 0.200, 0.249] {
+            let (ptt, keys, audio, clock) = fixture()
+            defer { ptt.shutdown() }
+            ptt.mode = .toggle
+            var gesture = OptionDoubleTap()
+            var live: [Double] = []
+            ptt.onLiveFrame = { frame, _ in live.append(frame.timestamp) }
+            _ = gesture.receive(code: 61, down: true, clean: true, at: clock.time)
+            keys.allowsLiveFrames = !gesture.provisional(at: clock.time)
+            keys.send(.press)
+            clock.time += tapDuration
+            _ = gesture.receive(code: 61, down: false, clean: true, at: clock.time)
+            keys.send(.release)
+            let releaseTime = clock.time
+            for offset in [0.01, 0.34, 0.36, 0.60] {
+                clock.time = releaseTime + offset
+                keys.allowsLiveFrames = !gesture.provisional(at: clock.time)
+                audio.live.yield(PCMFrame(samples: [0.2], sampleRate: 24_000, timestamp: clock.time))
+                for _ in 0..<50 { await Task.yield() }
+            }
+            XCTAssertEqual(live, [releaseTime + 0.36, releaseTime + 0.60],
+                           "single toggle tap must forward after recognition, not provisional frames")
+            XCTAssertEqual(ptt.state, .listening)
+            XCTAssertEqual(audio.starts, 1)
+            XCTAssertEqual(audio.stops, 0)
+            ptt.cancel()
+            // A later ordinary capture must not inherit the deadline exemption.
+            clock.time += 1; keys.allowsLiveFrames = true; keys.send(.press)
+            clock.time += 0.6
+            audio.live.yield(PCMFrame(samples: [0.2], sampleRate: 24_000, timestamp: clock.time))
+            for _ in 0..<50 { await Task.yield() }
+            XCTAssertEqual(live.count, 2)
+        }
+    }
+    func testExistingToggleCaptureIsDiscardedByProvisionalHideStop() async {
+        let (ptt, keys, audio, clock) = fixture()
+        ptt.mode = .toggle
+        keys.send(.press); keys.send(.release)
+        clock.time = 12
+        keys.allowsLiveFrames = false; keys.send(.press)
+        keys.send(.release); ptt.tick()
+        XCTAssertEqual(ptt.state, .listening)
+        XCTAssertEqual(audio.stops, 0, "first hide tap must not submit accumulated audio")
+        // GlobalTalkKey cancels at secondPress, before hide on second release.
+        keys.send(.cancelled)
+        keys.allowsLiveFrames = true; clock.time = 13; ptt.tick()
+        XCTAssertEqual(ptt.state, .idle)
+        XCTAssertEqual(audio.stops, 1)
+        // The next ordinary utterance is the stream's first, proving none escaped.
+        audio.result = [PCMFrame(samples: [0.5], sampleRate: 16000, timestamp: 13)]
+        keys.send(.press); keys.send(.release); clock.time = 14; keys.send(.press)
+        var events = ptt.speechInput.makeAsyncIterator()
+        guard case .utterance(let utterance) = await events.next() else { return XCTFail() }
+        XCTAssertEqual(utterance.startedAt, 13)
+        ptt.shutdown()
+    }
+    func testSingleProvisionalToggleStopCommitsAtOriginalTimestamp() async {
+        for duration in [0.150, 0.200, 0.249] {
+            let (ptt, keys, audio, clock) = fixture()
+            defer { ptt.shutdown() }
+            ptt.mode = .toggle; keys.send(.press); keys.send(.release)
+            clock.time = 12; keys.allowsLiveFrames = false; keys.send(.press)
+            clock.time += duration; keys.send(.release); ptt.tick()
+            XCTAssertEqual(audio.stops, 0)
+            clock.time += 0.351; keys.allowsLiveFrames = true; ptt.tick()
+            XCTAssertEqual(ptt.state, .thinking)
+            XCTAssertEqual(audio.stops, 1)
+            var events = ptt.speechInput.makeAsyncIterator()
+            guard case .utterance(let utterance) = await events.next() else { return XCTFail() }
+            XCTAssertEqual(utterance.endedAt, 12, "recognition delay must not extend audio")
+        }
+    }
     func testUICaptureNeedsOnlyMicrophoneNotInputMonitoring() async {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
@@ -371,6 +455,7 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
 private final class FakeKeys: PushToTalkKeySource {
     var onEvent: ((PushToTalkKeyEvent) -> Void)?
     var allowed = true
+    var allowsLiveFrames = true
     var eventTimestamp: TimeInterval?
     func start() -> Bool { allowed }
     func stop() {}

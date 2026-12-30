@@ -118,17 +118,9 @@ final class ShellModel: ObservableObject {
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
     var realtimeVoice: AppRealtimeVoice?
-    // Session-only opt-in: launch, sleep and faults always return to PTT.
-    @Published var handsFree = false {
-        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
-    }
-    @Published var handsFreeMicLive = false
-    @Published var handsFreeTransitioning = false
-    lazy var handsFreeAudio = HandsFreeAudio()
-    lazy var pttPlayback = EngineFacePlayback()
     func stopHandsFree() {
         handsFree = false
-        realtimeVoice?.stopHandsFreeCapture()
+        realtimeVoice?.stopHandsFree()
     }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
@@ -327,6 +319,8 @@ final class ShellModel: ObservableObject {
         let host = displaySurfaceHost
         let manager = DisplaySurfaceManager(host: host)
         host.policyProvider = { [unowned manager] in manager.policy }
+        host.surfaceRegistry = manager.surfaceRegistry
+        plugins.attachDisplaySurfaces(manager)
         host.liveRegistrationProvider = { [unowned manager] in manager.liveStreams[$0] }
         return manager
     }()
@@ -472,10 +466,16 @@ final class ShellModel: ObservableObject {
     private var hotkeyRecordingSubscription: AnyCancellable?
     let cues = SoundCues()
     private let drawingCues = SoundCues()
+    /// Session-only opt-in: a relaunch always returns to privacy-first PTT.
+    @Published var handsFree = false {
+        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
+    }
+    @Published var handsFreeLive = false
+    let captureModePlayback = CaptureModePlayback()
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
     var updateAudioIsActive: Bool {
-        handsFreeMicLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
+        handsFreeLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }

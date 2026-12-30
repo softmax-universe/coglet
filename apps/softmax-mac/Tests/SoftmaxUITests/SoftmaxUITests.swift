@@ -1254,7 +1254,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "the next Escape hides idle Babybear")
+        XCTAssertTrue(face.exists, "Escape keeps idle Babybear visible")
         let status = app.menuBars.descendants(matching: .statusItem).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         status.click()

@@ -243,7 +243,7 @@ struct SettingsView: View {
             .sheet(isPresented: $model.keyboardShortcutsOpen) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Keyboard shortcuts").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or stop Babybear talking\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
+                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Close bubble or stop turn (never hide)\nDouble-tap either Option  Hide Babybear\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
                     CogletButton("Done", id: "keyboard_shortcuts.done", registry: model.appControls,
                         window: "keyboard_shortcuts", route: "shortcuts", failure: model.appControlFailure) {
                             model.keyboardShortcutsOpen = false
@@ -359,12 +359,9 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
-            SettingsRow(title: "Hands-Free", subtitle: "Requires a delegated live-voice Face runtime and Input Monitoring. Keep the microphone live during replies; audio goes to the selected provider. Press the talk key or Escape to stop.") {
-                // Native-only consent: a provider or app-control invocation cannot enable capture.
-                Toggle("Hands-Free", isOn: $model.handsFree).labelsHidden()
-                    .accessibilityIdentifier("settings.audio.hands_free")
-                    .disabled(model.handsFreeTransitioning || (model.preferredVoiceRoute != .openaiRealtime && model.preferredVoiceRoute != .geminiLive))
-            }
+            HandsFreeSettings(enabled: $model.handsFree,
+                available: model.preferredVoiceRoute == .openaiRealtime || model.preferredVoiceRoute == .geminiLive,
+                shortcut: model.hotkeyName)
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })

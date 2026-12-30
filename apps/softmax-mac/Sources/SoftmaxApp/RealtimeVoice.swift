@@ -20,10 +20,11 @@ import FaceMac
 /// sockets cannot open capture. All background callbacks are generation fenced.
 @MainActor final class AppRealtimeVoice: WarmEarsMicrophone {
     private static let log = Logger(subsystem: "com.softmax.app", category: "voice")
-    private weak var shell: ShellModel?
+    weak var shell: ShellModel?
     /// The router turn the current timings belong to.
     private var timedTurn: String?
     let session: RealtimeVoiceSession
+    let stopHandsFreeCapture: () -> Void
     private(set) var browserWork: BrowserWorkSettingsOwner!
     private var timer: Timer?
     private var sleepObserver: NSObjectProtocol?
@@ -33,25 +34,32 @@ import FaceMac
     private var localTask: Task<Void, Never>?
     private var transcriptHold: Task<Void, Never>?
     private var enabled = true
-    private var sleeping = false
+    var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
     private var replyTurn: String?
     private let transcribe: @MainActor (Utterance) async throws -> String
     private let deliver: @MainActor (String) async throws -> Void
-    private var modeTask: Task<Void, Never>?
-    private var modeRevision: UInt64 = 0
-    private var handsFreeCapture: HandsFreeCapture?
-    var isOpen: Bool { handsFreeCapture?.isOpen == true || shell?.ptt.state == .listening }
-    private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
+    var captureSwitch: Task<Void, Never>?
+    var captureSelection = UUID()
+    var handsInput = HandsFreeInput()
+    var handsOperation: UInt64 = 0
+    var handsTurnOpen = false
+    var isOpen: Bool {
+        (shell?.handsFree == true ? SpeechCaptureMode.handsFree : .pushToTalk)
+            .isOpen(pttListening: shell?.ptt.state == .listening, handsFreeRunning: shell?.handsFreeLive == true)
+    }
+    lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
         canReconnect: { [weak self] in
             guard let self else { return false }
             return canPrewarmCloudVoice && !session.isTurnActive
         },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
     init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
-         deliver: (@MainActor (String) async throws -> Void)? = nil) {
+         deliver: (@MainActor (String) async throws -> Void)? = nil,
+         session injectedSession: RealtimeVoiceSession? = nil, stopHandsFreeCapture: (() -> Void)? = nil) {
         self.shell = shell
+        self.stopHandsFreeCapture = stopHandsFreeCapture ?? { [weak shell] in shell?.captureModePlayback.duplex.stopCapture() }
         self.deliver = deliver ?? { [weak shell] text in
             guard let shell else { throw CancellationError() }
             try await shell.deliverConversation(text, source: .voice, generation: shell.runtime.generation)
@@ -62,12 +70,16 @@ import FaceMac
         }
         let manager = RealtimeSessionManager(preferred: shell.preferredVoiceRoute, tokens: AppRealtimeTokens(shell: shell))
         manager.localSpeechAvailable = LocalSpeechInput.recognizer()?.supportsOnDeviceRecognition == true
-        session = RealtimeVoiceSession(manager: manager)
+        session = injectedSession ?? RealtimeVoiceSession(manager: manager)
         session.requiresSessionAdmission = true
         session.transcriptionOnly = false
         browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
-        session.onRoute = { [weak shell] route, reason in
-            if route == .localMac || route == .text { shell?.stopHandsFree() }
+        session.onRoute = { [weak self, weak shell] route, reason in
+            if shell?.handsFreeLive == true, route != .openaiRealtime && route != .geminiLive {
+                self?.stopHandsFree()
+                shell?.handsFree = false
+            }
+            if route != .openaiRealtime && route != .geminiLive { shell?.handsFree = false }
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
         session.onReady = { [weak self] in self?.warm.connected() }
@@ -75,10 +87,6 @@ import FaceMac
         // Monotonic actual milestones; the line holds only names and ms offsets. Read them back with
         // `log show --predicate 'subsystem == "com.softmax.app" && category == "voice"'`.
         session.onTiming = { line in Self.log.notice("turn \(line, privacy: .public)") }
-        shell.ptt.onNativeMute = { [weak shell] in
-            guard let shell, shell.handsFree || shell.handsFreeMicLive || shell.handsFreeTransitioning else { return false }
-            shell.stopHandsFree(); return true
-        }
         shell.ptt.onMilestone = { [weak self] milestone in
             if milestone == .keyDown { self?.timedTurn = nil }
             self?.session.mark(milestone)
@@ -86,6 +94,11 @@ import FaceMac
         shell.faceHost.hubConversation.onMilestone = { [weak self] turn, milestone in
             guard let self, turn == timedTurn else { return }
             session.mark(milestone)
+        }
+        shell.ptt.consumeKeyPress = { [weak shell] in
+            guard let shell, shell.handsFree else { return false }
+            shell.handsFree = false
+            return true
         }
         // Live upload rides the existing PTT/FaceAudioKit capture; no second engine.
         shell.ptt.onLiveFrame = { [weak self, weak shell] frame, operation in
@@ -114,7 +127,10 @@ import FaceMac
             replyTurn = turn
             shell?.replies.presenter.append(text, turn: turn)
         }
-        session.onSocketClosed = { [weak self] in self?.shell?.stopHandsFree(); self?.warm.socketClosed() }
+        session.onSocketClosed = { [weak self] in
+            self?.shell?.handsFree = false
+            self?.warm.socketClosed()
+        }
         session.onPartialTranscript = { [weak shell] text, operation in
             guard let shell else { return }
             if shell.handsFree { return }
@@ -124,15 +140,14 @@ import FaceMac
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
-            if self.handsFreeCapture?.isOpen == true { shell?.stopHandsFree() }
+            if shell?.handsFreeLive == true { shell?.stopHandsFree() }
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
             transcriptHold?.cancel(); shell?.liveTranscript.clear()
             session.cancelTurn()
             finishWarmTurn()
         }
-        session.onTurnFinished = { [weak self] in
-            guard let self else { return }
-            finishProviderTurn(continuousCaptureOpen: handsFreeCapture?.isOpen == true)
+        session.onTurnFinished = { [weak self, weak shell] in
+            self?.finishProviderTurn(continuousCaptureOpen: shell?.handsFreeLive == true)
         }
         session.onTurnLost = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.provider) }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }
@@ -147,7 +162,8 @@ import FaceMac
             guard let session else { return }
             shell?.deliverRealtimeSessionClosed(id, incarnation: session.incarnation)
         }
-        session.onFence = { [weak shell] incarnation in
+        session.onFence = { [weak self, weak shell] incarnation in
+            if shell?.handsFreeLive == true { self?.stopHandsFree(); shell?.handsFree = false }
             shell?.faceHost.retireRealtime()
             shell?.fenceRealtimeGeneration(incarnation)
         }
@@ -155,11 +171,13 @@ import FaceMac
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.enabled, self.shell != nil else { return }
-                if self.handsFreeCapture?.isOpen == true,
-                   let shell = self.shell,
-                   (AVCaptureDevice.authorizationStatus(for: .audio) != .authorized || !CGPreflightListenEventAccess()
-                    || shell.runtime.state != .running || NSApp.isHidden) {
-                    shell.stopHandsFree()
+                if self.shell?.handsFreeLive == true {
+                    let permissions = self.shell?.ptt.permissionProvider?() ?? self.shell?.permissions
+                    if permissions?.canUseGlobalPushToTalk != true || self.shell?.runtime.state != .running
+                        || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
+                        || !CGPreflightListenEventAccess() || NSApp.isHidden {
+                        self.shell?.handsFree = false
+                    }
                 }
                 self.session.tick(); self.warm.tick()
             }
@@ -169,8 +187,7 @@ import FaceMac
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.shell?.stopHandsFree()
-                    self.sleeping = true; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
+                    self.sleeping = true; self.shell?.handsFree = false; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
                 }
             }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
@@ -189,62 +206,10 @@ import FaceMac
         syncConversationMode()
         activity()
     }
-    /// A local user action only. Stop hardware first, then serialize epoch/caps
-    /// replacement behind old observation delivery. Never restart on a stale task.
-    func captureModeChanged() {
-        guard let shell, enabled else { return }
-        modeRevision &+= 1; let revision = modeRevision
-        stopHandsFreeCapture()
-        shell.ptt.cancel(); localTask?.cancel(); transcriptHold?.cancel()
-        session.close(); warm.close()
-        shell.faceHost.observedPlayback.selectDevice(shell.pttPlayback)
-        let prior = modeTask, observations = shell.realtimeEventDelivery
-        let requested = shell.handsFree
-        shell.handsFreeTransitioning = true
-        modeTask = Task { [weak self, weak shell] in
-            await prior?.value; await observations?.value
-            guard let self, let shell, revision == modeRevision, enabled else { return }
-            defer { if revision == modeRevision { shell.handsFreeTransitioning = false } }
-            let published = await shell.runtime.selectCaptureMode(handsFree: requested, generation: shell.runtime.generation)
-            guard revision == modeRevision, enabled else { return }
-            guard !requested || (published && !shell.testing && !sleeping
-                && shell.permissions.microphone == .granted && shell.permissions.inputMonitoring == .granted
-                && shell.hubConnection?.state == .connected
-                && (shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive)
-                && !browserWork.selected && !session.transcriptionOnly) else {
-                shell.message = "Hands-Free is unavailable. Connect the router, start the speech runtime, and allow Microphone and Input Monitoring."
-                shell.handsFree = false; return
-            }
-            guard requested else { activity(); return }
-            let capture = HandsFreeCapture(makeAudio: shell.handsFreeAudio.makeCapture)
-            handsFreeCapture = capture
-            capture.onBegin = { [weak self, weak shell] operation in
-                guard let self, let shell, self.handsFreeCapture?.isOpen == true else { return }
-                localTask?.cancel(); shell.cancelHubConversation()
-                session.replaceTurn(operation: operation)
-            }
-            capture.onFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
-            capture.onSubmit = { [weak self] utterance in self?.session.submit(utterance) }
-            capture.onFailure = { [weak shell] in shell?.stopHandsFree() }
-            capture.onChange = { [weak shell, weak capture] in
-                guard let shell else { return }
-                shell.handsFreeMicLive = capture?.isOpen == true
-                shell.faceHost.updateFromShell(); shell.onTalkChange?()
-            }
-            shell.faceHost.observedPlayback.selectDevice(shell.handsFreeAudio)
-            shell.onTalkWillStart?()
-            warm.turnBegan()
-            do { try capture.start() }
-            catch { shell.recordVoiceTurnFailed(VoiceNotices.microphone); shell.handsFree = false }
-        }
-    }
-    func stopHandsFreeCapture() {
-        handsFreeCapture?.stop(); handsFreeCapture = nil
-        shell?.handsFreeMicLive = false
-    }
     /// Testable report seam; a working-path change never interrupts a live turn.
     func pathChanged(_ report: VoiceNetworkPath) {
         guard enabled else { return }
+        if !report.satisfied { shell?.handsFree = false }
         session.manager.networkReachable = report.satisfied
         let retired = session.pathChanged(report, microphoneOpen: isOpen)
         if !report.satisfied { shell?.stopHandsFree(); shell?.ptt.cancel(); warm.networkLost() }
@@ -274,7 +239,8 @@ import FaceMac
             delegatesLiveVoiceToFace: shell?.hubConnection?.delegatesLiveVoiceToFace == true)
         let needsAdmission = !remote
         if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
-            shell?.stopHandsFree(); shell?.ptt.cancel(); session.close(); warm.close()
+            shell?.handsFree = false
+            shell?.ptt.cancel(); session.close(); warm.close()
             session.transcriptionOnly = remote
             session.requiresSessionAdmission = needsAdmission
         }
@@ -289,6 +255,7 @@ import FaceMac
         if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
     }
     private func finishWarmTurn() {
+        guard shell?.handsFree != true else { return }
         guard warm.state == .inUse, shell?.ptt.state != .listening,
               !(session.transcriptionOnly && session.isTurnActive) else { return }
         if session.isReady { warm.turnEnded() } else { warm.close() }
@@ -337,7 +304,8 @@ import FaceMac
     }
     func activity() { guard enabled else { return }; if canPrewarmCloudVoice { warm.userActive() } }
     func stateChanged() {
-        guard let shell, enabled, !shell.handsFree else { return }
+        guard let shell, enabled else { return }
+        if shell.handsFree { return }
         let state = shell.ptt.state
         defer { previous = state }
         if state == .listening && previous != .listening {
@@ -390,6 +358,7 @@ import FaceMac
     }
     func submit(_ utterance: Utterance) { session.submit(utterance) }
     func interrupt() {
+        if shell?.handsFreeLive == true { session.interrupt(); return }
         localTask?.cancel(); shell?.recognizer.cancel()
         if session.transcriptionOnly { session.cancelTurn(); finishWarmTurn() }
         else if session.isTurnActive { session.interrupt() }
@@ -401,23 +370,23 @@ import FaceMac
         refreshPreferredRoute()
     }
     func hubDisconnected() {
-        shell?.stopHandsFree()
+        shell?.handsFree = false
         guard session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive else { return }
         shell?.ptt.cancel(); session.close(); warm.networkLost()
         shell?.activeVoiceRoute = session.manager.localSpeechAvailable ? .localMac : .text
         shell?.voiceRouteReason = "hub_disconnected"
     }
     func routeChanged() {
-        shell?.stopHandsFree()
+        shell?.handsFree = false
         shell?.ptt.cancel(); session.close(); warm.close()
         if let shell { session.manager.preferred = shell.preferredVoiceRoute }
         refreshPreferredRoute()
     }
     func close() {
-        enabled = false; stopHandsFreeCapture(); modeTask?.cancel(); shell?.handsFree = false
-        localTask?.cancel(); shell?.recognizer.cancel()
+        captureSelection = UUID(); captureSwitch?.cancel(); stopHandsFree()
+        enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
         transcriptHold?.cancel(); shell?.liveTranscript.clear()
-        shell?.ptt.onNativeMute = nil; shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
+        shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
         shell?.faceHost.hubConversation.onMilestone = nil
         warm.close(); session.close(); timer?.invalidate(); timer = nil
         pathMonitor?.cancel(); pathMonitor = nil
