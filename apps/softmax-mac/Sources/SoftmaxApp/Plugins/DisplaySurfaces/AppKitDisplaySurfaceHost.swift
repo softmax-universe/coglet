@@ -52,66 +52,7 @@ import SwiftUI
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
-         after previous: NSWindow?, preparedPDF: PDFSurfaceSession? = nil, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
-        self.id = id
-        self.onClosed = onClosed
-        let root: AnyView
-        switch content {
-        case .pdf(let url):
-            let session = preparedPDF ?? PDFSurfaceSession(url: url, policy: policy)
-            pdfSession = session
-            root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
-        case .liveStream(let stream):
-            let session = LiveStreamSession(source: stream, policy: policy,
-                companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
-            liveSession = session
-            // WindowBox is weak: SwiftUI closures must not keep a closed NSWindow alive.
-            let box = LiveStreamWindowBox()
-            liveWindowBox = box
-            root = AnyView(SoftmaxWindowRoot {
-                LiveStreamSurfaceView(session: session,
-                    end: { session.end(); box.window?.performClose(nil) },
-                    pictureInPicture: { box.toggleFloating() },
-                    fullscreen: { box.window?.toggleFullScreen(nil) })
-            }); player = nil
-        case .code, .diff, .log:
-            let session = SourceSurfaceSession(content: content)
-            sourceSession = session
-            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
-        case .shelf(let urls):
-            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
-        case .widget(let value):
-            let model = LiveWidgetModel(value)
-            widgetModel = model
-            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
-        case .map(let map):
-            let session = MapSurfaceSession(map: map)
-            mapSession = session
-            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
-        case .scene3d(let scene):
-            let session = Scene3DSession(scene: scene)
-            sceneSession = session
-            root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
-        case .audio(let audio):
-            let session = AudioSurfaceSession(audio: audio, policy: policy)
-            audioSession = session
-            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
-        case .imageCollection(let collection):
-            root = AnyView(ImageSurfaceView(collection: collection, policy: policy)); player = nil
-        case .image(let url):
-            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
-        case .movie(let url):
-            let session = MoviePlayerSession(url: url)
-            root = AnyView(MovieSurfaceView(session: session)); player = session
-        case .text(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: false) }); player = nil
-        case .table(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: true) }); player = nil
-        case .web(let url):
-            root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
-=======
-         surfaceRegistry: DisplaySurfaceRegistry? = nil, after previous: NSWindow?, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         surfaceRegistry: DisplaySurfaceRegistry? = nil, after previous: NSWindow?, preparedPDF: PDFSurfaceSession? = nil, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
@@ -119,6 +60,10 @@ import SwiftUI
             root = builtIn.view; player = builtIn.player
         } else {
             switch content {
+            case .pdf(let url):
+                let session = preparedPDF ?? PDFSurfaceSession(url: url, policy: policy)
+                pdfSession = session
+                root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
             case .presentation(let value):
                 // Manager admission resolved this exact kind before window creation.
                 if let definition = try? surfaceRegistry?.definition(for: value.kind) {
@@ -169,7 +114,6 @@ import SwiftUI
             case .image, .imageCollection, .movie, .text, .table, .web:
                 preconditionFailure("Missing built-in display factory")
             }
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         }
         super.init()
         let compact = content.kindName == "widget" || content.kindName == "shelf"
@@ -206,7 +150,6 @@ import SwiftUI
         }
     }
 
-<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
     func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
         guard !closing else { return nil }
         return pdfSession?.apply(update)
@@ -214,7 +157,6 @@ import SwiftUI
 
     func pdfState() -> DisplayPDFState? { closing ? nil : pdfSession?.snapshot() }
 
-=======
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
         guard !closing else { return false }
         guard let session = presentationSession, session.update(presentation) else { return false }
@@ -222,7 +164,6 @@ import SwiftUI
         return true
     }
 
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     func updateLog(_ log: DisplayLog) -> Bool {
         guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
         sourceSession.content = .log(log)
@@ -361,11 +302,7 @@ import SwiftUI
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
-                                                 after: opened.last?.window, preparedPDF: preparedPDF, liveRegistration: {
-=======
-                                                 surfaceRegistry: surfaceRegistry, after: opened.last?.window, liveRegistration: {
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
+                                                 surfaceRegistry: surfaceRegistry, after: opened.last?.window, preparedPDF: preparedPDF, liveRegistration: {
             if case .liveStream(let stream) = content { return liveRegistrationProvider(stream.id) }
             return nil
         }(), edgeIndex: slot, onClosed: onClosed)
