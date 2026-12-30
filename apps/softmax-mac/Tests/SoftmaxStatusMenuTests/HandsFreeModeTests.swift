@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import FaceMac
+import SoftmaxCore
 @testable import Softmax
 
 @MainActor final class HandsFreeModeTests: XCTestCase {
