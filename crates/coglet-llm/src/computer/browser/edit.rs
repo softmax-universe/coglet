@@ -11,7 +11,7 @@ pub fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "kind": {"type": "string", "enum": ["look", "css", "style", "text", "replace", "insert", "remove", "move", "copy", "undo", "keep"], "description": "look: the whole page. css: a style sheet, which wins over the site's. style: css for the parts in refs or xpath. text: new text for each of items. replace: find words everywhere, also in text that loads later. insert: html at ref. remove, move, copy: the parts in refs or xpath. undo: with change_id or label, only that change; else the last steps edits; without any of the three, all that are not kept, or the kept ones if there are no others. An undone edit is not kept any more. keep: brings all edits made so far back on later visits."},
+            "kind": {"type": "string", "enum": ["look", "css", "style", "text", "replace", "insert", "remove", "move", "copy", "undo", "keep"], "description": "look: the whole page. css: a style sheet, which wins over the site's. style: css for the parts in refs or xpath. text: new text for each of items. replace: find words everywhere, also in text that loads later. insert: html at ref. remove, move, copy: the parts in refs or xpath. undo: with change_id or label, only that change; else the last steps edits; without any of the three, all that are not kept, or the kept ones if there are no others. Undo may leave a kept edit saved, so to stop it from coming back use chrome_kept off or forget. keep: brings all edits made so far back on later visits."},
             "look": {"type": "string", "enum": ["dark", "light", "dim", "sepia", "grey", "normal"]},
             "css": {"type": "string", "description": "For css, rules such as body{zoom:1.2}. For style, declarations alone, such as color:#111. No url(), @import, @font-face or @keyframes."},
             "refs": {"type": "array", "items": {"type": "string"}, "description": "1 to 256 refs. Give refs or xpath, not both. move and copy keep their order."},
@@ -24,8 +24,8 @@ pub fn schema() -> Value {
             "where": {"type": "string", "enum": ["before", "after", "start", "end", "instead"], "description": "start and end are inside the ref. instead replaces it, and is for insert only."},
             "html": {"type": "string", "description": "No scripts, forms, buttons or fields. Links to this site or to addresses on the page, and images that are on the page."},
             "steps": {"type": "integer"},
-            "label": {"type": "string", "description": "On a change: a short name of your own, such as dark mode, never words from the page or about the person. 1 to 64 ASCII letters, digits, spaces, _ or -, starting with a letter or digit. On undo: the one change with this label."},
-            "change_id": {"type": "string", "description": "For undo: the id of one entry in changes. Never with steps or label. Without changes in the result, use neither."},
+            "label": {"type": "string", "description": "On a change: a short name of your own, such as dark mode, never words from the page or about the person. 1 to 64 ASCII letters, digits, spaces, _ or -, starting with a letter or digit. On undo: the one change with this label. A result without changes comes from an older extension: give it no label."},
+            "change_id": {"type": "string", "description": "For undo: the id of one entry in changes. Never with steps or label, and only from a result that has changes."},
             "for": {"type": "string", "enum": ["page", "site"], "description": "For keep. site: every page of it, best for a look or css. page: this address only, best for changed texts and parts."},
             "name": {"type": "string", "description": "For keep: what the person will see in the list, such as Dark mode. At most 80 bytes."}
         },
@@ -87,8 +87,8 @@ pub fn outcome(raw: &Value, out: &mut Value) {
 /// Changes that the model is shown, newest last.
 const KEPT_CHANGES: usize = 64;
 
-/// The page's own changes, for targeted undo. Ids and labels that are not in the
-/// contract's form are left out, so they can't carry other text into the prompt.
+/// The changes that this task made to the page, for targeted undo. Ids and labels
+/// that are not in the contract's form are left out, and so is every other field.
 /// An older extension sends no list, which is not the same as an empty one.
 pub fn changes(page: &Value, out: &mut Value) {
     let Some(all) = page["changes"].as_array() else {
