@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var presentationModel: DisplayPresentationViewModel?
     private var presentationSession: (any DisplayPresentationSession)?
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
@@ -51,13 +52,18 @@ import SwiftUI
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
+        if let builtIn = BuiltInDisplayViews.factories[content.kindName]?(content, policy) {
+            root = builtIn.view; player = builtIn.player
+        } else {
         switch content {
         case .presentation(let value):
             // Manager admission resolved this exact kind before window creation.
             if let definition = try? surfaceRegistry?.definition(for: value.kind) {
                 let session = definition.makeSession(value)
                 presentationSession = session
-                root = AnyView(SoftmaxWindowRoot { session.view })
+                let model = DisplayPresentationViewModel(session.view)
+                presentationModel = model
+                root = AnyView(SoftmaxWindowRoot { DisplayPresentationView(model: model) })
             } else {
                 root = AnyView(SoftmaxWindowRoot { Text("Presentation unavailable") })
             }
@@ -80,17 +86,9 @@ import SwiftUI
             let session = AudioSurfaceSession(audio: audio, policy: policy)
             audioSession = session
             root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
-        case .image(let url):
-            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
-        case .movie(let url):
-            let session = MoviePlayerSession(url: url)
-            root = AnyView(MovieSurfaceView(session: session)); player = session
-        case .text(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: false) }); player = nil
-        case .table(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: true) }); player = nil
-        case .web(let url):
-            root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
+        case .image, .movie, .text, .table, .web:
+            preconditionFailure("Missing built-in display factory")
+        }
         }
         super.init()
         let compact = content.kindName == "widget" || content.kindName == "shelf"
@@ -128,7 +126,9 @@ import SwiftUI
 
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
         guard !closing else { return false }
-        return presentationSession?.update(presentation) == true
+        guard let session = presentationSession, session.update(presentation) else { return false }
+        presentationModel?.view = session.view
+        return true
     }
 
     func updateLog(_ log: DisplayLog) -> Bool {
@@ -156,7 +156,7 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
-        presentationSession?.close(); presentationSession = nil
+        presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
@@ -175,7 +175,7 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
-        presentationSession?.close(); presentationSession = nil
+        presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
