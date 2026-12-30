@@ -90,10 +90,17 @@ import SoftmaxCore
         <script>
         const box = document.querySelector('iframe');
         window.sendState = state => box.contentWindow.postMessage({method:'display.update',state}, '*');
-        addEventListener('message', e => {
-          if (e.source !== box.contentWindow) return;
-          window.webkit.messageHandlers.liveUI.postMessage(e.data);
-        });
+        (() => {
+          let readyForwarded = false;
+          addEventListener('message', e => {
+            if (e.source !== box.contentWindow) return;
+            if (e.data?.ready === true) {
+              if (readyForwarded || Object.keys(e.data).length !== 1) return;
+              readyForwarded = true;
+            }
+            window.webkit.messageHandlers.liveUI.postMessage(e.data);
+          });
+        })();
         </script>
         """
     }
