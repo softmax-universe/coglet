@@ -139,8 +139,9 @@ local fallback, not claim that a server lease transferred to it.
 
 Softmax.app's bundled hub holds the Mac's lease and tells the app, from the first
 snapshot on, when to quiesce and when it is on its own again. While quiet the app
-hides the face and what hangs from it, ignores the talk key and the Talk button,
-stops hands-free listening and shows replies without speaking them.
+hides the face and what hangs from it (icons and reply bubble), ignores the talk
+key and the Talk button, stops hands-free listening and speaks no replies. A
+conversation window that is already open stays.
 
 A valid non-winning snapshot keeps an enrolled connected consumer suppressed;
 `lease_ms: 0` is not an instruction to enter fallback. Missing a poll reply for
