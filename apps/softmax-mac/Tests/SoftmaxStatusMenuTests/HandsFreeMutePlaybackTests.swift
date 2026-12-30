@@ -103,7 +103,7 @@ private struct MuteTokens: RealtimeTokenSource {
         shell.realtimeVoice = voice
         defer { voice.close() }
         shell.ptt.permissionProvider = {
-            PermissionSnapshot(microphone: .granted, inputMonitoring: true, accessibility: true)
+            PermissionSnapshot(microphone: .granted, inputMonitoring: .granted)
         }
         voice.showHandsFreeLive(true)
         var time = 0.0
