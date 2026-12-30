@@ -104,7 +104,7 @@ public enum CompanionApps {
         }
         var icons: [CompanionAppIcon] = []
         func add(_ app: RunningCompanionApp, isForeground: Bool) {
-            let domain = domain(bundleID: app.bundleID)
+            let domain = domain(for: app)
             let id = domain ?? app.bundleID
             guard !icons.contains(where: { $0.id == id }) else { return }
             let update = unread.first { $0.domain == domain }
