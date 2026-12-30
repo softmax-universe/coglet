@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var mapSession: MapSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     private var closing = false
@@ -18,6 +19,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .map(let map):
+            let session = MapSurfaceSession(map: map)
+            mapSession = session
+            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -50,9 +55,16 @@ import SwiftUI
         window = win
     }
 
+    func updateMap(_ map: DisplayMap) -> Bool {
+        guard !closing, let mapSession else { return false }
+        mapSession.update(map)
+        return true
+    }
+
     func close() {
         guard !closing else { return }
         closing = true
+        mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -67,6 +79,7 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
+        mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         if let win = window {
             window = nil
