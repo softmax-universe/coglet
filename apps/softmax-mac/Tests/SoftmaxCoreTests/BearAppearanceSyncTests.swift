@@ -52,6 +52,56 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertNil(change.avatar, "downloaded bear was never a local choice")
     }
 
+    func testLegacyExplicitBearSurvivesColorsEditBeforeFirstBindAndRestart() throws {
+        for bear in ["nimbus", "classic"] {
+            let d = storage(), p = BearPreferences(defaults: storage())
+            // Use one isolated store for all participants; no live preferences.
+            let preferences = BearPreferences(defaults: d)
+            preferences.bear = bear
+            XCTAssertNil(preferences.appearanceCache.saved)
+            preferences.scheme = "panda"
+            preferences.appearanceCache.choseLocally()
+            BearAppearanceSync(defaults: d).choose(bear: false)
+            let sync = BearAppearanceSync(defaults: d)
+            sync.bind(owner: "a")
+            let change = try XCTUnwrap(sync.read(look(0, explicit: false), owner: "a", generation: sync.generation))
+            XCTAssertEqual(change.avatar, bear)
+            XCTAssertEqual(change.colors, "panda")
+            var saved = look(1, avatar: bear); saved.colors = "panda"
+            sync.finish(saved, conflict: false, owner: "a", generation: sync.generation)
+            XCTAssertEqual(preferences.bear, saved.catalogBear)
+            XCTAssertEqual(preferences.scheme, "panda")
+            XCTAssertFalse(sync.hasPendingChoice)
+            XCTAssertFalse(preferences.appearanceCache.hasLocalChoice)
+        }
+    }
+
+    func testLegacyExplicitColorsSurviveBearEditBeforeFirstBind() throws {
+        let d = storage(), remote = look(0, explicit: false)
+        let p = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
+        p.scheme = "original"
+        p.bear = "nimbus"
+        p.appearanceCache.choseLocally()
+        sync.choose(bear: true)
+        sync.bind(owner: "a")
+        let change = try XCTUnwrap(sync.read(remote, owner: "a", generation: sync.generation))
+        XCTAssertEqual(change.avatar, "nimbus")
+        XCTAssertEqual(change.colors, "original")
+    }
+
+    func testMigratedBearAndNewColorsDoNotOverwriteExplicitRemote() {
+        let d = storage(), p = BearPreferences(defaults: storage())
+        let preferences = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
+        preferences.bear = "nimbus"
+        preferences.scheme = "panda"
+        sync.choose(bear: false)
+        sync.bind(owner: "a")
+        XCTAssertNil(sync.read(look(2), owner: "a", generation: sync.generation))
+        XCTAssertTrue(sync.hasPendingChoice)
+        XCTAssertEqual(preferences.bear, "nimbus")
+        XCTAssertEqual(preferences.scheme, "panda")
+    }
+
     func testFirstSyncNeverOverwritesTwoExplicitChoicesIncludingDefaults() {
         let d = storage()
         let p = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
