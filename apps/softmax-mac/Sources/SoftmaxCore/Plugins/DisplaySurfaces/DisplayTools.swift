@@ -50,6 +50,8 @@ extension AgentToolArguments {
                 name: Self.showTool,
                 description: "Show data in a Softmax window: use text for a long answer or plan, table for comparisons or results (TSV with header, 2-200 rows including header, 1-20 columns). Supply text, at most 8192 UTF-8 bytes; literal, no links followed. For image/movie/web supply url (https or http loopback). Optional title and replace_id.",
                 properties: ["kind": ["type": "string", "enum": ["image", "movie", "web", "text", "table"]] as [String: Any],
+                             "images": AgentToolArguments.imageProperties,
+                             "info": ["type": "boolean"],
                              "url": PluginTool.string(AgentToolArguments.maxURLBytes),
                              "text": PluginTool.string(DisplayTextPolicy.maxBytes),
                              "title": PluginTool.string(AgentToolArguments.maxTitleBytes),
