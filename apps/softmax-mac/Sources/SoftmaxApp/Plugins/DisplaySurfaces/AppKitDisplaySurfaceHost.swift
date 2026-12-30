@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var imageSession: ImageEditorSession?
     private var presentationModel: DisplayPresentationViewModel?
     private var presentationSession: (any DisplayPresentationSession)?
     private var sourceSession: SourceSurfaceSession?
@@ -104,6 +105,10 @@ import SwiftUI
                 let session = MapSurfaceSession(map: map)
                 mapSession = session
                 root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+            case .imageEditor(let url, let recipe):
+                let session = ImageEditorSession(recipe: recipe)
+                imageSession = session
+                root = AnyView(SoftmaxWindowRoot { ImageEditorView(url: url, policy: policy, session: session) }); player = nil
             case .scene3d(let scene):
                 let session = Scene3DSession(scene: scene)
                 sceneSession = session
@@ -151,6 +156,11 @@ import SwiftUI
         }
     }
 
+    func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool {
+        guard !closing, let imageSession else { return false }
+        imageSession.replace(recipe); return true
+    }
+
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
         guard !closing else { return false }
         guard let session = presentationSession, session.update(presentation) else { return false }
@@ -190,6 +200,7 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
+        imageSession?.release(); imageSession = nil
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
@@ -212,6 +223,7 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        imageSession?.release(); imageSession = nil
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
