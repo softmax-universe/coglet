@@ -41,6 +41,13 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain
            ON domain_unread_updates(cogent,domain,id);
+         CREATE TRIGGER IF NOT EXISTS unread_attach BEFORE INSERT ON domain_unread_updates
+         WHEN NEW.domain!='' AND EXISTS(SELECT 1 FROM domain_unread_updates
+           WHERE cogent=NEW.cogent AND delivery_id=NEW.delivery_id AND domain='') BEGIN
+           UPDATE domain_unread_updates SET domain=NEW.domain,text=NEW.text
+             WHERE cogent=NEW.cogent AND delivery_id=NEW.delivery_id;
+           SELECT RAISE(IGNORE);
+         END;
          CREATE VIEW IF NOT EXISTS presence_holds AS
          SELECT hold_order AS id,cogent,coglet,cbor_bytes,delivery_json
          FROM domain_unread_updates WHERE hold_order IS NOT NULL;
