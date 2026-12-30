@@ -106,6 +106,17 @@ try {
     await page.getByRole('tab', { name: 'Customize', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
     assert.equal(await page.locator('#look-colors [aria-checked=true]').getAttribute('data-value'), 'sunshine');
+    await page.evaluate(async () => {
+      const { Stage } = await import('/runtime/js/babybear/stage.js');
+      const original = Stage.prototype.draw;
+      window.draws = 0;
+      Stage.prototype.draw = function(...args) { window.draws++; return original.apply(this, args); };
+      const stage = new Stage(document.createElement('canvas'));
+      stage.show('hello'); stage.draw(stage.since + 4); if (stage.name !== 'idle') throw Error('one-shot did not finish');
+      for (const name of ['idle', 'thinking', 'speaking']) {
+        stage.show(name); stage.draw(stage.since + 40); if (stage.name !== name) throw Error('loop expired');
+      }
+    });
     await page.getByRole('button', { name: 'Wave', exact: true }).click();
     const still = await pixels(); await page.waitForTimeout(150);
     assert.equal(await pixels(), still, 'Reduce Motion stays still');
