@@ -72,6 +72,7 @@ async fn event(s: &mut TcpStream, v: Value) {
 // Real HTTP SSE + POST, including the authenticated headers and bounded leave flush.
 #[tokio::test]
 async fn stream_negotiates_polls_and_flushes_leave() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     for enabled in [true, false] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
