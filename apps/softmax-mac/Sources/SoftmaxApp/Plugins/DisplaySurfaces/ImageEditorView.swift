@@ -94,6 +94,8 @@ struct ImageEditorView: View {
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             if let exportError { Text(exportError).fixedSize(horizontal: false, vertical: true).padding(8) }
         }
+        .frame(width: viewport.size.width)
+        }
         }
         }
         .font(.system(size: 13 * textScale))
