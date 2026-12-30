@@ -168,6 +168,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.kinds",
         "display.present",
         "display.update_presentation",
+        "display.show_ui",
+        "display.update_ui",
         "media.generate_image",
         "media.edit_image",
         "display.close",
