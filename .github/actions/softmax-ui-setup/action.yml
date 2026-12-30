@@ -1,0 +1,93 @@
+name: Softmax hosted UI setup
+description: Restore shared GUI and exact Rust build caches without caching evidence
+inputs:
+  save-cache:
+    description: Whether the Rust cache may save after qualification
+    default: 'false'
+outputs:
+  swift-primary-key:
+    description: Shared setup cache key
+    value: ${{ steps.swift-cache.outputs.cache-primary-key }}
+  swift-matched-key:
+    description: Shared setup cache key
+    value: ${{ steps.swift-cache.outputs.cache-matched-key }}
+  gui-primary-key:
+    description: Shared setup cache key
+    value: ${{ steps.gui-cache.outputs.cache-primary-key }}
+  gui-matched-key:
+    description: Shared setup cache key
+    value: ${{ steps.gui-cache.outputs.cache-matched-key }}
+  rust-primary-key:
+    description: Shared setup cache key
+    value: ${{ steps.rust-bins.outputs.cache-primary-key }}
+  rust-matched-key:
+    description: Shared setup cache key
+    value: ${{ steps.rust-bins.outputs.cache-matched-key }}
+runs:
+  using: composite
+  steps:
+    - name: Detect Swift/Xcode toolchain and compilation cache support
+      id: toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        swift_ver="$(swift --version)"
+        xcode_ver="$(xcodebuild -version)"
+        printf '%s\n%s\n' "$swift_ver" "$xcode_ver"
+        hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
+        echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
+    - name: Cache Swift compilation CAS and Xcode packages
+      id: swift-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          apps/softmax-mac/build/CompilationCache.noindex
+          apps/softmax-mac/build/SourcePackages
+        key: softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
+        restore-keys: |
+          softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
+          softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+    # Keep incremental products separate from CAS/package downloads. Never
+    # cache xcresults or rendered PNGs: tests and comparisons must run afresh.
+    # Restore only for the same package sources: an app build on top of an older
+    # package's products can read that package's stale module and fail to compile.
+    - name: Cache hosted GUI DerivedData and SwiftPM
+      id: gui-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          apps/softmax-mac/build/Build
+          apps/softmax-mac/build/ModuleCache.noindex
+          apps/softmax-mac/.build-arm64
+        key: softmax-mac-gui-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/*/Sources/**', 'apps/softmax-mac/Sources/SoftmaxCore/**') }}-${{ github.sha }}
+        restore-keys: |
+          softmax-mac-gui-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/*/Sources/**', 'apps/softmax-mac/Sources/SoftmaxCore/**') }}-
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-wasip1,aarch64-apple-darwin
+    - uses: ./.github/actions/rust-cache
+      with:
+        shared-key: macos-snapshots-v1
+        workspaces: . -> target
+        save-if: ${{ inputs.save-cache }}
+    # Exact key over every tracked file except Swift and docs, with no fallback,
+    # so a restored binary was built from the same Rust inputs. Only builds are
+    # skipped; every test still runs.
+    - name: Key Rust binary inputs
+      id: rust-inputs
+      shell: bash
+      run: |
+        set -euo pipefail
+        hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+        # Only an exact cache hit may leave these behind for a build step to reuse.
+        rm -rf "$RUNNER_TEMP/prebuilt-helpers" "target/debug/examples/app_surface_peer" "target/debug/examples/qualify_apple_guest"
+    - name: Restore prebuilt Rust binaries
+      id: rust-bins
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ${{ runner.temp }}/prebuilt-helpers
+          target/debug/examples/app_surface_peer
+          target/debug/examples/qualify_apple_guest
+        key: macos-snapshots-rust-bins-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ steps.rust-inputs.outputs.hash }}
