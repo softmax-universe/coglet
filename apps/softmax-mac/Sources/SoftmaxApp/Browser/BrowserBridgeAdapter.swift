@@ -630,6 +630,35 @@ public actor BrowserBridgeAdapter {
         return on ? result["attention"] : nil
     }
 
+    // Native setup is separate from both guest and paired-router tool dispatch.
+    func extensionSetupRequest(_ operation: String, args: BrowserJSON) async throws -> BrowserJSON {
+        try await request(operation, args: args, context: BrowserTaskContext(taskID: "softmax.setup"))
+    }
+
+    func confirmExtensionEnable() async throws {
+        guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
+        commitInFlight = true
+        defer { commitInFlight = false }
+        let stopped = killGeneration, connection = transportGeneration, snapshot = policy()
+        let enabled = try await extensionStatus()
+        guard !enabled else { return }
+        let approved = await consent.requestConsent(BrowserConsentRequest(
+            summary: "Turn Softmax on in the extension. Stopped tasks stay stopped.",
+            origin: "Browser extension", target: "Softmax extension switch", action: "turn on the extension",
+            taskLabel: nil, cogletID: "softmax.setup"))
+        guard stopped == killGeneration, connection == transportGeneration, !Task.isCancelled else {
+            throw BrowserBridgeError.cancelled
+        }
+        guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this action") }
+        guard policy() == snapshot else { throw BrowserBridgeError.permissionDenied("browser policy changed during confirmation") }
+        let result = try await request("extension.enable", args: .object(["user_gesture": .bool(true)]),
+                                       context: BrowserTaskContext(taskID: "softmax.setup"), dispatchPolicy: snapshot)
+        guard try BrowserExtensionControl.validateResult(result) else {
+            throw BrowserBridgeError.unavailable("extension stayed off")
+        }
+        guard stopped == killGeneration, connection == transportGeneration else { throw BrowserBridgeError.cancelled }
+    }
+
     // MARK: Policy
 
     private func context(_ cogletID: String, _ label: String?, _ snapshot: BrowserPolicySnapshot? = nil,
@@ -716,7 +745,7 @@ public actor BrowserBridgeAdapter {
         // Never hold physical control behind a 30-second cache request.
         let timeout: UInt64
         switch operation {
-        case "browser.tabs": timeout = min(requestTimeoutNs, 500_000_000)
+        case "browser.tabs", "extension.status": timeout = min(requestTimeoutNs, 500_000_000)
         // The person looks for a file while this waits (ADR-0075).
         case "task.attach_file": timeout = requestTimeoutNs + fileCardNs
         default: timeout = requestTimeoutNs
@@ -754,7 +783,7 @@ public actor BrowserBridgeAdapter {
 
     private func timeoutRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        if pendingOperation[id] == "browser.tabs" {
+        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "extension.status" {
             // An optional, fixed read has no physical effects to revoke. Its
             // failed cache refresh must not stop an otherwise live task.
             resume(id, .failure(.deadlineExceeded))
@@ -776,7 +805,7 @@ public actor BrowserBridgeAdapter {
     }
     private func cancelRequest(_ id: String) async {
         guard pending[id] != nil else { return }
-        if pendingOperation[id] == "browser.tabs" {
+        if pendingOperation[id] == "browser.tabs" || pendingOperation[id] == "extension.status" {
             resume(id, .failure(.cancelled))
             return
         }
