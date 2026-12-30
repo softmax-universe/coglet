@@ -22,9 +22,13 @@ enum ImageSurfaceLoader {
     /// Upper bound for an image body, remote or local.
     static let maxBytes = 64 * 1024 * 1024
 
-    static func load(_ url: URL, policy: DisplayURLPolicy) async throws -> Data {
+    /// `didInspect` is a test seam, run between inspecting an opened local file and reading it.
+    static func load(_ url: URL, policy: DisplayURLPolicy,
+                     didInspect: @escaping @Sendable () throws -> Void = {}) async throws -> Data {
         if url.isFileURL {
-            return try await Task.detached(priority: .userInitiated) { try readFile(url) }.value
+            let reader = Task.detached(priority: .userInitiated) { try readFile(url, didInspect: didInspect) }
+            // A detached task does not inherit cancellation: pass it on, so a closed surface stops reading.
+            return try await withTaskCancellationHandler { try await reader.value } onCancel: { reader.cancel() }
         }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
