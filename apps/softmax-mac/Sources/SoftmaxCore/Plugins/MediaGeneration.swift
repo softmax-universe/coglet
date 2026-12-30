@@ -109,6 +109,8 @@ import FoundationNetworking
     }
 
     private func make(_ clip: Clip, body: [String: Any]) async throws -> [String: Any] {
+        try Task.checkCancellation()
+        guard MediaTurnCall.isActive() else { throw CancellationError() }
         guard !busy else { return Self.unavailable("A clip is already being made. Wait for it before making another.") }
         busy = true
         defer { busy = false }
