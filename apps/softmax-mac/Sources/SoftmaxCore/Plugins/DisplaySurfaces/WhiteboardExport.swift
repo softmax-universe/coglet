@@ -6,7 +6,7 @@ public enum WhiteboardExport {
             if line.isEmpty { return [""] }
             let characters = Array(line)
             return stride(from: 0, to: characters.count, by: 24).map {
-                String(characters[$0..<min($0 + 28, characters.count)])
+                String(characters[$0..<min($0 + 24, characters.count)])
             }
         }
     }
