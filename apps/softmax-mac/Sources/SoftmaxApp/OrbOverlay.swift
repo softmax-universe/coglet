@@ -15,6 +15,11 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     var onChatFrameChange: (() -> Void)?
     var chatFrame: CGRect? { chat?.isVisible == true ? chat?.frame : nil }
     var orbFrame: CGRect? { orb?.isVisible == true ? orb?.frame : nil }
+    private lazy var listeningThought = ListeningThoughtBubble(model: model) { [weak self] in
+        guard let self, let anchor = conversationAnchor?() ?? orbFrame else { return nil }
+        // Stack above whatever already sits over the bear.
+        return [chatFrame, overheadObstructionFrame?()].compactMap { $0 }.reduce(anchor) { $0.union($1) }
+    }
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var chatSize = CGSize(width: 320, height: 96)
@@ -61,6 +66,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         self.preferences = preferences ?? (model.testing ? nil : OrbPreferences())
         self.screens = screens
         super.init()
+        _ = listeningThought
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -73,6 +79,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             // Retire the presentation before native hide; queued requests must
             // not acquire the same NSPanel's next presentation.
             retireControls()
+            listeningThought.hide()
             orb?.orderOut(nil)
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
@@ -165,6 +172,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
 
     func positionChat() {
+        defer { listeningThought.position() }
         guard let chat, var anchor = conversationAnchor?() ?? orb?.frame else { return }
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
@@ -227,7 +235,8 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         if chat == nil {
             let panel = BabybearBubblePanel(contentRect: CGRect(origin: .zero, size: chatSize),
                                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            panel.allowsKeyboardFocus = { [weak model] in model?.state != .onboarding }
+            // Unfinished setup keeps the keyboard unless the user asked for this conversation.
+            panel.allowsKeyboardFocus = { [weak bubble, weak model] in bubble?.takesKeyboard == true || model?.state != .onboarding }
             panel.title = "Softmax Chat"
             panel.delegate = self
             panel.identifier = NSUserInterfaceItemIdentifier("softmax.chat")
@@ -263,6 +272,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             if activate { bubble.focusRequest += 1 }
             else { bubble.focusRequest = 0 }
         }
+        bubble.takesKeyboard = activate
         positionChat()
         chat?.level = .floating
         if activate { NSApp.activate(ignoringOtherApps: true) }
@@ -321,6 +331,8 @@ final class BubbleState: ObservableObject {
     @Published var presentation: BubblePresentation?
     /// Each explicit Type request also refocuses an already-open composer.
     @Published var focusRequest = 0
+    /// Set by each `showChat`: true for an explicit open, false for a nonactivating one.
+    var takesKeyboard = false
     /// The typed, unsent message. It outlives the composer view and is never written to disk.
     @Published var draft = ""
     @Published var attachment: ConversationImagePaste?
@@ -547,7 +559,7 @@ struct BabybearComposerView: View {
                 .modifier(ComposerFrameReport(id: "chat.image", report: frameChanged))
             }
             ConversationDraftEditor(text: $state.draft, focused: $draftFocused, submit: sendDraft, dismiss: dismiss, pasteImage: state.pasteImage,
-                                    allowsDraftFocus: { model.state != .onboarding })
+                                    allowsDraftFocus: { state.takesKeyboard || model.state != .onboarding })
                 .frame(maxWidth: .infinity)
                 .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                     label: "Message draft", verbs: ["type_text"], value: {

@@ -167,6 +167,7 @@ pub struct Host {
     pub faults: Vec<(String, String)>,
     /// Reopen every coglet from its committed state after every step.
     pub restarts: bool,
+    pub check_wal: bool,
     pub steps: u64,
 }
 
@@ -185,6 +186,7 @@ impl Host {
             outside: Vec::new(),
             faults: Vec::new(),
             restarts: false,
+            check_wal: false,
             steps: 0,
         }
     }
@@ -253,6 +255,9 @@ impl Host {
     }
 
     fn reopen(&mut self, id: &str, revision: &str) {
+        if self.check_wal {
+            self.replay_wal(id);
+        }
         let dir = self.fresh_dir();
         let (service, engine) = self.open(id, revision, &dir, Some(&self.slots[id]));
         let slot = self.slots.get_mut(id).unwrap();
@@ -260,6 +265,9 @@ impl Host {
         (slot.service, slot.engine, slot.dir, slot.revision) =
             (service, engine, dir, revision.into());
         slot.seq = 0;
+        if self.check_wal {
+            self.replay_wal(id);
+        }
     }
 
     /// Creates a coglet, or finds the one with this path.
@@ -306,6 +314,41 @@ impl Host {
         serde_json::from_slice::<Value>(&hex::decode(&files["/data/state.json"]).unwrap()).unwrap()
             ["state"]
             .take()
+    }
+
+    #[allow(dead_code)]
+    pub fn files(&self, id: &str) -> BTreeMap<String, String> {
+        self.slots[id].service.state_snapshot().files
+    }
+
+    /// Replays the actual WAL, without replacing it with exported files.
+    #[allow(dead_code)]
+    pub fn replay_wal(&self, id: &str) {
+        let slot = &self.slots[id];
+        // Recover a copy of the log, as after a crash of the process that holds it.
+        let copy = tempfile::tempdir().unwrap();
+        for entry in std::fs::read_dir(&slot.dir).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), copy.path().join(entry.file_name())).unwrap();
+        }
+        let recovered = RuntimeService::open_with_catalog(
+            &copy.path().join("wal"),
+            slot.service.managed_setup(),
+            64,
+            catalog(),
+        )
+        .unwrap();
+        let before = slot.service.state_snapshot();
+        let after = recovered.state_snapshot();
+        assert_eq!(before.files, after.files);
+        assert_eq!(before.pending_timers, after.pending_timers);
+    }
+
+    #[allow(dead_code)]
+    pub fn redeliver(&mut self, id: &str) {
+        let slot = self.slots.get_mut(id).unwrap();
+        let (_, work) = slot.held.take().expect("failed delivery");
+        slot.queue.push_front(work);
     }
 
     /// Queues a message; one to an unknown path is kept in `outside`.

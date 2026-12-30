@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SoftmaxCore
+import FaceMac
 import BabybearFace
 
 /// A presentation projection only. Playback receipts and expression expiry stay
@@ -63,9 +64,15 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
+        let cues = host.voiceCues
         return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
+            .environment(\.bearVoicePose, BearVoicePose(
+                shape: state.mode == .reply ? cues.shape.rawValue : "closed",
+                level: cues.level, emphasis: cues.emphasis,
+                listening: state.mode == .mic ? state.level : 0,
+                speaking: state.mode == .reply, calm: freezeMotion || reduceMotion))
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {

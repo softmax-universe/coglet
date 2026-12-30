@@ -28,6 +28,7 @@ import SoftmaxCore
     private var pathMonitor: NWPathMonitor?
     private var previous: AppState = .idle
     private var localTask: Task<Void, Never>?
+    private var transcriptHold: Task<Void, Never>?
     private var enabled = true
     private var sleeping = false
     /// This provider reply is being shown, not played.
@@ -76,7 +77,10 @@ import SoftmaxCore
             session.mark(milestone)
         }
         // Live upload rides the existing PTT/FaceAudioKit capture; no second engine.
-        shell.ptt.onLiveFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
+        shell.ptt.onLiveFrame = { [weak self, weak shell] frame, operation in
+            shell?.recognizer.append(frame)
+            self?.session.liveFrame(frame, operation: operation)
+        }
         session.onAudio = { [weak self, weak shell] frames in
             guard let self, let shell else { return }
             if !shell.faceHost.speech.active, !shell.replies.modes.speaks { silentReply = true }
@@ -96,10 +100,15 @@ import SoftmaxCore
             shell?.replies.presenter.append(text, turn: turn)
         }
         session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
+        session.onPartialTranscript = { [weak shell] text, operation in
+            guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
+            shell.liveTranscript.update(text, operation: operation, fromProvider: true)
+        }
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
+            transcriptHold?.cancel(); shell?.liveTranscript.clear()
             session.cancelTurn()
             finishWarmTurn()
         }
@@ -248,7 +257,28 @@ import SoftmaxCore
         defer { previous = state }
         if state == .listening && previous != .listening {
             localTask?.cancel(); shell.recognizer.cancel()
-            warm.turnBegan(); session.begin(operation: shell.ptt.operationID)
+            transcriptHold?.cancel()
+            let operation = shell.ptt.operationID
+            shell.liveTranscript.begin(operation)
+            if shell.preferredVoiceRoute != .text, !shell.testing {
+                shell.recognizer.startStreaming { [weak shell] text in
+                    guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
+                    shell.liveTranscript.update(text, operation: operation)
+                }
+            }
+            warm.turnBegan(); session.begin(operation: operation)
+        }
+        if previous == .listening && state == .thinking {
+            shell.recognizer.finishStreaming()
+            shell.liveTranscript.release()
+            transcriptHold = Task { [weak shell] in
+                do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
+                shell?.liveTranscript.clear()
+            }
+        } else if state != previous && state != .listening
+                    && (previous == .listening || state == .speaking || state == .error) {
+            // A turn that merely ends keeps the brief hold, until a reply takes its place.
+            transcriptHold?.cancel(); shell.liveTranscript.clear(); shell.recognizer.finishStreaming()
         }
         if previous == .listening && (state == .idle || state == .error) {
             session.cancelTurn()
@@ -298,6 +328,7 @@ import SoftmaxCore
     }
     func close() {
         enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
+        transcriptHold?.cancel(); shell?.liveTranscript.clear()
         shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
         shell?.faceHost.hubConversation.onMilestone = nil
         warm.close(); session.close(); timer?.invalidate(); timer = nil

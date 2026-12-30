@@ -1,0 +1,7 @@
+100644 37e42ce8537a534c3a8c7e0a5fbc0842d016f83f 1	crates/coglet-llm/tests/computer_plugin_tools.rs
+100644 f4c082b24b10fffaa74fedcd0e0ba65ef7c98172 2	crates/coglet-llm/tests/computer_plugin_tools.rs
+100644 c2765c3968c23083692cd53a1404219d735f4a81 3	crates/coglet-llm/tests/computer_plugin_tools.rs
+
+Auto-merging crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs
+CONFLICT (content): Merge conflict in crates/coglet-llm/tests/computer_plugin_tools.rs

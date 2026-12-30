@@ -564,6 +564,34 @@ that the Worker tries again to load `core.wasm`. CI runs these two of the `dev` 
 and asks the cogent about them.
 
 `node dev/graph.test.mjs` has the coglets for Chrome do a task with a scripted model and browser.
+
+### Shared long-article evaluation
+
+After `build.sh`, run `node dev/long-article.mjs PATH/TO/SOURCE /tmp/article-result.json`.
+`SOURCE` is a local checkout containing the existing `evals/` task harness (including
+`stories/long-article.mjs`) and its installed `host/` npm dependencies. Install Playwright
+beside this runtime too (`npm install --no-save --package-lock=false playwright`), with
+Chromium available. `CHROMIUM_PATH` selects an existing Chromium executable.
+
+This uses that harness's task, requests, page probe, assertions, session deadline and
+cleanup unchanged. Four requests use one disposable page: dark mode, highlight, annotate,
+then show the note after the person has scrolled to the end. Each request starts a fresh
+graph as the app does. `article-driver.mjs` loads the bundled Wasm, graph and skill pack
+from the normal app provenance paths, not a new build from the source checkout. It runs
+in Chromium through the existing browser-runtime graph implementation. The source
+checkout supplies only the disposable extension/browser adapter and shared evaluation
+facilities. The model is scripted on loopback; no account, provider key or paid call is
+needed. This is not a native app, WAMR or service-backed qualification.
+
+The result retains the harness's per-request checks, page state, calls and timings, plus
+SHA-256 digests for the bundle, copy record, scenario, task checks and runner. Keep it
+outside the repository. The command exits nonzero for a failed story: currently the
+bundle has no targeted scroll step, so the final `note in view` assertion is expected
+to fail and remains a real failed evaluation. No assertion is disabled and no successful
+show-me behavior is claimed. This opt-in command adds no automatic browser CI or paid
+model run. `node --test dev/article-driver.test.mjs` checks that the driver refuses
+non-loopback model endpoints before starting a browser.
+
 `node --test dev/graph-lifecycle.test.mjs` tests graph startup deadlines and cleanup,
 including held core downloads and stuck initialization, without a browser or built Wasm.
 A graph has 30 seconds to acknowledge initialization; once ready, an unused graph

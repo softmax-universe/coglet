@@ -24,4 +24,4 @@ pub mod step;
 
 pub use contract::{Contract, Failure, Outcome};
 pub use panel::Panel;
-pub use step::{Coglet, Cx, Input, Message, run};
+pub use step::{Coglet, Cx, Files, Input, Message, Split, run, run_split};
