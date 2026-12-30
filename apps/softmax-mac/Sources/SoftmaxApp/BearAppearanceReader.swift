@@ -47,7 +47,7 @@ import SoftmaxCore
             sync.finish(result.0, conflict: result.1 == 409, owner: owner, generation: generation)
         }
         if sync.generation == generation, !sync.hasPendingChoice, let saved = cache.saved {
-            looks?.receive(saved)
+            looks.receive(saved)
         }
     }
 
