@@ -20,6 +20,7 @@ rm -rf build
 mkdir build
 cp -r web build/web
 node dev/pages.mjs
+node dev/bear-models.mjs # The 3D bears, loaded one at a time when they are shown.
 # The Mac app's own file, so the two faces cannot drift apart.
 { printf 'export default '; cat ../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json; } \
   > build/web/js/babybear/expressions.js

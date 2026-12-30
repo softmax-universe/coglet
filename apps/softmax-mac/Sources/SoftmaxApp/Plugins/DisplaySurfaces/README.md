@@ -180,6 +180,36 @@ A diff opened with `review: true` has Approve and Reject per hunk. The choice is
 final, is read with `display.diff_decisions` until the window closes, and applies
 no patch. Copy and Export take the whole text or the retained log tail.
 
+
+## Offline interactive UI
+
+`display.show_ui` accepts inline `html` (128 KiB UTF-8), optional JSON object
+`state` (32 KiB encoded) and `title`. Only inline CSS/SVG/Canvas and image data
+URLs are supported. `display.update_ui({id,state,patch:false})` replaces state;
+`patch:true` shallow-merges keys and removes null-valued keys without reloading.
+Pages read `window.softmax.state`, listen for `softmax:state`, and send object
+payloads with `window.softmax.emit('selection', {value:'blue'})`.
+
+The opaque-origin script-only iframe uses a nonpersistent WebKit store, strict
+CSP, deny-all resource rules, navigation denial and WebKit Lockdown Mode.
+The native message handler and trusted main-frame relay live in a named isolated
+`WKContentWorld`, not the page world. Caller frames cannot address the native
+handler directly; state RPC also runs in that isolated world. Teardown removes
+both its handler and user script.
+
+Readiness is a one-shot handshake fenced in both the parent relay and native
+handler; repeated readiness never schedules another state transfer. Events are
+limited to 20/second, 4 KiB payloads and names of 1–64 ASCII letters, digits,
+underscore or hyphen. Closing releases the view and fences late messages.
+Appearance uses system colors and `--softmax-background`, `--softmax-foreground`
+and `--softmax-text-size`; native text scaling also applies.
+
+Interactions become untrusted `display.ui_interaction` Computer-domain
+observations (`surface_id`, `event`, `value`), never authorization or tool calls.
+The writer caps queued events at 32, drops disconnected events and uses
+nonblocking sends; a failed partial frame ends that session rather than
+corrupting tool results. No entitlements or permissions are added.
+
 ## Native PDFs
 
 `display.show_pdf` opens an admitted local `file://` PDF, never a network URL.

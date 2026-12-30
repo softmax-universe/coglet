@@ -2,12 +2,15 @@
 import { bears, schemes } from "./babybear/catalog.js";
 import { appearance } from "./babybear/selection.js";
 import { Stage } from "./babybear/stage.js";
+import { Stage3D, pictures } from "./babybear/bear-stage.js";
 import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
 
-export function customize({ bear, meet, stage = new Stage(document.getElementById("look-preview")) }) {
+export function customize({ bear, meet, stage }) {
   const $ = id => document.getElementById(id), panel = $("customize");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  let saved, draft, busy = false, frame, loading, painted;
+  let saved, draft, busy = false, frame, loading, painted, wanted;
+  stage ??= new Stage3D($("look-preview"), () => paint());
+  const portraits = new Map(); // 3D tiles already drawn, by scheme and bear
   const say = text => { $("look-status").textContent = text; };
   const changed = () => JSON.stringify(draft) !== JSON.stringify(saved);
   function enabled() {
@@ -77,9 +80,28 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
       const canvas = button.querySelector("canvas") ?? document.createElement("canvas");
       canvas.width = canvas.height = 160; canvas.setAttribute("aria-hidden", "true");
       const tile = new Stage(canvas); tile.select({ ...chosen, bear: bears[index].id });
-      tile.draw(.5, true); button.prepend(canvas);
+      tile.draw(.5, true); delete canvas.dataset.renderer; button.prepend(canvas);
     }
-    enabled(); paint();
+    enabled(); paint(); portray();
+  }
+  // The tiles' 3D pictures replace the compact ones. They need every model, so only here, on screen.
+  function portray() {
+    const scheme = painted;
+    if (panel.hidden || document.hidden) { wanted = undefined; return; }
+    if (wanted?.scheme === scheme) return;
+    const run = wanted = { scheme };
+    const active = () => wanted === run && !panel.hidden && !document.hidden;
+    const put = (id, picture) => {
+      const canvas = $("look-avatar").children[bears.findIndex(b => b.id === id)].querySelector("canvas");
+      const g = canvas.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 160, 160); g.drawImage(picture, 0, 0);
+      canvas.dataset.renderer = "3d";
+    };
+    if (bears.every(b => portraits.has(`${scheme} ${b.id}`))) return bears.forEach(b => put(b.id, portraits.get(`${scheme} ${b.id}`)));
+    pictures(scheme, 160, (id, picture, solid) => {
+      if (!active()) return false;
+      if (solid) { portraits.set(`${scheme} ${id}`, picture); put(id, picture); }
+    }, active);
   }
   async function load() {
     busy = true; enabled(); say("Loading your Cogent's looks…");
@@ -97,12 +119,12 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
     cancelAnimationFrame(frame);
-    if (!custom) return;
+    if (!custom) { wanted = undefined; return; }
     if (!draft) {
       if (!loading) loading = (async () => { if (await meet()) await load(); else say("Meet your Cogent in Talk first, then try again."); })().finally(() => { loading = undefined; });
       await loading;
     }
-    paint();
+    paint(); if (draft) portray();
   }
   $("tab-talk").addEventListener("click", () => tab(false));
   bear.addEventListener("click", () => { if (!panel.hidden) tab(false); });
@@ -124,6 +146,7 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
     finally { busy = false; enabled(); }
   });
   calm.addEventListener("change", paint);
+  document.addEventListener("visibilitychange", () => { if (draft) portray(); });
   document.addEventListener("visibilitychange", paint);
   enabled();
 }

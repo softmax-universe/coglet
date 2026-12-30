@@ -40,6 +40,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let writeQueue = DispatchQueue(label: "com.softmax.app.computer-domain.write")
     private let lock = NSLock()
     private var descriptor: Int32 = -1
+    private var pendingUIEvents = 0
+    /// Set once the hub acknowledged `descriptor`; no observation is written before that.
+    private var acknowledged = false
+    private let writeEvent: @Sendable (Payload, Int32) throws -> Void
     private var epoch: UInt64 = 0
     private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
@@ -56,7 +60,11 @@ final class ComputerDomainBridge: @unchecked Sendable {
          pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
          wholeBrowserTasks: @escaping @Sendable () -> Bool = { true },
          currentTurn: @escaping @MainActor @Sendable () -> String? = { nil },
+         writeEvent: @escaping @Sendable (Payload, Int32) throws -> Void = {
+             try ComputerDomainBridge.write($0.value, fd: $1, nonblocking: true)
+         },
          handler: @escaping Handler) {
+        self.writeEvent = writeEvent
         self.registrationTimeout = registrationTimeout
         self.pluginCatalog = pluginCatalog
         self.wholeBrowserTasks = wholeBrowserTasks
@@ -113,10 +121,35 @@ final class ComputerDomainBridge: @unchecked Sendable {
         // close/reuse this fd before shutdown has woken its blocked read.
         if descriptor >= 0 { shutdown(descriptor, SHUT_RDWR) }
         descriptor = -1
+        acknowledged = false
         worker?.cancel(); worker = nil
         lock.unlock()
         onRegistrationChanged?(false)
     }
+    /// Best-effort bounded observations on the existing authenticated domain connection.
+    /// Never reconnects or replays an interaction into a new session. A write that fails may
+    /// have left part of a frame behind, so it ends that session and the worker reconnects.
+    func sendUIEvent(surface: SurfaceID, event: DisplayUIEvent) {
+        lock.lock()
+        guard descriptor >= 0, acknowledged, pendingUIEvents < 32 else { lock.unlock(); return }
+        let fd = dup(descriptor), ticket = epoch
+        guard fd >= 0 else { lock.unlock(); return }
+        pendingUIEvents += 1
+        lock.unlock()
+        let payload = Payload(value: ["kind": "proactive", "event": ["type": "display.ui_interaction",
+            "payload": ["kind": "display.ui_interaction", "surface_id": surface.uuidString,
+                        "event": event.name, "value": event.payload.object]]])
+        writeQueue.async { [self] in
+            defer {
+                close(fd)
+                lock.lock(); pendingUIEvents -= 1; lock.unlock()
+            }
+            guard current(ticket) else { return }
+            // Shut down before the next queued frame can follow a partial one.
+            do { try writeEvent(payload, fd) } catch { _ = shutdown(fd, SHUT_RDWR) }
+        }
+    }
+
     private func current(_ ticket: UInt64) -> Bool { lock.lock(); defer { lock.unlock() }; return epoch == ticket }
     @MainActor
     private func publishRegistration(_ registered: Bool, ticket: UInt64) {
@@ -127,7 +160,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     }
     private func closeSession(_ fd: Int32, ticket: UInt64) {
         lock.lock(); defer { lock.unlock() }
-        if epoch == ticket { descriptor = -1 }
+        if epoch == ticket { descriptor = -1; acknowledged = false }
         close(fd)
     }
     private func install(_ fd: Int32, ticket: UInt64) -> Bool {
@@ -182,6 +215,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         lock.lock(); registeredPluginTools = plugin.compactMap { $0["name"] as? String }; lock.unlock()
         let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
+        lock.lock(); if epoch == ticket { acknowledged = true }; lock.unlock()
     }
     private func session(root: URL, device: String, ticket: UInt64) async throws -> Bool {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
@@ -227,7 +261,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
             do {
                 try await run(on: writeQueue, ticket: ticket) {
                     guard !ended.isSet else { throw CancellationError() }
-                    try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd)
+                    do { try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd) }
+                    catch { ended.end(fd); throw error }
                 }
             } catch { return end(fd, ended) }
         }
@@ -283,7 +318,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
         }
         return data
     }
-    static func write(_ object: [String: Any], fd: Int32) throws {
+    // Per-send flags, never O_NONBLOCK/SO_SNDTIMEO: dup shares the socket with
+    // tool results. An observation must fail promptly on backpressure without
+    // changing their blocking policy. The caller shuts down on any partial frame.
+    static func write(_ object: [String: Any], fd: Int32, nonblocking: Bool = false) throws {
         let body = try JSONSerialization.data(withJSONObject: object)
         guard (1...maximumFrame).contains(body.count) else { throw WireError.invalid }
         let size = UInt32(body.count)
@@ -292,7 +330,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
         try frame.withUnsafeBytes { bytes in
             var offset = 0
             while offset < bytes.count {
-                let n = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+                let n = Darwin.send(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset,
+                                    nonblocking ? MSG_DONTWAIT : 0)
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw WireError.invalid }
                 offset += n

@@ -20,6 +20,7 @@ public enum DisplayContent: Equatable, Sendable {
     case code(DisplayCode)
     case diff(DisplayDiff)
     case log(DisplayLog)
+    case liveUI(DisplayLiveUI)
     case whiteboard(DisplayWhiteboard)
 
     public var url: URL? {
@@ -29,7 +30,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
         case .audio(let audio): return audio.url
-        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log, .whiteboard: return nil
+        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log, .whiteboard, .liveUI: return nil
         }
     }
 
@@ -52,6 +53,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .code: return "code"
         case .diff: return "diff"
         case .log: return "log"
+        case .liveUI: return "liveUI"
         case .whiteboard: return "whiteboard"
         }
     }

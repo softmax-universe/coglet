@@ -8,9 +8,14 @@ import XCTest
     private final class Companion: LiveStreamCompanion {
         var ends = 0
         var commands: [String] = []
+        var failing = false
         func sendAudio(_ packet: LiveStreamAudio) { XCTFail("No capture without local consent") }
-        func receiveAudio() -> LiveStreamAudio? { nil }
-        func control(_ id: String) throws { commands.append(id) }
+        func receiveAudio() -> LiveStreamAudio? {
+            failing ? LiveStreamAudio(samples: [0, 0, 0], sampleRate: 48000) : nil
+        }
+        func control(_ id: String) throws {
+            if failing { throw LiveStreamError.unavailable }; commands.append(id)
+        }
         func end() { ends += 1 }
     }
     private var source: LiveStreamSurface {
@@ -59,8 +64,14 @@ import XCTest
     func testPrivacyAndEndStayVisibleAtMinimumWindowSize() async throws {
         for scale in [1.0, 1.3, 1.6] {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                let session = LiveStreamSession(source: source, policy: .standard(), companion: Companion(),
-                    load: { _, _ in throw URLError(.notConnectedToInternet) })
+                let companion = Companion()
+                companion.failing = true
+                let session = LiveStreamSession(source: source, policy: .standard(), companion: companion,
+                    permission: { false }, load: { _, _ in throw URLError(.notConnectedToInternet) },
+                    startAudio: { _ in throw LiveStreamError.unavailable })
+                session.setTalking(true)
+                for _ in 0..<50 where session.requestingMic { await Task.yield() }
+                session.setMuted(false); session.receivePacket(); session.control("left")
                 defer { session.end() }
                 var frames: [String: CGRect] = [:]
                 let host = NSHostingView(rootView: LiveStreamSurfaceView(session: session, end: {}, pictureInPicture: {},
@@ -75,11 +86,12 @@ import XCTest
                 defer { window.contentView = nil; window.close() }
                 host.frame = NSRect(origin: .zero, size: size)
                 window.orderBack(nil)
-                for _ in 0..<50 where frames.count < 2 {
+                for _ in 0..<50 where frames.count < 3 || session.failures.count < 4 {
                     host.layoutSubtreeIfNeeded()
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                for id in ["privacy", "end"] {
+                XCTAssertEqual(session.failures.count, 4)
+                for id in ["privacy", "end", "failures"] {
                     let frame = try XCTUnwrap(frames[id])
                     XCTAssertGreaterThan(frame.height, 0)
                     XCTAssertGreaterThanOrEqual(frame.minX, -0.5)
@@ -88,6 +100,10 @@ import XCTest
                     XCTAssertLessThanOrEqual(frame.maxY, size.height + 0.5)
                 }
                 XCTAssertFalse(try XCTUnwrap(frames["privacy"]).intersects(XCTUnwrap(frames["end"])))
+                let errors = try XCTUnwrap(frames["failures"])
+                XCTAssertGreaterThan(errors.height, 20, "Error viewport remains usable and scrollable")
+                XCTAssertFalse(errors.intersects(try XCTUnwrap(frames["privacy"])))
+                XCTAssertFalse(errors.intersects(try XCTUnwrap(frames["end"])))
             }
         }
         // Privacy strip is explicitly white on black in both appearances (WCAG contrast 21:1).
