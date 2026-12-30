@@ -118,6 +118,7 @@ import FaceMac
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
+            shell?.stopHandsFree()
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
             transcriptHold?.cancel(); shell?.liveTranscript.clear()
             session.cancelTurn()
@@ -415,9 +416,9 @@ import FaceMac
     }
     func close() {
         enabled = false; stopHandsFreeCapture(); modeTask?.cancel(); shell?.handsFree = false
-        enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
+        localTask?.cancel(); shell?.recognizer.cancel()
         transcriptHold?.cancel(); shell?.liveTranscript.clear()
-        shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
+        shell?.ptt.onNativeMute = nil; shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
         shell?.faceHost.hubConversation.onMilestone = nil
         warm.close(); session.close(); timer?.invalidate(); timer = nil
         pathMonitor?.cancel(); pathMonitor = nil
