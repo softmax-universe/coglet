@@ -345,6 +345,11 @@ final class BubbleHostingView<Content: View>: NSHostingView<Content> {
 final class BabybearBubblePanel: NSPanel {
     var allowsKeyboardFocus: () -> Bool = { true }
     override var canBecomeKey: Bool { allowsKeyboardFocus() }
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        // AppKit reports success when a responder refuses and the window takes over.
+        if let editor = responder as? ConversationDraftEditor.DraftTextView, !editor.acceptsFirstResponder { return false }
+        return super.makeFirstResponder(responder)
+    }
     override var canBecomeMain: Bool { false }
     override func performClose(_ sender: Any?) { close() }
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
