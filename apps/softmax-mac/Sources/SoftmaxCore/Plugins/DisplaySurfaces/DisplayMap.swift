@@ -67,7 +67,7 @@ extension DisplayTools {
                 description: "Show a native map or replace an agent-opened map in place. Supply map with region (center latitude/longitude, latitudeDelta 0-180, longitudeDelta 0-360), style (standard/satellite/hybrid), pins (up to 100 coordinate/label objects), optional route (2-2000 coordinates, label, optional caller-supplied etaSeconds). Coordinates in degrees; deltas must be positive. No device location or live directions are requested. Update requires id; show accepts title.",
                 properties: updating ? ["map": Self.mapSchema, "id": PluginTool.string(AgentToolArguments.maxIDBytes)]
                     : ["map": Self.mapSchema, "title": PluginTool.string(AgentToolArguments.maxTitleBytes)],
-                required: updating ? ["map", "id"] : ["map"],
+                required: updating ? ["id", "map"] : ["map"],
                 perform: { args in try self.showMap(args, updating: updating) })
         }
     }
