@@ -16,6 +16,8 @@ import SoftmaxCore
     private var companion: (any LiveStreamCompanion)?
     private var engine: AVAudioEngine?
     private var output: AVAudioPlayerNode?
+    private var pendingOutput = 0
+    private var outputGeneration = UUID()
     private var frames: Task<Void, Never>?
     private var receive: Task<Void, Never>?
     private var micRequest = UUID()
@@ -53,11 +55,11 @@ import SoftmaxCore
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
         }
-        // Drain at most one bounded packet per tick; no unbounded scheduled output buffers.
+        // Drain one bounded packet per tick; no more than four buffers scheduled.
         receive = Task { [weak self] in
             while !Task.isCancelled {
                 self?.receivePacket()
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
             }
         }
     }
@@ -70,8 +72,7 @@ import SoftmaxCore
 
     private func receivePacket() {
         guard !ended, let packet = companion?.receiveAudio(), packet.isValid, !muted else { return }
-        // A fresh player for each 100ms packet bounds pending audio even if the device stalls.
-        releaseOutput()
+        guard pendingOutput < 4 else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: packet.sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(packet.samples.count)) else { return }
         buffer.frameLength = buffer.frameCapacity
@@ -80,16 +81,30 @@ import SoftmaxCore
         }
         do {
             let engine = try audioEngine()
-            let player = AVAudioPlayerNode()
-            engine.attach(player); engine.connect(player, to: engine.mainMixerNode, format: format)
-            output = player
-            player.scheduleBuffer(buffer); player.play()
+            if output?.outputFormat(forBus: 0).sampleRate != format.sampleRate { releaseOutput() }
+            let player: AVAudioPlayerNode
+            if let output { player = output }
+            else {
+                player = AVAudioPlayerNode()
+                engine.attach(player); engine.connect(player, to: engine.mainMixerNode, format: format)
+                output = player
+            }
+            pendingOutput += 1
+            let generation = outputGeneration
+            player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.outputGeneration == generation else { return }
+                    self.pendingOutput = max(0, self.pendingOutput - 1)
+                }
+            }
+            player.play()
         } catch { failure = "Room audio unavailable" }
     }
 
     private func releaseOutput() {
         if let output { output.stop(); engine?.detach(output) }
         output = nil
+        pendingOutput = 0; outputGeneration = UUID()
     }
 
     private func audioEngine() throws -> AVAudioEngine {
