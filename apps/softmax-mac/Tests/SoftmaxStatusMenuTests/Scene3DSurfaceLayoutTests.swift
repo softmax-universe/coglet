@@ -66,12 +66,17 @@ import XCTest
             includeApplicationWindows: false).contains(number))
     }
 
-    func testViewFitsMinimumWindowInBothAppearancesAndEveryTextSize() {
+    func testSceneStaysInsideTheMinimumWindowInBothAppearancesAndEveryTextSize() throws {
         let long = String(repeating: "Long callout label ", count: 10)
-        let session = Scene3DSession(scene: DisplayScene3D(parts: parts, pins: [.init(label: long, part: "ball")]))
-        defer { session.release() }
+        func find(_ view: NSView) -> OrbitSceneView? {
+            view as? OrbitSceneView ?? view.subviews.lazy.compactMap(find).first
+        }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             for scale in [1.0, 1.3, 1.6] {
+                // One per window: taking the view down releases its session.
+                let session = Scene3DSession(scene: DisplayScene3D(parts: parts,
+                    pins: [.init(label: long, part: "ball")]))
+                defer { session.release() }
                 let host = NSHostingView(rootView: Scene3DSurfaceView(session: session)
                     .environment(\.softmaxTextScale, scale))
                 host.appearance = NSAppearance(named: appearance)
@@ -80,8 +85,12 @@ import XCTest
                 window.isReleasedWhenClosed = false
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
-                XCTAssertLessThanOrEqual(host.frame.width, 320.5)
-                XCTAssertLessThanOrEqual(host.frame.height, 240.5)
+                let scene = try XCTUnwrap(find(host))
+                let frame = scene.convert(scene.bounds, to: host)
+                XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(frame)")
+                XCTAssertGreaterThanOrEqual(frame.height, 79.5)
+                XCTAssertLessThanOrEqual(host.bounds.width, 320.5)
+                XCTAssertLessThanOrEqual(host.bounds.height, 240.5)
                 window.contentView = nil; window.close()
             }
         }
