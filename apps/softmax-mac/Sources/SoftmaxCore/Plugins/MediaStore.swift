@@ -25,7 +25,9 @@ public struct MediaStore: Sendable {
         self.maxAge = maxAge; self.now = now
     }
 
-    func save(_ data: Data, suffix: String) throws -> URL {
+    /// Write a candidate without evicting any existing clip. The caller must validate it, then
+    /// commit it or discard it; a failed generation must not consume the retention budget.
+    func stage(_ data: Data, suffix: String) throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // Neither a link nor another user's writable folder may redirect clips or cleanup.
