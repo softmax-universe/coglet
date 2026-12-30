@@ -180,6 +180,11 @@ import SwiftUI
         return pdfSession?.apply(update)
     }
 
+    func finishPDFSearch() async -> DisplayPDFState? {
+        guard !closing else { return nil }
+        return await pdfSession?.finishSearch()
+    }
+
     func pdfState() -> DisplayPDFState? { closing ? nil : pdfSession?.snapshot() }
 
     func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool {
