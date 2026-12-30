@@ -780,6 +780,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     destroy() {
       if (raf) cancelAnimationFrame(raf);
       observer?.disconnect();
+      fleetMedia?.removeEventListener?.('change', onFleetResize);
       rootEl.removeEventListener?.('pointerdown', onOutside);
       pane.remove();
     },
