@@ -36,6 +36,8 @@ with the Pan tool or scrolling, zoom with pinch or toolbar controls (10–800%).
 The vector plane has no scroll edges; admitted coordinates are finite ±1,000,000.
 Toolbar/footer follow Settings Text size and Appearance, scroll/wrap at the
 window minimum, and canvas paper/ink have fixed high contrast in both themes.
+A drawn stroke follows the pointer through release. Past 512 points it keeps its
+start and end and drops the interior points that change its shape least.
 Canvas lettering has a stable vector size; use zoom to enlarge it without
 changing diagram geometry.
 

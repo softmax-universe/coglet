@@ -151,13 +151,31 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
         if tool == .pan {
             offset.x += position.x - previous.x; offset.y += position.y - previous.y
         } else if !points.isEmpty, tool != .sticky {
-            let p = canvasPoint(position)
-            if tool == .circle { points = [points[0], p] }
-            else if points.count < 512 { points.append(p) }
+            sample(canvasPoint(position))
         }
         previous = position; needsDisplay = true
     }
+    private func sample(_ point: DisplayWhiteboard.Point) {
+        guard !points.isEmpty, tool == .draw || tool == .circle else { return }
+        guard points.last != point else { return }
+        if tool == .circle { points = [points[0], point]; return }
+        points.append(point)
+        // Over the element limit, drop the one interior point that changes the shape least.
+        // This treats old and new parts alike; thinning by age would flatten the start.
+        guard points.count > 512 else { return }
+        var index = 1, least = Double.infinity
+        for candidate in 1..<(points.count - 1) {
+            let a = points[candidate - 1], p = points[candidate], b = points[candidate + 1]
+            let dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+            // Distance to the segment, not the infinite line, so a reversal is kept.
+            let t = length > 0 ? min(1, max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0
+            let error = hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+            if error < least { index = candidate; least = error }
+        }
+        points.remove(at: index)
+    }
     override func mouseUp(with event: NSEvent) {
+        sample(canvasPoint(convert(event.locationInWindow, from: nil)))
         if points.count >= 2 {
             commit(.init(kind: tool == .circle ? .circle : .stroke, points: points))
         }
