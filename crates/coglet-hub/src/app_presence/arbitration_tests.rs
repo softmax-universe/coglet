@@ -43,6 +43,28 @@ async fn monotonic_send_deadline_and_stale_frames() {
     );
 }
 
+#[test]
+fn invalid_snapshots_and_counter_exhaustion_fail_closed() {
+    let mut lease = Lease::default();
+    let now = Instant::now();
+    lease.poll(now, G).unwrap();
+    assert!(lease.poll(now, G).is_err(), "only one outstanding poll");
+    let mut v = state(1);
+    v["winner_generation"] = json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    assert!(lease.state(&v, now, G).is_err());
+    v = state(1);
+    v["winner_kind"] = Value::Null;
+    assert!(lease.state(&v, now, G).is_err());
+    v = state(1);
+    v["winner_generation"] = Value::Null;
+    v["winner_kind"] = Value::Null;
+    v["lease_ms"] = json!(0);
+    lease.state(&v, now, G).unwrap();
+    assert!(lease.until.is_none());
+    lease.request = MAX_INTEGER;
+    assert!(lease.poll(now, G).is_err());
+}
+
 async fn request(s: &mut TcpStream) -> (String, Value) {
     let mut bytes = Vec::new();
     let mut b = [0; 1];
