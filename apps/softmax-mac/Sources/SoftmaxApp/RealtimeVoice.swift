@@ -153,7 +153,7 @@ import FaceMac
                 guard let self, self.enabled, self.shell != nil else { return }
                 if self.handsFreeCapture?.isOpen == true,
                    let shell = self.shell,
-                   (shell.permissions.microphone != .granted || shell.permissions.inputMonitoring != .granted
+                   (AVCaptureDevice.authorizationStatus(for: .audio) != .authorized || !CGPreflightListenEventAccess()
                     || shell.runtime.state != .running || NSApp.isHidden) {
                     shell.stopHandsFree()
                 }
