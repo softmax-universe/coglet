@@ -747,9 +747,10 @@ final class ConversationTests: XCTestCase {
             if reason == "turn" { turn = nil }
             if reason == "disconnect" { bridge.stop() }
             // The decoder deliberately ignores cancellation, just as a held native load might.
-            if reason == "deadline" { try await Task.sleep(for: .milliseconds(250)) }
+            try await Task.sleep(for: .milliseconds(reason == "deadline" ? 250 : 50))
             held.release()
             try await waitForRegistration { held.finished }
+            XCTAssertTrue(held.cancelled, reason)
             if reason != "disconnect" {
                 let result = try await Task.detached {
                     ComputerDomainBridge.Payload(value: try ComputerDomainBridge.read(fd: peer,
