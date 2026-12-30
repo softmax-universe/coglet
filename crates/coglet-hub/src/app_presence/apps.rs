@@ -273,6 +273,7 @@ mod tests {
         assert!(!quiet.holds());
     }
     #[test]
+    #[rustfmt::skip]
     fn private_followups_stay_local_until_the_hold_expires() {
         let quiet = super::super::secret_talk::Quiet::default();
         drop(quiet.unheard("my password"));
@@ -280,10 +281,7 @@ mod tests {
             assert!(super::shared_question(&quiet, "it's blue horse").is_none());
             quiet.count();
         }
-        assert_eq!(
-            super::shared_question(&quiet, "hello").as_deref(),
-            Some("hello")
-        );
+        assert_eq!(super::shared_question(&quiet, "hello").as_deref(), Some("hello"));
         quiet.start();
         assert!(super::shared_question(&quiet, "and the next one?").is_none());
     }
@@ -367,13 +365,7 @@ mod tests {
         }
         let host = iroh::SecretKey::generate().public();
         let sample = crate::app_presence::clock::resume(root.path()).unwrap();
-        let kernel = Kernel::open_with_presence_clock(
-            root.path(),
-            host,
-            Arc::new(|| Some(1)),
-            sample.clone(),
-        )
-        .unwrap();
+        let kernel = Kernel::open_with_presence_clock(root.path(), host, Arc::new(|| Some(1)), sample.clone()).unwrap();
         let face = format!("coglet:{}", iroh::SecretKey::generate().public());
         let backend = Arc::new(AppPresenceBackend::new(kernel, &face, sample).unwrap());
         backend.init_or_upsert_face(host).await.unwrap();
@@ -392,10 +384,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(shown());
-        assert_eq!(
-            probed.try_iter().collect::<Vec<_>>(),
-            ["/user/a/runtimes/here"]
-        );
+        assert_eq!(probed.try_iter().collect::<Vec<_>>(), ["/user/a/runtimes/here"]);
         let app = backend.runtime_app_at(None).unwrap();
         let (cancel, cancelled) = signal::channel(false);
         for (current, stop, expected) in [
@@ -405,16 +394,7 @@ mod tests {
         ] {
             backend.runtime_app_ready(&app).await.unwrap();
             cancel.send(stop).unwrap();
-            let reply = request(
-                &backend,
-                cogent.clone(),
-                app.clone(),
-                "hello",
-                false,
-                move || current,
-                cancelled.clone(),
-            )
-            .await;
+            let reply = request(&backend, cogent.clone(), app.clone(), "hello", false, move || current, cancelled.clone()).await;
             assert_eq!(reply, expected);
             if current && !stop {
                 assert!(backend.runtime_app_at(None).is_none());
