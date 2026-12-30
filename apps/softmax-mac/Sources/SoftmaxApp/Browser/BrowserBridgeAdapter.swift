@@ -645,6 +645,9 @@ public actor BrowserBridgeAdapter {
         defer { commitInFlight = false }
         let stopped = killGeneration, connection = transportGeneration, snapshot = policy()
         let enabled = try await extensionStatus()
+        guard stopped == killGeneration, connection == transportGeneration, !Task.isCancelled else {
+            throw BrowserBridgeError.cancelled
+        }
         guard !enabled else { return }
         let approved = await consent.requestConsent(BrowserConsentRequest(
             summary: "Turn Softmax on in the extension. Stopped tasks stay stopped.",
