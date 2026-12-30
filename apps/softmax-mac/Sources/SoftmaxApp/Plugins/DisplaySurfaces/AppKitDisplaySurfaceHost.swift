@@ -56,61 +56,6 @@ import SwiftUI
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
-<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
-        switch content {
-        case .liveStream(let stream):
-            let session = LiveStreamSession(source: stream, policy: policy,
-                companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
-            liveSession = session
-            // WindowBox is weak: SwiftUI closures must not keep a closed NSWindow alive.
-            let box = LiveStreamWindowBox()
-            liveWindowBox = box
-            root = AnyView(SoftmaxWindowRoot {
-                LiveStreamSurfaceView(session: session,
-                    end: { session.end(); box.window?.performClose(nil) },
-                    pictureInPicture: { box.toggleFloating() },
-                    fullscreen: { box.window?.toggleFullScreen(nil) })
-            }); player = nil
-        case .code, .diff, .log:
-            let session = SourceSurfaceSession(content: content)
-            sourceSession = session
-            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
-        case .shelf(let urls):
-            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
-        case .widget(let value):
-            let model = LiveWidgetModel(value)
-            widgetModel = model
-            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
-        case .liveUI(let ui):
-            let session = LiveUISession(ui: ui)
-            liveUISession = session
-            root = AnyView(SoftmaxWindowRoot { LiveUISurfaceView(session: session) }); player = nil
-        case .map(let map):
-            let session = MapSurfaceSession(map: map)
-            mapSession = session
-            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
-        case .scene3d(let scene):
-            let session = Scene3DSession(scene: scene)
-            sceneSession = session
-            root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
-        case .audio(let audio):
-            let session = AudioSurfaceSession(audio: audio, policy: policy)
-            audioSession = session
-            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
-        case .imageCollection(let collection):
-            root = AnyView(ImageSurfaceView(collection: collection, policy: policy)); player = nil
-        case .image(let url):
-            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
-        case .movie(let url):
-            let session = MoviePlayerSession(url: url)
-            root = AnyView(MovieSurfaceView(session: session)); player = session
-        case .text(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: false) }); player = nil
-        case .table(let text):
-            root = AnyView(SoftmaxWindowRoot { TextSurfaceView(text: text, isTable: true) }); player = nil
-        case .web(let url):
-            root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
-=======
         if let builtIn = BuiltInDisplayViews.factories[content.kindName]?(content, policy) {
             root = builtIn.view; player = builtIn.player
         } else {
@@ -150,6 +95,10 @@ import SwiftUI
                 let model = LiveWidgetModel(value)
                 widgetModel = model
                 root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
+            case .liveUI(let ui):
+                let session = LiveUISession(ui: ui)
+                liveUISession = session
+                root = AnyView(SoftmaxWindowRoot { LiveUISurfaceView(session: session) }); player = nil
             case .map(let map):
                 let session = MapSurfaceSession(map: map)
                 mapSession = session
@@ -165,7 +114,6 @@ import SwiftUI
             case .image, .imageCollection, .movie, .text, .table, .web:
                 preconditionFailure("Missing built-in display factory")
             }
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         }
         super.init()
         let compact = content.kindName == "widget" || content.kindName == "shelf"
@@ -202,7 +150,6 @@ import SwiftUI
         }
     }
 
-<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
     func updateUI(_ state: DisplayUIState) -> Bool {
         guard !closing else { return false }
         return liveUISession?.update(state) ?? false
@@ -210,13 +157,13 @@ import SwiftUI
 
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {
         liveUISession?.configure(handler)
-=======
+    }
+
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
         guard !closing else { return false }
         guard let session = presentationSession, session.update(presentation) else { return false }
         presentationModel?.view = session.view
         return true
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     }
 
     func updateLog(_ log: DisplayLog) -> Bool {
@@ -251,11 +198,8 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
-<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
         liveUISession?.release(); liveUISession = nil
-=======
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         sceneSession?.release(); sceneSession = nil
@@ -277,11 +221,8 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
-<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
         liveUISession?.release(); liveUISession = nil
-=======
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         sceneSession?.release(); sceneSession = nil

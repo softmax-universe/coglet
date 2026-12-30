@@ -23,12 +23,11 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
-<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
     func updateUI(_ state: DisplayUIState) -> Bool
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void)
-=======
+    }
+
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     func updateWidget(_ widget: DisplayWidget) -> Bool
@@ -41,12 +40,11 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
-<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
     public func updateUI(_ state: DisplayUIState) -> Bool { false }
     public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
-=======
+    }
+
     public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
->>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
