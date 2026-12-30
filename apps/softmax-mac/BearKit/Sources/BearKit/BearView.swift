@@ -35,6 +35,20 @@ import SwiftUI
     private let controller: BearController, queue: MTLCommandQueue?, clock = ContinuousClock()
     public var onFailure: (@MainActor () -> Void)?
     private var last: ContinuousClock.Instant?
+    private var renderScale = AdaptiveRenderScale()
+
+    // Only the backing drawable changes; bounds, SwiftUI size and hit testing do not.
+    func updateRenderSize() {
+        #if os(macOS)
+        let native = convertToBacking(bounds).size
+        #else
+        let native = CGSize(width: bounds.width * contentScaleFactor, height: bounds.height * contentScaleFactor)
+        #endif
+        guard native.width > 0, native.height > 0 else { return }
+        let size = CGSize(width: max(1, floor(native.width * renderScale.scale)),
+                          height: max(1, floor(native.height * renderScale.scale)))
+        if drawableSize != size { drawableSize = size }
+    }
     private let makeCommandBuffer: (MTLCommandQueue) -> MTLCommandBuffer?
     public convenience init(_ c: BearController, framesPerSecond: Int = 60) {
         self.init(c, framesPerSecond: framesPerSecond, makeCommandBuffer: { $0.makeCommandBuffer() })
