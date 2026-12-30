@@ -109,8 +109,8 @@ import XCTest
                 escape: AppKitOverlayEscapeKeyMonitor(dispatcher: dispatcher))
             let existing = OverlayAdapter(escapeMonitor: AppKitOverlayEscapeKeyMonitor(dispatcher: dispatcher))
             defer { annotations.clear(); existing.shutdown() }
-            let display = try XCTUnwrap(existing.windowManager.activeDisplays.first)
-            let card = try OverlayCardPayload(id: "escape-card", displayID: display.displayID,
+            let displayID = try XCTUnwrap(existing.windowManager.activeDisplayIDs.first)
+            let card = try OverlayCardPayload(id: "escape-card", displayID: displayID,
                 xMilli: 2000, yMilli: 2000, title: "Hint", markdown: "Look here", pinnable: true)
             if annotationsFirst { annotations.show(batch()) }
             try existing.card(card, owner: "escape-test")
