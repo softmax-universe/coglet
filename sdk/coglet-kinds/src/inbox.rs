@@ -82,7 +82,9 @@ pub enum InboxReply {
     Rules { rules: InboxRules },
 }
 
-/// Reusable black-box checks for implementations. Run against an isolated empty
+/// Supplementary dispatcher checks; the language-neutral wire suite lives in
+/// `conformance/inbox/` (see `spec/user-inbox.md` for bridge setup).
+/// Run against an isolated empty
 /// inbox using its normal message dispatcher. The dispatcher must return the
 /// closing answer; transport errors should fail the caller's test.
 ///
