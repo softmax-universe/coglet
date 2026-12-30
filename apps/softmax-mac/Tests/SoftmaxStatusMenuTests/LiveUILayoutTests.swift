@@ -1,0 +1,70 @@
+import AppKit
+import WebKit
+import XCTest
+import SoftmaxCore
+@testable import Softmax
+
+@MainActor final class LiveUILayoutTests: XCTestCase {
+    func testResponsiveGeometrySandboxAndNoReloadUpdates() async throws {
+        _ = NSApplication.shared
+        let state = try DisplayUIState(["count": 1])
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <button id="go" onclick="softmax.emit('click',{count:softmax.state.count})">Send</button>
+            <svg width="2000" height="20"></svg><canvas width="2000"></canvas>
+            <script>window.loadMarker=42;</script>
+            """, state: state))
+        let web = session.makeWebView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = web
+        defer { session.release(); window.contentView = nil; window.close() }
+        XCTAssertFalse(web.configuration.websiteDataStore.isPersistent)
+        // Wait for the real sandboxed frame, not just the parent navigation.
+        let ready = expectation(description: "sandbox emits click after state update")
+        session.configure { event in
+            XCTAssertEqual(event.name, "click")
+            XCTAssertEqual(event.payload.object["count"] as? Int, 7)
+            ready.fulfill()
+        }
+        // Caller HTML exercises the bridge from inside the opaque frame.
+        // The parent must not be able to access its document.
+        var loaded = false
+        for _ in 0..<100 {
+            if let result = try? await web.evaluateJavaScript("document.querySelector('iframe') !== null"),
+               result as? Bool == true { loaded = true; break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(loaded)
+        let geometry = try await web.evaluateJavaScript("""
+            (()=>{const f=document.querySelector('iframe');return {
+              sandbox:f.getAttribute('sandbox'), width:f.getBoundingClientRect().width,
+              height:f.getBoundingClientRect().height, isolated:f.contentDocument===null};})()
+            """) as? [String: Any]
+        XCTAssertEqual(geometry?["sandbox"] as? String, "allow-scripts")
+        XCTAssertEqual(geometry?["isolated"] as? Bool, true)
+        XCTAssertEqual(geometry?["width"] as? Double ?? 0, 320, accuracy: 1)
+        XCTAssertEqual(geometry?["height"] as? Double ?? 0, 240, accuracy: 1)
+        // A listener in the supplied HTML produces the native assertion below.
+        // Use a second session with its listener installed before the update arrives.
+        session.release()
+        let interactive = LiveUISession(ui: DisplayLiveUI(html: """
+            <script>
+            window.marker=42;
+            addEventListener('softmax:state',()=>{
+              if(softmax.state.count===7 && window.marker===42) softmax.emit('click',{count:7});
+            });
+            </script>
+            """, state: state))
+        defer { interactive.release() }
+        interactive.configure { event in
+            XCTAssertEqual(event.payload.object["count"] as? Int, 7); ready.fulfill()
+        }
+        window.contentView = interactive.makeWebView()
+        XCTAssertTrue(interactive.update(try DisplayUIState(["count": 7])))
+        await fulfillment(of: [ready], timeout: 5)
+        interactive.release()
+        XCTAssertFalse(interactive.update(state))
+        XCTAssertNil(interactive.webView)
+    }
+}
