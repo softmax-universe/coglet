@@ -361,22 +361,13 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let mutingHandsFree = shell.handsFree
         shell.stopHandsFree()
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
-<<<<<<< b087957e415a58b68cae0e4e1fab6e519ba80133
-        if addressed { dismissOneLayer() }
+        if addressed { dismissOneLayer(mutingHandsFree: mutingHandsFree) }
         else { stopCurrentTurn() }
         return addressed
     }
-    private func dismissOneLayer() {
-=======
-        if addressed { dismissOneLayer(mutingHandsFree: mutingHandsFree) }
-        else { endEscapeSequence(); stopCurrentTurn() }
-        return addressed
-    }
     private func dismissOneLayer(mutingHandsFree: Bool) {
-        beginEscapeSequence()
         // Mute is synchronous, so route using the state from before capture stopped.
         if mutingHandsFree { host.cancel(); return }
->>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
         if onEscape?() == true { return }
         stopCurrentTurn()
     }
