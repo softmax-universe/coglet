@@ -59,6 +59,6 @@ export function avatarOptions(host, { person }) {
       status.textContent = 'Private options. Nothing changes until you select an exact choice.';
       enable();
     },
-    clear() { state = undefined; cards.replaceChildren(); status.textContent = ''; enable(); },
+    clear() { epoch++; busy = false; state = undefined; cards.replaceChildren(); status.textContent = ''; enable(); },
   };
 }
