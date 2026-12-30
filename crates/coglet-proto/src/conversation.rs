@@ -491,7 +491,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=9).
+    /// Negotiated version (1..=10).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
