@@ -72,10 +72,13 @@ fn age(account: &Value) -> (&str, &str) {
 impl Accounts {
     /// Keeps the choice of Gmail account in `file`, so that it lasts.
     pub fn kept_at(self, file: PathBuf) -> Self {
-        let kept = std::fs::read(&file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let loaded = match std::fs::read(&file) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
+            Err(_) => Err(()),
+        };
+        let load_failed = loaded.is_err();
+        let kept = loaded.unwrap_or_default();
         let file = Some(file);
         Self {
             gmail: Mutex::new(Memory {
