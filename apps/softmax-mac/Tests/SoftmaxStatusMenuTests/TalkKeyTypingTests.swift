@@ -75,6 +75,58 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(utterance.endedAt, end, line: line)
     }
 
+    func testDoubleTapHidesWithoutSpeechOrSecondStartInEitherMode() async throws {
+        for mode in [TalkMode.hold, .toggle] {
+            for code: CGKeyCode in [58, 61] {
+                let talk = Talk(mode)
+                talk.keys.key.keyCode = Int(code)
+                let model = ShellModel(testing: true)
+                let face = FacePanelController(shell: model)
+                face.show()
+                var starts = 0
+                talk.ptt.willStartCapture = { starts += 1; face.show() }
+                talk.keys.key.onHide = { face.hide() }
+                let flags = CGEventFlags.maskAlternate.rawValue | (code == 58 ? 0x20 : 0x40)
+                try talk.send(code, .flagsChanged, at: 10, flags: flags)
+                try talk.send(code, .flagsChanged, at: 10.1)
+                // Over 250 ms since first press: toggle must not finish/send here.
+                try talk.send(code, .flagsChanged, at: 10.4, flags: flags)
+                try talk.send(code, .flagsChanged, at: 10.5)
+                XCTAssertFalse(model.faceHost.visible)
+                XCTAssertEqual(starts, 1)
+                XCTAssertEqual(talk.ptt.state, .idle)
+                await Task.yield()
+                XCTAssertFalse(model.faceHost.visible, "no queued talk-key re-show")
+                try talk.send(code, .flagsChanged, at: 20, flags: flags)
+                if mode == .hold {
+                    try talk.send(code, .flagsChanged, at: 21)
+                } else {
+                    try talk.send(code, .flagsChanged, at: 21)
+                    try talk.send(code, .flagsChanged, at: 22, flags: flags)
+                }
+                await assertFirstUtterance(talk, from: 20, to: mode == .hold ? 21 : 22)
+                talk.ptt.shutdown(); face.hide()
+            }
+        }
+    }
+
+    func testGestureWithNonOptionTalkKeyAndRecordingSuppression() throws {
+        let talk = Talk()
+        talk.keys.key.keyCode = 96
+        var hides = 0
+        talk.keys.key.onHide = { hides += 1 }
+        for recording in [true, false] {
+            talk.keys.key.recording = recording
+            talk.keys.key.mayRecord = { true }
+            try talk.option(down: true, at: 10)
+            try talk.option(down: false, at: 10.1)
+            try talk.option(down: true, at: 10.2)
+            try talk.option(down: false, at: 10.3)
+            XCTAssertEqual(hides, recording ? 0 : 1)
+        }
+        talk.ptt.shutdown()
+    }
+
     func testTypingWithTheTalkKeySendsNothingInHoldMode() async throws {
         let talk = Talk()
         try talk.option(down: true, at: 10)
