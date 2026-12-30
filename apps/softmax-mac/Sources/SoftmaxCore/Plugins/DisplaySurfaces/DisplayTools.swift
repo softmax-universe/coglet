@@ -70,11 +70,7 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
-<<<<<<< 7ccfd6d1648f23eb2e8ad63d064be7d564cfe8ab
-        ] + workspaceTools + sceneTools + mapTools + audioTools + pdfTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools)
-=======
-        ] + workspaceTools + sceneTools + mapTools + audioTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools)
->>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
+        ] + workspaceTools + sceneTools + mapTools + audioTools + pdfTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools)
     }
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
