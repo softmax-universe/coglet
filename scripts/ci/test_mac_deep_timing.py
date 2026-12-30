@@ -33,6 +33,34 @@ class TimingTests(unittest.TestCase):
         self.jobs['total_count'] = 3
         self.assertEqual(summarize(self.run, self.jobs)['mac_runner_minutes'], 4)
 
+    def test_rerun_counts_every_execution_once(self):
+        first = self.jobs['jobs'][0]
+        passed = dict(first, id=3, name='macos-app-release', runner_id=7)
+        rerun = dict(first, id=4, run_attempt=2, conclusion='success',
+                     started_at='2026-12-30T00:04:00Z', completed_at='2026-12-30T00:07:00Z')
+        carried = dict(passed, id=5, run_attempt=2)
+        self.jobs['jobs'] += [rerun, carried, passed]
+        self.jobs['total_count'] = 5
+        self.run.update(run_attempt=2, conclusion='success', updated_at='2026-12-30T00:07:00Z')
+        result = summarize(self.run, self.jobs)
+        self.assertEqual(result['mac_runner_minutes'], 7)
+        self.assertEqual(result['wall_seconds'], 420)
+        self.assertEqual(result['attempts_included'], [1, 2])
+        self.assertEqual({row['id']: (row['attempt'], row['reused_from_attempt'])
+                          for row in result['jobs']},
+                         {1: (1, None), 2: (1, None), 3: (1, None), 4: (2, None), 5: (2, 1)})
+
+    def test_latest_attempt_only_refused(self):
+        self.run['run_attempt'] = 2
+        for job in self.jobs['jobs']:
+            job['run_attempt'] = 2
+        with self.assertRaisesRegex(ValueError, 'filter=all'):
+            summarize(self.run, self.jobs)
+
+    def test_skipped_job_with_reversed_times_is_zero(self):
+        self.jobs['jobs'][0].update(conclusion='skipped', completed_at='2026-12-30T00:00:50Z')
+        self.assertEqual(summarize(self.run, self.jobs)['mac_runner_minutes'], 0)
+
     def test_incomplete_duplicate_and_running_jobs_refused(self):
         for change in ('page', 'duplicate', 'running', 'negative'):
             with self.subTest(change=change):
