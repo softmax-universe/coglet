@@ -3,6 +3,7 @@ import Foundation
 /// What a display surface shows. See docs/design/softmax-mac-plugins.md (Display surfaces).
 public enum DisplayContent: Equatable, Sendable {
     case image(URL)
+    case imageCollection(DisplayImageCollection)
     case movie(URL)
     case web(URL)
     case text(String)
