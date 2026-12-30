@@ -73,6 +73,32 @@ test("listening and speech override beats and waits; switching preserves state",
   assert.deepEqual(a, b, 'reduce motion remains still within a sequence step');
 });
 
+test("gestures preserve thinking signatures and the original long-wait clock", () => {
+  for (const bear of bears) for (const gesture of ['poke', 'bop', 'clap']) {
+    const player = new CompactPlayer(legacy), reference = new CompactPlayer(legacy);
+    for (const p of [player, reference]) { p.select(bear.id); p.show('thinking', 0); }
+    player.show(gesture, 20);
+    assert.equal(player.pose(20.1).name, gesture, 'gesture overlays a long wait');
+    assert.equal(player.pose(20.2, false, 'speaking').name, 'speaking');
+    assert.equal(player.pose(20.3, false, 'listening').name, 'listening');
+    for (const clock of [24, 29, 36, 43]) {
+      assert.deepEqual(player.pose(clock), reference.pose(clock),
+        `${bear.name}/${gesture}: resume the original long-wait phase`);
+    }
+    player.show('idle', 44);
+    assert.equal(player.pose(45).name, 'idle');
+  }
+  // A gesture before the long-wait threshold must also restore the selected signature.
+  for (const bear of bears.slice(1)) {
+    const player = new CompactPlayer(legacy), reference = new CompactPlayer(legacy);
+    for (const p of [player, reference]) { p.select(bear.id); p.show('thinking', 0); }
+    player.show('poke', 2);
+    assert.equal(player.pose(2.1).name, 'poke');
+    assert.deepEqual(player.pose(4), reference.pose(4));
+    assert.deepEqual(player.pose(11), reference.pose(11));
+  }
+});
+
 test("bounded pose CPU and payload budget (no meshes or gallery)", () => {
   const file = readFileSync(new URL('../web/js/babybear/catalog.js', import.meta.url));
   assert.ok(file.length < 100_000, `${file.length} bytes`);
