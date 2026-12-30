@@ -96,7 +96,6 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
     weak var session: WhiteboardSession?
     var tool: Tool = .draw
     var note = ""
-    var textScale = 1.0
     var onZoom: ((Double) -> Void)?
     var onError: ((String) -> Void)?
     private(set) var zoom = 1.0
