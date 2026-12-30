@@ -484,7 +484,6 @@ may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 
 (`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
 router answers with a new `presence_update`.
 
-<<<<<<< 173be65e22f3764e62a73193f495f3c2acbe7546
 Version 10 adds what a turn is doing before it has words. `turn_progress` (`turn_id`,
 `step`: `thinking`, `searching`, `reading` or `working`) is sent when the router's runtime
 starts such a step, at most every 250 ms, and carries nothing else. It holds until the next
