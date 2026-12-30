@@ -28,5 +28,23 @@ class CompanionCatalogTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), pin)
 
 
+class DisplayToolCatalogTests(unittest.TestCase):
+    def test_every_registered_display_tool_is_admitted_by_the_planner(self):
+        # Runs on ordinary PRs without compiling Rust or starting a Mac. Scan the
+        # actual registrations, not another hand-maintained list of tool names.
+        plugins = ROOT / "apps/softmax-mac/Sources/SoftmaxCore/Plugins"
+        registered = set()
+        for path in plugins.rglob("*.swift"):
+            registered.update(re.findall(r'PluginTool\s*\(\s*name:\s*"(display\.[^"]+)"',
+                                         path.read_text()))
+        self.assertTrue(registered, "no display registrations found")
+        computer = (ROOT / "crates/coglet-llm/src/computer.rs").read_text()
+        capabilities = re.search(r"pub const CAPABILITIES: [^=]*= &\[(.*?)\n\];", computer, re.S)
+        self.assertIsNotNone(capabilities, "CAPABILITIES not found")
+        admitted = set(re.findall(r'"(display\.[^"]+)"', capabilities[1]))
+        self.assertEqual(registered - admitted, set(),
+                         "registered display tools missing from Computer CAPABILITIES")
+
+
 if __name__ == "__main__":
     unittest.main()

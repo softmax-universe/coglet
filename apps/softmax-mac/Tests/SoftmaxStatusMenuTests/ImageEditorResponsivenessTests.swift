@@ -37,6 +37,13 @@ private final class HeldImageRender: @unchecked Sendable {
         while session.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertFalse(session.busy)
     }
+    func testRenderCallbacksAreSendable() {
+        func requireSendable<T: Sendable>(_ value: T) {}
+        let renderer: ImageEditorSession.Render = ImageEditorRenderer.render
+        let fake: ImageEditorSession.Render = HeldImageRender().render
+        requireSendable(renderer)
+        requireSendable(fake)
+    }
     func testRetainedSendableRendererCanServeTwoMainActorSessions() async throws {
         let held = HeldImageRender(fails: false)
         // Keep a second reference on MainActor, just as the session does when it
@@ -60,7 +67,6 @@ private final class HeldImageRender: @unchecked Sendable {
         XCTAssertEqual(try XCTUnwrap(NSBitmapImageRep(data: firstPNG)).pixelsWide, 20)
         XCTAssertEqual(try XCTUnwrap(NSBitmapImageRep(data: secondPNG)).pixelsWide, 40)
     }
-
     func testHeldRenderAllowsMainActorEditsAndUndoCoalescesToNewest() async throws {
         let held = HeldImageRender(fails: false)
         let session = ImageEditorSession(original: try fixture(), render: held.render)

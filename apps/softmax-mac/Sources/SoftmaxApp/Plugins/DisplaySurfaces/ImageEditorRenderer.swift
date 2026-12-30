@@ -117,8 +117,7 @@ private enum ImageEditorExecutor {
 }
 
 @MainActor final class ImageEditorSession: ObservableObject {
-    // The session retains this closure while the serial executor uses it off-main.
-    // Require sendable captures rather than transferring a main-actor-owned closure.
+    // The callback crosses from the main-actor session to the bitmap worker.
     typealias Render = @Sendable (CGImage, DisplayImageEdit) throws -> NSImage
     enum Request {
         case decode(Data, UUID)
