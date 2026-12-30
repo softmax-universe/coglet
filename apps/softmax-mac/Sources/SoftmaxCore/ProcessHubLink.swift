@@ -258,6 +258,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                 let frames = samples.isEmpty ? [] : [PCMFrame(samples: samples, sampleRate: 24000, timestamp: 0)]
                 onConversation?(.audio(turn: turn, chunk: chunk, seq: seq, frames: frames, finalAudio: finalAudio, final: final))
                 terminal = finalAudio && final
+            case "turn_progress" where conversationVersion >= 10:
+                // Advisory v10 metadata, not speech or completion. The bundled
+                // helper consumes it; tolerate it here too without failing an
+                // active reply if another compatible helper forwards it.
+                return
             case "turn_done":
                 guard conversationVersion >= 2 else { failConversation(); return }
                 onConversation?(.turnDone(turn: turn)); terminal = true
