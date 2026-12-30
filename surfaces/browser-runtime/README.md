@@ -611,11 +611,11 @@ needed. This is not a native app, WAMR or service-backed qualification.
 
 The result retains the harness's per-request checks, page state, calls and timings, plus
 SHA-256 digests for the bundle, copy record, scenario, task checks and runner. Keep it
-outside the repository. The command exits nonzero for a failed story: currently the
-bundle has no targeted scroll step, so the final `note in view` assertion is expected
-to fail and remains a real failed evaluation. No assertion is disabled and no successful
-show-me behavior is claimed. This opt-in command adds no automatic browser CI or paid
-model run. `node --test dev/article-driver.test.mjs` checks that the driver refuses
+outside the repository. The command exits nonzero for a failed story. The scripted
+show-me branch queries exactly one intended note, uses `scroll_into_view`, and only
+claims success when the returned `in_view` names that same ref. The shared page probe
+independently checks that a note is in view; no assertion is disabled. This opt-in
+command adds no automatic browser CI or paid model run. `node --test dev/article-driver.test.mjs` checks that the driver refuses
 non-loopback model endpoints before starting a browser.
 
 `node --test dev/graph-lifecycle.test.mjs` tests graph startup deadlines and cleanup,
