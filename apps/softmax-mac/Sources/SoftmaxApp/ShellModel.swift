@@ -101,8 +101,13 @@ final class ShellModel: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
+        },
+        blocked: { [unowned self] notice, turn in
+            guard !testing else { return }
+            blockedNotices.show(notice, turn: turn)
         }
     )
+    let blockedNotices = BlockedNoticePresenter()
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
@@ -220,7 +225,8 @@ final class ShellModel: ObservableObject {
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()
                 computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) },
-                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks }) { [weak self] call in
+                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks },
+                                                      currentTurn: { [weak self] in self?.faceHost.hubConversation.turn }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
@@ -306,6 +312,7 @@ final class ShellModel: ObservableObject {
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
     var localBrowserScroll: LocalBrowserScroll?
+    var unconfirmedPageAction: LocalPageAction?
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
@@ -345,7 +352,7 @@ final class ShellModel: ObservableObject {
             return await HubAccounts.ask(service, action, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
-    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange), gated per plugin.
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange, media.*), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
         surfaces: displaySurfaces,
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
@@ -360,6 +367,7 @@ final class ShellModel: ObservableObject {
         files: SpotlightFileSearch(),
         appleScript: appleScript,
         windows: AXWindowArranger(),
+        media: GeminiMedia.live(testing: testing),
         web: WebSearchPlugin(),
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)

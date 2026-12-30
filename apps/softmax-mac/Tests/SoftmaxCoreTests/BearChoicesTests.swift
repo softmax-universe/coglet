@@ -64,6 +64,88 @@ final class BearChoicesTests: XCTestCase {
         }
     }
 
+    @MainActor func testRepeatedGestureHasFreshIdentityButRedrawAndExpiryDoNot() throws {
+        var time = 0.0
+        let driver = LocalFaceDriver(now: { time })
+        try driver.setExpression("happy", intensity: 1000, durationMS: 10000)
+        let initial = driver.animationSequence
+        try driver.setExpression("yes", intensity: 1000, durationMS: 5000)
+        let first = driver.animationSequence
+        XCTAssertNotEqual(first, initial)
+        time = 0.6
+        try driver.setExpression("yes", intensity: 1000, durationMS: 5000)
+        XCTAssertNotEqual(driver.animationSequence, first)
+        let second = driver.animationSequence
+        time = 1.3; driver.tick()
+        XCTAssertEqual(driver.behaviour, "yes")
+        XCTAssertEqual(driver.animationSequence, second)
+        time = 1.81; driver.tick()
+        XCTAssertEqual(driver.behaviour, "happy")
+        XCTAssertEqual(driver.animationSequence, second)
+        driver.reset()
+        XCTAssertEqual(driver.animationSequence, second, "Reset must not reuse a gesture identity")
+    }
+
+    @MainActor func testGestureReturnsToMoodWithoutChangingSpeech() throws {
+        var time = 0.0
+        let driver = LocalFaceDriver(now: { time })
+        driver.setState(.speaking(level: 0.8))
+        try driver.setExpression("love", intensity: 700, durationMS: 10000)
+        XCTAssertEqual(driver.behaviour, "love")
+        try driver.setExpression("nod", intensity: 1000, durationMS: 5000)
+        XCTAssertEqual(driver.behaviour, "nod")
+        time = 1.21; driver.tick()
+        XCTAssertEqual(driver.behaviour, "love")
+        XCTAssertEqual(driver.intensity, 0.7)
+        XCTAssertEqual(driver.state, .speaking(level: 0.8))
+        time = 10; driver.tick()
+        XCTAssertEqual(driver.behaviour, "neutral")
+    }
+
+    @MainActor func testMoodReplacementAndExpiryUnderGesture() throws {
+        var time = 0.0
+        let driver = LocalFaceDriver(now: { time })
+        try driver.setExpression("happy", intensity: 500, durationMS: 100)
+        try driver.setExpression("wave", intensity: 1000, durationMS: 60000)
+        time = 0.2; driver.tick()
+        XCTAssertEqual(driver.behaviour, "wave")
+        try driver.setExpression("shy", intensity: 600, durationMS: 5000)
+        XCTAssertEqual(driver.behaviour, "wave")
+        time = 2.81; driver.tick()
+        XCTAssertEqual(driver.behaviour, "shy")
+        XCTAssertEqual(driver.intensity, 0.6)
+        driver.reset()
+        XCTAssertEqual(driver.behaviour, "neutral")
+    }
+
+    @MainActor func testZeroDurationCancelsActiveGestureAndMoodWithoutStoppingSpeech() throws {
+        // The reset applies to mood, gesture and future names alike.
+        for name in ["neutral", "happy", "wave", "future-mood"] {
+            var time = 0.0
+            let driver = LocalFaceDriver(now: { time })
+            driver.setState(.speaking(level: 0.8))
+            try driver.setExpression("happy", intensity: 700, durationMS: 10000)
+            try driver.setExpression("wave", intensity: 1000, durationMS: 5000)
+            XCTAssertEqual(driver.behaviour, "wave")
+            var changes = 0
+            driver.onChange = { changes += 1 }
+            try driver.setExpression(name, intensity: 900, durationMS: 0)
+            XCTAssertEqual(changes, 1)
+            XCTAssertEqual(driver.behaviour, "neutral")
+            XCTAssertEqual(driver.expression, .neutral)
+            XCTAssertEqual(driver.intensity, 0)
+            XCTAssertEqual(driver.state, .speaking(level: 0.8))
+            time = 3; driver.tick()
+            XCTAssertEqual(changes, 1, "cancelled gesture has no delayed expiry")
+            XCTAssertEqual(driver.behaviour, "neutral")
+            try driver.setExpression("love", intensity: 600, durationMS: 20000)
+            XCTAssertEqual(driver.behaviour, "love", "no stale gesture hides a new mood")
+            time = 11; driver.tick()
+            XCTAssertEqual(driver.behaviour, "love", "cancelled mood has no delayed expiry")
+            XCTAssertEqual(driver.intensity, 0.6)
+        }
+    }
+
     @MainActor func testAnUnknownMoodShowsANearFaceAndTheReplyKeepsPlaying() throws {
         let ptt = PushToTalk(keys: BearKeys(), audio: BearCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
@@ -79,6 +161,9 @@ final class BearChoicesTests: XCTestCase {
         XCTAssertEqual(failures, 0); XCTAssertEqual(conversation.turn, "one")
         synth.completions[0](.success([PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)]))
         XCTAssertEqual(device.scheduled, 1)
+        device.renderedFrames = 1; device.callbacks[0]()
+        XCTAssertNil(conversation.turn)
+        XCTAssertEqual(failures, 0)
         conversation.stop()
     }
 }

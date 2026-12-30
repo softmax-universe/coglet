@@ -181,6 +181,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "clipboard.write",
         "files.find",
         "window.arrange",
+        "media.generate_video",
+        "media.generate_audio",
     ] {
         assert!(CAPABILITIES.contains(&name), "{name}");
     }
@@ -209,6 +211,42 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));
+    // Nor spend the person's money or send their words to make a clip.
+    for name in ["media.generate_video", "media.generate_audio"] {
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+    }
+}
+
+#[test]
+fn a_clip_is_made_when_offered_and_the_model_is_told_to_play_it() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let url = "file:///tmp/media-1.mp4";
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"media_generate_video","arguments":"{\"prompt\":\"a boat\"}"}}]}),
+            json!({"role":"assistant","content":"done"}),
+        ],
+        |_, req| {
+            let system = req["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("only when the person asks for one"));
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    planner
+        .run(
+            "k",
+            "make a video of a boat",
+            &[tool("media.generate_video")],
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(json!({"url":url}))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, ["media.generate_video"]);
+    server.join().unwrap();
 }
 
 #[test]
@@ -773,8 +811,55 @@ fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
     server.join().unwrap();
 }
 
+/// Each step is told as it starts, and only its kind.
+#[test]
+fn a_turn_tells_the_kind_of_each_step() {
+    use coglet_llm::computer::progress::Step;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |name: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":name,"type":"function","function":{"name":name,"arguments":"{}"}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call("apps_launch"),
+            call("files_find"),
+            // Refused after a file search, so it starts no step.
+            call("apps_launch"),
+            json!({"role":"assistant","content":"ok"}),
+        ],
+        |_, _| {},
+    );
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
+    planner
+        .run(
+            "k",
+            "find it and open it",
+            &[tool("files.find"), tool("apps.launch")],
+            |_, _| Ok(json!({"done":true})),
+        )
+        .unwrap();
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Working,
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Thinking
+        ]
+    );
+    server.join().unwrap();
+}
+
 #[test]
 fn web_search_pairs_media_and_blocks_injected_actions() {
+    use coglet_llm::computer::progress::Step;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let call = |id: &str, name: &str, args: Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
     let (endpoint, server) = fixture(
@@ -800,7 +885,11 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
             }
         },
     );
-    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
     let mut seen = Vec::new();
     let answer = planner.run("k", "show a cat", &[
         tool("web.search_images"), tool("display.show"), tool("clipboard.write"), tool("web.fetch")
@@ -812,5 +901,16 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
     }).unwrap();
     assert_eq!(answer, "Shown.");
     assert_eq!(seen, ["web.search_images", "display.show", "web.fetch"]);
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Working,
+            Step::Reading,
+            Step::Thinking
+        ]
+    );
     server.join().unwrap();
 }

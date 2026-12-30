@@ -1,0 +1,10 @@
+100644 d1578203ca24955c9daadcf14c224a9fb87c9672 1	apps/softmax-mac/README.md
+100644 38b3df42d306ead1b6b5e8b698f020e05ef79675 2	apps/softmax-mac/README.md
+100644 72a679628b5e6ee9c46dcb685b2863795b9e02b8 3	apps/softmax-mac/README.md
+
+Auto-merging apps/softmax-mac/README.md
+CONFLICT (content): Merge conflict in apps/softmax-mac/README.md
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ComputerDomainRouting.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Windows.swift

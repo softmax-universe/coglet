@@ -158,7 +158,29 @@ Bonjour browsing triggers the macOS Local Network prompt and requires both
 fails silently. Opening a `vnc://` URL needs neither. If the user denies Local Network
 access, discovery stays empty and saved computers keep working.
 
-### Non-goals
+### Video and audio generation (`media-generation`, kind `adapter`)
+
+Off until switched on in Settings, because it spends money on the person's Gemini key.
+
+| Tool | Arguments | Model |
+| --- | --- | --- |
+| `media.generate_video` | `prompt` (<= 2000 B), `duration_seconds` 3-8 (default 5), `aspect_ratio` `16:9`\|`9:16`, `image_url` | `gemini-omni-1.2-flash` |
+| `media.generate_audio` | `kind` `speech`\|`music`, `prompt` (speech <= 1500 B), `voice` (speech only) | `gemini-3.8-flash-tts`, `lyria-3-clip-preview` (30 s) |
+
+Both answer `{url, kind, bytes}` for `display.show` kind `movie`.
+
+- **Credential.** `token-broker exec --scope user/coglet-gemini-api-key` once for each request. The key stays
+  in memory and goes only in a header to `generativelanguage.googleapis.com`; redirects are refused.
+- **Privacy.** The prompt and reference picture go to Google (`store: false`). `image_url` must be a
+  PNG or JPEG of at most 4 MB inside the surfaces folder. The planner refuses both tools once a turn
+  has read a web page or private things.
+- **Bounds.** 180 s for Gemini, 40 MB reply, 25 MB clip. The hub waits up to 200 s and starts no
+  clip with less than 110 s of the turn left. One clip at a time; AVFoundation checks that the result
+  can play and is at most 9 s for video, 31 s for music or 120 s for speech, otherwise it is discarded.
+- **Files.** `surfaces/media/` (mode 0700), named by what the bytes are. Each save removes clips older
+  than 7 days and keeps at most 20 files and 300 MB. Only the store's own `media-*` files are removed.
+
+## Non-goals
 
 No embedded remote-desktop view (a later "remote screen surface" plugin could use
 ScreenCaptureKit/VNC), no password storage, no Tailscale API calls, no change to the
@@ -267,6 +289,35 @@ No new plugin or permission is added; the existing Display surfaces switch owns 
    already has agent tools; see "Agent tools" below.)
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
+
+### Workspace shelf and live cards
+
+The same Display surfaces switch, eight-window cap, close/list ownership and
+capture-exclusion registry also cover two compact floating workspace windows:
+
+- `display.stage_files` takes `urls` (1–32 local file URLs). The existing
+  `DisplayURLPolicy` admits only the surfaces folder or user-chosen paths, not
+  arbitrary search results. The shelf offers QuickLook thumbnails, Finder reveal
+  and native file-URL drag-out. It neither copies nor moves the source files.
+  Reveal, drag and thumbnail requests recheck the file policy. Missing previews
+  use a document placeholder; files remain subject to normal filesystem access.
+- `display.pin_widget` takes a literal `title` (160 UTF-8 bytes), optional `detail`
+  (2048 bytes), `progress` (0–1), `deadline` (Unix seconds), and `metrics` (up to
+  eight `{key, value}` pairs, 80/160 bytes). It returns an `id`.
+- `display.update_widget` takes that `id` and the same fields, replacing data
+  in place without creating, focusing or moving a window. Omitted optional fields
+  clear. Only agent-opened live cards can be updated. Timers count down locally;
+  build/CI/Forge status and metrics are pushed by the caller, never polled by
+  the view. There are no embedded scripts, links or automatic actions.
+
+Both use Settings Text size and Appearance, wrap literal labels inside a
+vertical scroll view, and initially align along the visible screen edge.
+Screen changes and resizing reclamp them to the visible work area. Close via
+its native window button or `display.close`; disabling the plugin closes all
+windows and releases thumbnail tasks, live views and screen observers. These
+are ephemeral windows, not persisted desktop widgets. No new permission or
+entitlement is required.
+
 
 ## Agent tools (Computer planner)
 

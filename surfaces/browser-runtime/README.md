@@ -292,6 +292,25 @@ public host:
 
 It puts a frame with `web/connect.html` in the corner.
 
+A site may choose its display icon in Babybear with optional `data-icon`:
+
+```html
+<script src="https://HOST/runtime/js/connect.js" data-icon="/babybear-icon.png" async></script>
+```
+
+The address resolves against the page's base URL. Supply one static PNG, at most
+8 KiB and 1–128 pixels on each side, readable by the page's fetch policy (CORS
+for another origin). The script fetches it without credentials and converts it
+to bounded inline PNG for the existing presence icon field. A missing, blocked,
+invalid, animated or oversized choice falls back to the site's favicon, then to
+no icon (the Mac app draws a first-letter tile). The router and Mac app never
+fetch an icon address. This is only the site's display claim and grants no rights.
+
+Icon reads follow the same page load, focus, visibility and head-change events
+whether or not a Mac listens. The frame receives current display facts locally;
+only an authorized listener interval can send them onward. The setting does not
+expose listener state or enable page-content reading.
+
 - **A stranger** sees a bear that asks for a home. Nothing is made or spent until they
   click it. Then they get a Cogent of their own that `guests/visitor.md` tells to win
   them over.

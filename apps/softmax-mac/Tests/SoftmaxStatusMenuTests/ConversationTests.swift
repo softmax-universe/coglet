@@ -6,6 +6,21 @@ import Darwin
 @testable import Softmax
 
 @MainActor
+private final class HeldMediaDuration {
+    var started = false
+    var finished = false
+    var cancelled = false
+    private var continuation: CheckedContinuation<Double?, Never>?
+    func wait() async -> Double? {
+        started = true
+        let result = await withCheckedContinuation { continuation = $0 }
+        cancelled = Task.isCancelled
+        return result
+    }
+    func release() { continuation?.resume(returning: 4); continuation = nil }
+}
+
+@MainActor
 private final class ConversationTestStore: HubStore {
     func loadKey() throws -> Data? { Data(repeating: 1, count: 32) }
     func saveKey(_ value: Data) throws { XCTFail("Unexpected identity write") }
@@ -222,6 +237,33 @@ final class ConversationTests: XCTestCase {
             try await model.deliverConversation(text, source: .text, generation: model.runtime.generation)
         }
         XCTAssertEqual(link.turns, 4)
+    }
+
+    @MainActor
+    func testNamedActionGoesToRouterOnceOnlyIfNotStopped() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, _ in true }
+        model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
+        // The adapter is disconnected, so no input can have been sent.
+        let submitted = await model.submitText("click Details")
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(link.turns, 1)
+        XCTAssertEqual(model.conversationTurns, ["click Details"])
+        XCTAssertNil(model.localBrowserScroll)
+
+        guard case .handled = model.routeLocalScroll("tick News", source: .text) else { return XCTFail("not admitted") }
+        let stopped = try XCTUnwrap(model.localBrowserScroll)
+        model.cancelHubConversation()
+        let handsOver = await model.finishLocalAction(stopped)
+        XCTAssertFalse(handsOver)
+        XCTAssertEqual(link.turns, 1)
     }
 
     @MainActor
@@ -693,6 +735,60 @@ final class ConversationTests: XCTestCase {
         let answered = try await resultID(from: peer)
         XCTAssertEqual(answered, callID("d"))
         XCTAssertEqual(tools.started, ["slow", "context.now", "after"])
+    }
+
+    @MainActor
+    func testComputerBridgeDiscardsAbandonedMediaWithoutPruning() async throws {
+        for reason in ["turn", "deadline", "disconnect"] {
+            let server = try ComputerTestSocket()
+            defer { server.close() }
+            let surfaces = server.root.appendingPathComponent("surfaces")
+            try FileManager.default.createDirectory(at: surfaces, withIntermediateDirectories: true)
+            let store = MediaStore(surfaces: surfaces)
+            let bytes = Data([0, 0, 0, 24] + Array("ftypisom".utf8))
+            let retained = try (0..<20).map { _ in
+                let url = try store.stage(bytes, suffix: "mp4")
+                store.commit(url)
+                return url
+            }
+            let reply = try JSONSerialization.data(withJSONObject: ["steps": [
+                ["type": "model_output", "content": [["type": "video", "data": bytes.base64EncodedString()]]]
+            ]])
+            let held = HeldMediaDuration()
+            var turn: String? = "live"
+            let media = MediaGenerationCore(key: { "fixture" }, send: { _ in (200, reply) },
+                store: store, duration: { _ in await held.wait() })
+            let bridge = ComputerDomainBridge(currentTurn: { turn }) { _ in
+                let result = (try? await media.generateVideo(["prompt": "a boat"])) ?? ["error": "cancelled"]
+                held.finished = true
+                return .init(value: result)
+            }
+            defer { bridge.stop(); held.release() }
+            bridge.start(root: server.root, device: "first")
+            let peer = try await server.acceptRegistration(device: "first")
+            defer { Darwin.close(peer) }
+            try ComputerDomainBridge.write(["kind": "tool_call", "id": callID("a"),
+                "capability": MediaGenerationCore.videoTool, "arguments": ["prompt": "a boat"],
+                "turn_id": "live", "expires_at": Date().addingTimeInterval(reason == "deadline" ? 0.2 : 10).timeIntervalSince1970], fd: peer)
+            try await waitForRegistration { held.started }
+            if reason == "turn" { turn = nil }
+            if reason == "disconnect" { bridge.stop() }
+            // The decoder deliberately ignores cancellation, just as a held native load might.
+            try await Task.sleep(for: .milliseconds(reason == "deadline" ? 250 : 50))
+            held.release()
+            try await waitForRegistration { held.finished }
+            XCTAssertTrue(held.cancelled, reason)
+            if reason != "disconnect" {
+                let result = try await Task.detached {
+                    ComputerDomainBridge.Payload(value: try ComputerDomainBridge.read(fd: peer,
+                        deadline: Date().addingTimeInterval(2)))
+                }.value
+                XCTAssertEqual((result.value["result"] as? [String: Any])?["error"] as? String, "cancelled")
+            }
+            XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: store.folder.path)),
+                           Set(retained.map(\.lastPathComponent)), reason)
+            for url in retained { XCTAssertEqual(try Data(contentsOf: url), bytes, reason) }
+        }
     }
 
     private func callID(_ digit: String) -> String { String(repeating: digit, count: 32) }

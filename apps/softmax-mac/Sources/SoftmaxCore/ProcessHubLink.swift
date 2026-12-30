@@ -10,7 +10,7 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public var conversationSupported: Bool { (1...9).contains(conversationVersion) }
+    public var conversationSupported: Bool { (1...10).contains(conversationVersion) }
     public var conversationImagesSupported: Bool { conversationVersion >= 7 }
     public var domainUpdatesSupported: Bool { conversationVersion >= 4 }
     nonisolated static func isValidCompanionDomain(_ domain: String) -> Bool {
@@ -151,7 +151,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         }
         catch { stop(); throw HubError.unavailable }
     }
-    private func allowsLargePresenceLine() -> Bool { conversationVersion == 9 }
+    private func allowsLargePresenceLine() -> Bool { conversationVersion >= 9 }
     private func deliverLine(_ data: Data, generation current: UInt64) {
         guard current == generation, process != nil else { return }
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -164,11 +164,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             return
         }
         let isPlace = object["type"] as? String == "place_presence"
-        guard data.count <= 16384 || (isPlace && conversationVersion == 9) else {
+        guard data.count <= 16384 || (isPlace && conversationVersion >= 9) else {
             deliver(.failed, generation: current); return
         }
         if isPlace || object["type"] as? String == "presence_update" {
-            guard isPlace ? conversationVersion == 9 : conversationVersion < 9 else { return }
+            guard isPlace ? conversationVersion >= 9 : conversationVersion < 9 else { return }
             let places: [HubPlace]?
             if isPlace {
                 guard let parsed = Self.decodePlaces(object) else {
@@ -258,6 +258,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                 let frames = samples.isEmpty ? [] : [PCMFrame(samples: samples, sampleRate: 24000, timestamp: 0)]
                 onConversation?(.audio(turn: turn, chunk: chunk, seq: seq, frames: frames, finalAudio: finalAudio, final: final))
                 terminal = finalAudio && final
+            case "turn_progress" where conversationVersion >= 10:
+                // Advisory v10 metadata, not speech or completion. The bundled
+                // helper consumes it; tolerate it here too without failing an
+                // active reply if another compatible helper forwards it.
+                return
             case "turn_done":
                 guard conversationVersion >= 2 else { failConversation(); return }
                 onConversation?(.turnDone(turn: turn)); terminal = true
@@ -278,7 +283,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...9).contains($0) ? $0 : nil } ?? 0; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...10).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }

@@ -23,7 +23,7 @@ struct BearAvatarInput: Equatable {
     var schemes: Set<String> { get }
     var behaviours: Set<String> { get }
     /// nil when this bear fails to load; today's Babybear is drawn instead.
-    func view(_ input: BearAvatarInput) -> AnyView?
+    func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView?
 }
 
 /// The chosen bear and color scheme. Every face observes this, so a change shows at once
@@ -34,8 +34,8 @@ struct BearAvatarInput: Equatable {
     let provider: (any BearAvatarProvider)?
     private let preferences: BearPreferences
 
-    /// No build bundles another bear yet, so nothing offers a choice.
-    init(preferences: BearPreferences = BearPreferences(), provider: (any BearAvatarProvider)? = nil) {
+    /// Keep the saved choice untouched, including when a resource is unavailable.
+    init(preferences: BearPreferences = BearPreferences(), provider: (any BearAvatarProvider)? = BundledBearProvider()) {
         self.preferences = preferences
         self.provider = provider
         let bears = Self.bears(provider), schemes = Self.schemes(provider)
@@ -67,11 +67,12 @@ struct BearAvatarInput: Equatable {
     }
 
     /// The chosen bear's face, or nil to draw today's Babybear.
-    func avatar(behaviour: String, intensity: Double, mouth: Double, still: Bool, visible: Bool) -> AnyView? {
+    func avatar(behaviour: String, intensity: Double, mouth: Double, still: Bool, visible: Bool,
+                fallback: @escaping () -> AnyView = { AnyView(Color.clear) }) -> AnyView? {
         guard let provider, schemeApplies, bearChoices.contains(where: { $0.id == bear }) else { return nil }
         return provider.view(BearAvatarInput(bear: bear, scheme: scheme,
             behaviour: BearBehaviour.resolve(behaviour, available: provider.behaviours),
-            intensity: intensity, mouth: mouth, still: still, visible: visible))
+            intensity: intensity, mouth: mouth, still: still, visible: visible), fallback: fallback)
     }
 }
 
@@ -88,15 +89,17 @@ struct BearAvatarView<Classic: View>: View {
     @ViewBuilder var classic: () -> Classic
 
     var body: some View {
-        if let avatar = looks.avatar(behaviour: behaviour, intensity: intensity, mouth: mouth, still: still, visible: visible) {
-            avatar.overlay(alignment: .bottom) {
+        if let avatar = looks.avatar(behaviour: behaviour, intensity: intensity, mouth: mouth, still: still, visible: visible,
+                                    fallback: { AnyView(classic()) }) {
+            avatar.overlayPreferenceValue(BearDrawnKey.self, alignment: .bottom) { drawn in
                 // Keep the listening and speaking level visible, as on today's Babybear.
-                GeometryReader { geo in
+                // The fallback face draws its own.
+                if drawn { GeometryReader { geo in
                     FloatingLevelBars(mode: mode, level: level, time: still ? 0.5 : nil)
                         .frame(width: geo.size.width * 0.45, height: geo.size.height * 0.12)
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
                         .environment(\.faceSceneVisible, visible)
-                }
+                } }
             }
         } else {
             classic()
@@ -104,7 +107,7 @@ struct BearAvatarView<Classic: View>: View {
     }
 }
 
-/// Settings → General, shown only when a build bundles another bear.
+/// Settings → General, shown only when there is another bear to choose.
 struct BearSettingsSection: View {
     @ObservedObject var looks: BearLooks
     let model: ShellModel

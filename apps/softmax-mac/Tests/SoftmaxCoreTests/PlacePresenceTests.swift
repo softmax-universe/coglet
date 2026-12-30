@@ -55,6 +55,84 @@ final class PlacePresenceTests: XCTestCase {
             XCTAssertEqual(icon?.place?.id, "app:\(domain)")
         }
     }
+    private func front(_ context: CompanionAppContext) throws -> CompanionAppIcon {
+        try XCTUnwrap(CompanionApps.icons(context: context, pending: []).first)
+    }
+    private let editor = RunningCompanionApp(bundleID: "com.example.editor", name: "Editor", pid: 2)
+    /// What the app applies for one v9 snapshot.
+    private func report(_ places: [HubPlace], to context: inout CompanionAppContext,
+                        pending: [HubPendingDomainUpdate] = []) {
+        context.routerReported(activeApp: "computer", pending: pending)
+        context.routerReported(places: places)
+    }
+    private func computer(inFront: Bool) -> HubPlace {
+        HubPlace(id: "app:computer", name: "Computer", icon: nil, inFront: inFront)
+    }
+    func testConnectedSiteAndAppAreMarkedAndAnUnconnectedAppKeepsItsOwnIcon() throws {
+        var web = context()
+        report([computer(inFront: false), place()], to: &web)
+        XCTAssertTrue(try front(web).isConnected)
+
+        var app = CompanionAppContext(foreground: editor, running: [editor])
+        report([computer(inFront: false), place("app:editor")], to: &app)
+        XCTAssertTrue(try front(app).isConnected)
+
+        // Its name claims nothing: only the router's record marks a place.
+        let claims = RunningCompanionApp(bundleID: "com.example.softmax", name: "Softmax connected", pid: 3)
+        var plain = CompanionAppContext(foreground: claims, running: [claims])
+        report([computer(inFront: true)], to: &plain)
+        let icon = try front(plain)
+        XCTAssertFalse(icon.isConnected)
+        XCTAssertEqual(icon.id, claims.bundleID)
+        XCTAssertEqual(icon.label, claims.name)
+        XCTAssertNil(icon.place)
+        XCTAssertNil(plain.domainByBundleID[claims.bundleID])
+        XCTAssertEqual(CompanionApps.icons(context: plain, pending: []).count, 1)
+
+        var browsing = context()
+        report([computer(inFront: true)], to: &browsing)
+        XCTAssertEqual(try front(browsing).id, browser.bundleID)
+        XCTAssertFalse(try front(browsing).isConnected)
+    }
+    func testMarkGoesOnDisconnectAndSwitching() throws {
+        var context = CompanionAppContext(foreground: editor, running: [editor, browser])
+        report([place("app:editor")], to: &context)
+        XCTAssertTrue(try front(context).isConnected)
+        // The registration ends while its app stays in front.
+        report([computer(inFront: true)], to: &context)
+        XCTAssertFalse(try front(context).isConnected)
+        XCTAssertEqual(try front(context).id, editor.bundleID)
+
+        report([place("app:editor")], to: &context)
+        context.updateApps(from: .init(foreground: browser, running: [editor, browser]))
+        XCTAssertTrue(CompanionApps.icons(context: context, pending: []).allSatisfy { !$0.isConnected })
+
+        report([place()], to: &context)
+        context.routerTold(bundleID: editor.bundleID)
+        XCTAssertFalse(try front(context).isConnected)
+
+        report([place()], to: &context)
+        context.routerDisconnected()
+        XCTAssertFalse(try front(context).isConnected)
+    }
+    func testOlderRouterShowsNoMarkAndKeepsTheComputerIcon() throws {
+        var context = CompanionAppContext(foreground: editor, running: [editor])
+        context.routerReported(activeApp: "editor")
+        XCTAssertFalse(try front(context).isConnected)
+        context.routerReported(activeApp: "computer")
+        XCTAssertEqual(try front(context).id, CompanionApps.computerID)
+        XCTAssertFalse(try front(context).isConnected)
+    }
+    func testComputerUpdatesStayOnTheFrontAppsOwnIcon() throws {
+        let update = HubPendingDomainUpdate(domain: "computer", badge: .init(symbol: "C", label: "Computer"), count: 1)
+        for app in [editor, browser] {
+            var context = CompanionAppContext(foreground: app, running: [app])
+            report([computer(inFront: true)], to: &context, pending: [update])
+            let icons = CompanionApps.icons(context: context, pending: [update])
+            XCTAssertEqual(icons.map(\.id), [app.bundleID])
+            XCTAssertEqual(icons.first?.pending, update)
+        }
+    }
     func testStrictSnapshotAndIconBounds() {
         let fields: [String: Any] = ["id": "https://example.com", "device": String(repeating: "a", count: 64),
             "attribution": "inferred", "name": "Example", "icon": NSNull(), "coglets": [], "in_front": true]

@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// Float-free JSON value for the internal host<->extension bridge. The bridge
 /// never carries floating point numbers, so any non-integral number is a

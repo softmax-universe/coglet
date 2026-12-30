@@ -39,6 +39,13 @@ class BrandAssetsTests(unittest.TestCase):
                 self.assertTrue(any(lo <= r < hi and b > r and b > g and a == 255
                                     for r, g, b, a in pixels), (size, lo, hi))
 
+    def test_connected_mark_draws_the_same_crest(self):
+        source = (ROOT / 'Sources/SoftmaxApp/SoftmaxConnectedMark.swift').read_text()
+        for band in ET.parse(ROOT / 'Design/SoftmaxMark.svg').getroot().findall('s:path', NS):
+            self.assertIn('"' + band.attrib['d'] + '"', source)
+            fill = band.attrib['fill']
+            self.assertIn(f'red: 0x{fill[1:3]} / 255, green: 0x{fill[3:5]} / 255, blue: 0x{fill[5:]} / 255', source)
+
     def test_every_state_and_animation_preserves_complete_black_crest(self):
         bands = ET.parse(ROOT / 'Design/SoftmaxMark.svg').getroot().findall('s:path', NS)
         canonical = [b.attrib['d'] for b in bands]

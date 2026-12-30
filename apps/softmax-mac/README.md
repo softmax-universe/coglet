@@ -289,9 +289,12 @@ semantic mouth/eye changes remain visible. VoiceOver has a state label and nativ
 buttons. Hiding suspends the render timer; expression expiry uses monotonic time.
 
 The bear and its color scheme are two saved choices (`BearPreferences`), drawn
-through `BearAvatarProvider`. No build bundles one yet, so today's Babybear is
-drawn and no picker, menu or command for them appears. An unknown id or a bear
-that fails to load also draws today's Babybear.
+through `BearAvatarProvider`. The app bundles the ten BearKit models and eight
+schemes; choose them in Settings → General, from the right-click menu on
+Babybear or with **Next bear** in the command list. Babybear stays the default.
+An unknown id, or a model or Metal that fails, draws today's Babybear and keeps
+the saved choice. A bear that waits more than 12 seconds for an answer changes
+to its long wait; Reduce Motion holds one still pose.
 
 Runtime integration owns synthesis, grants, deadlines and action outcomes. Its
 `RuntimeSpeechPlayback` feeds mono Float32 PCM through
@@ -395,6 +398,17 @@ app and into `Contents/Helpers/SoftmaxBrowserHost`, the native messaging helper 
 (`NativeBrowserConsentPresenter`), the manifest installer and the Connected Apps section in Settings › Connections & Advanced.
 The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 
+Native setup may probe `extension.status` and, only from a local-only person-click
+control with native confirmation, use `enableExtensionFromPersonClick()` (proposed
+ADR-0082). Neither is a model tool. The enable changes only the extension's own
+switch, never browser pairing, task ownership, Stop or site/data permissions.
+No UI is wired to it here. Until a qualified extension advertises `can_enable: true`,
+setup UI must offer manual toolbar/update steps, not one-click enable. Fixed
+disabled error reasons require `context.disabled_reasons: true`; old responses
+remain valid. Run portable envelope/value tests on Linux with
+`python3 apps/softmax-mac/scripts/test_extension_control_portable.py` in the Linux
+Swift builder; the consent/transport tests still need native XCTest.
+
 - Transport: 0600 Unix socket plus 0600 per-session token in the 0700
   `~/Library/Application Support/Softmax/run/`. No TCP. The app listens only while a browser is paired.
   The helper verifies the app's code signature (same Team ID, identifier `com.softmax.app`) before sending
@@ -408,6 +422,12 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
+- What is switched off stays apart up to the reply: the whole extension (`extension_off`), one
+  thing it may use (`bookmarks_off`, `history_off`, `cookies_off`, `scripts_off`; unknown/older refusals keep `turned_off`) and "Let Softmax finish tasks in Chrome" (`press_off`). For the
+  first, and for a window that can't be moved without Accessibility access, a floating card tells
+  the person once per turn (`BlockedNotice.swift`). No card enables anything; the Accessibility one
+  opens System Settings when its button is pressed. The app can't turn the extension on or continue
+  the refused request yet. Existing action consent cards are unchanged.
 - `browser.history` and `browser.cookies` each ask with one card per task. The app sends the private `browser.prepare_read` first, so
   nobody is asked while that data is off in the extension. The answer, yes or no, is held here until the task
   ends or Stop, because the extension cannot know it.
@@ -481,6 +501,19 @@ may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 
 (`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
 router answers with a new `presence_update`.
 
+Version 10 adds what a turn is doing before it has words. `turn_progress` (`turn_id`,
+`step`: `thinking`, `searching`, `reading` or `working`) is sent when the router's runtime
+starts such a step, at most every 250 ms, and carries nothing else. It holds until the next
+one, words, `turn_done` or `conversation_error`. A turn that another coglet answers is only
+known to be `working`. `face_mood` names then come from `MOODS` in
+`coglet_proto::conversation` (emotions and gestures, any number of them in one reply). For
+older versions the router sends the listed name's fallback among the six above.
+
+With a version 9 router the icon of the place in front carries a small Softmax mark while
+the router lists a live connection there: a registered app or game, or a connected page. An
+ordinary app keeps its own icon without the mark, and older routers show no mark. The mark
+means connected, not permitted.
+
 The app in front shows its unread updates as text bubbles above Babybear: the newest three,
 each with a close button, and the rest in a stack that opens on click. Other apps show a dot
 until their icon is clicked. Clicking a bubble opens the app's updates as a reply. An older
@@ -536,6 +569,7 @@ Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 (on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
 tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.
 
+<<<<<<< 52ab7663701f95b8b8c8ddab251739bc94461c15
 ### Hands-Free (opt-in)
 
 Audio Settings offers a session-only **Hands-Free** switch on the existing
@@ -559,3 +593,29 @@ this switch. A router using transcription-only text turns (rather than delegatin
 live voice to the Face runtime) currently refuses this opt-in: its stopped local
 runtime cannot publish the required capture marker. No new vendor routes, cloud
 fallback, entitlements or permissions are introduced.
+=======
+### Rich face presentation (conversation v10)
+
+Version 10 is version 9 (`place_presence` included) plus rich face names. The Mac
+helper offers `[1,3,4,5,6,7,9,10]`, within the eight-version Hello bound: v8 only
+adds `site_presence`, which the app does not show, so a v8 router selects v7. A
+router must select v10 before sending rich names. Older routers negotiate their
+existing version and send the six legacy names.
+
+The Mac does not display v10 `turn_progress`. The helper consumes it, so it never
+opens or ends a turn, and the app ignores it if it arrives anyway.
+
+`face_mood.name` is nonempty text of at most 64 UTF-8 bytes. It is presentation
+only: unknown names use `BearBehaviour.resolve` and never terminate a reply.
+The bundled Babybear library's names are passed through unchanged when present;
+otherwise the shared fallback table supplies a near mood (idle if none matches).
+One-shot names in `BearBehaviour.gestures` temporarily overlay the current mood,
+then restore it at their bounded lifetime; replacing a mood during a gesture
+updates what returns. Mood expiry continues underneath gestures. Speech state
+and playback amplitude are independent of both. Existing visibility, Reduce
+Motion, Low Power Mode and frame scheduling remain unchanged.
+
+The adapter's `app-face.expression` and generic expression action remain the
+six-name legacy projection; the conversation presentation name is not a new
+adapter authority or a change to those frozen contracts.
+>>>>>>> ada690f19c52a0b66cd7827f833fe20779f4f92b
