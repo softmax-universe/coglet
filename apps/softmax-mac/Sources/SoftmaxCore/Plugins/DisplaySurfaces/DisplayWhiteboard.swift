@@ -76,11 +76,8 @@ public enum WhiteboardError: Error { case invalid, unsupportedDiagram, unsupport
                 past.append(next)
                 if past.count > 20 { past.removeFirst() }
                 switch command {
-                case .put(var element):
-                    element.author = user ? "user" : "cogent"
-                    try element.validate()
-                    if let index = next.elements.firstIndex(where: { $0.id == element.id }) { next.elements[index] = element }
-                    else { next.elements.append(element) }
+                case .put(let element): try Self.put(element, into: &next, user: user)
+                case .putAll(let elements): try elements.forEach { try Self.put($0, into: &next, user: user) }
                 case .clear: next = DisplayWhiteboard()
                 case .step(let step): next.step = step
                 case .highlight(let ids): next.highlighted = ids
