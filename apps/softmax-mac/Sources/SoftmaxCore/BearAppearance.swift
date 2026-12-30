@@ -67,8 +67,13 @@ public struct BearAppearanceCache {
     @discardableResult public func receive(_ appearance: BearAppearance) -> Bool {
         guard !hasLocalChoice else { return false }
         guard let data = try? JSONEncoder().encode(appearance) else { return false }
+        // "classic" is Biscuit on the route but Babybear in this app. An unchanged echo
+        // of this Mac's saved Babybear must not turn it into Biscuit.
+        let babybear = BearCatalog.classic.id
+        let keepsBabybear = appearance.avatar == babybear && preferences.bear == babybear
+            && saved?.avatar == babybear
         defaults.set(data, forKey: Self.cachedKey)
-        preferences.bear = appearance.catalogBear
+        if !keepsBabybear { preferences.bear = appearance.catalogBear }
         preferences.scheme = appearance.colors
         return true
     }
