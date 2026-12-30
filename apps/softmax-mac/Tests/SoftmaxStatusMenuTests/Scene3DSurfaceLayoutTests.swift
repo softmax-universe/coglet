@@ -180,8 +180,9 @@ import XCTest
         for text in overBudget {
             XCTAssertLessThan(text.utf8.count, DisplayScene3D.maxModelBytes)
             try text.write(to: url, atomically: true, encoding: .utf8)
-            let result = try await tool.perform(["scene": ["model": url.absoluteString]])
-            XCTAssertEqual(result["error"] as? String, "Unsupported")
+            XCTAssertThrowsError(try manager.open(.scene3d(.init(model: url.absoluteString)))) {
+                XCTAssertEqual($0 as? DisplaySurfaceError, .unreadableScene)
+            }
             XCTAssertEqual(manager.list(), original)
             XCTAssertEqual(originalWindows.count, DisplaySurfaceManager.maxSurfaces)
             for (surface, window) in zip(host.windows, originalWindows) {
