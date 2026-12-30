@@ -181,7 +181,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     let answer = null;
     try { answer = await loadTrends(window); } catch { /* what there is stays, and the next time may be better */ }
     mine.open = false;
-    if (scope !== scopes || !isHistory(answer)) return;
+    if (scope !== scopes || asked.get(window) !== mine || !isHistory(answer)) return;
     loaded.set(window, { history: answer, at: performance.now() });
     trends.clear(); // the host knows more than the page
     if (pane.hidden || !model || window !== span) return;
