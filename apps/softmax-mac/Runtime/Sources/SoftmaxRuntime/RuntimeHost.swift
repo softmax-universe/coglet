@@ -376,7 +376,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             let macOSSnapshots = wantsMacOS ? ((try? await macOSHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]) : [:]
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
-            let installed = try await executor.start(localReset: localReset, generation: expected, handsFree: handsFreeCaptureMode,
+            let installed = try await executor.start(localReset: localReset, generation: expected,
                 appMailbox: mailbox, appCapture: capture,
                 browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil,
                 screenHandler: screenHandler, screenMailbox: nextScreenMailbox, screenSnapshots: screenSnapshots,
@@ -531,16 +531,23 @@ private final class HelperExitRelay: @unchecked Sendable {
             deliver(received); return accepted
         } catch { return false }
     }
-    private var handsFreeCaptureMode = false
-    /// An orderly replacement rebuilds sibling app/extension custody too. Never
-    /// relabel a live mailbox with the new speech grant epoch.
-    public func selectCaptureMode(handsFree: Bool, generation expected: UInt64) async -> Bool {
-        guard generation == expected, state == .running, !busy, !isTerminating, !installedBrowserMode else { return false }
+    /// Stops/drains the old SDK session and its work before replacement caps/grants.
+    /// Selection is local-only and deliberately never persisted as an automatic mic start.
+    public func selectCaptureMode(_ mode: SurfaceCaptureMode) async -> Bool {
+        // Record even a refused switch (for example mute during boot). The next
+        // explicit start must not inherit the previous hands-free marker.
+        let canReplace = !busy && !isTerminating && !installedBrowserMode && state == .running
+        let selectedGeneration = generation
+        await executor.selectCaptureMode(mode)
+        guard canReplace, !busy, !isTerminating, state == .running,
+              generation == selectedGeneration else { return false }
+        let expected = generation &+ 1
         await stop()
-        guard !isTerminating, state == .stopped else { return false }
-        handsFreeCaptureMode = handsFree
-        await boot(localReset: false)
-        return !isTerminating && state == .running && handsFreeCaptureMode == handsFree
+        // A selection is not recovery authority. Never clear a fault, or race a
+        // concurrent lifecycle change, by automatically starting another helper.
+        guard !busy, !isTerminating, state == .stopped, generation == expected else { return false }
+        await start()
+        return state == .running
     }
     public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
         guard generation == expected, state == .running, !isTerminating else { return }
@@ -632,5 +639,6 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// SIGKILL the live `cogletd` child (a real process-fatal fault).
     @discardableResult public func killHelperForTesting() async -> pid_t? { await executor.killHelper() }
     public func helperPIDForTesting() async -> pid_t? { await executor.helperPID }
+    func captureModeForTesting() async -> SurfaceCaptureMode { await executor.captureModeForTesting() }
     #endif
 }

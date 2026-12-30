@@ -34,6 +34,8 @@ pub const CAPABILITIES: &[&str] = &[
     "display.stage_files",
     "display.pin_widget",
     "display.update_widget",
+    "display.draw",
+    "display.read_whiteboard",
     "media.generate_image",
     "media.edit_image",
     "display.close",

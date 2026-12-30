@@ -15,6 +15,7 @@ import SwiftUI
     private var mapSession: MapSurfaceSession?
     private var sceneSession: Scene3DSession?
     private(set) var audioSession: AudioSurfaceSession?
+    private(set) var whiteboardSession: WhiteboardSession?
     private(set) var liveSession: LiveStreamSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
@@ -49,6 +50,7 @@ import SwiftUI
         if let edgeObserver { NotificationCenter.default.removeObserver(edgeObserver) }
         edgeObserver = nil
         widgetModel = nil
+        whiteboardSession?.release(); whiteboardSession = nil
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
@@ -93,6 +95,10 @@ import SwiftUI
                 let session = SourceSurfaceSession(content: content)
                 sourceSession = session
                 root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
+            case .whiteboard(let board):
+                let session = WhiteboardSession(board)
+                whiteboardSession = session
+                root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
             case .shelf(let urls):
                 root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
             case .widget(let value):
@@ -121,7 +127,11 @@ import SwiftUI
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
+<<<<<<< e67b95cff42eeff3a7e23a39716d5ca46139b34e
         win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : content.kindName == "pdf" ? 480 : 240)
+=======
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : (content.kindName == "whiteboard" ? 360 : 240))
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
         if compact {
             win.level = .floating
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
