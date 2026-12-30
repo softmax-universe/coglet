@@ -4,6 +4,15 @@ What each type is and how the pieces fit: the crate documentation in
 [`src/lib.rs`](src/lib.rs). [`coglets/group`](../../coglets/group) and
 [`coglets/optimizer`](../../coglets/optimizer) are the two composites as coglets.
 
+## Shared user inbox
+
+Declare `{"contract":"inbox","version":1}` to speak the versioned
+[user-inbox contract](../../spec/user-inbox.md). `contract::Inbox` carries
+`inbox.ask` / `inbox.answer`; `InboxQuery` covers put/get/list/remove and live
+get/set rules. `inbox::conformance::check` is reusable against an implementation's
+normal dispatcher. Empty rules retain default behavior; existing leaf contracts
+are unchanged. This is an SDK API, not a deployed inbox service.
+
 ## Build a package
 
 From the workspace root, with the `wasm32-wasip1` target installed. Set `name` to
