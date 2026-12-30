@@ -72,6 +72,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         elsewhere = model.faceHost.elsewhere.sink { [weak self] away in
             self?.orb?.contentView?.isHidden = away
             self?.orb?.ignoresMouseEvents = away
+            if away { self?.listeningThought.hide() }
             self?.onChange?()
         }
         screenObserver = NotificationCenter.default.addObserver(

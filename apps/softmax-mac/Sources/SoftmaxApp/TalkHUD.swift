@@ -59,7 +59,7 @@ enum HUDPresentation: String, CaseIterable {
         let mode: TalkMode = model.toggleMode ? .toggle : .hold
         let copyChanged = presentation.mode != mode || presentation.hotkey != model.hotkeyName
         presentation.mode = mode; presentation.hotkey = model.hotkeyName
-        if faceVisible {
+        if faceVisible || model.faceHost.elsewhere.value {
             // Retire any previous cancellation timer/panel as soon as Babybear
             // takes over, and keep passive snapshots current without a window.
             hideTask?.cancel(); hideTask = nil; cancelledUntil = 0
