@@ -634,6 +634,11 @@ public actor BrowserBridgeAdapter {
         return on ? result["attention"] : nil
     }
 
+    private var extensionSetupCancelled: (@MainActor @Sendable () -> Void)?
+    public func observeExtensionSetupCancellation(_ handler: @escaping @MainActor @Sendable () -> Void) {
+        extensionSetupCancelled = handler
+    }
+
     // Native setup is separate from both guest and paired-router tool dispatch.
     func extensionSetupRequest(_ operation: String, args: BrowserJSON) async throws -> BrowserJSON {
         try await request(operation, args: args, context: BrowserTaskContext(taskID: "softmax.setup"))
