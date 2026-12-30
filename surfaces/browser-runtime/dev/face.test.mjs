@@ -81,7 +81,7 @@ class Node extends EventTarget {
     const parts = new Map();
     this.shadowRoot = Object.assign(new EventTarget(), {
       append() {},
-      querySelector: (selector) => parts.get(selector) ?? parts.set(selector, new Node()).get(selector),
+      querySelector: (selector) => parts.get(selector) ?? parts.set(selector, Object.assign(new Node(), { hidden: selector === "form" })).get(selector),
     });
     return this.shadowRoot;
   }
