@@ -1,11 +1,8 @@
-//! What the backend holds of the person's apps with a runtime, and the place one is shown as.
 use super::{AppPresenceBackend, Local, Result};
 use crate::app_presence::{apps, place::page_name, unread};
 use coglet_proto::conversation::{DeviceAttribution, PresencePlace};
 use iroh::EndpointId;
-
 impl AppPresenceBackend {
-    /// Takes the person's apps on this computer as they are now. An empty list forgets them.
     pub async fn set_runtime_apps(&self, apps: Vec<apps::RuntimeApp>) -> Result<()> {
         self.change_apps(|l| {
             l.ready.retain(|app| apps.contains(app));
@@ -13,7 +10,6 @@ impl AppPresenceBackend {
         })
         .await
     }
-    /// This exact destination answered a probe; stale completions cannot confirm a new one.
     pub async fn runtime_app_ready(&self, app: &apps::RuntimeApp) -> Result<()> {
         self.change_apps(|l| {
             if l.apps.contains(app) && !l.ready.contains(app) {
@@ -22,18 +18,15 @@ impl AppPresenceBackend {
         })
         .await
     }
-    /// This destination did not answer; show it again only once it answers a probe.
     pub async fn runtime_app_silent(&self, app: &apps::RuntimeApp) -> Result<()> {
         self.change_apps(|l| l.ready.retain(|a| a != app)).await
     }
-    /// The app in front that has yet to answer a probe.
     pub(in crate::app_presence) fn unconfirmed_app(&self) -> Option<apps::RuntimeApp> {
         let l = self.local.lock().unwrap();
         front_app(&l, &l.foreground)
             .filter(|a| !l.ready.contains(a))
             .cloned()
     }
-    /// The app that a question asked at `seq` is for, if one that answers was in front.
     pub fn runtime_app_at(&self, seq: Option<u64>) -> Option<apps::RuntimeApp> {
         let l = self.local.lock().unwrap();
         let pinned = match seq {
@@ -45,7 +38,6 @@ impl AppPresenceBackend {
             .filter(|a| l.ready.contains(a) && pinned.is_none_or(|p| p == *a))
             .cloned()
     }
-    /// Like pages, apps are display facts and never enter a durable presence transition.
     async fn change_apps(&self, change: impl FnOnce(&mut Local)) -> Result<()> {
         let _writer = self.writer.lock().await;
         let before = self.places();
@@ -59,8 +51,6 @@ impl AppPresenceBackend {
         Ok(())
     }
 }
-
-/// The one window of the app `bundle` to ask, unless a local companion has that app.
 pub(super) fn front_app<'a>(l: &'a Local, bundle: &str) -> Option<&'a apps::RuntimeApp> {
     let local = l
         .domains
@@ -68,10 +58,8 @@ pub(super) fn front_app<'a>(l: &'a Local, bundle: &str) -> Option<&'a apps::Runt
         .any(|(name, d)| name != "computer" && d.rules.iter().any(|r| r.app_bundle_id == bundle));
     apps::the_one(&l.apps, bundle).filter(|_| l.face_present && !local)
 }
-/// The place shown for `app`, which is in front on `host`.
 pub(super) fn place(app: &apps::RuntimeApp, host: EndpointId) -> PresencePlace {
     PresencePlace {
-        // No local domain can have this id: theirs hold no `:`.
         id: format!("app:runtime:{}", app.app_claim.app_id),
         device: Some(host.to_string()),
         attribution: DeviceAttribution::Reported,

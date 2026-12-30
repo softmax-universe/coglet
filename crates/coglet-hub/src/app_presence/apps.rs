@@ -1,6 +1,3 @@
-//! The person's own apps that run a runtime on this computer (ADR-0072, "Apps with a
-//! runtime"). Cogora lists them on an event stream. An app is shown, and asked, only after a
-//! probe went through the person's cogent to it and back. A claim grants nothing.
 use super::{AppPresenceBackend, cogent::Cogent, turn_log::TurnLog, web};
 use crate::face_presence::FaceHandle;
 use serde::Deserialize;
@@ -11,12 +8,9 @@ use tokio::{
     task::{JoinHandle, JoinSet},
     time::Instant,
 };
-/// How long a probe waits, and how long until one that failed is tried again.
 const PROBE: Duration = Duration::from_secs(10);
 const AGAIN: Duration = Duration::from_secs(60);
-/// An app's own coglet answers with one model call.
 const APP_TURN: Duration = Duration::from_secs(60);
-/// One window of an app, as Cogora lists it. The names and ids are the app's own claims.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub struct RuntimeApp {
     pub runtime_id: String,
@@ -29,21 +23,17 @@ pub struct Claim {
     pub display_name: String,
     pub device_id: String,
 }
-/// The one window of the app `bundle`. With none or several there is nobody to ask.
 pub(super) fn the_one<'a>(apps: &'a [RuntimeApp], bundle: &str) -> Option<&'a RuntimeApp> {
     let mut matching = apps
         .iter()
         .filter(|a| a.app_claim.app_id.eq_ignore_ascii_case(bundle));
     matching.next().filter(|_| matching.next().is_none())
 }
-/// The id of this computer, which the person's programs on it share. The first that needs it
-/// makes the file. It is no secret and no hardware id.
 pub fn computer_id(home: &Path) -> Option<String> {
     let folder = home.join("Library/Application Support/Softmax");
     let file = folder.join("computer-id");
     if !file.exists() {
         std::fs::create_dir_all(&folder).ok()?;
-        // Written aside and linked, so that nobody reads half of it and the first one wins.
         let new = folder.join(format!("computer-id.{}", std::process::id()));
         let id = hex::encode(crate::face_presence::random16());
         std::fs::File::create(&new)
@@ -57,8 +47,6 @@ pub fn computer_id(home: &Path) -> Option<String> {
     let fits = |b: u8| b.is_ascii_alphanumeric() || b".-_".contains(&b);
     ((1..=128).contains(&id.len()) && id.bytes().all(fits)).then(|| id.to_owned())
 }
-/// Watches the person's apps. They are asked through their cogent, so only while they share
-/// the conversation.
 pub(super) fn start(
     backend: Arc<AppPresenceBackend>,
     cogent: Option<Arc<Cogent>>,
@@ -68,8 +56,6 @@ pub(super) fn start(
     let id = computer_id(Path::new(&std::env::var_os("HOME")?))?;
     Some(tokio::spawn(watch(backend, cogent, id)))
 }
-/// Apply the same withholding and sanitization as ordinary conversation sharing before
-/// selecting an external app route. A withheld question stays on the local computer path.
 pub(super) fn shared_question(quiet: &super::secret_talk::Quiet, text: &str) -> Option<String> {
     (!quiet.holds() && !super::secret_talk::names_secret(text, ""))
         .then(|| super::turn_log::scrub(text))
@@ -79,7 +65,6 @@ fn hold_after_answer(quiet: &super::secret_talk::Quiet, question: &str, answer: 
         quiet.start();
     }
 }
-/// Routing failure leaves the turn open for computer use; stopped turns never fall back.
 #[derive(Debug, PartialEq)]
 enum AppReply {
     Answer(String),
@@ -127,7 +112,6 @@ async fn request(
         None => AppReply::Fallback,
     }
 }
-/// Continues only when computer use must handle this same question and turn.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer(
     backend: &AppPresenceBackend,
@@ -169,10 +153,8 @@ pub(super) async fn answer(
     }
     std::ops::ControlFlow::Break(())
 }
-/// Keeps the backend's apps current while a face is present. Never returns otherwise.
 pub(super) async fn watch(backend: Arc<AppPresenceBackend>, cogent: Arc<Cogent>, computer: String) {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    // Cloudflare redirects to its sign-in page, and the token must not follow.
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(3))
@@ -194,17 +176,14 @@ pub(super) async fn watch(backend: Arc<AppPresenceBackend>, cogent: Arc<Cogent>,
         pause = match ended {
             Ok(()) => Duration::from_secs(1),
             Err(true) => web::LONG_PAUSE,
-            // Signing in again should not take long to show.
             Err(false) => (pause * 2).min(AGAIN),
         };
-        // Signing in again, or a new face, need not wait out a long pause.
         tokio::select! {
             () = tokio::time::sleep(pause) => {}
             _ = face.wait_for(|s| !s.face_present) => {}
         }
     }
 }
-/// One stream, with the probes for what it lists. An error says whether to wait long.
 async fn follow(
     backend: &Arc<AppPresenceBackend>,
     cogent: &Arc<Cogent>,
@@ -291,7 +270,6 @@ mod tests {
     #[test]
     fn private_followups_stay_local_until_the_hold_expires() {
         let quiet = super::super::secret_talk::Quiet::default();
-        // An unanswered secret request also starts the hold.
         drop(quiet.unheard("my password"));
         for _ in 0..coglet_llm::computer::HISTORY_TURNS {
             assert!(super::shared_question(&quiet, "it's blue horse").is_none());
@@ -301,7 +279,6 @@ mod tests {
             super::shared_question(&quiet, "hello").as_deref(),
             Some("hello")
         );
-        // A private tool read uses the same hold, without naming any secret.
         quiet.start();
         assert!(super::shared_question(&quiet, "and the next one?").is_none());
     }
@@ -319,8 +296,6 @@ mod tests {
     use std::io::{BufRead, BufReader, Read};
     use std::net::{TcpListener, TcpStream};
     use std::os::unix::fs::PermissionsExt;
-    /// Lists one app here and one elsewhere, and has the cogent say that what it is asked
-    /// about answers. Passes on each runtime that was probed.
     fn cogora(probed: std::sync::mpsc::Sender<String>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -439,11 +414,9 @@ mod tests {
                 assert!(backend.runtime_app_at(None).is_none());
             }
         }
-        // Losing the face forgets it.
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
         watching.abort();
-        // Signed out, Cogora is not asked and nothing is shown.
         std::fs::write(root.path().join("signed-out"), "#!/bin/sh\nexit 1\n").unwrap();
         let tool = root.path().join("signed-out");
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
