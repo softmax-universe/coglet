@@ -9,7 +9,9 @@ async function fixture({ realConversation = false } = {}) {
   let source = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
   source = source.replace(/^\s*import .*;$/gm, '').replace(/import\(/g, 'load(');
   const nodes = new Map();
-  const element = () => ({ hidden: true, style: {}, classList: { toggle() {} },
+  const element = () => ({ hidden: true, style: {}, classList: { toggle() {} }, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; }, add() {},
     addEventListener() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
     getBoundingClientRect: () => ({ height: 100 }) });
   const bear = element();
