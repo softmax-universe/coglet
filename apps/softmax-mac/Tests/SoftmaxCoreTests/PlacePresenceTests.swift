@@ -37,6 +37,14 @@ final class PlacePresenceTests: XCTestCase {
         XCTAssertTrue(context.places.isEmpty)
         XCTAssertNil(CompanionApps.icons(context: context, pending: []).first?.place)
     }
+    func testV9BrowserFallbackNeedsNoExtensionAndAmbiguityClearsSite() {
+        var context = CompanionAppContext(foreground: browser, running: [browser])
+        context.routerReported(places: [place()])
+        XCTAssertEqual(CompanionApps.icons(context: context, pending: []).first?.id, "https://example.com")
+        context.routerReported(places: [])
+        XCTAssertEqual(CompanionApps.icons(context: context, pending: []).first?.id, browser.bundleID)
+        XCTAssertNil(CompanionApps.icons(context: context, pending: []).first?.place)
+    }
     func testApplicationAndGameUseTheSameDisplayRecord() {
         for domain in ["editor", "minecraft", "mindustry"] {
             var context = context()
