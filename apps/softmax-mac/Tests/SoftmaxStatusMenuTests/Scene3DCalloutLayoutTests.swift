@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
-@testable import SoftmaxApp
+@testable import Softmax
 
 /// Native SwiftUI measurements of the same label and Layout used by Scene3DPins.
 @MainActor final class Scene3DCalloutLayoutTests: XCTestCase {
