@@ -234,6 +234,20 @@ export class World extends EventTarget {
     }
   }
 
+  // Keep drawn supports still while something rests on them (including the horn's
+  // musical sway). This is derived UI state, never another saved placement format.
+  #supports() {
+    const targets = new Set(Object.values(this.state.placements).filter(p => p.relation === "on").map(p => this.#geometry.target(p.target)));
+    for (const e of [$("player"), $("lamp"), ...Object.values(this.#things)]) e.classList.toggle("supporting", targets.has(e));
+    const layer = (id, seen = new Set()) => {
+      const base = Math.round(this.state.things[id][1]), p = this.state.placements[id];
+      if (!p || p.relation !== "on" || !this.#things[p.target] || seen.has(id)) return base;
+      seen.add(id);
+      return Math.max(base, layer(p.target, seen) + 1);
+    };
+    for (const [id, e] of Object.entries(this.#things)) e.style.zIndex = layer(id);
+  }
+
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
@@ -247,6 +261,7 @@ export class World extends EventTarget {
     element.setAttribute("aria-description", this.state.sizes[id] ?? "");
     element.style.zIndex = Math.round(y);
     element.classList.toggle("floats", y < 60);
+    this.#supports();
   }
 
   #wear(id) {
@@ -292,13 +307,13 @@ export class World extends EventTarget {
       if (placements[p.target]) restore(p.target);
       if (!placements[id]) return;
       resting[id] = true; this.#lay(id, true);
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 6; i++) {
         const to = this.#geometry.goal(id, p.relation, p.target);
         if (!this.#fits(to)) { clear(); break; }
         this.state.things[id] = to; this.#lay(id, true);
         const checked = this.#geometry.goal(id, p.relation, p.target);
         if (checked && Math.hypot(...checked.map((n, j) => n - to[j])) < 0.15) break;
-        if (i === 2) clear();
+        if (i === 5) clear();
       }
       visiting.delete(id); done.add(id);
     };
@@ -658,7 +673,7 @@ export class World extends EventTarget {
       // Measure at execution, not when the request was made. A resize or earlier action
       // may have changed both the target and the thing's depth-dependent dimensions.
       const { thing, relation, target } = step;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
         const to = this.#geometry.goal(thing, relation, target);
         if (!this.#fits(to)) throw new Error("placement does not fit");
         await this.#perform({ what: "move", thing, to }, pace);
@@ -668,6 +683,7 @@ export class World extends EventTarget {
           this.state.placements[thing] = { relation, target, place: this.state.place };
           this.state.resting[thing] = true;
           this.#things[thing].classList.add("resting");
+          this.#supports();
           this.dispatchEvent(new Event("change")); // Save contact as well as coordinates.
           this.saw(`checked ${thing} ${relation} ${target} against the live DOM`, "you");
           return;

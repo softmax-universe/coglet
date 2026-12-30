@@ -20,7 +20,7 @@ export const DEFS = `<svg width="0" height="0" aria-hidden="true" style="positio
   <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d6a469"/><stop offset="1" stop-color="#a9743f"/></linearGradient>
 </defs></svg>`;
 
-const svg = (box, body) => `<svg viewBox="0 0 ${box}" aria-hidden="true">${body}</svg>`;
+const svg = (box, body, contact = "") => `<svg viewBox="0 0 ${box}" aria-hidden="true" ${contact}>${body}</svg>`;
 const shine = (cx, cy, rx, ry, turn = -30) =>
   `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#fff" opacity=".55" transform="rotate(${turn} ${cx} ${cy})"/>`;
 
@@ -39,43 +39,43 @@ export const TOYS = {
   ball: { about: "a red ball with a cream stripe", size: 6.2, at: [31, 79], art: svg("100 100", `
     <circle cx="50" cy="50" r="46" fill="url(#red)"/>
     <path d="M6 38C28 54 72 54 94 38a46 46 0 0 1 2 20C72 74 28 74 4 58a46 46 0 0 1 2-20Z" fill="url(#cream)"/>
-    ${shine(33, 23, 13, 7)}`) },
+    ${shine(33, 23, 13, 7)}`, 'data-support="50 4" data-foot="50 96"') },
   honey: { about: "a pot of honey, dripping", size: 6.6, at: [47, 69], art: svg("100 108", `
     <path d="M16 40C4 62 8 104 50 104s46-42 34-64Z" fill="url(#amber)"/>
     <path d="M14 30h72c6 8 5 18 0 20-5 2-6 14-12 14s-5-9-11-9-5 21-13 21-6-19-13-19-6 6-12 6-5-10-11-13-5-14 0-20Z" fill="url(#honey)"/>
     <ellipse cx="50" cy="28" rx="37" ry="11" fill="#c97a14"/><ellipse cx="50" cy="26" rx="37" ry="10" fill="url(#honey)"/>
     <ellipse cx="50" cy="26" rx="27" ry="6" fill="#ffd873"/>
-    ${shine(24, 74, 4, 13, 14)}`) },
+    ${shine(24, 74, 4, 13, 14)}`, 'data-support="50 16" data-foot="50 104"') },
   boat: { about: "a toy boat with a cream sail", size: 8.4, at: [64, 85], art: svg("120 116", `
     <path d="M57 8v76" stroke="url(#wood)" stroke-width="6" stroke-linecap="round"/><path d="M57 8v76" stroke="#8a5930" stroke-width="5" stroke-linecap="round"/>
     <path d="M64 14c22 12 36 34 38 58H64Z" fill="url(#cream)"/><path d="M50 26C36 38 26 54 22 72h28Z" fill="url(#rose)"/>
     <path d="M8 80h104c-4 20-16 32-32 32H38C22 112 12 100 8 80Z" fill="url(#blue)"/>
-    <path d="M8 80h104l-2 9H10Z" fill="#fff" opacity=".35"/><circle cx="40" cy="97" r="4.5" fill="#fff" opacity=".7"/><circle cx="60" cy="97" r="4.5" fill="#fff" opacity=".7"/><circle cx="80" cy="97" r="4.5" fill="#fff" opacity=".7"/>`) },
+    <path d="M8 80h104l-2 9H10Z" fill="#fff" opacity=".35"/><circle cx="40" cy="97" r="4.5" fill="#fff" opacity=".7"/><circle cx="60" cy="97" r="4.5" fill="#fff" opacity=".7"/><circle cx="80" cy="97" r="4.5" fill="#fff" opacity=".7"/>`, 'data-support="57 5" data-foot="60 112"') },
   mushroom: { about: "a mushroom with a spotted cap", size: 5.8, at: [17, 72], art: svg("100 104", `
     <path d="M36 50c2 20-6 34-4 42 2 9 34 9 36 0 2-8-6-22-4-42Z" fill="url(#cream)"/>
     <path d="M4 52C4 22 26 4 50 4s46 18 46 48c0 10-22 13-46 13S4 62 4 52Z" fill="url(#rose)"/>
     <ellipse cx="34" cy="26" rx="9" ry="7" fill="#fff" opacity=".9"/><ellipse cx="66" cy="34" rx="11" ry="8" fill="#fff" opacity=".9"/>
-    <ellipse cx="22" cy="47" rx="7" ry="5" fill="#fff" opacity=".9"/><ellipse cx="46" cy="51" rx="6" ry="4" fill="#fff" opacity=".9"/>`) },
+    <ellipse cx="22" cy="47" rx="7" ry="5" fill="#fff" opacity=".9"/><ellipse cx="46" cy="51" rx="6" ry="4" fill="#fff" opacity=".9"/>`, 'data-support="50 4" data-foot="50 99"') },
   star: { about: "a star that fell down and glows at night", size: 5.4, at: [57, 74], art: svg("100 100", `
     <path d="${STAR}" fill="url(#gold)" stroke="#f4c02f" stroke-width="11" stroke-linejoin="round"/>
     <path d="${STAR}" fill="url(#gold)"/>
     <circle cx="41" cy="51" r="3.6" fill="#5c3a05"/><circle cx="59" cy="51" r="3.6" fill="#5c3a05"/>
-    <path d="M44 60q6 6 12 0" fill="none" stroke="#5c3a05" stroke-width="3" stroke-linecap="round"/>`) },
+    <path d="M44 60q6 6 12 0" fill="none" stroke="#5c3a05" stroke-width="3" stroke-linecap="round"/>`, 'data-support="50 2.5" data-foot="50 93.1"') },
   crown: { about: "a small golden crown", size: 5.6, at: [40, 90], art: svg("110 84", `
     <path d="M10 74 4 22c8 14 18 18 26 14C40 32 50 18 55 6c5 12 15 26 25 30 8 4 18 0 26-14l-6 52Z" fill="url(#gold)" stroke="#f4c02f" stroke-width="5" stroke-linejoin="round"/>
     <circle cx="55" cy="8" r="7" fill="url(#red)"/><circle cx="6" cy="22" r="5.5" fill="url(#teal)"/><circle cx="104" cy="22" r="5.5" fill="url(#teal)"/>
-    <path d="M11 62q44 12 88 0l-1 12q-43 12-86 0Z" fill="#a86a08" opacity=".55"/><circle cx="55" cy="70" r="5" fill="url(#blue)"/>`) },
+    <path d="M11 62q44 12 88 0l-1 12q-43 12-86 0Z" fill="#a86a08" opacity=".55"/><circle cx="55" cy="70" r="5" fill="url(#blue)"/>`, 'data-support="55 1" data-foot="55 82.5"') },
   cup: { about: "a teacup, still warm", size: 5.6, at: [22, 89], art: svg("116 92", `
     <path d="M84 34c30-8 32 32-6 32" fill="none" stroke="#1c8c7c" stroke-width="9" stroke-linecap="round"/>
     <path d="M8 24h80c2 34-10 56-28 60H36C18 80 6 58 8 24Z" fill="url(#teal)"/>
     <ellipse cx="48" cy="24" rx="40" ry="11" fill="#0f7468"/><ellipse cx="48" cy="25" rx="34" ry="8" fill="#a7622a"/>
-    ${shine(24, 50, 4, 14, 8)}`) },
+    ${shine(24, 50, 4, 14, 8)}`, 'data-support="48 13" data-foot="48 84"') },
   snail: { about: "Gerald, a very slow snail", size: 6.6, at: [69, 71], art: svg("124 88", `
     <path d="M10 82c20-14 60-12 76-14 10-2 8-20 8-34 0-10 18-10 18 2 0 26-6 46-30 46Z" fill="url(#leaf)"/>
     <path d="M97 28 92 12M108 28l6-14" stroke="#6aa644" stroke-width="5" stroke-linecap="round"/><circle cx="92" cy="11" r="4.5" fill="#1d2b14"/><circle cx="114" cy="13" r="4.5" fill="#1d2b14"/>
     <circle cx="50" cy="44" r="33" fill="url(#wood)"/>
     <path d="M50 44c0-8 12-8 12 2s-14 18-24 8-4-32 14-32 28 18 24 34" fill="none" stroke="#5f391c" stroke-width="5" stroke-linecap="round"/>
-    <path d="M97 44q5 4 9 0" stroke="#1d2b14" stroke-width="2.5" fill="none" stroke-linecap="round"/>`) },
+    <path d="M97 44q5 4 9 0" stroke="#1d2b14" stroke-width="2.5" fill="none" stroke-linecap="round"/>`, 'data-support="50 11" data-foot="60 82"') },
 };
 
 /** Pictures on the line. `bear` is the expression the real bear is drawn with. */
@@ -126,14 +126,14 @@ export const DEN = `<svg class="land" viewBox="0 0 1440 620" preserveAspectRatio
 
 /** The lamp's post, whose top the line of pictures is tied to, and the tree at its other end. */
 export const LAMP = svg("60 300", `<path d="M30 40v252" stroke="#2c2f3a" stroke-width="9" stroke-linecap="round"/><path d="M14 294h32" stroke="#2c2f3a" stroke-width="12" stroke-linecap="round"/>
-  <path d="M10 14h40l-6 34H16Z" class="bulb"/><path d="M4 14 30 0l26 14Z" fill="#2c2f3a"/>`);
+  <path d="M10 14h40l-6 34H16Z" class="bulb"/><path d="M4 14 30 0l26 14Z" data-support="30 0" fill="#2c2f3a"/>`);
 export const FLOOR_LAMP = svg("60 300", `<path d="M30 60v230" stroke="url(#wood)" stroke-width="6"/><path d="M30 60v230" stroke="#8a5930" stroke-width="5"/><ellipse cx="30" cy="292" rx="20" ry="6" fill="#5f391c"/>
-  <path d="M12 8h36l12 52H0Z" class="bulb"/><path d="M0 60h60" stroke="#00000040" stroke-width="3"/>`);
+  <path d="M12 8h36l12 52H0Z" data-support="30 8" class="bulb"/><path d="M0 60h60" stroke="#00000040" stroke-width="3"/>`);
 export const TREE = svg("260 360", `<path d="M118 350c10-60 4-110 2-170l24 0c-2 60 0 110 14 170Z" fill="url(#wood)"/>
   <circle cx="84" cy="150" r="62" fill="url(#leaf)"/><circle cx="182" cy="146" r="60" fill="url(#leaf)"/><circle cx="130" cy="84" r="76" fill="url(#leaf)"/>
   <circle cx="98" cy="112" r="7" fill="url(#red)"/><circle cx="172" cy="96" r="7" fill="url(#red)"/><circle cx="146" cy="156" r="7" fill="url(#red)"/>`);
 export const PLAYER = svg("150 150", `<path d="M66 92C40 84 14 66 10 30 40 14 74 22 96 44c6 18-6 42-20 50Z" fill="url(#gold)"/><ellipse cx="50" cy="38" rx="44" ry="24" transform="rotate(24 50 38)" fill="#8a5206"/>
-  <path d="M70 90h22v22H70Z" fill="#a86a08"/><rect x="28" y="108" width="106" height="38" rx="8" fill="url(#wood)"/><ellipse cx="92" cy="108" rx="40" ry="9" fill="#17181d"/><ellipse cx="92" cy="108" rx="13" ry="3" fill="url(#red)"/>`);
+  <path d="M70 90h22v22H70Z" fill="#a86a08"/><rect x="28" y="108" width="106" height="38" rx="8" fill="url(#wood)"/><ellipse data-support="92 108" cx="92" cy="108" rx="40" ry="9" fill="#17181d"/><ellipse cx="92" cy="108" rx="13" ry="3" fill="url(#red)"/>`);
 
 /** What the bear sits in while it has no home. In front of it, so its lower half is hidden. */
 export const BOX = svg("240 120", `<path d="M10 22 0 2h64l14 20Z" fill="#c08c52"/><path d="M230 22 240 2h-64l-14 20Z" fill="#b98449"/>
