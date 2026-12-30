@@ -78,6 +78,12 @@ try {
     await context.close();
     return { messages, icons };
   }
-  assert.deepEqual(await trace(true), await trace(false), "identical parent-visible messages and icon requests");
+  for (const choice of [undefined, "chosen", "invalid", "oversized", "wide", "animated", "blocked"]) {
+    const active = await trace(true, choice), quiet = await trace(false, choice);
+    assert.deepEqual(active, quiet, `identical parent-visible messages and icon requests (${choice})`);
+    assert.ok(active.icons.some((url) => url.endsWith(`/${choice || "icon"}.png`)));
+    if (choice === "chosen") assert.ok(!active.icons.some((url) => url.endsWith("/icon.png")), "chosen PNG takes precedence");
+    else assert.ok(active.icons.some((url) => url.endsWith("/icon.png")), "favicon fallback");
+  }
   console.log("Connect browser presence: passed");
 } finally { await browser.close(); }
