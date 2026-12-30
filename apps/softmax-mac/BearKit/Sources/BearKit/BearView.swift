@@ -37,6 +37,12 @@ import SwiftUI
     private var last: ContinuousClock.Instant?
     private var renderScale = AdaptiveRenderScale()
 
+    func recordGPUTime(_ seconds: Double?, frameScale: Double) {
+        // Ignore queued measurements made at an obsolete resolution.
+        guard renderScale.scale == frameScale else { return }
+        renderScale.record(gpuSeconds: seconds)
+    }
+
     // Only the backing drawable changes; bounds, SwiftUI size and hit testing do not.
     func updateRenderSize() {
         #if os(macOS)
