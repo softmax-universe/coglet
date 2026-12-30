@@ -203,6 +203,23 @@ class LiveCapabilityTests(ServerCase):
         self.assertNotIn(self.temp.name.encode(), body)
         self.assert_hardened(headers)
 
+    def test_malformed_target_record_is_503_then_valid_export_recovers(self):
+        auth = [('Authorization', 'Bearer ' + self.token)]
+        for bad in (None, 1, 'x', []):
+            with self.subTest(target=bad):
+                malformed = live_fixture()
+                malformed['targets'] = [bad]
+                self.export.write_text(json.dumps(malformed))
+                status, headers, body = self.get('/live', headers=auth)
+                self.assertEqual(status, 503)
+                self.assertEqual(json.loads(body), {'error': 'Live export unavailable, invalid or stale'})
+                self.assertEqual(headers['content-length'], str(len(body)))
+                self.assert_hardened(headers)
+                self.export.write_text(json.dumps(live_fixture()))
+                status, _, body = self.get('/live', headers=auth)
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)['hub'], H)
+
     def test_compare_digest_used_for_capability(self):
         import server as server_module
         calls = []

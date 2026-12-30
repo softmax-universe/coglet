@@ -327,6 +327,8 @@ final class ShellModel: ObservableObject {
         let host = displaySurfaceHost
         let manager = DisplaySurfaceManager(host: host)
         host.policyProvider = { [unowned manager] in manager.policy }
+        host.surfaceRegistry = manager.surfaceRegistry
+        plugins.attachDisplaySurfaces(manager)
         host.liveRegistrationProvider = { [unowned manager] in manager.liveStreams[$0] }
         return manager
     }()

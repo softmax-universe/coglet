@@ -23,8 +23,12 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
     func updateUI(_ state: DisplayUIState) -> Bool
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void)
+=======
+    func updatePresentation(_ presentation: DisplayPresentation) -> Bool
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     func updateWidget(_ widget: DisplayWidget) -> Bool
@@ -37,8 +41,12 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+<<<<<<< 23ec76e80a7bace34e0373ab85ce164c3a436394
     public func updateUI(_ state: DisplayUIState) -> Bool { false }
     public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
+=======
+    public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
@@ -64,6 +72,7 @@ extension DisplaySurfaceWindow {
     public private(set) var isEnabled: Bool
     /// Set by the app; `display.annotate_screen` is unavailable without one.
     public var annotationHost: (any ScreenAnnotationHosting)?
+    public let surfaceRegistry = DisplaySurfaceRegistry()
     public private(set) var policy: DisplayURLPolicy
 
     public var onUIEvent: (@MainActor (SurfaceID, DisplayUIEvent) -> Void)?
@@ -145,6 +154,9 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .presentation(let value):
+            if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
+            try surfaceRegistry.definition(for: value.kind).validate(value)
         case .liveStream(let stream):
             try stream.validate(policy: policy)
             guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
@@ -243,6 +255,7 @@ extension DisplaySurfaceWindow {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .presentation(let value) = content { return value.kind }
         if case .liveStream(let stream) = content { return stream.title }
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
