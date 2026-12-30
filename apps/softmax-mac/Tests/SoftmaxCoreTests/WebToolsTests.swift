@@ -14,7 +14,12 @@ final class WebToolsTests: XCTestCase {
                    "192.168.1.1", "192.0.0.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "203.0.113.1"] {
             XCTAssertFalse(WebHTTP.isPublicIPv4(ip), ip)
         }
-        XCTAssertTrue(WebHTTP.isPublicIPv4("93.184.216.34"))
+        for ip in ["93.184.216.34", "192.0.78.24", "192.0.1.1", "192.0.3.1", "192.0.255.255"] {
+            XCTAssertTrue(WebHTTP.isPublicIPv4(ip), ip)
+        }
+        for ip in ["192.0.0.0", "192.0.0.255", "192.0.2.0", "192.0.2.255"] {
+            XCTAssertFalse(WebHTTP.isPublicIPv4(ip), ip)
+        }
     }
 
     func testExtractDoesNotExecuteOrRetainScriptsAndBoundsBytes() {
