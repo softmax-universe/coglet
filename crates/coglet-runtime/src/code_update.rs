@@ -156,8 +156,8 @@ impl CodeRevision {
                 bytes.as_str().ok_or("invalid code bytes")?.to_owned(),
             );
         }
-        next.initial_setup["initial_files"] = json!(files);
-        next.initial_setup["manifest"] = self.setup["manifest"].clone();
+        std::sync::Arc::make_mut(&mut next.initial_setup)["initial_files"] = json!(files);
+        std::sync::Arc::make_mut(&mut next.initial_setup)["manifest"] = self.setup["manifest"].clone();
         // from_fixture enforces manifest, mount, executable/provenance and
         // carried pending-state invariants without executing a guest.
         let checked = Runtime::from_fixture(&next.initial_setup)?;
