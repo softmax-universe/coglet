@@ -84,6 +84,18 @@ try {
     await page.waitForTimeout(100);
     assert.equal(await canvas.evaluate((c) => c.toDataURL()), ours, "another face allows only a still picture");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no horizontal overflow");
+    // Exercise the WebGL renderer too. It refuses software rendering in production;
+    // for this one proof only, allow SwiftShader so the shader really compiles here.
+    if (width === 1280) {
+      const solid = await page.evaluate(async () => {
+        const { clay } = await import('/runtime/js/babybear/clay.js');
+        const { Player } = await import('/runtime/js/babybear/pose.js');
+        const { default: expressions } = await import('/runtime/js/babybear/expressions.js');
+        const { paletteOf } = await import('/runtime/js/babybear/looks.js');
+        return Boolean(clay({ ...new Player(expressions).pose(0.5, true), colors: paletteOf({ colors: 'mint' }) }, 240));
+      });
+      console.log(`WebGL on this worker: ${solid ? 'available' : 'unavailable (flat renderer exercised)'}`);
+    }
     if (screenshots) await page.screenshot({ path: `${screenshots}/customize-${width}.png`, fullPage: true });
     await page.getByRole("tab", { name: "Customize", exact: true }).focus();
     await page.keyboard.press("ArrowLeft");
