@@ -49,8 +49,8 @@ private struct MuteTokens: RealtimeTokenSource {
     func testMuteSamplesDuplexAndTruncatesBeforeCaptureSwitchesToPTTClock() async throws {
         // Provider has finished, but only 600 ms of its two-second reply was heard.
         let shell = ShellModel(testing: true), device = MutePlaybackDevice(), socket = MuteSocket()
-        shell.replies.modes.voice = true
-        shell.replies.modes.outputMuted = false
+        shell.replies.voice = true
+        shell.replies.outputMuted = false
         shell.faceHost = FaceHost(shell: shell, playbackDevice: device)
         shell.handsFree = true // Select before wiring the owner; no real hardware starts in this fixture.
         var receive: (@MainActor (String) -> Void)?
@@ -140,8 +140,8 @@ private struct MuteTokens: RealtimeTokenSource {
     private func assertFailureTruncates(_ breakGraph: (FailingPCMSource) -> Void) async throws {
         let shell = ShellModel(testing: true), source = FailingPCMSource(), socket = MuteSocket()
         let duplex = HandsFreeDuplex(kit: source)
-        shell.replies.modes.voice = true
-        shell.replies.modes.outputMuted = false
+        shell.replies.voice = true
+        shell.replies.outputMuted = false
         shell.faceHost = FaceHost(shell: shell, playbackDevice: CaptureModePlayback(duplex: duplex))
         shell.handsFree = true
         var receive: (@MainActor (String) -> Void)?
