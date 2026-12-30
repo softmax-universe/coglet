@@ -20,8 +20,13 @@ public struct CompanionAppContext: Equatable, Sendable {
     public var running: [RunningCompanionApp]
     /// Companion domains attached to the router.
     public private(set) var domains: Set<String>
+    /// Router-reported companion domains keyed by the foreground app's bundle ID.
+    public private(set) var domainByBundleID: [String: String] = [:]
     /// Bundle ID of the browser whose extension is connected.
     public var browserBundleID: String?
+    /// The app the router was last told is in front. A faceless system agent taking focus
+    /// makes it differ from `foreground`, which keeps the previous ordinary app.
+    public private(set) var routerBundleID: String?
     public init(foreground: RunningCompanionApp? = nil, running: [RunningCompanionApp] = [],
                 domains: Set<String> = [], browserBundleID: String? = nil) {
         self.foreground = foreground; self.running = running
@@ -29,7 +34,13 @@ public struct CompanionAppContext: Equatable, Sendable {
     }
 
     public mutating func updateApps(from other: CompanionAppContext) {
-        foreground = other.foreground; running = other.running
+        foreground = other.foreground; running = other.running; routerBundleID = other.routerBundleID
+    }
+
+    /// The router ignores Softmax taking focus, so that leaves the last app standing.
+    public mutating func routerTold(bundleID: String) {
+        let lower = bundleID.lowercased()
+        if lower != "com.softmax.app" && !lower.hasPrefix("com.softmax.app.") { routerBundleID = bundleID }
     }
 
     /// The router names the attached domain that owns the app in front, or `computer` when
@@ -37,13 +48,23 @@ public struct CompanionAppContext: Equatable, Sendable {
     /// last in front, so that stands until the app comes forward again.
     public mutating func routerReported(activeApp: String, pending: [HubPendingDomainUpdate] = []) {
         domains.formUnion(pending.map(\.domain))
+        // A report about some other app says nothing about the one shown in front.
+        let described = routerBundleID == nil || routerBundleID == foreground?.bundleID ? foreground : nil
         if activeApp != CompanionApps.computerID {
             domains.insert(activeApp)
-        } else if let foreground, let domain = CompanionApps.domain(bundleID: foreground.bundleID) {
-            domains.remove(domain)
+            if let described { domainByBundleID[described.bundleID] = activeApp }
+        } else if let described {
+            let domain = domainByBundleID.removeValue(forKey: described.bundleID)
+                ?? CompanionApps.domain(bundleID: described.bundleID)
+            // A late report can tie a domain to a second app. Detaching that one keeps
+            // the domain for the app that still owns it.
+            if let domain, !domainByBundleID.values.contains(domain) { domains.remove(domain) }
         }
     }
-    public mutating func routerDisconnected() { domains = [] }
+    public mutating func routerDisconnected() {
+        domains = []
+        domainByBundleID = [:]
+    }
 }
 
 /// One icon floating above Babybear.
@@ -87,13 +108,16 @@ public enum CompanionApps {
     /// Unread apps rank ahead of merely running ones so the cap never hides an update first.
     public static func icons(context: CompanionAppContext, pending: [HubPendingDomainUpdate]) -> [CompanionAppIcon] {
         let unread = pending.filter { $0.count > 0 }
+        func domain(for app: RunningCompanionApp) -> String? {
+            context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)
+        }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
-            guard let domain = domain(bundleID: app.bundleID) else { return app.bundleID == context.browserBundleID }
+            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
         var icons: [CompanionAppIcon] = []
         func add(_ app: RunningCompanionApp, isForeground: Bool) {
-            let domain = domain(bundleID: app.bundleID)
+            let domain = domain(for: app)
             let id = domain ?? app.bundleID
             guard !icons.contains(where: { $0.id == id }) else { return }
             let update = unread.first { $0.domain == domain }
@@ -110,7 +134,7 @@ public enum CompanionApps {
             }
         }
         for update in unread where !icons.contains(where: { $0.id == update.domain }) {
-            if let app = context.running.first(where: { domain(bundleID: $0.bundleID) == update.domain }) {
+            if let app = context.running.first(where: { domain(for: $0) == update.domain }) {
                 add(app, isForeground: false)
             } else {
                 icons.append(.init(id: update.domain, label: update.badge.label, symbol: update.badge.symbol,
