@@ -51,9 +51,7 @@ class SocketTests(unittest.TestCase):
             return json.loads(result)
 
     def call(self, name, arguments=None, **binding):
-        return self.exchange(json.dumps({'binding': dict(owner='owner', cogent='one', conversation='chat',
-                                                        **binding) if not binding else
-                                         {'owner': 'owner', 'cogent': 'one', 'conversation': 'chat'} | binding,
+        return self.exchange(json.dumps({'binding': {'owner': 'owner', 'cogent': 'one', 'conversation': 'chat'} | binding,
                                          'name': name, 'arguments': arguments or {}}).encode())
 
     def test_real_make_revise_preview_isolation_quota_and_teardown(self):
