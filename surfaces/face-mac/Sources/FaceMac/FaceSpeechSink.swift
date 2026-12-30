@@ -57,6 +57,7 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
         let unheard = scheduled - max(0, device.renderedFrames)
         guard frame.samples.count <= Int(frame.sampleRate),
               unheard + Int64(frame.samples.count) <= Int64(frame.sampleRate * 10),
+              pending < 512,
               envelopes.count + Int(ceil(Double(frame.samples.count) / (frame.sampleRate * 0.02))) <= 2048 else { throw FacePlaybackError.capacity }
         rate = frame.sampleRate
         // Follow the rendered cursor, not synthesis delivery/chunk boundaries.
