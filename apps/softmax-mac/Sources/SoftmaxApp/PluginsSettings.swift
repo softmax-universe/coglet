@@ -59,8 +59,13 @@ struct PluginsSettings: View {
     @ViewBuilder private var pluginsList: some View {
         Section {
             ForEach(Self.accounts, id: \.self) { service in
-                AccountRow(accounts: model.accounts, plugins: model.plugins, service: service,
-                           registry: model.appControls, failure: model.appControlFailure)
+                if service == .gmail {
+                    GoogleAccountsLink(accounts: model.accounts, plugins: model.plugins,
+                                       registry: model.appControls, failure: model.appControlFailure) { showsGoogle = true }
+                } else {
+                    AccountRow(accounts: model.accounts, plugins: model.plugins, service: service,
+                               registry: model.appControls, failure: model.appControlFailure)
+                }
             }
             if model.plugins.isEnabled(MusicControlCore.pluginID) {
                 SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
