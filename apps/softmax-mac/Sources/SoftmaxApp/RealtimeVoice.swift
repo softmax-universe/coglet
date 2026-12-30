@@ -178,6 +178,59 @@ import FaceMac
         syncConversationMode()
         activity()
     }
+    /// A local user action only. Stop hardware first, then serialize epoch/caps
+    /// replacement behind old observation delivery. Never restart on a stale task.
+    func captureModeChanged() {
+        guard let shell else { return }
+        modeRevision &+= 1; let revision = modeRevision
+        stopHandsFreeCapture()
+        shell.ptt.cancel(); localTask?.cancel(); transcriptHold?.cancel()
+        session.close(); warm.close()
+        shell.faceHost.observedPlayback.selectDevice(shell.pttPlayback)
+        let prior = modeTask, observations = shell.realtimeEventDelivery
+        let requested = shell.handsFree
+        shell.handsFreeTransitioning = true
+        modeTask = Task { [weak self, weak shell] in
+            await prior?.value; await observations?.value
+            guard let self, let shell, revision == modeRevision, enabled else { return }
+            defer { if revision == modeRevision { shell.handsFreeTransitioning = false } }
+            let published = await shell.runtime.selectCaptureMode(handsFree: requested, generation: shell.runtime.generation)
+            guard revision == modeRevision, enabled else { return }
+            guard !requested || (published && !shell.testing && !sleeping
+                && shell.permissions.microphone == .granted && shell.permissions.inputMonitoring == .granted
+                && shell.hubConnection?.state == .connected
+                && (shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive)
+                && !browserWork.selected) else {
+                shell.message = "Hands-Free is unavailable. Connect the router, start the speech runtime, and allow Microphone and Input Monitoring."
+                shell.handsFree = false; return
+            }
+            guard requested else { activity(); return }
+            let capture = HandsFreeCapture(audio: shell.handsFreeAudio.capture)
+            handsFreeCapture = capture
+            capture.onBegin = { [weak self, weak shell] operation in
+                guard let self, let shell, self.handsFreeCapture?.isOpen == true else { return }
+                localTask?.cancel(); shell.cancelHubConversation()
+                session.interrupt(); session.begin(operation: operation)
+            }
+            capture.onFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
+            capture.onSubmit = { [weak self] utterance in self?.session.submit(utterance) }
+            capture.onFailure = { [weak shell] in shell?.stopHandsFree() }
+            capture.onChange = { [weak shell, weak capture] in
+                guard let shell else { return }
+                shell.handsFreeMicLive = capture?.isOpen == true
+                shell.faceHost.updateFromShell(); shell.onTalkChange?()
+            }
+            shell.faceHost.observedPlayback.selectDevice(shell.handsFreeAudio)
+            shell.onTalkWillStart?()
+            warm.turnBegan()
+            do { try capture.start() }
+            catch { shell.recordVoiceTurnFailed(VoiceNotices.microphone); shell.handsFree = false }
+        }
+    }
+    func stopHandsFreeCapture() {
+        handsFreeCapture?.stop(); handsFreeCapture = nil
+        shell?.handsFreeMicLive = false
+    }
     /// Testable report seam; a working-path change never interrupts a live turn.
     func pathChanged(_ report: VoiceNetworkPath) {
         guard enabled else { return }
