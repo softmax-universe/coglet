@@ -31,10 +31,11 @@ import SwiftUI
 
 /// The Metal view itself, for AppKit and UIKit. Transparent; draws only while it is in a window.
 @MainActor public final class BearMetalView: MTKView, MTKViewDelegate {
-    private let controller: BearController, queue: MTLCommandQueue, clock = ContinuousClock()
+    private let controller: BearController, queue: MTLCommandQueue?, clock = ContinuousClock()
+    public var onFailure: (() -> Void)?
     private var last: ContinuousClock.Instant?
     public init(_ c: BearController, framesPerSecond: Int = 60) {
-        controller = c; queue = c.renderer.assets.device.makeCommandQueue()!
+        controller = c; queue = c.renderer.assets.device.makeCommandQueue()
         super.init(frame: .zero, device: c.renderer.assets.device)
         colorPixelFormat = .bgra8Unorm; framebufferOnly = true; preferredFramesPerSecond = framesPerSecond; delegate = self; c.view = self
         #if os(macOS)
@@ -49,8 +50,15 @@ import SwiftUI
     public func draw(in view: MTKView) {
         let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
-        guard let d = currentDrawable, let cb = queue.makeCommandBuffer() else { return }
-        controller.renderer.draw(into: d.texture, commandBuffer: cb); cb.present(d); cb.commit()
+        guard let d = currentDrawable, let cb = queue?.makeCommandBuffer() else {
+            if queue == nil { isPaused = true; onFailure?() }; return
+        }
+        controller.renderer.draw(into: d.texture, commandBuffer: cb)
+        let failure = onFailure
+        cb.addCompletedHandler { buffer in
+            if buffer.status == .error { DispatchQueue.main.async { failure?() } }
+        }
+        cb.present(d); cb.commit()
     }
 }
 

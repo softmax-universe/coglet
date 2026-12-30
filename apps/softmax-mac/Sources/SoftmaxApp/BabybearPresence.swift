@@ -20,6 +20,14 @@ struct BabybearPresentation {
         case .concerned: expression = "sad"
         default: expression = driver.expression.rawValue
         }
+        // Transport/activity state outranks a mood while listening, speaking or waiting.
+        // A mood must not make an unanswered turn appear idle (or claim tool work).
+        switch driver.state {
+        case .listening: expression = "listening"
+        case .speaking: expression = "speaking"
+        case .thinking: expression = "thinking"
+        case .idle: break
+        }
         // Offline Babybear is visibly injured; connecting heals it straight back to "idle".
         let injured = routerInjured && driver.state == .idle
         self.expression = injured ? "disconnected" : expression
