@@ -134,7 +134,7 @@ pub(super) async fn answer(
     turn: &str,
     text: &str,
     voice: bool,
-    current: impl Fn() -> bool,
+    current: impl Fn() -> bool + Send + Sync + Clone + 'static,
     cancelled: signal::Receiver<bool>,
     log: &TurnLog,
     quiet: &super::secret_talk::Quiet,
@@ -145,7 +145,7 @@ pub(super) async fn answer(
         app,
         text,
         voice,
-        &current,
+        current.clone(),
         cancelled.clone(),
     )
     .await
@@ -235,7 +235,7 @@ async fn follow(
             tried.insert(app.clone(), Instant::now());
             let cogent = cogent.clone();
             probes.spawn_blocking(move || {
-                let answer = cogent.ask_app(&app.path, None, false, PROBE);
+                let answer = cogent.ask_app(&app.path, None, false, PROBE, || true);
                 (app, answer.is_ok_and(|a| a["app"] == "ready"))
             });
         }
@@ -427,12 +427,12 @@ mod tests {
                 app.clone(),
                 "hello",
                 false,
-                || current,
+                move || current,
                 cancelled.clone(),
             )
             .await;
             assert_eq!(reply, expected);
-            if !stop {
+            if current && !stop {
                 assert!(backend.runtime_app_at(None).is_none());
             }
         }

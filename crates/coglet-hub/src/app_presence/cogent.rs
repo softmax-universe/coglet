@@ -759,7 +759,7 @@ mod tests {
             url,
         });
         let app = "/user/dana/runtimes/w1";
-        let ask = || cogent.ask_app(app, Some("What is open?"), false, Duration::from_secs(5));
+        let ask = || cogent.ask_app(app, Some("What is open?"), false, Duration::from_secs(5), || true);
         assert_eq!(ask().unwrap()["say"], "A list.");
         assert_eq!(ask(), Err("denied"));
         for _ in 0..3 {

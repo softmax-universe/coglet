@@ -101,7 +101,7 @@ fn not_sent() -> serde_json::Value {
     json!({"kind":"tool_result","result":{"error":"not_sent"}})
 }
 
-struct CancelOnDrop(Arc<AtomicBool>);
+pub(super) struct CancelOnDrop(pub(super) Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
@@ -312,7 +312,8 @@ impl Runtime {
                                     && let Some(question) = apps::shared_question(&quiet, &text)
                                     && let Some((cogent, app)) = cogent.clone().zip(backend.runtime_app_at(focus_seq))
                                 {
-                                    let current = || backend.computer_session() == epoch && handle.generation() == generation;
+                                    let (session, face) = (backend.clone(), handle.clone());
+                                    let current = move || session.computer_session() == epoch && face.generation() == generation;
                                     if apps::answer(&backend, &handle, cogent, app, &turn_id, &question, matches!(source, Source::Voice), current, cancelled.clone(), &log, &quiet).await.is_break() {
                                         let _=backend.attention_call(&target,&turn_id,true).await;
                                         return turn_id;
