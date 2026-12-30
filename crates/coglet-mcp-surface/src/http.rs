@@ -140,7 +140,7 @@ fn events(
         if let Some(rest) = text.strip_prefix("data:") {
             let rest = rest.strip_prefix(' ').unwrap_or(rest);
             let used = data.as_ref().map_or(0, |data| data.len() + 1);
-            if rest.len() > MAX_MESSAGE - used {
+            if used + rest.len() > MAX_MESSAGE {
                 return Err(Error::Broken("oversized SSE data event".into()));
             }
             match &mut data {
