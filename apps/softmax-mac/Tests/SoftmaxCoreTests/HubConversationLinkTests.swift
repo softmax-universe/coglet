@@ -52,7 +52,7 @@ final class HubConversationLinkTests: XCTestCase {
     }
 
     @MainActor func testRichMoodVersionAndLegacyRouterStaySupported() async throws {
-        for version in [1, 7, 10] {
+        for version in [1, 7, 9, 10] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
