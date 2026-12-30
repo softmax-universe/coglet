@@ -352,6 +352,17 @@
       ],
       "type": "object"
     },
+    "browser-change-id": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^[0-9a-f]{32}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
+    },
     "browser-commit": {
       "additionalProperties": false,
       "properties": {
@@ -571,6 +582,9 @@
             "kind": {
               "const": "look"
             },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
+            },
             "look": {
               "anyOf": [
                 {
@@ -617,6 +631,9 @@
             },
             "kind": {
               "const": "css"
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
             }
           },
           "required": [
@@ -642,6 +659,9 @@
             },
             "kind": {
               "const": "style"
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
             },
             "refs": {
               "$ref": "#/$defs/browser-edit-refs"
@@ -669,6 +689,9 @@
             },
             "kind": {
               "const": "text"
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
             }
           },
           "required": [
@@ -694,6 +717,9 @@
             },
             "kind": {
               "const": "replace"
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
             },
             "with": {
               "allOf": [
@@ -733,6 +759,9 @@
             "kind": {
               "const": "insert"
             },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
+            },
             "ref": {
               "$ref": "#/$defs/browser-ref"
             },
@@ -770,6 +799,9 @@
             "kind": {
               "const": "remove"
             },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
+            },
             "refs": {
               "$ref": "#/$defs/browser-edit-refs"
             },
@@ -794,6 +826,9 @@
                   "const": "copy"
                 }
               ]
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
             },
             "refs": {
               "$ref": "#/$defs/browser-edit-refs"
@@ -842,6 +877,38 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "change_id": {
+              "$ref": "#/$defs/browser-change-id"
+            },
+            "kind": {
+              "const": "undo"
+            }
+          },
+          "required": [
+            "kind",
+            "change_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "undo"
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
           ],
           "type": "object"
         },
@@ -907,6 +974,17 @@
         "edits"
       ],
       "type": "object"
+    },
+    "browser-edit-label": {
+      "allOf": [
+        {
+          "type": "string"
+        },
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}(?![\\s\\S])",
+          "type": "string"
+        }
+      ]
     },
     "browser-edit-refs": {
       "items": {
@@ -1398,6 +1476,21 @@
       ],
       "type": "object"
     },
+    "browser-page-change": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/browser-change-id"
+        },
+        "label": {
+          "$ref": "#/$defs/browser-edit-label"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "browser-query-args": {
       "additionalProperties": false,
       "properties": {
@@ -1855,6 +1948,14 @@
     "browser-snapshot-result": {
       "additionalProperties": false,
       "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/browser-page-change"
+          },
+          "maxItems": 1000,
+          "minItems": 0,
+          "type": "array"
+        },
         "nav_seq": {
           "$ref": "#/$defs/browser-nav-seq"
         },

@@ -1,7 +1,11 @@
 import XCTest
 import Foundation
+#if canImport(SoftmaxBrowserKit)
 import SoftmaxBrowserKit
+#endif
+#if canImport(SoftmaxBrowser)
 import SoftmaxBrowser
+#endif
 
 final class BrowserExtensionControlTests: XCTestCase {
     func testNativeRequestsAreClosedAndNeverGuestOperations() throws {

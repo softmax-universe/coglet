@@ -542,6 +542,7 @@ pub struct SpeechWorkResult1 {
     pub turn: CommonCorrelationId,
     pub call: CommonCorrelationId,
     pub epoch: u64,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub value: CommonProfileMap,
 }
@@ -560,6 +561,7 @@ pub struct SpeechWorkResult2 {
     pub turn: CommonCorrelationId,
     pub call: CommonCorrelationId,
     pub epoch: u64,
+    #[serde(deserialize_with = "literal_fields::read::<_, 22>")]
     pub status: String,
     pub value: CommonError,
 }
@@ -707,6 +709,7 @@ pub struct WorkResult1 {
     pub turn: CommonCorrelationId,
     pub call: CommonCorrelationId,
     pub epoch: u64,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub value: CommonProfileMap,
 }
@@ -725,6 +728,7 @@ pub struct WorkResult2 {
     pub turn: CommonCorrelationId,
     pub call: CommonCorrelationId,
     pub epoch: u64,
+    #[serde(deserialize_with = "literal_fields::read::<_, 22>")]
     pub status: String,
     pub value: CommonError,
 }

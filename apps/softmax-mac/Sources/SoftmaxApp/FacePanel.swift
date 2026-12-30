@@ -24,11 +24,11 @@ final class FaceHost: ObservableObject {
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }
+    @Published var liveMicrophone = false
     @Published private(set) var voiceCues = VoiceCues()
     @Published var revision = 0
     @Published var compact = false
     @Published private(set) var voiceStatus: String?
-    @Published var handsFreeMicLive = false
     /// No working router: Babybear renders injured (head-wrap + dazed eyes) until it connects.
     @Published private(set) var routerInjured = false
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
@@ -55,7 +55,7 @@ final class FaceHost: ObservableObject {
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver(),
          playbackDevice: (any FacePlaybackDevice)? = nil) {
         self.shell = shell; self.driver = driver; looks = shell.bears
-        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? shell.pttPlayback)
+        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? shell.captureModePlayback)
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
@@ -197,7 +197,6 @@ final class FaceHost: ObservableObject {
     func healRouterForDesignSnapshot() { routerInjured = false }
     func updateFromShell() {
         guard let shell else { return }
-        handsFreeMicLive = shell.handsFreeMicLive
         if routerInjured != shell.shouldShowRouterInjured { routerInjured = shell.shouldShowRouterInjured }
         switch shell.talkState {
         case .error: voiceStatus = "Audio stopped · check Settings"
@@ -251,7 +250,7 @@ final class FaceHost: ObservableObject {
         observedPlayback.sample(); speech.tick()
         if speech.active { voiceCues = speech.cues }
     }
-    func cancel() { shell?.stopHandsFree(); shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
+    func cancel() { shell?.handsFree = false; shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
 
 @MainActor
@@ -352,24 +351,43 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         }
     }
     func handleGlobalEscape() {
+        let mutingHandsFree = shell.handsFree
         shell.stopHandsFree()
+<<<<<<< b087957e415a58b68cae0e4e1fab6e519ba80133
         dismissOneLayer()
+=======
+        if mutingHandsFree || escapeClock() < escapeSequenceUntil {
+            dismissOneLayer(mutingHandsFree: mutingHandsFree)
+        } else { endEscapeSequence(); stopCurrentTurn() }
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
     }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
+        let mutingHandsFree = shell.handsFree
         shell.stopHandsFree()
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
+<<<<<<< b087957e415a58b68cae0e4e1fab6e519ba80133
         if addressed { dismissOneLayer() }
         else { stopCurrentTurn() }
         return addressed
     }
     private func dismissOneLayer() {
+=======
+        if addressed { dismissOneLayer(mutingHandsFree: mutingHandsFree) }
+        else { endEscapeSequence(); stopCurrentTurn() }
+        return addressed
+    }
+    private func dismissOneLayer(mutingHandsFree: Bool) {
+        beginEscapeSequence()
+        // Mute is synchronous, so route using the state from before capture stopped.
+        if mutingHandsFree { host.cancel(); return }
+>>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
         if onEscape?() == true { return }
         stopCurrentTurn()
     }
     private var turnRunning: Bool {
-        shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+        shell.handsFree || shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
             || [.listening, .thinking, .speaking].contains(shell.ptt.state)
     }

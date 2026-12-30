@@ -94,6 +94,22 @@ class SwiftPackageLayoutTests(unittest.TestCase):
         for product in ("SoftmaxRuntime", "SoftmaxAppSurface", "MCPHostCore"):
             self.assertIn("package: SoftmaxCore\n        product: " + product, project)
 
+    def test_browser_tests_support_xcode_same_module_sources(self):
+        # SwiftPM supplies these as modules; Xcode compiles their sources into
+        # BrowserBridgeProtocolTests itself, so those imports must be optional.
+        project = (APP / "project.yml").read_text()
+        target = project.split("  BrowserBridgeProtocolTests:\n", 1)[1].split("  SoftmaxCoreTests:\n", 1)[0]
+        self.assertIn("path: BrowserHost/Sources/SoftmaxBrowserKit", target)
+        self.assertIn("path: Sources/SoftmaxApp/Browser", target)
+        for path in sorted((APP / "Tests/BrowserBridgeProtocolTests").glob("*.swift")):
+            source = path.read_text()
+            for module in ("SoftmaxBrowserKit", "SoftmaxBrowser"):
+                if re.search(r"^import " + module + r"$", source, re.M):
+                    self.assertIn(
+                        f"#if canImport({module})\nimport {module}\n#endif",
+                        source, str(path),
+                    )
+
     def test_ci_and_helper_do_not_resolve_removed_packages(self):
         workflow = "\n".join(
             (REPO / ".github/workflows" / name).read_text()

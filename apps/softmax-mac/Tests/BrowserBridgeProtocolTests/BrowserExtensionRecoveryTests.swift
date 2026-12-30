@@ -1,7 +1,11 @@
 import XCTest
 import AppKit
+#if canImport(SoftmaxBrowser)
 import SoftmaxBrowser
+#endif
+#if canImport(SoftmaxBrowserKit)
 import SoftmaxBrowserKit
+#endif
 
 @MainActor
 final class BrowserExtensionRecoveryTests: XCTestCase {

@@ -58,6 +58,19 @@ private func drainedSurfaceMessages(_ session: SurfaceSession) throws -> [CBORVa
 }
 
 final class SessionTests: XCTestCase {
+    func testExplicitSelectionReplacesConstructorCaptureMarker() throws {
+        let session = try SurfaceSession(identity: identity, boundCoglets: [owner],
+            operations: SurfaceOperation.builtins.filter { $0.entry == "expression.control" },
+            store: MemoryLedger(), backend: Backend(), initialGrants: [grant()],
+            captureMode: .handsFree, clock: { 0 }, correlation: { requestID })
+        try negotiate(session)
+        try session.selectCaptureMode(handsFree: false)
+        let messages = try drainedSurfaceMessages(session)
+        guard case .array(let entries)? = messages[1]["body"]?["entries"] else { return XCTFail("entries") }
+        let markers = entries.filter { $0["name"] == .text("speech.hands_free") || $0["name"] == .text("speech.push_to_talk") }
+        XCTAssertEqual(markers.count, 1)
+        XCTAssertEqual(markers.first?["name"], .text("speech.push_to_talk"))
+    }
     func testCaptureModeReplacementPublishesOneEmptyMarkerAndRevokesOldEpoch() throws {
         let session = try make(MemoryLedger(), Backend(), Clock())
         try session.selectCaptureMode(handsFree: false)

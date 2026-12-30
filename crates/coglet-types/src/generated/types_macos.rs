@@ -100,6 +100,7 @@ impl MacosOpenFileResult {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct MacosScript1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 7>")]
     pub kind: String,
     pub target_bundle_id: MacosMacosBundleId,
     pub template_id: String,
@@ -118,6 +119,7 @@ impl MacosScript1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct MacosScript2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 43>")]
     pub kind: String,
     pub shortcut_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -179,6 +181,7 @@ impl MacosStepArgs1 {
 pub struct MacosStepArgs2 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 49>")]
     pub kind: String,
     pub text: String,
 }
@@ -196,6 +199,7 @@ impl MacosStepArgs2 {
 pub struct MacosStepArgs3 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 30>")]
     pub kind: String,
     pub chord: String,
 }
@@ -213,6 +217,7 @@ impl MacosStepArgs3 {
 pub struct MacosStepArgs4 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 40>")]
     pub kind: String,
     pub display_id: u64,
     pub x_milli: MacosMacosMilli,
@@ -233,6 +238,7 @@ impl MacosStepArgs4 {
 pub struct MacosStepArgs5 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 17>")]
     pub kind: String,
     pub display_id: u64,
     pub x_milli: MacosMacosMilli,
@@ -358,6 +364,7 @@ impl MacosMacosOpenFileResult {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct MacosMacosScript1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 7>")]
     pub kind: String,
     pub target_bundle_id: MacosMacosBundleId,
     pub template_id: String,
@@ -376,6 +383,7 @@ impl MacosMacosScript1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct MacosMacosScript2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 43>")]
     pub kind: String,
     pub shortcut_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -437,6 +445,7 @@ impl MacosMacosStepArgs1 {
 pub struct MacosMacosStepArgs2 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 49>")]
     pub kind: String,
     pub text: String,
 }
@@ -454,6 +463,7 @@ impl MacosMacosStepArgs2 {
 pub struct MacosMacosStepArgs3 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 30>")]
     pub kind: String,
     pub chord: String,
 }
@@ -471,6 +481,7 @@ impl MacosMacosStepArgs3 {
 pub struct MacosMacosStepArgs4 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 40>")]
     pub kind: String,
     pub display_id: u64,
     pub x_milli: MacosMacosMilli,
@@ -491,6 +502,7 @@ impl MacosMacosStepArgs4 {
 pub struct MacosMacosStepArgs5 {
     pub target_bundle_id: MacosMacosBundleId,
     pub description: String,
+    #[serde(deserialize_with = "literal_fields::read::<_, 17>")]
     pub kind: String,
     pub display_id: u64,
     pub x_milli: MacosMacosMilli,

@@ -4,6 +4,17 @@ import FaceMac
 
 @MainActor
 final class PushToTalkTests: XCTestCase, @unchecked Sendable {
+    func testHandsFreeShortcutAndTalkButtonMuteWithoutOpeningPTTCapture() {
+        let (ptt, keys, audio, _) = fixture()
+        defer { ptt.shutdown() }
+        var stops = 0
+        ptt.consumeKeyPress = { stops += 1; return true }
+        keys.send(.press); keys.send(.release)
+        ptt.toggleUICapture()
+        XCTAssertEqual(stops, 2)
+        XCTAssertEqual(audio.starts, 0)
+        XCTAssertEqual(ptt.state, .idle)
+    }
     func testEmptyAudioIsDiscarded() async {
         let keys = FakeKeys(); let audio = FakeAudio(); audio.result = []
         var time = 10.0
