@@ -7,6 +7,9 @@ public struct HubPlace: Equatable, Sendable {
     public let name: String
     public let icon: Data?
     public let inFront: Bool
+    public init(id: String, name: String, icon: Data?, inFront: Bool) {
+        self.id = id; self.name = name; self.icon = icon; self.inFront = inFront
+    }
     public var siteHost: String? {
         guard let url = URL(string: id), ["https", "http"].contains(url.scheme),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
