@@ -45,8 +45,10 @@ final class CogentConnection: ObservableObject {
 
 extension ShellModel {
     func configureCogentConnection() {
-        cogentConnection.configure(enabled: !testing && localHubSupervisor != nil
+        let enabled = !testing && localHubSupervisor != nil
             && hubConnection?.isLocalManaged != false
-            && UserDefaults.standard.bool(forKey: CogentHubSupervisor.shareConversation))
+            && UserDefaults.standard.bool(forKey: CogentHubSupervisor.shareConversation)
+        cogentConnection.configure(enabled: enabled)
+        bearAppearanceReader.configure(enabled: enabled)
     }
 }

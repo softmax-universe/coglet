@@ -29,18 +29,37 @@ struct BearAvatarInput: Equatable {
 /// The chosen bear and color scheme. Every face observes this, so a change shows at once
 /// and touches nothing about the turn being spoken.
 @MainActor final class BearLooks: ObservableObject {
-    @Published var bear: String { didSet { preferences.bear = bear } }
-    @Published var scheme: String { didSet { preferences.scheme = scheme } }
+    @Published var bear: String { didSet {
+        guard !receiving else { return }
+        appearanceCache.choseLocally()
+        preferences.bear = bear
+    } }
+    @Published var scheme: String { didSet {
+        guard !receiving else { return }
+        appearanceCache.choseLocally()
+        preferences.scheme = scheme
+    } }
+    private var receiving = false
+    private let appearanceCache: BearAppearanceCache
     let provider: (any BearAvatarProvider)?
     private let preferences: BearPreferences
 
     /// Keep the saved choice untouched, including when a resource is unavailable.
     init(preferences: BearPreferences = BearPreferences(), provider: (any BearAvatarProvider)? = BundledBearProvider()) {
         self.preferences = preferences
+        self.appearanceCache = preferences.appearanceCache
         self.provider = provider
         let bears = Self.bears(provider), schemes = Self.schemes(provider)
         bear = BearPreferences.resolve(preferences.bear, offered: bears, fallback: BearCatalog.classic.id)
         scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
+    }
+
+    /// Refresh the drawn values without turning a remote read into a local choice.
+    func receive(_ appearance: BearAppearance) {
+        receiving = true
+        defer { receiving = false }
+        bear = BearPreferences.resolve(appearance.catalogBear, offered: bearChoices, fallback: BearCatalog.classic.id)
+        scheme = BearPreferences.resolve(appearance.colors, offered: schemeChoices, fallback: BearCatalog.defaultScheme)
     }
 
     private static func bears(_ provider: (any BearAvatarProvider)?) -> [BearChoice] {
