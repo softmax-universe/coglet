@@ -13,7 +13,11 @@ final class PluginRowTests: XCTestCase {
     func testRowsKeepTheirHeightFitAndGrowWithTextSize() {
         let descriptors = AccountService.allCases.map(\.descriptor) + [
             MusicControlCore.descriptor, SystemVolumeCore.descriptor, AppleScriptTools.descriptor,
+<<<<<<< ef318a708b050609ff790b9d63d075ac8994924b
             ScreenSharingCore.descriptor, WindowArrangeCore.descriptor, ImageGenerationCore.descriptor
+=======
+            ScreenSharingCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor
+>>>>>>> b9e5898e57b021e00c6d7ea5bcb1568d1b3bffa6
         ]
         for descriptor in descriptors {
             let text = PluginPresentation(descriptor)

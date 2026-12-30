@@ -1,6 +1,6 @@
-//! What the person's calendar and accounts hold. It is private, and strangers can write some
-//! of it, by sending an invitation or a message. So a turn that has read any of it can't
-//! reach the web any more.
+//! What the person's calendar, accounts and file names hold. It is private, and strangers can
+//! write some of it, by sending an invitation, a message or a file. So a turn that has read any
+//! of it can't reach the web any more.
 use serde_json::Value;
 
 pub const EVENTS: &str = "calendar.events";
@@ -8,7 +8,9 @@ pub const EVENTS: &str = "calendar.events";
 pub const SLACK: &str = "slack.search";
 pub const GITHUB: &str = "github.notifications";
 pub const GMAIL: &str = "gmail.search";
-pub const TOOLS: [&str; 7] = [
+/// Names of files on the Mac. Whoever sent or published a file chose its name.
+pub const FILES: &str = "files.find";
+pub const TOOLS: [&str; 8] = [
     EVENTS,
     SLACK,
     GITHUB,
@@ -16,8 +18,9 @@ pub const TOOLS: [&str; 7] = [
     "applescript.search_notes",
     "applescript.finder_selection",
     "applescript.unread_mail",
+    FILES,
 ];
-pub const REFUSED: &str = "Not available in a turn that has read private app data, the calendar or an account. The person can ask for it next, with the words to use.";
+pub const REFUSED: &str = "Not available in a turn that has read private app data, file names, the calendar or an account. The person can ask for it next, with the words to use.";
 
 /// Whether this result put private words in front of the model. An error holds none.
 pub fn read(capability: &str, result: &Value) -> bool {
