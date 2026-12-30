@@ -808,6 +808,13 @@ test("removing the last tab element leaves and unwatches; reattachment retains o
   assert.deepEqual(globalThis.joined, ["web", "web"], "reattachment asks the runtime, which enforces one join per connection");
   assert.equal(globalThis.faceWatchers.size, 1);
   a.isConnected = false; a.disconnectedCallback();
+  a.isConnected = true; a.connectedCallback(); // Moving within the document.
+  await settle();
+  assert.equal(globalThis.left, 1, "a synchronous DOM move never leaves the connection");
+  assert.deepEqual(globalThis.joined, ["web", "web"], "a move needs no second join");
+  assert.equal(globalThis.faceWatchers.size, 1);
+  a.isConnected = false; a.disconnectedCallback();
+  await settle();
   assert.equal(globalThis.left, 2);
   assert.equal(globalThis.faceWatchers.size, 0);
   await settle();
