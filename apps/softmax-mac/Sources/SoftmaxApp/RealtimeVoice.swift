@@ -155,7 +155,8 @@ import SoftmaxCore
             guard let session else { return }
             shell?.deliverRealtimeSessionClosed(id, incarnation: session.incarnation)
         }
-        session.onFence = { [weak shell] incarnation in
+        session.onFence = { [weak self, weak shell] incarnation in
+            if shell?.handsFreeLive == true { self?.stopHandsFree(); shell?.handsFree = false }
             shell?.faceHost.retireRealtime()
             shell?.fenceRealtimeGeneration(incarnation)
         }
