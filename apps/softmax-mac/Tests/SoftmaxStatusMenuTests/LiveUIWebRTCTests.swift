@@ -24,19 +24,27 @@ import SoftmaxCore
         XCTAssertEqual(bound, 0)
         guard bound == 0 else { return }
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        XCTAssertEqual(withUnsafeMutablePointer(to: &address) {
+        let named = withUnsafeMutablePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(receiver, $0, &length) }
-        }, 0)
-        XCTAssertNotEqual(fcntl(receiver, F_SETFL, O_NONBLOCK), -1)
+        }
+        XCTAssertEqual(named, 0)
+        guard named == 0 else { return }
+        let nonblocking = fcntl(receiver, F_SETFL, O_NONBLOCK)
+        XCTAssertNotEqual(nonblocking, -1)
+        guard nonblocking != -1 else { return }
         // Positive control: prove the observation socket can receive a datagram.
         let sender = socket(AF_INET, SOCK_DGRAM, 0)
+        XCTAssertGreaterThanOrEqual(sender, 0)
+        guard sender >= 0 else { return }
         defer { Darwin.close(sender) }
         var byte: UInt8 = 42
-        XCTAssertEqual(withUnsafePointer(to: &address) { target in
+        let sent = withUnsafePointer(to: &address) { target in
             target.withMemoryRebound(to: sockaddr.self, capacity: 1) { target in
                 sendto(sender, &byte, 1, 0, target, length)
             }
-        }, 1)
+        }
+        XCTAssertEqual(sent, 1)
+        guard sent == 1 else { return }
         // UDP delivery need not finish before sendto returns. Wait for the
         // positive control before draining it; otherwise its late arrival is
         // misreported as WebRTC traffic by the final no-network assertion.
