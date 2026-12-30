@@ -121,6 +121,7 @@ private struct FloatingClock<Content: View>: View {
 public struct FloatingBear: View {
     public var badge: BearForeheadBadge? = nil
     public var expression: String
+    public var animationSequence: Int = 0
     public var intensity: Double = 1
     public var mouth: Double?
     public var beat: BearBeat?
@@ -167,7 +168,8 @@ public struct FloatingBear: View {
                           renderer: renderer, scene: scene, sceneLOD: sceneLOD, intensity: intensity, badge: badge)
         } else {
             BearFaceView(expression: expression, mouthLevel: mouth, renderer: renderer, beat: beat,
-                         pokeable: false, scene: scene, sceneLOD: sceneLOD, intensity: intensity, badge: badge)
+                         pokeable: false, scene: scene, sceneLOD: sceneLOD, intensity: intensity, badge: badge,
+                         animationSequence: animationSequence)
         }
     }
 }

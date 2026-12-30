@@ -7,6 +7,16 @@ use tokio::{
 
 #[tokio::test]
 async fn helper_negotiates_v9_and_relays_place_without_active_turn() {
+    // A router without rich moods must keep the Mac on v9, not fall back to v7.
+    relays_place(&conversation::SUPPORTED_V9, 9).await;
+}
+
+#[tokio::test]
+async fn helper_negotiates_v10_and_keeps_place_presence() {
+    relays_place(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 10).await;
+}
+
+async fn relays_place(supported: &'static [u32], expected: u32) {
     tokio::time::timeout(Duration::from_secs(15), async {
         let router = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
             .alpns(vec![conversation::ALPN.to_vec()]).bind().await.unwrap();
@@ -22,8 +32,8 @@ async fn helper_negotiates_v9_and_relays_place_without_active_turn() {
             let connection = loop {
                 if let Ok(connection) = server.accept().await.unwrap().await { break connection; }
             };
-            let (mut send, mut recv, version) = conversation::accept_versioned_with(&connection, device, &conversation::OFFER_V9).await.unwrap();
-            assert_eq!(version, 9);
+            let (mut send, mut recv, version) = conversation::accept_versioned_with(&connection, device, supported).await.unwrap();
+            assert_eq!(version, expected);
             conversation::write(&mut send, &Message::PlacePresence {
                 revision: 1,
                 places: vec![],
@@ -34,7 +44,7 @@ async fn helper_negotiates_v9_and_relays_place_without_active_turn() {
         let pairing = serde_json::json!({"hub":router.id().to_string(), "addresses":router.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>()});
         input.write_all(format!("{pairing}\n").as_bytes()).await.unwrap();
         let connected: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(connected["conversation_version"], 9);
+        assert_eq!(connected["conversation_version"], expected);
         let snapshot: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(snapshot["type"], "place_presence");
         assert_eq!(snapshot["places"], serde_json::json!([]));
