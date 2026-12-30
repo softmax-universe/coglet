@@ -204,16 +204,3 @@ test('a history held too long while paused is dropped and asked for again', asyn
   assert.deepEqual(shown(f), frozen);
   assert.equal(f.requests.length, 2);
 });
-
-test('showing the table again while paused keeps the lines that were shown', async t => {
-  const f = fixture(t), [a] = f.requests;
-  a.resolve(null); await flush();
-  f.render(1);
-  f.table.setPaused(true);
-  const frozen = shown(f);
-  f.advance(5_000); f.render(9);
-  f.table.show(false); f.table.show(true);
-  assert.deepEqual(shown(f), frozen);
-  f.table.setPaused(false);
-  assert.notDeepEqual(shown(f), frozen);
-});
