@@ -128,10 +128,10 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
         guard let session, !session.released, let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         context.translateBy(x: offset.x, y: offset.y); context.scaleBy(x: zoom, y: zoom)
-        WhiteboardPainter.draw(session.board, context: context, textScale: textScale)
+        WhiteboardPainter.draw(session.board, context: context)
         if points.count >= 2 {
             let preview = DisplayWhiteboard.Element(kind: tool == .circle ? .circle : .stroke, points: points, author: "user")
-            WhiteboardPainter.draw(DisplayWhiteboard(elements: [preview]), context: context, textScale: textScale)
+            WhiteboardPainter.draw(DisplayWhiteboard(elements: [preview]), context: context)
         }
         context.restoreGState()
     }
