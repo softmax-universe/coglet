@@ -361,17 +361,24 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
-        if addressed, onEscape?() == true { return true }
-        // Meant for Babybear: stop everything, including a typed local turn that has not
-        // produced a reply yet and so shows no sign of being active.
-        if addressed { host.cancel() } else { stopCurrentTurn() }
+        if addressed { dismissOneLayer() }
+        else { endEscapeSequence(); stopCurrentTurn() }
         return addressed
     }
-    private func stopCurrentTurn() {
-        guard shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+    private func dismissOneLayer() {
+        beginEscapeSequence()
+        if onEscape?() == true { return }
+        if turnRunning { host.cancel(); return }
+        // The floating orb remains a summon control. Never change its setting.
+        hide()
+    }
+    private var turnRunning: Bool {
+        shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
-            || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
-        host.cancel()
+            || [.listening, .thinking, .speaking].contains(shell.ptt.state)
+    }
+    private func stopCurrentTurn() {
+        if turnRunning { host.cancel() }
     }
     /// Babybear is on screen from launch. The orb already draws it, and onboarding comes first.
     static func showsAtLaunch(testing: Bool, headless: Bool, state: AppState, orbEnabled: Bool) -> Bool {
