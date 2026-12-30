@@ -19,6 +19,13 @@ fn two() -> Vec<Value> {
 
 /// A Composio that keeps these sign-ins and forgets the ones it is told to.
 fn keeping(connections: Vec<Value>) -> (Accounts, Asked, World) {
+    keeping_with_hook(connections, |_| {})
+}
+
+fn keeping_with_hook(
+    connections: Vec<Value>,
+    before: impl Fn(&str) + Send + Sync + 'static,
+) -> (Accounts, Asked, World) {
     let world = Arc::new(Mutex::new(connections));
     let kept = world.clone();
     let (accounts, asked) = composio(move |asked, body| {
