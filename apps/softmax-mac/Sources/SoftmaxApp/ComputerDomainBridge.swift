@@ -121,6 +121,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         // close/reuse this fd before shutdown has woken its blocked read.
         if descriptor >= 0 { shutdown(descriptor, SHUT_RDWR) }
         descriptor = -1
+        acknowledged = false
         worker?.cancel(); worker = nil
         lock.unlock()
         onRegistrationChanged?(false)
