@@ -57,6 +57,10 @@ def main():
     try:
         with sync_playwright() as p:
             browser = launch_browser(p)
+            probe = browser.new_page(viewport={'width': 1200, 'height': 900})
+            probe.goto(f'http://127.0.0.1:{server.server_port}/')
+            check_summary_and_teardown(probe)
+            probe.close()
             page = browser.new_page()
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             result = page.evaluate("""async () => {
