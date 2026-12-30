@@ -113,11 +113,7 @@ pub(super) async fn answer(
             .await
             .unwrap_or(false);
     let answered = answer.as_ref().is_some_and(|a| a["say"].is_string());
-    let outcome = if spoken && answered {
-        "done"
-    } else {
-        "failed"
-    };
+    let outcome = if spoken && answered { "done" } else { "failed" };
     log.set("outcome", json!(outcome));
     if !(spoken && handle.finish_turn(turn).await.unwrap_or(false)) {
         let _ = handle.fail_turn(turn).await;
