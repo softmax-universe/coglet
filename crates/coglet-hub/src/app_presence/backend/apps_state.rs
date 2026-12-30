@@ -37,9 +37,11 @@ impl AppPresenceBackend {
             .filter(|a| l.ready.contains(a) && pinned == *a)
             .cloned()
     }
+    pub(in crate::app_presence) fn runtime_app_listed(&self, app: &apps::RuntimeApp) -> bool {
+        front_app(&self.local.lock().unwrap(), &app.app_claim.app_id) == Some(app)
+    }
     pub(in crate::app_presence) fn runtime_app_valid(&self, app: &apps::RuntimeApp) -> bool {
-        let l = self.local.lock().unwrap();
-        front_app(&l, &app.app_claim.app_id).is_some_and(|a| a == app && l.ready.contains(a))
+        self.runtime_app_listed(app) && self.local.lock().unwrap().ready.contains(app)
     }
     async fn change_apps(&self, change: impl FnOnce(&mut Local)) -> Result<()> {
         let _writer = self.writer.lock().await;
