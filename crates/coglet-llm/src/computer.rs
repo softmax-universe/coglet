@@ -38,7 +38,6 @@ pub const CAPABILITIES: &[&str] = &[
     "media.edit_image",
     "display.close",
     "display.list",
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     "display.stage_files",
     "display.pin_widget",
     "display.update_widget",
@@ -46,12 +45,10 @@ pub const CAPABILITIES: &[&str] = &[
     "display.update_map",
     "display.show_3d",
     "display.update_3d",
-=======
     "display.show_audio",
     "display.seek_audio",
     "display.annotate_screen",
     "display.clear_annotations",
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
     "apps.launch",
     "apps.quit",
     "screen_share.connect",

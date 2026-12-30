@@ -26,14 +26,11 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     func updateWidget(_ widget: DisplayWidget) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     func updateScene(_ scene: DisplayScene3D) -> Bool
     /// The named parts of the scene shown, or nil when there is none or its model could not be read.
     var sceneParts: [String]? { get }
-=======
     /// Seeks an audio window; `span` pins the highlight to one transcript entry.
     func seekAudio(seconds: Double, span: Int?) -> Bool
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
 }
 
 extension DisplaySurfaceWindow {
@@ -41,12 +38,9 @@ extension DisplaySurfaceWindow {
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
     public func updateMap(_ map: DisplayMap) -> Bool { false }
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     public func updateScene(_ scene: DisplayScene3D) -> Bool { false }
     public var sceneParts: [String]? { nil }
-=======
     public func seekAudio(seconds: Double, span: Int?) -> Bool { false }
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -133,15 +127,12 @@ extension DisplaySurfaceWindow {
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
         case .map(let map): try map.validate()
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         case .scene3d(let scene):
             try scene.validate()
             if let url = scene.modelURL, case .failure(let rejection) = policy.validate(url) {
                 throw DisplaySurfaceError.rejected(rejection)
             }
-=======
         case .audio(let audio): try audio.validate()
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
@@ -222,13 +213,10 @@ extension DisplaySurfaceWindow {
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         if case .scene3d = content { return "3D scene" }
-=======
         if case .code = content { return "Code" }
         if case .diff = content { return "Diff" }
         if case .log = content { return "Terminal Output" }
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
@@ -257,11 +245,7 @@ extension DisplaySurfaceWindow {
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
     public nonisolated static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
-        summary: "Show media, pages, text, tables, maps, 3D scenes, file shelves and live cards in native Softmax windows.", kinds: [.surface])
-=======
-        summary: "Show media, audio timelines, pages, text, tables, maps, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
+        summary: "Show media, audio timelines, pages, text, tables, maps, 3D scenes, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 

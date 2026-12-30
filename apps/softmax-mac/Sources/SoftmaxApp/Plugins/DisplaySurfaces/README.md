@@ -45,7 +45,6 @@ transfer the supplied route as navigation directions. Selected markers show
 wrapping, scrollable callout text using Settings Text size and Appearance.
 Closing a window clears delegates, annotations, overlays and the view hierarchy.
 
-<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
 # 3D scene surface
 
 `display.show_3d` opens a SceneKit window. `display.update_3d` takes `id` and a
@@ -80,7 +79,6 @@ highlights.
 Drag orbits; Shift-, Option- or right-drag pans; scroll or pinch zooms. With the
 scene focused, arrow keys orbit, `+`/`-` zoom and `0` resets. Closing the window
 detaches the scene from its view and drops every node.
-=======
 ## Audio
 
 `display.show_audio` opens a window with a scrubbable waveform, play/pause,
@@ -136,4 +134,3 @@ pass, not a parser. Line numbers in a diff count lines of the diff text.
 A diff opened with `review: true` has Approve and Reject per hunk. The choice is
 final, is read with `display.diff_decisions` until the window closes, and applies
 no patch. Copy and Export take the whole text or the retained log tail.
->>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
