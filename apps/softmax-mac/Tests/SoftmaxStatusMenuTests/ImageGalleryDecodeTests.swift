@@ -5,7 +5,8 @@ import XCTest
 @testable import Softmax
 
 final class ImageGalleryDecodeTests: XCTestCase {
-    private func fixture(width: Int = 80, height: Int = 40, orientation: Int = 1) throws -> Data {
+    private func fixture(width: Int = 80, height: Int = 40, orientation: Int = 1,
+                         format: CFString = "public.tiff" as CFString) throws -> Data {
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
             bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
