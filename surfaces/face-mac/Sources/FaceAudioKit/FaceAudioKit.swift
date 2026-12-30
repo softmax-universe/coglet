@@ -13,7 +13,7 @@ public struct AudioConfiguration: Equatable, Sendable {
     /// Hands-free must fail closed on routes without hardware AEC, including Bluetooth.
     public var requireEchoCancellation = false
     public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true,
-                captureOnly: Bool = false) {
+                captureOnly: Bool = false, requireEchoCancellation: Bool = false) {
         self.inputUID = inputUID; self.outputUID = outputUID
         self.echoCancellation = echoCancellation
         self.captureOnly = captureOnly
