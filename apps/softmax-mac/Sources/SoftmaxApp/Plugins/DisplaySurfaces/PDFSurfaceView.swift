@@ -62,7 +62,7 @@ import SwiftUI
 
     // Never open a remote destination or a second document via a PDF action.
     nonisolated func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {}
-    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
+    nonisolated func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
 
     @objc private func changed() {
         guard !released, let document else { return }
