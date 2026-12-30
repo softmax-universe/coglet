@@ -42,6 +42,7 @@ struct ImageEditorView: View {
                     Button("Reset") { session.replace(.init()) }
                 }.padding(8)
             }.fixedSize(horizontal: false, vertical: true)
+            ImageEditorExportControls(session: session, copy: copy, save: save, provider: provider)
             Picker("Compare", selection: $mode) {
                 Text("Edit").tag("Edit"); Text("Side by side").tag("Side by side"); Text("Slider").tag("Slider")
             }.pickerStyle(.segmented).padding(.horizontal, 8)
