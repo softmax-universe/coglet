@@ -138,7 +138,6 @@ public enum CompanionApps {
         }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
             guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID }
-            if context.hasPlaceSnapshot { return context.places.contains { $0.id == "app:\(domain)" } }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
         // Retain computer-use updates even when the foreground app icon is withheld.
