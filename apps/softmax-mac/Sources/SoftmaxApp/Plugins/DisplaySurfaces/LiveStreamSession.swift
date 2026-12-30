@@ -82,7 +82,7 @@ import SoftmaxCore
         if value { releaseOutput() }
     }
 
-    private func receivePacket() {
+    func receivePacket() {
         guard !ended, let packet = companion?.receiveAudio(), packet.isValid, !muted else { return }
         guard pendingOutput < 4 else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: packet.sampleRate, channels: 1),
