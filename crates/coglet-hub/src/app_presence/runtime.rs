@@ -693,15 +693,7 @@ async fn run_turn(
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
                             let wait = media_wait(left);
-                            if let Some(wait) = wait {
-                                call["turn_id"] = json!(app_turn);
-                                call["expires_at"] = json!(
-                                    (std::time::SystemTime::now() + wait)
-                                        .duration_since(std::time::UNIX_EPOCH)
-                                        .unwrap_or_default()
-                                        .as_secs_f64()
-                                );
-                            }
+                            bind_media_call(&mut call, &app_turn, wait);
                             app.browser(wait, || async {
                                 let mut reply = bridge.request("computer", call).await?;
                                 reply.next_within(COMPUTER_TURN).await
