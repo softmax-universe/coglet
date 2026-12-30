@@ -334,6 +334,10 @@ final class ShellModel: ObservableObject {
     func configureDisplaySurfaces() {
         plugins.register(displaySurfacesPlugin)
         screenAnnotations.onVisibilityChanged = { [weak self] in self?.annotationsVisible = $0 }
+        displaySurfaces.onUIEvent = { [weak self] id, event in
+            guard let self, self.computerBridgeRegistered else { return }
+            self.computerBridge?.sendUIEvent(surface: id, event: event)
+        }
         displaySurfaces.annotationHost = screenAnnotations
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }

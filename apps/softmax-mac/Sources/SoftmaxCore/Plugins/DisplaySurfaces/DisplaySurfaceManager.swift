@@ -26,6 +26,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState?
     func pdfState() -> DisplayPDFState?
+    func updateUI(_ state: DisplayUIState) -> Bool
+    func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void)
     func close()
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool
     func updateLog(_ log: DisplayLog) -> Bool
@@ -42,6 +44,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+    public func updateUI(_ state: DisplayUIState) -> Bool { false }
+    public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
     public func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? { nil }
     public func pdfState() -> DisplayPDFState? { nil }
     public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
@@ -94,6 +98,7 @@ extension DisplaySurfaceHost {
     public let surfaceRegistry = DisplaySurfaceRegistry()
     public private(set) var policy: DisplayURLPolicy
 
+    public var onUIEvent: (@MainActor (SurfaceID, DisplayUIEvent) -> Void)?
     public private(set) var liveStreams: [String: LiveStreamRegistration] = [:]
 
     /// Replace/revoke only after retiring every window tied to the previous registration.
@@ -167,6 +172,12 @@ extension DisplaySurfaceHost {
                 self.decisions[id, default: [:]][hunk] = approved
             }
         }
+        if case .liveUI = content {
+            windows[id]?.configureUIEvents { [weak self] event in
+                guard let self, self.isEnabled, self.windows[id] != nil else { return }
+                self.onUIEvent?(id, event)
+            }
+        }
         return id
     }
 
@@ -194,6 +205,7 @@ extension DisplaySurfaceHost {
                 guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
+        case .liveUI(let ui): try ui.validate()
         case .imageEditor(_, let recipe): try recipe.validate()
         case .map(let map): try map.validate()
         case .scene3d(let scene):

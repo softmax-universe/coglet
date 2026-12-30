@@ -121,6 +121,7 @@ import XCTest
             "display.open_live_stream source_id;source_id", "display.kinds ;",
             "display.present kind,text,title,url;kind", "display.update_presentation id,kind,text,title,url;id,kind",
             "display.edit_image recipe,title,url;url", "display.annotate_image id,recipe;id,recipe",
+            "display.show_ui html,state,title;html", "display.update_ui id,patch,state;id,state",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
