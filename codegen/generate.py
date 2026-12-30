@@ -174,7 +174,7 @@ def _generate(rules):
                             and f['type']['op'] == 'literal'
                             and isinstance(f['type']['value'], str)):
                         reader = literal_readers[f['type']['value']]
-                        rust.append(f'#[serde(deserialize_with = "literal_fields::{reader}")]')
+                        rust.append(f'#[serde(deserialize_with = "literal_fields::read::<_, {reader}>")]')
                     if f['optional']:
                         rust.append('#[serde(default, skip_serializing_if = "Option::is_none")]')
                         rt = f'Option<{rt}>'
