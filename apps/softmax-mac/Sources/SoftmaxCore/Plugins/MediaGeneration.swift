@@ -116,6 +116,7 @@ import FoundationNetworking
             return Self.unavailable("No Gemini key: this Mac's token-broker did not give one.")
         }
         try Task.checkCancellation()
+        guard MediaTurnCall.isActive() else { throw CancellationError() }
         var request = URLRequest(url: Self.endpoint, timeoutInterval: Self.requestSeconds)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -130,6 +131,7 @@ import FoundationNetworking
         }
         // Switched off or abandoned meanwhile: keep nothing.
         try Task.checkCancellation()
+        guard MediaTurnCall.isActive() else { throw CancellationError() }
         guard reply.status == 200 else { return Self.unavailable("Gemini refused the request (HTTP \(reply.status)).") }
         guard reply.body.count <= Self.maxReplyBytes, let data = Self.media(in: reply.body, type: clip.replyType),
               data.count <= Self.maxClipBytes, let suffix = Self.fileSuffix(data, video: clip == .video) else {
