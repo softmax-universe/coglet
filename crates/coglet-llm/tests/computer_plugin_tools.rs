@@ -859,7 +859,12 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
 
 #[test]
 fn source_display_tools_keep_untrusted_content_fences() {
-    for name in ["display.show_code", "display.show_diff", "display.append_log", "display.diff_decisions"] {
+    for name in [
+        "display.show_code",
+        "display.show_diff",
+        "display.append_log",
+        "display.diff_decisions",
+    ] {
         assert!(CAPABILITIES.contains(&name));
         assert!(!browser::allowed_after_page(name));
         assert!(!private::allowed_after(name));
