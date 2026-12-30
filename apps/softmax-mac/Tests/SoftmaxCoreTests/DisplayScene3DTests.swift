@@ -104,6 +104,39 @@ import XCTest
         XCTAssertEqual(manager.list().count, 2)
     }
 
+    func testUnreadableModelAtCapacityPreservesEverySurface() async throws {
+        let host = Host()
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: [folder]))
+        for index in 0..<DisplaySurfaceManager.maxSurfaces {
+            try manager.open(.text("Keep \(index)"))
+        }
+        let original = manager.list()
+        let originalWindows = host.windows
+        let tool = try XCTUnwrap(DisplayTools(surfaces: manager).sceneTools.first { $0.name == "display.show_3d" })
+        // Admission succeeds, but the host cannot decode the missing/malformed local model.
+        host.parts = nil
+        let model = folder.appendingPathComponent("missing-\(UUID()).obj").absoluteString
+        let result = try await tool.perform(["scene": ["model": model]])
+        XCTAssertEqual(result["error"] as? String, "Unsupported")
+        XCTAssertEqual(manager.list(), original)
+        XCTAssertTrue(originalWindows.allSatisfy { !$0.closed })
+        XCTAssertEqual(host.windows.count, DisplaySurfaceManager.maxSurfaces + 1)
+        XCTAssertTrue(try XCTUnwrap(host.windows.last).closed)
+        // Direct callers receive the same transactional protection.
+        XCTAssertThrowsError(try manager.open(.scene3d(.init(model: model)))) {
+            XCTAssertEqual($0 as? DisplaySurfaceError, .unreadableScene)
+        }
+        XCTAssertEqual(manager.list(), original)
+        XCTAssertTrue(originalWindows.allSatisfy { !$0.closed })
+        // A successfully prepared replacement still evicts exactly the oldest surface.
+        host.parts = ["body"]
+        let replacement = try manager.open(.scene3d(.init(parts: [body])))
+        XCTAssertEqual(manager.list().map(\.id), Array(original.dropFirst().map(\.id)) + [replacement])
+        XCTAssertTrue(originalWindows[0].closed)
+        XCTAssertTrue(originalWindows.dropFirst().allSatisfy { !$0.closed })
+    }
+
     /// The hub refuses the app's whole registration when it does not know one of these names.
     func testHubAllowsEveryPluginTool() throws {
         var root = URL(fileURLWithPath: #filePath)
