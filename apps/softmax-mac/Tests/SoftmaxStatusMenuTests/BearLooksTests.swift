@@ -5,6 +5,7 @@ import FaceMac
 import Metal
 import SoftmaxAppSurface
 import SoftmaxCore
+@testable import BearKit
 @testable import Softmax
 
 @MainActor private final class FakeBears: BearAvatarProvider {
@@ -111,6 +112,38 @@ final class BearLooksTests: XCTestCase {
             intensity: 1, mouth: 0, still: false, visible: true), provider: provider)
         XCTAssertTrue(session.failed)
         XCTAssertNil(session.controller, "the view selects its classic branch without a controller")
+        XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+    }
+
+    func testInjectedResourceFailuresFallBackWithoutChangingPreferences() throws {
+        defer { forget() }
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let saved = try preferences()
+        saved.bear = "bramble"; saved.scheme = "tuxedo"
+        for resource in [BearMetalAllocator.Resource.buffer, .texture, .depth] {
+            let allocator = BearMetalAllocator()
+            allocator.allows = { $0 != resource }
+            let provider = BundledBearProvider(loadAssets: {
+                try BearAssets(folder: BearKitResources.folder, device: device, allocator: allocator)
+            })
+            let session = BundledBearSession()
+            session.update(input("bramble", "tuxedo", "idle"), provider: provider)
+            XCTAssertTrue(session.failed)
+            XCTAssertNil(session.controller, "select the classic branch, not a crashed or blank live face")
+            XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+        }
+        // Fail after the controller is live: a palette change must reach the
+        // same session failure path, leaving the newly saved choice intact.
+        let allocator = BearMetalAllocator()
+        let provider = BundledBearProvider(loadAssets: {
+            try BearAssets(folder: BearKitResources.folder, device: device, allocator: allocator)
+        })
+        let session = BundledBearSession()
+        session.update(input("bramble", "original", "idle"), provider: provider)
+        XCTAssertNotNil(session.controller)
+        allocator.allows = { $0 != .buffer }
+        session.update(input("bramble", "tuxedo", "idle"), provider: provider)
+        XCTAssertTrue(session.failed); XCTAssertNil(session.controller)
         XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
     }
 
