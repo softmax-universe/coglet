@@ -1,0 +1,52 @@
+import { Player } from "./pose.js";
+import { behaviors, sequences, signatures } from "./catalog.js";
+
+/** Existing expressions keep their timings; added behaviors use compact BearKit projections. */
+export class CompactPlayer {
+  #player; #sequence; #voice; #library; #state = "idle"; #since = 0;
+  #step; #bear = 1; #attention;
+  constructor(legacy) {
+    this.#library = { ...behaviors, ...legacy,
+      _aliases: { ...behaviors._aliases, ...legacy._aliases },
+      _beats: { ...behaviors._beats, ...legacy._beats } };
+    this.#player = new Player(this.#library);
+    this.#sequence = new Player(this.#library);
+    this.#voice = new Player(this.#library);
+  }
+  get showing() { return this.#attention ?? this.#player.showing; }
+  select(bear) { this.#bear = bear; this.#step = undefined; }
+  show(name, clock) {
+    name = this.#library._aliases[name] ?? name;
+    if (!Object.hasOwn(this.#library, name) || name.startsWith("_")) name = "idle";
+    if (this.#state !== name) { this.#since = clock; this.#step = undefined; }
+    this.#state = name;
+    this.#player.show(name, clock);
+  }
+  pose(clock, still = false, attention) {
+    // Speech/listening must never be obscured by a gesture or a wait antic.
+    if (attention) {
+      if (attention !== this.#attention) this.#voice.show(attention, clock);
+      this.#attention = attention;
+      return this.#voice.pose(clock, still);
+    }
+    this.#attention = undefined;
+    let name = this.#state, elapsed = clock - this.#since;
+    // Waiting for an answer is not evidence of actual work.
+    if (name === "thinking" && elapsed >= 10) { name = "long-wait"; elapsed -= 10; }
+    if (name === "working" && elapsed >= 10) { name = "long-work"; elapsed -= 10; }
+    if (sequences[name]) {
+      const steps = sequences[name], length = steps.reduce((n, row) => n + row[1], 0);
+      let time = (still ? .5 : elapsed) % length;
+      for (const [step, duration] of steps) {
+        if (time < duration) { name = step; break; }
+        time -= duration;
+      }
+    }
+    if (name === "thinking") name = signatures[this.#bear] ?? name;
+    if (name !== this.#state) {
+      if (this.#step !== name) { this.#sequence.show(name, clock); this.#step = name; }
+      return { ...this.#sequence.pose(clock, still), name: this.#state };
+    }
+    return this.#player.pose(clock, still);
+  }
+}
