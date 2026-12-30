@@ -3,6 +3,63 @@ pub type Browser = ciborium::Value;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserAdLocation {
+    pub x_milli: BrowserBrowserMilli,
+    pub y_milli: BrowserBrowserMilli,
+    pub width_milli: u64,
+    pub height_milli: u64,
+}
+impl BrowserAdLocation {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-ad-location", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-ad-location", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserAdReport1 {
+    pub step: u64,
+    pub count: ciborium::Value,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserAdReport1 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserAdReport2 {
+    pub step: u64,
+    pub count: u64,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserAdReport2 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BrowserAdReport {
+    Variant1(BrowserAdReport1),
+    Variant2(BrowserAdReport2),
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserBatch {
     pub tab_id: BrowserBrowserTabId,
     pub nav_seq: BrowserBrowserNavSeq,
@@ -31,6 +88,8 @@ pub struct BrowserBatchResult {
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_view: Option<Vec<BrowserBrowserRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ads: Option<Vec<BrowserBrowserAdReport>>,
 }
 impl BrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -998,6 +1057,21 @@ impl BrowserStep11 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserStep12 {
+    pub kind: String,
+    pub report: bool,
+}
+impl BrowserStep12 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserStep {
     Variant1(BrowserStep1),
@@ -1011,6 +1085,7 @@ pub enum BrowserStep {
     Variant9(BrowserStep9),
     Variant10(BrowserStep10),
     Variant11(BrowserStep11),
+    Variant12(BrowserStep12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1101,6 +1176,63 @@ pub type BrowserBrowser = ciborium::Value;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserBrowserAdLocation {
+    pub x_milli: BrowserBrowserMilli,
+    pub y_milli: BrowserBrowserMilli,
+    pub width_milli: u64,
+    pub height_milli: u64,
+}
+impl BrowserBrowserAdLocation {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-ad-location", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-ad-location", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserAdReport1 {
+    pub step: u64,
+    pub count: ciborium::Value,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserBrowserAdReport1 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserAdReport2 {
+    pub step: u64,
+    pub count: u64,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserBrowserAdReport2 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BrowserBrowserAdReport {
+    Variant1(BrowserBrowserAdReport1),
+    Variant2(BrowserBrowserAdReport2),
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserBrowserBatch {
     pub tab_id: BrowserBrowserTabId,
     pub nav_seq: BrowserBrowserNavSeq,
@@ -1129,6 +1261,8 @@ pub struct BrowserBrowserBatchResult {
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_view: Option<Vec<BrowserBrowserRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ads: Option<Vec<BrowserBrowserAdReport>>,
 }
 impl BrowserBrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -2096,6 +2230,21 @@ impl BrowserBrowserStep11 {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserStep12 {
+    pub kind: String,
+    pub report: bool,
+}
+impl BrowserBrowserStep12 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum BrowserBrowserStep {
     Variant1(BrowserBrowserStep1),
@@ -2109,6 +2258,7 @@ pub enum BrowserBrowserStep {
     Variant9(BrowserBrowserStep9),
     Variant10(BrowserBrowserStep10),
     Variant11(BrowserBrowserStep11),
+    Variant12(BrowserBrowserStep12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

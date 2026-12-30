@@ -230,7 +230,9 @@ def fixtures(family, rules):
                 for key in required:
                     if key in full:
                         missing = deepcopy(full); del missing[key]
-                        add(f'{rule}-missing-{i}-{key}', rule, False, missing)
+                        # Without `report`, a reporting hide is the plain hide step.
+                        plain_hide = missing == {'kind': 'hide'}
+                        add(f'{rule}-missing-{i}-{key}', rule, plain_hide, missing)
     # Every top-level root union accepts each operation payload rule.
     for member in rules[family]['items']:
         add(f'root-{member["name"]}', family, True, sample(rules, member))
@@ -311,6 +313,36 @@ def fixtures(family, rules):
         over('browser-batch', setp(['steps'], [{'kind': 'click_at', 'x_milli': 0.5, 'y_milli': 0}]), 'click-at-float')
         over('browser-batch', setp(['steps'], [{'kind': 'click', 'ref': 'e1', 'x': 3}]), 'step-unknown-field')
         ok('browser-batch', setp(['steps'], [{'kind': 'hide'}]), 'batch-hide-ads')
+        location = {'x_milli': 100, 'y_milli': 200, 'width_milli': 300, 'height_milli': 400}
+        ads = {'step': 0, 'count': 1, 'locations': [location], 'truncated': False}
+        zero_ads = {'step': 0, 'count': 0, 'locations': [], 'truncated': False}
+        ok('browser-batch-result', setp(['ads'], [ads]), 'batch-ads-found')
+        ok('browser-batch-result', lambda v: v.update(completed=1, stop='done', ads=[zero_ads]),
+           'batch-ads-zero-success')
+        ok('browser-batch-result', lambda v: v.pop('ads', None), 'batch-ads-legacy')
+        ok('browser-ad-report', lambda v: v.update(ads), 'ads-report-one')
+        ok('browser-ad-report', lambda v: (v.clear(), v.update(zero_ads)), 'ads-report-zero')
+        ok('browser-ad-report', lambda v: v.update(count=256, locations=[location] * 32, truncated=True),
+           'ads-report-max')
+        over('browser-batch-result', setp(['ads'], []), 'batch-ads-empty')
+        over('browser-batch-result', setp(['ads'], [ads] * 21), 'batch-ads-over')
+        for key, value in [('count', 257), ('step', 20), ('locations', [location] * 33),
+                           ('selector', '.ad'), ('text', 'page text'), ('url', 'https://example.com/')]:
+            over('browser-ad-report', lambda v, k=key, x=value: v.update({**ads, k: x}),
+                 'ads-report-invalid-' + key)
+        over('browser-ad-report', lambda v: (v.clear(), v.update(zero_ads, truncated=True)),
+             'ads-zero-not-truncated')
+        over('browser-ad-report', lambda v: (v.clear(), v.update(zero_ads, locations=[location])),
+             'ads-zero-no-locations')
+        over('browser-ad-report', lambda v: v.update(ads, locations=[]), 'ads-positive-needs-location')
+        over('browser-ad-location', setp(['x_milli'], 0.5), 'ads-location-no-float')
+        over('browser-ad-location', setp(['width_milli'], 0), 'ads-location-nonempty')
+        over('browser-ad-location', setp(['y_milli'], 10001), 'ads-location-bounded')
+        ok('browser-edit-args', setp(['edits'], [{'kind': 'undo', 'steps': 1}]), 'ads-undo-one-change')
+        ok('browser-batch', setp(['steps'], [{'kind': 'hide', 'report': True}]), 'batch-hide-ads-report')
+        for name, step in [('ref', {'report': True, 'ref': 'e1'}), ('false', {'report': False}),
+                           ('selector', {'report': True, 'selector': '.ad'})]:
+            over('browser-batch', setp(['steps'], [{'kind': 'hide', **step}]), 'batch-hide-ads-report-' + name)
         over('browser-batch', setp(['steps'], [{'kind': 'hide', 'selector': '.ad'}]), 'batch-hide-no-selector')
         show = {'kind': 'scroll_into_view', 'ref': 'e1'}
         ok('browser-batch', setp(['steps'], [show]), 'batch-scroll-into-view')
