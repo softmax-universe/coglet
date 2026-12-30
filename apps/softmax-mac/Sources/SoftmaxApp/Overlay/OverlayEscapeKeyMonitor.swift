@@ -13,7 +13,8 @@ final class OverlayEscapeDispatcher {
         handlers[id] = handler
         guard localMonitor == nil else { return }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handleLocalEvent(event) ?? event
+            guard let self else { return event }
+            return self.handleLocalEvent(event)
         }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53 else { return }
