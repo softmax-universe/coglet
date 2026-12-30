@@ -652,8 +652,8 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertNil(model.faceHost.hubConversation.turn)
         XCTAssertTrue(model.faceHost.visible, "the second Escape stops only the turn")
         face.handleGlobalEscape()
-        XCTAssertFalse(model.faceHost.visible, "the third Escape hides Babybear")
-        XCTAssertFalse(face.watchesEscape)
+        XCTAssertTrue(model.faceHost.visible, "Escape never hides Babybear")
+        XCTAssertTrue(face.watchesEscape)
         face.show()
         XCTAssertTrue(model.faceHost.visible, "Show Babybear brings him back")
         XCTAssertTrue(face.watchesEscape)
@@ -664,28 +664,21 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         face.handleGlobalEscape()
         XCTAssertTrue(model.faceHost.visible, "a stray Escape must not hide Babybear")
         XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
-        XCTAssertFalse(model.faceHost.visible)
+        XCTAssertTrue(model.faceHost.visible)
     }
 
     @MainActor
-    func testEscapeSequenceExpiresAndUnrelatedInputDisarmsIt() {
+    func testEscapeNeverHidesAfterRepeatedInput() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         face.show()
         defer { face.hide() }
-        var now: TimeInterval = 10
-        face.escapeClock = { now }
-        face.beginEscapeSequence()
-        now += 4
         face.handleGlobalEscape()
         XCTAssertTrue(model.faceHost.visible, "old interaction is not dismissal intent")
-        face.beginEscapeSequence()
-        face.endEscapeSequence()
         face.handleGlobalEscape()
         XCTAssertTrue(model.faceHost.visible, "typing or clicking elsewhere ends the sequence")
         let otherWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
         otherWindow.isReleasedWhenClosed = false
-        face.beginEscapeSequence()
         XCTAssertFalse(face.handleLocalEscape(keyWindow: otherWindow))
         face.handleGlobalEscape()
         XCTAssertTrue(model.faceHost.visible, "another Softmax window keeps Escape")
@@ -697,7 +690,6 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         model.orbEnabled = true
         let face = FacePanelController(shell: model)
         face.place {}
-        face.beginEscapeSequence()
         face.handleGlobalEscape()
         XCTAssertFalse(model.faceHost.visible)
         XCTAssertTrue(model.orbEnabled, "the orb remains available for summoning")
