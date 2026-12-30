@@ -168,27 +168,42 @@ fn an_older_active_duplicate_does_not_hide_a_replacement() {
     let listed = ask(&accounts, "status", None);
     assert_eq!(listed["accounts"][1]["expired"], true);
     assert_eq!(listed["accounts"][1]["default"], true);
-    assert!(changes(&asked).is_empty(), "an older duplicate is not a replacement");
+    assert!(
+        changes(&asked).is_empty(),
+        "an older duplicate is not a replacement"
+    );
     assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
-    assert_eq!(ask(&accounts, "again", Some("ca_expiring"))["state"], "sign_in");
+    assert_eq!(
+        ask(&accounts, "again", Some("ca_expiring"))["state"],
+        "sign_in"
+    );
     assert_eq!(changes(&asked), ["POST /api/v3.1/connected_accounts/link"]);
     world.lock().unwrap().push(connection(
-        "ca_replacement", "ACTIVE", "2026-03", "Home@example.com",
+        "ca_replacement",
+        "ACTIVE",
+        "2026-03",
+        "Home@example.com",
     ));
     let listed = ask(&accounts, "status", None);
     assert_eq!(
         changes(&asked),
         ["DELETE /api/v3.1/connected_accounts/ca_expiring"]
     );
-    assert_eq!(listed["accounts"], json!([
-        {"id":"ca_duplicate","address":"home@example.com","expired":false,"default":false},
-        {"id":"ca_replacement","address":"Home@example.com","expired":false,"default":true},
-    ]));
+    assert_eq!(
+        listed["accounts"],
+        json!([
+            {"id":"ca_duplicate","address":"home@example.com","expired":false,"default":false},
+            {"id":"ca_replacement","address":"Home@example.com","expired":false,"default":true},
+        ])
+    );
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_replacement");
     let connections = world.lock().unwrap().clone();
     assert_eq!(connections.len(), 2, "both working sign-ins stay");
     let (restarted, asked, _) = keeping(connections);
-    assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_replacement");
+    assert_eq!(
+        read(&restarted.kept_at(file), &asked).unwrap(),
+        "ca_replacement"
+    );
 }
 
 #[test]
