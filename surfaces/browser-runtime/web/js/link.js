@@ -128,7 +128,6 @@ export function openStream(cogora, register, { frame, closed }) {
         taken = await post(`/v1/runtimes/${id}/frames`, body);
         if (gone.signal.aborted) return;
         if (taken.status !== 503) break;
-        overload ??= setTimeout(end, OVERLOAD, "lost");
         await new Promise((resolve) => {
           wakeRetry = resolve;
           retry = setTimeout(resolve, 1000);
