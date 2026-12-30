@@ -39,7 +39,9 @@ struct SoftmaxCommand: Identifiable {
                                 keywords: "babybear bear switch change character avatar", action: $0) },
             nextBearColors.map { Self(id: "next-bear-colors", title: "Next bear colors",
                                       keywords: "babybear bear switch change color colour scheme", action: $0) }
-        ] as [Self?]).compactMap { $0 }
+        ] as [Self?]).compactMap { $0 } + [
+            Self(id: "about", title: "About Softmax", keywords: "version licences licenses support source", action: about)
+        ]
     }
 }
 
