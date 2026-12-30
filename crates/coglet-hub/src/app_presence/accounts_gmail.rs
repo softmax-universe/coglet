@@ -255,12 +255,14 @@ impl Accounts {
         let mut index = 0;
         while index < listed.len() {
             let old = &listed[index];
-            let new = listed
-                .iter()
-                .find(|a| a.works() && same_address(&a.address, &old.address));
-            let new = new.map(|a| (a.id.clone(), a.created.clone()));
+            // An older working duplicate is not a replacement, and must not hide
+            // a later sign-in for this mailbox in the oldest-first list.
+            let new = listed.iter().find(|a| {
+                a.works() && a.created >= old.created && same_address(&a.address, &old.address)
+            });
+            let new = new.map(|a| a.id.clone());
             match new {
-                Some((new, created)) if !old.works() && created >= old.created => {
+                Some(new) if !old.works() => {
                     let path = format!("/connected_accounts/{}", old.id);
                     if self.call("DELETE", &path, &[], None).is_ok() {
                         // Saved at once: a list read again no longer has the old
