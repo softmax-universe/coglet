@@ -81,12 +81,10 @@ final class HubConversationLinkTests: XCTestCase {
         let helper = try replayHelper(output, in: directory)
         let link = ProcessHubLink(executable: helper)
         defer { link.stop() }
-        let received = expectation(description: "v10 legacy presence and unread items")
+        let received = expectation(description: "v10 place snapshot and unread items")
         link.onConversation = { event in
-            guard case .presenceUpdate(let revision, let activeApp, let badge, let pending) = event else { return }
-            XCTAssertEqual(revision, 42)
-            XCTAssertEqual(activeApp, "minecraft")
-            XCTAssertEqual(badge?.label, "Minecraft")
+            guard case .placePresence(let places, let pending) = event else { return }
+            XCTAssertTrue(places.isEmpty)
             XCTAssertEqual(pending.first?.domain, "minecraft")
             XCTAssertEqual(pending.first?.count, 1)
             XCTAssertEqual(pending.first?.items.first?.text, "Iron smelted")
