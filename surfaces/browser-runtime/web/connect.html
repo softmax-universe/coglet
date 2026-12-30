@@ -180,6 +180,12 @@
     try { before = sessionStorage.getItem("before"); } catch { /* No remembered greeting. */ }
     try { sessionStorage.removeItem("before"); } catch { /* Optional greeting hint. */ }
     const mine = now.state === "account";
+    clearAvatar();
+    if (mine) {
+      const { avatarConversation } = await import('./js/avatar-conversation.js');
+      avatar = avatarConversation($("avatar-options"), { conversation: crypto.randomUUID(), call });
+      $("avatar").hidden = false;
+    }
     let greeting = mine ? "" : "I am so glad you came! Ask me anything. And if you like me, you can adopt me.";
     if (mine && before === now.cogent) greeting = "You adopted me! I am yours now, and I remember what we said.";
     else if (mine && before !== null) greeting = "Here I am, your own Cogent.";
