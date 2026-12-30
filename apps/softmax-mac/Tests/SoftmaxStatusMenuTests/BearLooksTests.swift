@@ -12,7 +12,7 @@ import SoftmaxCore
     let behaviours: Set<String> = ["idle", "speaking", "happy"]
     var loads = true
     var drawn: [BearAvatarInput] = []
-    func view(_ input: BearAvatarInput) -> AnyView? {
+    func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView? {
         drawn.append(input)
         return loads ? AnyView(Color.clear) : nil
     }
@@ -39,7 +39,7 @@ final class BearLooksTests: XCTestCase {
         defer { forget() }
         let saved = try preferences()
         saved.bear = "bramble"; saved.scheme = "panda"
-        let looks = BearLooks(preferences: saved)
+        let looks = BearLooks(preferences: saved, provider: nil)
         XCTAssertFalse(looks.offered)
         XCTAssertEqual(looks.bear, "classic"); XCTAssertEqual(looks.scheme, "original")
         XCTAssertNil(looks.avatar(behaviour: "idle", intensity: 1, mouth: 0, still: false, visible: true))
