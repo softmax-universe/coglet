@@ -136,8 +136,10 @@ The status decision remains with the design owner after reviewing the inventory 
   `KernelPresenceBackend`. Companion adapters subscribe through its watch stream,
   not the removed, uncalled `presence_subscribe_changed` registration API.
   Existing subscriber rows and their grant-checked fanout remain readable.
-- Waiting deliveries now have one backing table, `domain_unread_updates`.
-  `presence_holds` is a writable compatibility view over it. A delivery may have
+- Waiting deliveries now have one backing table, `presence_waiting`.
+  `presence_holds` and `domain_unread_updates` are writable compatibility views
+  over it, projecting independent hold and unread arrival orders. Hold-only rows
+  are invisible to the preceding version's unfiltered unread queries. A delivery may have
   both hold metadata and unread display metadata but only one backing row.
   Upgrade merges on `(cogent, delivery_id)`, preserves both original queue orders,
   and never merges equal text with different IDs. The preceding version's SQL
