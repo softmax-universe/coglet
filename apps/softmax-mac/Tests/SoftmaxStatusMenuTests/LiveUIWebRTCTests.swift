@@ -45,7 +45,7 @@ import SoftmaxCore
               document.body.append(frame);
               // No navigation: access the fresh initial about:blank realm immediately.
               const realm = frame.contentWindow;
-              let available = false, attempted = false;
+              let available = false, attempted = false, checked = 0, denied = 0;
               for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
                 // Inherited sandbox flags can give the nested blank document a
                 // different opaque origin. That denial must not abort the report.
