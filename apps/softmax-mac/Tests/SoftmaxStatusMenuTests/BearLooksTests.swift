@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import FaceMac
+import SoftmaxAppSurface
 import SoftmaxCore
 @testable import Softmax
 
