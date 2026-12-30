@@ -62,7 +62,10 @@ try {
           await page.waitForFunction(() => document.body.classList.contains("ready"), { timeout: 5000 });
           await page.locator("#lamp").click(); // Saves the changed world.
         }
-        assert.ok(await bear.evaluate(() => window.watched > 0), "connection setup reaches runtime watching");
+        assert.ok(await bear.evaluate(async () => {
+          for (let i = 0; i < 100 && !window.watched; i++) await new Promise(resolve => setTimeout(resolve, 20));
+          return window.watched > 0;
+        }), "connection setup reaches runtime watching");
         await bear.evaluate(b => b.talk());
         await bear.locator("input").fill("Hello?");
         await bear.locator("input").press("Enter");

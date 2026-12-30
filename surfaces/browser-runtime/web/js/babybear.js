@@ -318,13 +318,15 @@ class Babybear extends HTMLElement {
     });
     this.#holdToTalk();
     const aloud = (now) => {
-      localStorage.setItem("babybear-aloud", now);
+      try { localStorage.setItem("babybear-aloud", now); } catch { /* Optional preference. */ }
       this.#sound.setAttribute("aria-pressed", now);
       this.#sound.textContent = now ? "🔊" : "🔇";
       if (!now) this.#quiet();
       this.#voice();
     };
-    aloud(localStorage.getItem("babybear-aloud") !== "false");
+    let spoken = true;
+    try { spoken = localStorage.getItem("babybear-aloud") !== "false"; } catch { /* Use the default. */ }
+    aloud(spoken);
     this.#sound.addEventListener("click", () => aloud(this.#sound.ariaPressed !== "true"));
   }
 

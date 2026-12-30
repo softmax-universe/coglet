@@ -79,7 +79,10 @@
   // The site around this frame learns its size and nothing else.
   const tell = (message) => { if (parent !== window) parent.postMessage(message, "*"); };
   new ResizeObserver(() => tell({ height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
-  const hide = () => { sessionStorage.setItem("hidden", "yes"); document.body.hidden = true; tell({ cogent: "hidden" }); };
+  const hide = () => {
+    try { sessionStorage.setItem("hidden", "yes"); } catch { /* Still hide for this page. */ }
+    document.body.hidden = true; tell({ cogent: "hidden" });
+  };
   $("hide").addEventListener("click", hide);
 
   const call = (method, path, body) => fetch(`/v1/connect${path}`, {
@@ -169,8 +172,9 @@
   });
 
   async function talk(open = false) {
-    const before = sessionStorage.getItem("before");
-    sessionStorage.removeItem("before");
+    let before = null;
+    try { before = sessionStorage.getItem("before"); } catch { /* No remembered greeting. */ }
+    try { sessionStorage.removeItem("before"); } catch { /* Optional greeting hint. */ }
     const mine = now.state === "account";
     let greeting = mine ? "" : "I am so glad you came! Ask me anything. And if you like me, you can adopt me.";
     if (mine && before === now.cogent) greeting = "You adopted me! I am yours now, and I remember what we said.";
@@ -204,7 +208,7 @@
     if (!shown) return says("Please allow this page to open a window, and try again.");
     const asked = await call("POST", "/sign-in", how).catch(() => undefined);
     if (!asked?.ok) { shown.close(); return says("I cannot reach Softmax right now. Please try again."); }
-    sessionStorage.setItem("before", now.cogent ?? "");
+    try { sessionStorage.setItem("before", now.cogent ?? ""); } catch { /* Continue without a greeting hint. */ }
     shown.location = (await asked.json()).url;
     says("Go on in the new window.");
   }
@@ -235,7 +239,9 @@
     if (state !== now.state || cogent !== now.cogent) again();
   });
 
-  if (!page && sessionStorage.getItem("hidden")) hide();
+  let hidden = null;
+  try { hidden = sessionStorage.getItem("hidden"); } catch { /* Show by default. */ }
+  if (!page && hidden) hide();
   else {
     await known;
     now = await retry(about);

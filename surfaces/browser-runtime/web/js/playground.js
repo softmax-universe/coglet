@@ -228,7 +228,7 @@ let at = 0, synced = false, ready = false, behind = false, later;
 function save() {
   if (!ready) return; // Whose world it is, is not known yet.
   if (synced || who.state !== "account") at = Date.now();
-  localStorage.setItem(key(), JSON.stringify({ ...world.state, at }));
+  try { localStorage.setItem(key(), JSON.stringify({ ...world.state, at })); } catch { /* Keep the live world. */ }
   behind = true;
   clearTimeout(later);
   if (!away) later = setTimeout(leave, 8000);
@@ -273,7 +273,7 @@ for (const each of document.querySelectorAll("[data-over]")) each.addEventListen
   $("stayed").textContent = "";
   const left = await connect("POST", "/sign-out").catch(() => undefined);
   if (!left?.ok) return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again.");
-  localStorage.removeItem("playground nobody");
+  try { localStorage.removeItem("playground nobody"); } catch { /* Storage may be blocked. */ }
   location.replace(location.pathname);
 });
 
@@ -305,8 +305,8 @@ async function begin() {
   world.home = who.state === "account";
   if (came === "adopted" && !saved()) {
     // They had only played before they signed in, and their Cogent is as new as the account.
-    localStorage.setItem(key(), localStorage.getItem("playground nobody"));
-    localStorage.removeItem("playground nobody");
+    try { localStorage.setItem(key(), localStorage.getItem("playground nobody")); } catch { /* Use the default world. */ }
+    try { localStorage.removeItem("playground nobody"); } catch { /* Storage may be blocked. */ }
   }
   const before = saved();
   // Who just adopted it, or came to find it, meets it in its den.

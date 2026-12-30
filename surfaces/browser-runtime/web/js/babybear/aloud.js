@@ -208,7 +208,7 @@ async function player(wanted) {
       refused = wanted;
       made.close();
     }
-    localStorage.setItem("babybear-rate", wanted);
+    try { localStorage.setItem("babybear-rate", wanted); } catch { /* Optional preference. */ }
   }
   const mine = context;
   const runs = mine.state === "running" || await Promise.race([mine.resume().then(() => true), wait(1000)]);
@@ -221,7 +221,9 @@ export function warm() {
   if (wanted && !resting && said !== false && context?.state !== "running") player(context?.sampleRate ?? usual()).catch(() => {});
 }
 /** The rate that the voice had the last time. */
-const usual = () => Number(localStorage.getItem("babybear-rate")) || 24_000;
+const usual = () => {
+  try { return Number(localStorage.getItem("babybear-rate")) || 24_000; } catch { return 24_000; }
+};
 
 /** Says a text that may still grow. `heard` is told when it is heard, and when no longer.
  *  `fails` is called if it had to stop. */
