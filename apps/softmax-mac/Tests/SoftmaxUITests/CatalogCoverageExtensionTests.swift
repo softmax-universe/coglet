@@ -993,7 +993,16 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "idle Babybear dismisses after the bubble")
+        XCTAssertTrue(face.exists, "Escape keeps idle Babybear visible after closing the bubble")
+        XCTAssertTrue(face.buttons["face.open_chat"].exists)
+        XCTAssertFalse(chat.exists)
+        // Hide remains an explicit action, not a second Escape. Keep proving
+        // actual dismissal rather than dropping the old lifecycle assertion.
+        face.buttons["face.open_chat"].rightClick()
+        let hide = app.menuItems["face.menu.hide"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        hide.click()
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "Hide Babybear dismisses the idle face")
         XCTAssertFalse(chat.exists)
     }
 

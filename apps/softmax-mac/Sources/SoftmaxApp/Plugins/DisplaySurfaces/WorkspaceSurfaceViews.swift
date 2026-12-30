@@ -13,6 +13,10 @@ struct LiveWidgetSurfaceView: View {
     @ObservedObject var model: LiveWidgetModel
 
     var body: some View {
+        // Propose the actual viewport width to wrapping text. A vertical
+        // scroller otherwise exports the longest label's unconstrained ideal
+        // width to NSHostingView and can widen a compact workspace window.
+        GeometryReader { viewport in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(verbatim: model.value.title)
@@ -44,6 +48,8 @@ struct LiveWidgetSurfaceView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .frame(width: viewport.size.width, alignment: .leading)
+        }
         }
         .accessibilityIdentifier("live-widget")
     }
@@ -53,6 +59,7 @@ struct FileStagingShelfView: View {
     let urls: [URL]
     let policy: DisplayURLPolicy
     var body: some View {
+        GeometryReader { viewport in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
@@ -79,6 +86,8 @@ struct FileStagingShelfView: View {
                     Divider()
                 }
             }.padding(12)
+            .frame(width: viewport.size.width, alignment: .leading)
+        }
         }.accessibilityIdentifier("file-staging-shelf")
     }
 }

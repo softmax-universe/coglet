@@ -141,6 +141,20 @@ import XCTest
                 XCTAssertEqual(host.bounds.width, 280, accuracy: 1)
                 XCTAssertTrue(host.fittingSize.width.isFinite)
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 280)
+                XCTAssertEqual(host.bounds.height, 160, accuracy: 1)
+                XCTAssertTrue(host.fittingSize.height.isFinite)
+                XCTAssertLessThanOrEqual(host.fittingSize.height, 160)
+                // A mounted scroller must take a new width proposal, not keep
+                // the long labels' ideal width after a larger window shrinks.
+                for size in [NSSize(width: 640, height: 480), NSSize(width: 280, height: 160)] {
+                    window.setContentSize(size)
+                    host.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                    XCTAssertEqual(host.bounds.width, size.width, accuracy: 1)
+                    XCTAssertEqual(host.bounds.height, size.height, accuracy: 1)
+                    XCTAssertLessThanOrEqual(host.fittingSize.width, size.width)
+                    XCTAssertLessThanOrEqual(host.fittingSize.height, size.height)
+                }
                 window.contentView = nil; window.close()
                 }
             }
