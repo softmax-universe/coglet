@@ -19,12 +19,8 @@ public enum DisplayContent: Equatable, Sendable {
     public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
-<<<<<<< 69c10fcfa3ff0c029fa50edfaf248af2d19b7a1a
-        case .text, .table, .shelf, .widget, .map, .code, .diff, .log, .whiteboard: return nil
-=======
         case .audio(let audio): return audio.url
-        case .text, .table, .shelf, .widget, .map, .code, .diff, .log: return nil
->>>>>>> 790b2a9eb90c9ba2eb843c4f13033dc4a9ac7547
+        case .text, .table, .shelf, .widget, .map, .code, .diff, .log, .whiteboard: return nil
         }
     }
 

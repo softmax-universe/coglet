@@ -10,11 +10,8 @@ import SwiftUI
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
-<<<<<<< 69c10fcfa3ff0c029fa50edfaf248af2d19b7a1a
-    private(set) var whiteboardSession: WhiteboardSession?
-=======
     private(set) var audioSession: AudioSurfaceSession?
->>>>>>> 790b2a9eb90c9ba2eb843c4f13033dc4a9ac7547
+    private(set) var whiteboardSession: WhiteboardSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
