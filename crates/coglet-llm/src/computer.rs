@@ -38,6 +38,8 @@ pub const CAPABILITIES: &[&str] = &[
     "media.edit_image",
     "display.close",
     "display.list",
+    "display.show_audio",
+    "display.seek_audio",
     "display.annotate_screen",
     "display.clear_annotations",
     "apps.launch",
@@ -475,7 +477,7 @@ impl Planner {
             ""
         };
         let media = if names.values().any(|cap| cap.starts_with("media.")) {
-            " Make a video, speech or music clip only when the person asks for one: it takes a while and costs money. Then play its url with display_show, kind movie."
+            " Make a video, speech or music clip only when the person asks for one: it takes a while and costs money. Then play a video url with display_show, kind movie, and a speech or music url with display_show_audio."
         } else {
             ""
         };
@@ -756,6 +758,7 @@ impl Planner {
                         | "display.show_code"
                         | "display.show_diff"
                         | "display.append_log"
+                        | "display.show_audio"
                 );
                 let copies = cap == CLIPBOARD;
                 if raw.len() > if long { 65_536 } else { 16_384 } {
@@ -781,7 +784,9 @@ impl Planner {
                         {
                             cut["function"]["arguments"] = json!("{}");
                         }
-                        let note = if display {
+                        let note = if cap == "display.show_audio" {
+                            "The audio call was cut off; no window was opened. Send the complete call again with more room now (at most 150 transcript entries and 8192 UTF-8 bytes of their text). If still too long, merge words into longer segments."
+                        } else if display {
                             "The display call was cut off; no window was opened or replaced. Send the complete call again with more room now (text at most 8192 UTF-8 bytes; table as TSV). If still too long, shorten it."
                         } else if copies {
                             "The copy call was cut off; the clipboard was not changed. Send the complete call again with more room now (text at most 8192 UTF-8 bytes). If still too long, shorten it."

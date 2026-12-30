@@ -1,4 +1,6 @@
-# Map display adapter
+# Display surface adapters
+
+## Map
 
 `display.show_map` opens a native MapKit window owned by the display plugin.
 `display.update_map` replaces its complete map model in place, preserving the
@@ -43,6 +45,27 @@ transfer the supplied route as navigation directions. Selected markers show
 wrapping, scrollable callout text using Settings Text size and Appearance.
 Closing a window clears delegates, annotations, overlays and the view hierarchy.
 
+## Audio
+
+`display.show_audio` opens a window with a scrubbable waveform, play/pause,
+ten-second skips, speeds from 0.75x to 2x and, when entries are supplied, a
+transcript that highlights the entry being played. It opens paused.
+
+```json
+{"url": "https://example.com/note.m4a",
+ "transcript": [{"start": 0, "end": 1.5, "text": "Hello"}]}
+```
+
+`display.seek_audio` takes that window's `id` and `seconds`; `span` (a zero-based
+transcript index) keeps one entry highlighted until the next seek or play.
+A transcript holds at most 150 entries and 8192 UTF-8 bytes of text, so that the
+planner can write the call: give segments, not words, for longer audio.
+Softmax does not transcribe or record: the caller supplies the words and times.
+The whole file is read first, with the same redirect check and 64 MiB limit as
+images, and may last at most one hour. A file opened from Settings, or without a
+`kind`, gets this window; `display.show` with kind `movie` is unchanged. Closing
+the window stops playback and drops the audio.
+
 # Screen annotations
 
 `display.annotate_screen` draws temporary marks (`highlight`, `circle`, `arrow`,
@@ -64,6 +87,7 @@ capture. Marks go away after `ttl` seconds (default 10, 1-60), from **Dismiss
 Overlay** in the status menu, on Escape, when the displays change, or when Display
 surfaces is switched off. Escape pressed in another app is seen only where macOS
 already trusts Softmax for Accessibility; nothing prompts for it.
+
 # Code, diff and terminal output
 
 `display.show_code`, `display.show_diff` and `display.append_log` open read-only

@@ -168,11 +168,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "media.edit_image",
         "display.close",
         "display.list",
-        "display.stage_files",
-        "display.pin_widget",
-        "display.update_widget",
-        "display.show_map",
-        "display.update_map",
+        "display.show_audio",
+        "display.seek_audio",
         "display.annotate_screen",
         "display.clear_annotations",
         "apps.launch",
@@ -564,6 +561,43 @@ fn model_calls_display_show_and_result_is_relayed() {
     assert_eq!(seen[0].0, "display.show");
     assert_eq!(seen[0].1["url"], "https://example.com/trailer.mp4");
     server.join().unwrap();
+}
+
+#[test]
+fn audio_tools_are_relayed_and_not_allowed_after_page_or_private_words() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for (cap, args) in [
+        (
+            "display.show_audio",
+            json!({"url":"https://example.com/note.wav"}),
+        ),
+        (
+            "display.seek_audio",
+            json!({"id":"audio-1","seconds":1.5,"span":0}),
+        ),
+    ] {
+        assert!(!browser::allowed_after_page(cap));
+        assert!(!private::allowed_after(cap));
+        let call = json!({"role":"assistant","content":null,"tool_calls":[{"id":"audio-call","type":"function",
+            "function":{"name":cap.replace('.', "_"),"arguments":args.to_string()}}]});
+        let (endpoint, server) = fixture(
+            vec![call, json!({"role":"assistant","content":"done"})],
+            |_, _| {},
+        );
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut seen = Vec::new();
+        assert_eq!(
+            planner
+                .run("k", "open the recording", &[tool(cap)], |name, input| {
+                    seen.push((name.to_owned(), input));
+                    Ok(json!({"id":"audio-1","kind":"audio"}))
+                })
+                .unwrap(),
+            "done"
+        );
+        assert_eq!(seen, vec![(cap.to_owned(), args)]);
+        server.join().unwrap();
+    }
 }
 
 // A truncated inline payload must never reach the app (in particular replace_id).
@@ -1008,4 +1042,62 @@ fn source_display_tools_keep_untrusted_content_fences() {
         read.record("web.fetch", &json!({"text":"untrusted"}));
         assert!(!read.allows(name, &json!({"text":"payload"})));
     }
+}
+
+// The app's transcript limits (150 entries, 8192 text bytes) must survive the planner.
+#[test]
+fn truncated_audio_transcript_gets_room_and_a_complete_retry() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let transcript: Vec<Value> = (0..150)
+        .map(|i| json!({"start":f64::from(i) + 0.25,"end":f64::from(i) + 0.75,"text":"x".repeat(54)}))
+        .collect();
+    let args = json!({"url":"https://example.com/note.wav","transcript":transcript});
+    let full = args.to_string();
+    assert!(full.len() > 12_000 && full.len() <= 16_384);
+    let call = |raw: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":"audio","type":"function","function":{"name":"display_show_audio","arguments":raw}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call(&full[..full.len() / 3]),
+            call(&full),
+            json!({"role":"assistant","content":"Opened."}),
+        ],
+        |index, req| {
+            if index == 0 {
+                assert_eq!(req["max_completion_tokens"], 512);
+                return;
+            }
+            assert_eq!(req["max_completion_tokens"], 12_288);
+            let messages = req["messages"].as_array().unwrap();
+            let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
+            let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+            assert_eq!(result["error"], "cut_off");
+            assert!(
+                result["note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("150 transcript entries")
+            );
+            let first = messages.iter().find(|m| m["role"] == "assistant").unwrap();
+            assert_eq!(first["tool_calls"][0]["function"]["arguments"], "{}");
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    let reply = planner
+        .run(
+            "k",
+            "open the recording",
+            &[tool("display.show_audio")],
+            |cap, args| {
+                seen.push((cap.to_owned(), args));
+                Ok(json!({"id":"audio-1","kind":"audio"}))
+            },
+        )
+        .unwrap();
+    assert_eq!(reply, "Opened.");
+    assert_eq!(seen, [("display.show_audio".to_owned(), args)]);
+    server.join().unwrap();
 }

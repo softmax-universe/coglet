@@ -153,7 +153,8 @@ import FoundationNetworking
         committed = true
         return ["url": url.absoluteString, "kind": clip.rawValue, "bytes": data.count,
                 "duration_seconds": seconds,
-                "note": "Play it with display.show, kind movie, and this url."]
+                "note": clip == .video ? "Play it with display.show, kind movie, and this url."
+                    : "Play it with display.show_audio and this url."]
     }
 
     private static func unavailable(_ note: String) -> [String: Any] { ["error": "Unavailable", "note": note] }
@@ -193,7 +194,7 @@ import FoundationNetworking
                 perform: { try await self.generateVideo($0) }),
             PluginTool(
                 name: Self.audioTool,
-                description: "Make an audio clip, only when the person asks; it costs money. kind speech reads prompt aloud (at most 1500 bytes, optional voice); kind music makes a 30 second music or soundscape clip from the description. Returns a url to play with display.show kind movie.",
+                description: "Make an audio clip, only when the person asks; it costs money. kind speech reads prompt aloud (at most 1500 bytes, optional voice); kind music makes a 30 second music or soundscape clip from the description. Returns a url to play with display.show_audio.",
                 properties: [
                     "kind": ["type": "string", "enum": ["speech", "music"]],
                     "prompt": PluginTool.string(Self.maxPromptBytes),
