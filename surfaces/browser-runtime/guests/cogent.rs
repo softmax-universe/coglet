@@ -611,14 +611,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut answers = Vec::new();
                 let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
-<<<<<<< 2612d06875cfe1795d229138a732028a149a99dc
                     if let Some((open, body)) = apps::refused(ctx, &outcome)? {
                         reply(ctx, &manifest, &open.from, open.number, body, event)?;
                         continue;
                     }
-=======
                     form_details::came_back(ctx, &manifest, &outcome, event)?;
->>>>>>> 1663c3c4039ae57e9c982147d155c843bb6ee186
                     if !helpers.is_empty() {
                         let busy = busy(&talk);
                         helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;
