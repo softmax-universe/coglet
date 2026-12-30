@@ -142,7 +142,14 @@ impl Accounts {
                     let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
                     let mut kept = memory.kept.clone();
                     kept.chosen = Some(id.into());
-                    kept.seen.insert(id.into(), if address.is_empty() { found.address.clone() } else { address });
+                    kept.seen.insert(
+                        id.into(),
+                        if address.is_empty() {
+                            found.address.clone()
+                        } else {
+                            address
+                        },
+                    );
                     memory.commit(kept)?;
                     memory.load_failed = false;
                 }
