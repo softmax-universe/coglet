@@ -28,9 +28,8 @@ class ProducerTests(unittest.TestCase):
                 self.assertEqual(edited['current'], {'revision': 0, 'selected': None})
                 for binding in [('other', 'cogent', 'chat'), ('owner', 'other', 'chat'),
                                 ('owner', 'cogent', 'other')]:
-                    with Producer(directory, *binding) as other:
-                        with self.assertRaises(ValueError):
-                            other.request('avatar_preview', {'candidate': token})
+                    with Producer(directory, *binding) as other, self.assertRaises(ValueError):
+                        other.request('avatar_preview', {'candidate': token})
                 for name in ['avatar_select', 'avatar_undo', 'export']:
                     with self.assertRaises(ValueError):
                         producer.request(name, {})
