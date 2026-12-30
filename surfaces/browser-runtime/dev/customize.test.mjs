@@ -163,6 +163,13 @@ try {
     assert.equal(await page.locator('.look-later').count(), 1);
     assert.equal(await page.locator('.look-later button, .look-later a').count(), 0);
     if (width === 390) {
+      const bar = await page.locator('.look-actions').evaluate(e => ({ position: getComputedStyle(e).position, bottom: e.getBoundingClientRect().bottom }));
+      assert.equal(bar.position, 'fixed'); assert.equal(bar.bottom, 900);
+      const disabled = await page.locator('#look-save').evaluate(e => getComputedStyle(e).backgroundColor);
+      await page.locator('#look-avatar [data-value=mochi]').click();
+      assert.notEqual(await page.locator('#look-save').evaluate(e => getComputedStyle(e).backgroundColor), disabled);
+      await page.locator('#look-undo').click();
+      await page.evaluate(() => scrollTo(0, 0));
       assert.ok(layout.stage.bottom <= layout.fields.top, 'the stage comes first');
       assert.deepEqual([layout.rows, layout.scrolls], [1, true], 'behaviors are one row that scrolls');
     } else {
