@@ -24,14 +24,30 @@ pub const REFUSED: &str = "Not available in a turn that has read private app dat
 
 /// Whether this result put private words in front of the model. An error holds none.
 pub fn read(capability: &str, result: &Value) -> bool {
-    // Scene part names come from local model files and can contain a sender's instructions.
-    // These tools also change windows, so do not add them to TOOLS (allowed_after's read set).
-    (TOOLS.contains(&capability)
+    if result.get("error").is_some() {
+        return false;
+    }
+    // Scene part names, like PDF selections, can contain private sender-controlled text.
+    TOOLS.contains(&capability)
         || matches!(
             capability,
             "display.show_3d" | "display.update_3d" | "display.read_whiteboard"
-        ))
-        && result.get("error").is_none()
+        )
+        || match capability {
+            "display.show_pdf" | "display.update_pdf" => has_pdf_selection(result),
+            "display.list" => result
+                .get("surfaces")
+                .and_then(Value::as_array)
+                .is_some_and(|surfaces| surfaces.iter().any(has_pdf_selection)),
+            _ => false,
+        }
+}
+
+fn has_pdf_selection(surface: &Value) -> bool {
+    surface
+        .pointer("/state/selection")
+        .and_then(Value::as_str)
+        .is_some_and(|selection| !selection.is_empty())
 }
 
 /// What a turn may still do after that: read more of the same, which only the person's own

@@ -35,7 +35,7 @@ extension AgentToolArguments {
     nonisolated static let showTool = "display.show"
     nonisolated static let closeTool = "display.close"
     nonisolated static let listTool = "display.list"
-    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + sceneToolNames + mapToolNames + audioToolNames + annotationToolNames + sourceToolNames + whiteboardToolNames + liveToolNames + presentationToolNames + imageToolNames
+    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + sceneToolNames + mapToolNames + audioToolNames + pdfToolNames + annotationToolNames + sourceToolNames + whiteboardToolNames + liveToolNames + presentationToolNames + imageToolNames
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     static let titlePrefix = "Shown by Babybear \u{2014} "
 
@@ -70,7 +70,7 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
-        ] + workspaceTools + sceneTools + mapTools + audioTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools)
+        ] + workspaceTools + sceneTools + mapTools + audioTools + pdfTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools)
     }
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
@@ -123,6 +123,7 @@ extension AgentToolArguments {
         return opened.compactMap { byID[$0] }.map {
             var row: [String: Any] = ["id": $0.id.uuidString, "kind": $0.content.kindName, "title": $0.title]
             if let url = $0.content.url { row["url"] = url.absoluteString }
+            if let state = surfaces.windows[$0.id]?.pdfState() { row["state"] = state.dictionary }
             return row
         }
     }

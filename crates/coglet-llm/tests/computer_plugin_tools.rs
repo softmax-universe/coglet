@@ -176,6 +176,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.update_3d",
         "display.show_audio",
         "display.seek_audio",
+        "display.show_pdf",
+        "display.update_pdf",
         "display.annotate_screen",
         "display.clear_annotations",
         "apps.launch",
