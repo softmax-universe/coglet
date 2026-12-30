@@ -92,7 +92,7 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
                                  require_attestation_step=True, require_ui_app=True)
         if not ok:
             continue  # partial successes are not full native evidence
-        tree_hash = compute_tree_hash(repo, "softmax-mac", sha)
+        tree_hash = compute_suite_tree_hash(repo, "softmax-mac", sha)
         artifacts = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/artifacts?per_page=100")
         if artifacts["total_count"] > 100:
             return ""
