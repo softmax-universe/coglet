@@ -310,13 +310,13 @@ test("a tab notifies winner, no-winner and same-winner transitions exactly once"
   globalThis.app(false, false); globalThis.turn(false);
   const turns = [];
   it.element.addEventListener("cogent-turn", () => { turns.push(it.element.theirs); });
-  for (const theirs of [false, undefined, false]) {
+  for (const [index, theirs] of [false, undefined, false].entries()) {
     globalThis.face({ theirs });
     assert.equal(it.element.theirs, theirs);
-    assert.equal(turns.length, theirs === undefined ? 2 : turns.includes(undefined) ? 3 : 1,
-      "each change is announced synchronously");
+    assert.equal(turns.length, index + 1, "each change is announced synchronously");
     globalThis.face({ theirs }); // An unchanged snapshot is not a turn.
     await settle();
+    assert.equal(turns.length, index + 1, "unchanged snapshots and settling do not notify twice");
   }
   assert.deepEqual(turns, [false, undefined, false]);
 });
