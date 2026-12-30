@@ -30,25 +30,79 @@ public enum WebHTTP {
             || (a == 198 && b == 51 && c == 100) || (a == 203 && b == 0 && c == 113))
     }
 
-    private static func resolve(_ host: String) throws -> String {
-        var hints = addrinfo()
-        hints.ai_family = AF_INET
-        var first: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &first) == 0, let first else { throw WebToolFailure.unavailable }
-        defer { freeaddrinfo(first) }
-        var cursor: UnsafeMutablePointer<addrinfo>? = first
+    // DNSServiceRef owns cancellable resolver work, not a blocking getaddrinfo worker.
+    // Every callback, completion and deallocation is serialized on this queue.
+    private final class Resolution: @unchecked Sendable {
+        let queue = DispatchQueue(label: "Softmax.web-dns")
+        var service: DNSServiceRef?
+        var continuation: CheckedContinuation<[String], Error>?
         var addresses: [String] = []
-        while let entry = cursor {
-            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            guard getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer,
-                              socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { throw WebToolFailure.invalidURL }
-            let address = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            guard isPublicIPv4(address) else { throw WebToolFailure.invalidURL }
-            addresses.append(address)
-            cursor = entry.pointee.ai_next
+        var cancelled = false
+
+        func finish(_ result: Result<[String], Error>) {
+            if let service { DNSServiceRefDeallocate(service); self.service = nil }
+            let pending = continuation
+            continuation = nil
+            pending?.resume(with: result)
         }
-        guard let address = addresses.first else { throw WebToolFailure.unavailable }
-        return address
+
+        func cancel() {
+            queue.async {
+                self.cancelled = true
+                self.finish(.failure(CancellationError()))
+            }
+        }
+
+        func resolve(_ host: String) async throws -> [String] {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { pending in
+                    queue.async {
+                        self.continuation = pending
+                        guard !self.cancelled else { self.finish(.failure(CancellationError())); return }
+                        let status = DNSServiceGetAddrInfo(&self.service, 0, 0,
+                            DNSServiceProtocol(kDNSServiceProtocol_IPv4), host, { _, flags, _, error, _, address, _, context in
+                                guard let context else { return }
+                                let owner = Unmanaged<Resolution>.fromOpaque(context).takeUnretainedValue()
+                                guard error == 0, let address else {
+                                    owner.finish(.failure(WebToolFailure.unavailable)); return
+                                }
+                                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                                guard getnameinfo(address, socklen_t(address.pointee.sa_len), &buffer,
+                                                  socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else {
+                                    owner.finish(.failure(WebToolFailure.unavailable)); return
+                                }
+                                let ip = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                                // Check every delivered address, including earlier entries in a batch.
+                                guard isPublicIPv4(ip) else { owner.finish(.failure(WebToolFailure.invalidURL)); return }
+                                owner.addresses.append(ip)
+                                if flags & DNSServiceFlags(kDNSServiceFlagsMoreComing) == 0 {
+                                    owner.finish(.success(owner.addresses))
+                                }
+                            }, Unmanaged.passUnretained(self).toOpaque())
+                        guard status == 0, let service = self.service,
+                              DNSServiceSetDispatchQueue(service, self.queue) == 0 else {
+                            self.finish(.failure(WebToolFailure.unavailable)); return
+                        }
+                    }
+                }
+            } onCancel: { self.cancel() }
+        }
+    }
+
+    struct Network: Sendable {
+        var resolve: @Sendable (String) async throws -> [String] = { host in
+            try await Resolution().resolve(host)
+        }
+        var now: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        var sleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(for: .seconds(seconds))
+        }
+        var transfer: @Sendable (URL, String, TimeInterval) async throws -> Data = { url, address, remaining in
+            let transfer = Transfer()
+            return try await withTaskCancellationHandler {
+                try await Task.detached { try transfer.run(url, address: address, remaining: remaining) }.value
+            } onCancel: { transfer.cancel() }
+        }
     }
 
     /// Cancellation can arrive before or after launch; the lock closes that race.
