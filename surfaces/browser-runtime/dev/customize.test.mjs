@@ -4,9 +4,15 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
-const root = new URL("../", import.meta.url);
+const root = new URL("../", import.meta.url), models = mkdtempSync(`${tmpdir()}/bears-`);
+execFileSync(process.execPath, [fileURLToPath(new URL("bear-models.mjs", import.meta.url)), models]);
+let solid = false; // Without the models the page shows the compact bears, the fallback.
 let saved = { avatar: "classic", colors: "original", outfit: null }, refuse = false;
 const server = createServer(async (req, res) => {
   if (req.url === "/v1/connect/appearance") {
@@ -18,6 +24,11 @@ const server = createServer(async (req, res) => {
     return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(saved));
   }
   let text, type = "text/javascript";
+  const model = /\/babybear\/models\/([\w-]+\.js)$/.exec(req.url);
+  if (model) {
+    text = solid ? await readFile(`${models}/${model[1]}`) : undefined;
+    return res.writeHead(text ? 200 : 404, { "content-type": type }).end(text);
+  }
   if (req.url === "/") {
     type = "text/html";
     text = (await readFile(new URL("pages/playground.html", root), "utf8")).replace('src="LOGO"', 'src="data:,"');
@@ -272,5 +283,21 @@ try {
   await page.locator('#look-colors [data-value="panda"]').click();
   await page.locator('#look-save').click(); await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
   assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf' });
+  // The real 3D bears, on the stage and all ten tiles. No model loads before Customize opens.
+  solid = true; saved = { avatar: 'bramble', colors: 'original', outfit: null };
+  for (const width of [1280, 390]) {
+    const three = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    const loaded = []; three.on('request', r => { if (r.url().includes('/models/')) loaded.push(r.url()); });
+    await three.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+    await three.goto(url); await three.waitForFunction(() => globalThis.world); await three.evaluate(() => initialWear);
+    assert.deepEqual(loaded, []);
+    await three.getByRole('tab', { name: 'Customize', exact: true }).click();
+    const drawn = () => three.waitForFunction(() => document.querySelectorAll('#look-avatar canvas[data-renderer="3d"]').length === 10
+      && document.querySelector('#look-preview').dataset.renderer === '3d', null, { timeout: 120000 });
+    await drawn();
+    if (process.argv[2]) await three.screenshot({ path: `${process.argv[2]}/customize-3d-${width}.png`, fullPage: true });
+    await three.locator('#look-colors [data-value=tuxedo]').click(); await drawn();
+    await three.close();
+  }
   console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
-} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+} finally { await browser.close(); server.closeAllConnections(); server.close(); rmSync(models, { recursive: true, force: true }); }

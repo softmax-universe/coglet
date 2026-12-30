@@ -37,9 +37,9 @@ These fixture measurements do not qualify every physical device or native GPU.
 
 ## 3D bears
 
-`bear-stage.js` draws BearKit's ten models with WebGL2, without a 3D library. No page uses it yet.
+`bear-stage.js` draws BearKit's ten models with WebGL2, without a 3D library. The Customize page uses it.
 
-- `Stage3D(canvas, ready)`: `select({bear: 1..10, scheme})`, `show(behavior)`,
+- `Stage3D(canvas, ready)`, which loads nothing before its first `draw`: `select({bear: 1..10, scheme})`, `show(behavior)`,
   `draw(clockSeconds, still, level)`, `dispose()`. The canvas is an ordinary 2D one; the compact
   bear is drawn on it while a model loads and when WebGL2, loading or the context fails.
   `still` is the pose for Reduce Motion. Nothing is drawn while the document is hidden.

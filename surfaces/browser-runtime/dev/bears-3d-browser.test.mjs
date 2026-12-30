@@ -44,7 +44,7 @@ try {
     window.stage = new m.Stage3D(canvas(560));
     stage.draw(performance.now() / 1000, true);
     const before = painted(stage.canvas), was = stage.solid;
-    await stage.loading; stage.draw(performance.now() / 1000, true);
+    await stage.load(); stage.draw(performance.now() / 1000, true);
     return { before, was, solid: stage.solid, after: painted(stage.canvas), webgl: stage.canvas.getContext("webgl2") };
   });
   assert.ok(first.before > 20000, "no blank frame while loading");
@@ -116,7 +116,7 @@ try {
     const { page } = await open(setup);
     if (!setup) await page.route("**/models/*", r => r.abort());
     const result = await page.evaluate(async () => {
-      const stage = new m.Stage3D(canvas()); await stage.loading; stage.draw(stage.since, true);
+      const stage = new m.Stage3D(canvas()); await stage.load(); stage.draw(stage.since, true);
       const tiles = []; await m.pictures("panda", 160, (id, c) => tiles.push(painted(c)));
       return { solid: stage.solid, painted: painted(stage.canvas), tiles };
     });

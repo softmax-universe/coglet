@@ -36,7 +36,7 @@ active face under ADR-0072/0074. The visible preview moves even when another
 face is active; document/tab hiding cancels drawing. Reduce Motion samples
 still poses. Resting, thinking and speaking loop; other behavior buttons play
 once and return to resting. Tiles are drawn once on load/color change, not in
-the animation loop. A WebGL2 stage can replace this implementation independently.
+the animation loop. The tiles are portraits, never ten animation loops.
 
 World ignores zero-size reflows while Talk is hidden. ResizeObserver reflows
 against actual geometry when Talk is visible again, retaining saved placements.
@@ -51,17 +51,13 @@ directory as its argument. It covers all 80 bear/scheme combinations, pixels,
 Save/failure/Undo/reload, keyboard, motion and placement retention. This does
 not replace integration with the real appearance service or live acceptance.
 
-**Deployment hold:** the ten-bear choice must not go live with the compact fallback.
-Merge may proceed independently, but delivery waits for the real 3D renderer in
-both the animated stage and all ten still tiles. Replace `Stage` in
-`babybear/stage.js` (used by both construction sites in `customize.js`), retain
-select/show/draw, pause and Reduce Motion semantics, and qualify the 80
-bear/scheme combinations again, including saved corner appearance. The tiles
-must remain draw-once portraits, not ten animation loops. Recheck desktop and
-phone screenshots, keyboard, visibility, CPU and fallback behavior before the
-page deployment. This change supplies only the compact fallback, not that proof.
+The preview is `babybear/bear-stage.js`: the WebGL2 bears, with `Stage` as its
+fallback. Only the chosen bear loads, once Customize is drawn. The tiles start
+compact and become 3D still pictures, which fetches all ten models (about 15 MB
+uncompressed). The corner bear is still compact. Frame rates on a real GPU and a
+comparison with the Metal renderer have not been made.
 
-After that integration merges, the page operator must build that browser-runtime revision
+After this merges, the page operator must build that browser-runtime revision
 (`build.sh`, including generated pages and expressions) and serve its
 `build/web` through the page service's `--runtime-web-dir`. If that service
 pins Coglet, raise its pin to a revision containing this change before building.
