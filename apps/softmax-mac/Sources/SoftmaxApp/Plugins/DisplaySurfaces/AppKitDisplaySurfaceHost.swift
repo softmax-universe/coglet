@@ -145,6 +145,7 @@ import SwiftUI
         closing = true
         stopObserving()
         mapSession?.release(); mapSession = nil
+        sceneSession?.release(); sceneSession = nil
         player?.stopAndRelease()
         if let win = window {
             window = nil
