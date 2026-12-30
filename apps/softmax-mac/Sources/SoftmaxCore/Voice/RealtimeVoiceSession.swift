@@ -275,7 +275,7 @@ import FoundationNetworking
         }
     }
     private func sendPending() {
-        guard let pending, ready, !discardingResponse, !requiresSessionAdmission || admittedSession != nil else { return }
+        guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
         // Live frames and the authoritative capture must share one origin, or the
         // already-uploaded prefix is misaligned. Fail closed to the local path.
         if let origin = liveOrigin, uploadedSamples > 0,
