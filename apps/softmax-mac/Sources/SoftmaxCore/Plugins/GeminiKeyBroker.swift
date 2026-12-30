@@ -39,8 +39,13 @@ public struct GeminiKeyBroker: Sendable {
         }
         // Establish the group atomically at spawn, before the broker can fork. A
         // post-launch setpgid races exec; killing only the leader leaks held children.
+        #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
+        #else
+        var actions = posix_spawn_file_actions_t()
+        var attributes = posix_spawnattr_t()
+        #endif
         guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&actions) }
         guard posix_spawnattr_init(&attributes) == 0 else { return nil }
