@@ -379,7 +379,7 @@ mod tests {
         front.await.unwrap();
         let (tell, probed) = std::sync::mpsc::channel();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: tool,
+            cloudflared: tool.clone(),
             url: cogora(tell),
         }));
         let watching = tokio::spawn(watch(backend.clone(), cogent.clone(), "mine".into()));
@@ -449,7 +449,7 @@ mod tests {
         front.await.unwrap();
         let (tell, probed) = std::sync::mpsc::channel();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: tool,
+            cloudflared: tool.clone(),
             url: cogora(tell),
         }));
         let watching = tokio::spawn(watch(backend.clone(), cogent, "mine".into()));
