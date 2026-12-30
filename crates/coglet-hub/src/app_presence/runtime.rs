@@ -105,7 +105,6 @@ impl Drop for CancelOnDrop {
         self.0.store(true, Ordering::Release);
     }
 }
-
 pub struct Runtime {
     /// Domain-scoped reference discovery for host planners; never merged into root policy.
     pub bridge: Arc<Bridge>,
@@ -113,6 +112,7 @@ pub struct Runtime {
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     logs: Logs,
+    arbitration: Option<super::arbitration::Participation>,
 }
 impl Runtime {
     pub async fn start(
@@ -173,6 +173,10 @@ impl Runtime {
         let handle = face.handle();
         let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
         let logs = Logs::start(root.to_path_buf())?;
+        let arbitration = settings
+            .web_presence
+            .clone()
+            .map(super::arbitration::Participation::start);
         let pages = settings
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
@@ -249,11 +253,28 @@ impl Runtime {
                                 log.set("app_in_front", json!(foreground_name));
                                 let asked = tokio::time::Instant::now();
                                 let mut looking = tokio::task::JoinSet::new();
-                                if target == "computer" { looking.spawn(screen_context(bridge.clone())); }
+                                if target == "computer" {
+                                    let (bridge, log) = (bridge.clone(), log.clone());
+                                    looking.spawn(async move {
+                                        let began = std::time::Instant::now();
+                                        let context = screen_context(bridge).await;
+                                        log.phase("context_fetch", began);
+                                        context
+                                    });
+                                }
                                 // Only the app's own answers are part of the talk with the cogent. In an
                                 // app with a coglet of its own, that one keeps its conversation.
                                 let cogent = cogent.filter(|_| target == "computer");
-                                let catching_up = cogent.clone().map(|c| tokio::task::spawn_blocking(move || c.catch_up()));
+                                let catching_up = cogent.clone().map(|c| {
+                                    let observe = log.observer();
+                                    tokio::task::spawn_blocking(move || {
+                                        let began = std::time::Instant::now();
+                                        let result = c.catch_up();
+                                        observe("catch_up", began);
+                                        result
+                                    })
+                                });
+                                let custody = std::time::Instant::now();
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {log.set("error", json!("attention refused"));let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
@@ -267,6 +288,7 @@ impl Runtime {
                                         guard = turn_gate.lock() => guard,
                                     }
                                 };
+                                log.phase("turn_custody", custody);
                                 // From here on it is noted before the next request can start.
                                 let mut unheard = unheard;
                                 if backend.computer_session() != epoch || handle.generation() != generation {
@@ -309,10 +331,11 @@ impl Runtime {
                                     return turn_id;
                                 }
                                 use coglet_llm::computer::context as facts;
+                                let preparing = std::time::Instant::now();
                                 let context = tokio::select! {
                                     biased;
                                     _ = async { let _ = cancelled.wait_for(|v| *v).await; } => Value::Null,
-                                    seen = tokio::time::timeout(facts::WAIT, looking.join_next()) => match seen {
+                                    seen = tokio::time::timeout(context::remaining(facts::WAIT, asked), looking.join_next()) => match seen {
                                         Ok(Some(Ok(context))) => context,
                                         _ => Value::Null,
                                     },
@@ -321,7 +344,7 @@ impl Runtime {
                                 let context = if context.is_null() { facts::fallback(&foreground_name, asked.elapsed() > LATE) } else { context };
                                 let place = facts::place(&context);
                                 let (prior, places) = if let (Some(cogent), Some(catching_up)) = (&cogent, catching_up) {
-                                    let left = cogent::WAIT.saturating_sub(asked.elapsed());
+                                    let left = context::remaining(cogent::WAIT, asked);
                                     let state = match tokio::time::timeout(left, catching_up).await {
                                         Ok(Ok(Ok(()))) => "caught_up",
                                         Ok(Ok(Err(why))) => why,
@@ -330,6 +353,7 @@ impl Runtime {
                                     log.set("cogent", json!(state));
                                     cogent.joined(prior, places, &withheld)
                                 } else { (prior, places) };
+                                log.phase("preparation_wait", preparing);
                                 let image_shown = image.is_some();
                                 let result = tokio::select! {
                                     biased;
@@ -469,6 +493,7 @@ impl Runtime {
             bridge: runtime_bridge,
             tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
+            arbitration,
         })
     }
     /// Keeps what is known of the requests that this stop cuts short. Call it first:
@@ -477,6 +502,9 @@ impl Runtime {
         self.logs.finish(std::time::Duration::from_secs(1));
     }
     pub async fn shutdown(mut self) {
+        if let Some(arbitration) = self.arbitration.take() {
+            arbitration.shutdown().await;
+        }
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -526,7 +554,6 @@ fn format_consumed_updates(label: &str, items: &[String]) -> String {
     }
     raw[..end].trim_end().to_owned()
 }
-
 struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
@@ -550,37 +577,9 @@ struct TurnRequest<'a> {
     /// supplies them yet, so their search is off.
     public_search_queries: super::chrome::PublicSearchQueries,
 }
-
-/// Facts that took longer describe a later moment than the one the person asked at.
-const LATE: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// What the person is looking at. Asked of the app as the request arrives, because
-/// it may then wait for an earlier one while the person moves on. Any failure only
-/// means a turn without it.
-async fn screen_context(bridge: Arc<Bridge>) -> Value {
-    use coglet_llm::computer::context::CAPABILITY;
-    let offered = |entry: &Value| entry["name"] == CAPABILITY;
-    if !bridge.catalog().is_ok_and(|c| c.iter().any(offered)) {
-        return Value::Null;
-    }
-    let call = json!({"kind":"tool_call","capability":CAPABILITY,"arguments":{}});
-    let asked = async {
-        bridge
-            .request("computer", call)
-            .await?
-            .next_within(COMPUTER_TURN)
-            .await
-    };
-    // The app answers this beside a step or card it is still working on. If it is late all
-    // the same, the person may have moved on.
-    match tokio::time::timeout(LATE, asked)
-        .await
-        .unwrap_or(Err(String::new()))
-    {
-        Ok(value) if value["kind"] == "tool_result" => value["result"].clone(),
-        _ => Value::Null,
-    }
-}
+#[path = "context.rs"]
+mod context;
+use context::{LATE, screen_context};
 fn progress_step(step: coglet_llm::computer::progress::Step) -> ProgressStep {
     use coglet_llm::computer::progress::Step;
     match step {
@@ -776,7 +775,7 @@ async fn run_turn(
                                 language: coglet_language.as_deref(),
                                 left: left.saturating_sub(TO_REPORT),
                                 first: first(&args),
-                                replied: &|reply| log.step("chrome_model", reply),
+                                replied: &|kind, at, reply| log.step_at(kind, at, reply),
                             };
                             let mut browser = |cap: &str, args: serde_json::Value| {
                                 let called = std::time::Instant::now();
@@ -892,7 +891,6 @@ async fn run_turn(
 #[cfg(test)]
 mod browser_wait_tests {
     use super::*;
-
     #[test]
     fn a_wait_always_leaves_time_to_answer() {
         let seconds =
@@ -906,7 +904,6 @@ mod browser_wait_tests {
         assert_eq!(seconds(false, 50), None);
         assert_eq!(seconds(false, 0), None);
     }
-
     #[tokio::test(start_paused = true)]
     async fn nothing_is_sent_after_an_unanswered_call() {
         let mut app = AppCalls::default();
@@ -916,7 +913,6 @@ mod browser_wait_tests {
         assert!(!app.unanswered);
         let gone = app.browser(wait, || async { Err("gone".to_owned()) }).await;
         assert!(gone.is_err(), "a lost app still ends the turn");
-
         let start = tokio::time::Instant::now();
         let card = app.browser(wait, std::future::pending).await.unwrap();
         assert_eq!(card["result"]["error"], "deadline_exceeded");
@@ -931,7 +927,6 @@ mod browser_wait_tests {
         assert_eq!(next.unwrap(), not_sent());
         assert!(!sent);
     }
-
     #[tokio::test]
     async fn a_call_without_enough_time_is_not_sent() {
         let mut app = AppCalls::default();
@@ -945,7 +940,6 @@ mod browser_wait_tests {
 #[cfg(test)]
 mod cleaner_cancellation_tests {
     use super::*;
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn abort_during_secret_refresh_never_sends_transcript() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

@@ -1,0 +1,20 @@
+name: Softmax Mac deep signal
+# Not required. Softmax Mac deep runs on a schedule, so its failure stays on an
+# older commit once main moves. Repeat its result on each new main commit until a
+# later scheduled run passes.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  softmax-mac-deep-signal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Report the latest scheduled Softmax Mac deep run on main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/ci/softmax_mac_main.py
