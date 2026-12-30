@@ -29,13 +29,10 @@ impl AppPresenceBackend {
     }
     pub fn runtime_app_at(&self, seq: Option<u64>) -> Option<apps::RuntimeApp> {
         let l = self.local.lock().unwrap();
-        let pinned = match seq {
-            Some(seq) => Some(l.ring.iter().find(|(s, ..)| *s == seq)?.3.as_ref()?),
-            None => return ready_front_app(&l).cloned(),
-        };
-        let bundle = pinned.map_or(l.foreground.as_str(), |a| &a.app_claim.app_id);
-        front_app(&l, bundle)
-            .filter(|a| l.ready.contains(a) && pinned.is_none_or(|p| p == *a))
+        let Some(seq) = seq else { return ready_front_app(&l).cloned() };
+        let pinned = l.ring.iter().find(|(s, ..)| *s == seq)?.3.as_ref()?;
+        front_app(&l, &pinned.app_claim.app_id)
+            .filter(|a| l.ready.contains(a) && pinned == *a)
             .cloned()
     }
     async fn change_apps(&self, change: impl FnOnce(&mut Local)) -> Result<()> {
