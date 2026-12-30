@@ -111,6 +111,18 @@ try {
     assert.equal(await page.locator('#look-colors [aria-checked=true]').getAttribute('data-value'), 'sunshine');
     await page.evaluate(async () => {
       const { Stage } = await import('/runtime/js/babybear/stage.js');
+      const { draw } = await import('/runtime/js/babybear/draw.js');
+      const { poseOf } = await import('/runtime/js/babybear/pose.js');
+      const { appearance } = await import('/runtime/js/babybear/selection.js');
+      const context = document.createElement('canvas').getContext('2d'), stops = [];
+      const radial = context.createRadialGradient.bind(context);
+      context.createRadialGradient = (...args) => {
+        const gradient = radial(...args), add = gradient.addColorStop.bind(gradient);
+        gradient.addColorStop = (at, color) => { stops.push(color); add(at, color); }; return gradient;
+      };
+      draw(context, { ...poseOf({}, .5, .5), paw: 1, appearance: appearance({ bear: 2, scheme: 'tuxedo' }) });
+      if (stops.includes('rgba(248,185,198,1)') || stops.includes('rgba(207,154,102,1)')) throw Error('ear or paw retained old fur');
+      if (!stops.includes('rgba(41,41,45,1)')) throw Error('Tuxedo fur absent');
       const original = Stage.prototype.draw;
       window.draws = 0;
       Stage.prototype.draw = function(...args) { window.draws++; return original.apply(this, args); };
