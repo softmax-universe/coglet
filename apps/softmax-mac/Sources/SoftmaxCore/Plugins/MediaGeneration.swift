@@ -153,7 +153,8 @@ import FoundationNetworking
         committed = true
         return ["url": url.absoluteString, "kind": clip.rawValue, "bytes": data.count,
                 "duration_seconds": seconds,
-                "note": "Play it with display.show, kind movie, and this url."]
+                "note": clip == .video ? "Play it with display.show, kind movie, and this url."
+                    : "Play it with display.show_audio and this url."]
     }
 
     private static func unavailable(_ note: String) -> [String: Any] { ["error": "Unavailable", "note": note] }
