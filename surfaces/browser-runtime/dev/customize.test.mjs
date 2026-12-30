@@ -32,7 +32,7 @@ const server = createServer(async (req, res) => {
       globalThis.calls = 0;
       customize({ bear, meet: async () => { globalThis.calls++; return true; } });`;
   } else if (req.url === "/runtime/js/babybear/expressions.js") {
-    text = `export default ${await readFile(new URL("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", root), "utf8")};`;
+    text = `export default ${await readFile(new URL("../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", root), "utf8")};`;
   } else if (req.url.startsWith("/runtime/js/") && !req.url.includes("..")) {
     text = await readFile(new URL(`web/${req.url.slice("/runtime/".length)}`, root)).catch(() => undefined);
   }
