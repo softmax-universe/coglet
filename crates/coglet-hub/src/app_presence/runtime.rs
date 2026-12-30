@@ -931,7 +931,6 @@ mod media_wait_tests {
         let expires = call["expires_at"].as_f64().unwrap();
         assert!(expires >= before + 60.0 && expires <= after + 60.0);
     }
-
     #[test]
     fn a_clip_gets_minutes_and_is_not_started_near_the_end_of_a_turn() {
         let wait = |left| media_wait(Duration::from_secs(left)).map(|wait| wait.as_secs());
