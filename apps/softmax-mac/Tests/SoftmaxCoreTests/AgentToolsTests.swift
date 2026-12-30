@@ -56,7 +56,7 @@ import XCTest
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
-                           ClipboardCore.descriptor, WindowArrangeCore.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           ClipboardCore.descriptor, WindowArrangeCore.descriptor, ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
@@ -162,6 +162,21 @@ import XCTest
         XCTAssertFalse(names(rig).contains("apps.quit"))
         let systemOff = await rig.tools.perform("apps.quit", ["name": "Editor"])
         XCTAssertEqual(systemOff["error"] as? String, "Unavailable")
+    }
+
+    func testImageToolsRespectPluginSwitchAndStayHostOnly() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertTrue(Set(ImageGenerationCore.toolNames).isSubset(of: Set(names(rig))))
+        for name in ImageGenerationCore.toolNames {
+            let direct = await rig.tools.perform(name, ["prompt": "original landscape"])
+            XCTAssertEqual(direct["error"] as? String, "Unavailable")
+        }
+        rig.registry.setEnabled(false, id: ImageGenerationCore.pluginID)
+        for name in ImageGenerationCore.toolNames {
+            XCTAssertFalse(names(rig).contains(name))
+            let off = await rig.tools.perform(name, [:])
+            XCTAssertEqual(off["error"] as? String, "Unavailable")
+        }
     }
 
     func testCatalogSchemasAreClosedObjects() throws {

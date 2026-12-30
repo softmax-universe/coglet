@@ -70,26 +70,18 @@ impl Bridge {
         })
     }
     pub fn catalog(&self) -> Result<Vec<Value>, String> {
-        self.peers
-            .lock()
-            .unwrap()
-            .get("computer")
-            .map(|p| {
-                p.catalog
-                    .iter()
-                    .filter(|e| {
-                        !e["name"].as_str().is_some_and(super::media::handles)
-                            || self.media.available()
-                    })
-                    .cloned()
-                    .collect()
-            })
-            .ok_or_else(|| "Computer disconnected".into())
+        let mut catalog = self.peers.lock().unwrap().get("computer")
+            .map(|p| p.catalog.clone()).ok_or_else(|| "Computer disconnected".to_owned())?;
+        // Broker reads can block: never hold the peer lock while resolving a credential.
+        if catalog.iter().any(|e| e["name"].as_str().is_some_and(super::media::handles)) && !self.media.available() {
+            catalog.retain(|e| !e["name"].as_str().is_some_and(super::media::handles));
+        }
+        Ok(catalog)
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
     fn offers(&self, tool: &str) -> bool {
-        self.catalog()
-            .is_ok_and(|catalog| catalog.iter().any(|entry| entry["name"] == tool))
+        self.peers.lock().unwrap().get("computer")
+            .is_some_and(|p| p.catalog.iter().any(|e| e["name"] == tool))
     }
     /// Reads an account for the planner. The app never sees the answer. Blocks.
     pub fn read_account(&self, tool: &str, args: &Value, in_time: bool) -> Value {
@@ -104,7 +96,7 @@ impl Bridge {
         if !self.offers(tool) {
             return json!({"error": "switched_off"});
         }
-        self.media.run(tool, args, active)
+        self.media.run(tool, args, || active() && self.offers(tool))
     }
     /// Whether the app offers Chrome control on its `computer` registration.
     pub fn offers_browser(&self) -> bool {
