@@ -61,6 +61,44 @@ final class BearLooksTests: XCTestCase {
         XCTAssertEqual(saved.appearanceCache.saved?.outfit, "future-coat")
     }
 
+    func testAccountBindRestoresPendingPickerAndAvatarBeforeReadWithoutAnotherEdit() throws {
+        defer { forget() }
+        let saved = try preferences()
+        let provider = FakeBears()
+        let looks = BearLooks(preferences: saved, provider: provider)
+        let sync = saved.appearanceSync
+        looks.bindAppearance(owner: "a")
+        looks.bear = "bramble"
+        looks.scheme = "panda"
+        looks.bindAppearance(owner: "b")
+        var remote = BearAppearance(avatar: "classic", colors: "original")
+        remote.explicit = true; remote.revision = 4
+        _ = sync.read(remote, owner: "b", generation: sync.generation)
+        looks.receive(remote)
+        XCTAssertEqual(looks.bear, "classic")
+        XCTAssertFalse(sync.hasPendingChoice)
+
+        // The reader uses this same bind before awaiting its network read.
+        looks.bindAppearance(owner: "a")
+        let restoredGeneration = sync.generation
+        XCTAssertEqual(looks.bear, "bramble")
+        XCTAssertEqual(looks.scheme, "panda")
+        XCTAssertEqual(saved.bear, looks.bear)
+        XCTAssertEqual(saved.scheme, looks.scheme)
+        XCTAssertTrue(sync.hasPendingChoice)
+        XCTAssertNotNil(looks.avatar(behaviour: "idle", intensity: 1, mouth: 0, still: true, visible: true))
+        XCTAssertEqual(provider.drawn.last?.bear, "bramble")
+        XCTAssertEqual(provider.drawn.last?.scheme, "panda")
+        XCTAssertNil(sync.read(remote, owner: "a", generation: restoredGeneration), "explicit conflict stays blocked")
+        XCTAssertEqual(sync.generation, restoredGeneration, "display refresh is not a new edit")
+        XCTAssertEqual(looks.bear, "bramble")
+        XCTAssertEqual(looks.scheme, "panda")
+        looks.scheme = "original"
+        let change = try XCTUnwrap(sync.read(remote, owner: "a", generation: sync.generation))
+        XCTAssertEqual(change.avatar, looks.bear)
+        XCTAssertEqual(change.colors, looks.scheme)
+    }
+
     func testNothingIsOfferedOrChangedUntilABearIsBundled() throws {
         defer { forget() }
         let saved = try preferences()
