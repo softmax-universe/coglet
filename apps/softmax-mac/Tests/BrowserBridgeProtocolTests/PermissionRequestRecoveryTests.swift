@@ -74,7 +74,7 @@ final class PermissionRequestRecoveryTests: XCTestCase {
         }
     }
 
-    func testMissingWordsAndStaleClickDoNothing() throws {
+    func testMissingWordsKeepManualActionAndStaleClickDoesNothing() throws {
         _ = NSApplication.shared
         let recovery = PermissionRequestRecovery(notices: BlockedNoticePresenter())
         defer { recovery.dismiss() }
