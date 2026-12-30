@@ -159,6 +159,7 @@ public struct Utterance: Sendable, Equatable {
     /// Toggle capture from on-screen UI (Talk button). Needs only the microphone grant, never
     /// Input Monitoring, so it works when the global push-to-talk key is unavailable.
     public func toggleUICapture(at timestamp: TimeInterval? = nil) {
+        if consumeKeyPress?() == true { return }
         if let permissionProvider { permissions = permissionProvider() }
         if startedAt != nil { finish(at: timestamp); return }
         guard permissions.microphone == .granted, state != .onboarding else { routeToPermissions?(); return }

@@ -41,6 +41,37 @@ import FoundationNetworking
         XCTFail("provider setup did not install its deterministic socket callback")
     }
 
+    func testHandsFreeEndpointBargeInRetainsAdmittedSocketForBothRoutes() async {
+        for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+            let h = SessionSocketHarness(), voice = session(h, route: route)
+            voice.requiresSessionAdmission = true
+            voice.warm(); await settle(h)
+            h.receive?(route == .openaiRealtime ? "{\"type\":\"session.updated\"}" : "{\"setupComplete\":{}}")
+            let id = String(repeating: "a", count: 32)
+            voice.openSpeechSession(id: id, route: route.rawValue) { XCTAssertTrue($0) }
+            var endpoint = HandsFreeInput()
+            let speech = PCMFrame(samples: Array(repeating: 0.1, count: 2400), sampleRate: 24000, timestamp: 0)
+            XCTAssertTrue(endpoint.accept(speech, operation: 1).started)
+            voice.begin(operation: 1); voice.liveFrame(speech, operation: 1)
+            var final: Utterance?
+            for n in 1...7 {
+                let silence = PCMFrame(samples: Array(repeating: 0, count: 2400), sampleRate: 24000, timestamp: Double(n) / 10)
+                voice.liveFrame(silence, operation: 1)
+                if let u = endpoint.accept(silence, operation: 1).utterance { final = u }
+            }
+            voice.submit(try! XCTUnwrap(final))
+            let incarnation = voice.incarnation
+            voice.interrupt()
+            XCTAssertEqual(voice.incarnation, incarnation)
+            XCTAssertEqual(voice.admittedSession, id)
+            XCTAssertFalse(h.socket.closed)
+            voice.begin(operation: 2)
+            h.receive?(route == .openaiRealtime ? "{\"type\":\"response.done\"}" : "{\"serverContent\":{\"interrupted\":true}}")
+            voice.liveFrame(speech, operation: 2)
+            XCTAssertEqual(h.requests, 1)
+            voice.close()
+        }
+    }
     func testConversationModeRequiresExplicitDelegation() {
         XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
         XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
