@@ -9,9 +9,10 @@ Dispatch `rust-deep.yml` for the revision that needs full qualification;
 also calls it on `main`; that run is not a required check and files no card when
 it fails. It selects the immutable event PR head for pull requests and the event
 SHA for dispatch, schedule and reusable workflow runs.
-For browser or full pre-merge Mac qualification, dispatch `docs-browser.yml` or
-`softmax-mac-deep.yml` on the branch revision and record the run URL and qualified
-SHA in the PR. The `full-ci` and `mac-ci` labels do not start these workflows.
+For browser qualification, dispatch `docs-browser.yml` on the branch revision; no
+label starts it. For full pre-merge Mac qualification, add `mac-ci` or `full-ci`
+to a non-draft PR (again after each push) or dispatch `softmax-mac-deep.yml` on
+the branch revision. Record each run URL and qualified SHA in the PR.
 Softmax Mac deep retains automatic `main` push qualification: finish the active
 run, keep the latest pending push, and inspect the full diff since the last
 successful main run. Relevant or uncertain changes still select all four native
