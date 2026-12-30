@@ -14,7 +14,10 @@ public enum PushToTalkKeyEvent: Sendable {
     func start() -> Bool
     func stop()
 }
-public extension PushToTalkKeySource { var eventTimestamp: TimeInterval? { nil } }
+public extension PushToTalkKeySource {
+    var eventTimestamp: TimeInterval? { nil }
+    var allowsLiveFrames: Bool { true }
+}
 public enum TalkMode: String, Sendable { case hold, toggle }
 public enum SpeechInput: Sendable, Equatable {
     case utterance(Utterance)
