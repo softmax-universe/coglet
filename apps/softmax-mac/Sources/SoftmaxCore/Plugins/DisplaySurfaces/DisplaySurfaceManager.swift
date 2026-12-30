@@ -26,6 +26,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
+    var whiteboardSession: WhiteboardSession? { get }
     func updateWidget(_ widget: DisplayWidget) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
     func updateScene(_ scene: DisplayScene3D) -> Bool
@@ -39,6 +40,7 @@ extension DisplaySurfaceWindow {
     public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
+    public var whiteboardSession: WhiteboardSession? { nil }
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
     public func updateMap(_ map: DisplayMap) -> Bool { false }
     public func updateScene(_ scene: DisplayScene3D) -> Bool { false }
@@ -85,6 +87,7 @@ extension DisplaySurfaceWindow {
 
     private let host: any DisplaySurfaceHost
     var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
+    var whiteboards: [SurfaceID: WhiteboardSession] = [:]
 
     public init(host: any DisplaySurfaceHost, policy: DisplayURLPolicy = .standard(), isEnabled: Bool = true) {
         self.host = host
@@ -119,6 +122,9 @@ extension DisplaySurfaceWindow {
         }
         while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
         windows[id] = window
+        if case .whiteboard(let board) = content {
+            whiteboards[id] = windows[id]?.whiteboardSession ?? WhiteboardSession(board)
+        }
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
         if case .diff(let diff) = content, diff.review {
             windows[id]?.configureDiffReview { [weak self] hunk, approved in
@@ -160,6 +166,7 @@ extension DisplaySurfaceWindow {
                 throw DisplaySurfaceError.rejected(rejection)
             }
         case .audio(let audio): try audio.validate()
+        case .whiteboard(let board): try board.validate()
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
@@ -217,6 +224,7 @@ extension DisplaySurfaceWindow {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return false }
         decisions.removeValue(forKey: id)
         surfaces.remove(at: index)
+        whiteboards.removeValue(forKey: id)?.release()
         windows.removeValue(forKey: id)?.close()
         return true
     }
@@ -232,6 +240,7 @@ extension DisplaySurfaceWindow {
         decisions.removeValue(forKey: id)
         surfaces.remove(at: index)
         // The window is already closing; still release its resources (idempotent).
+        whiteboards.removeValue(forKey: id)?.release()
         windows.removeValue(forKey: id)?.close()
     }
 
@@ -246,6 +255,7 @@ extension DisplaySurfaceWindow {
         if case .code = content { return "Code" }
         if case .diff = content { return "Diff" }
         if case .log = content { return "Terminal Output" }
+        if case .whiteboard = content { return "Whiteboard" }
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
