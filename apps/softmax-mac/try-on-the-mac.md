@@ -20,3 +20,9 @@ A successful request confirms dispatch, not that a game window is visible. Steam
 - Talk to the bear: listening, then speaking with the mouth following the voice. Ask something slow; after about 12 seconds it should change to its long wait until the answer.
 - Turn on Reduce Motion. Each state should be a still pose.
 - Hide Babybear or cover its window and check in Activity Monitor that Softmax stops using the GPU.
+
+Still outstanding, not checked without a Mac:
+
+- On a quiet Mac, measure GPU time per frame at 480 px. The goal is about 1 ms, tuning scale and fur layers on Nimbus, Biscuit, Cocoa and Bramble, then checking the other bears.
+- Check the peek lids of Pop and Luna.
+- Check Luna's contrast in the blue color scheme.
