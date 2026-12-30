@@ -39,7 +39,7 @@ import SoftmaxCore
         XCTAssertEqual(recv(receiver, &byte, 1, 0), 1)
 
         let session = LiveUISession(ui: DisplayLiveUI(html: """
-            <script>
+            <body><script>
             (async () => {
               const frame = document.createElement('iframe');
               document.body.append(frame);
