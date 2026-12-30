@@ -18,6 +18,10 @@ struct ImageEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
         ImageEditorExportControls(session: session, copy: copy, save: save, provider: provider)
+        // The vertical scroller's unconstrained ideal width otherwise comes
+        // from the wide tools row inside its horizontal scroller. Keep that
+        // row scrollable within the viewport instead of widening the window.
+        GeometryReader { viewport in
         ScrollView {
         VStack(spacing: 8) {
             // Horizontal scrolling keeps every control reachable at minimum width and large text.
