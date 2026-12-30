@@ -85,7 +85,7 @@ import XCTest
         window.close()
         await gate.finish()
         await fulfillment(of: [completed], timeout: 1)
-        await Task.yield()
+        await saver.operation?.value
     }
 
     func testWriteFailureIsNotReportedAsSuccess() async {
