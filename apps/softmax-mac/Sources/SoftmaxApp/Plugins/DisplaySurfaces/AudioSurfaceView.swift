@@ -9,7 +9,6 @@ enum AudioSurfaceElement: Hashable { case waveform, back, play, forward, speed(F
 struct AudioSurfaceView: View {
     @ObservedObject var session: AudioSurfaceSession
     var onFrame: ((AudioSurfaceElement, CGRect) -> Void)? = nil
-    @Environment(\.softmaxTextScale) private var textScale
     @Environment(\.colorScheme) private var scheme
     @State private var showTranscript = true
     @State private var playerHeight: CGFloat = 0
@@ -93,12 +92,8 @@ struct AudioSurfaceView: View {
         .background { reporter(.waveform) }
     }
 
-    private func columns(minimum: CGFloat) -> [GridItem] {
-        [GridItem(.adaptive(minimum: minimum * textScale), spacing: SoftmaxDesignTokens.spacing[1], alignment: .leading)]
-    }
-
     private var transport: some View {
-        LazyVGrid(columns: columns(minimum: 80), alignment: .leading, spacing: SoftmaxDesignTokens.spacing[1]) {
+        AudioControlFlow {
             Button("−10 s") { session.skip(-AudioSurfaceSession.skipSeconds) }
                 .keyboardShortcut(.leftArrow, modifiers: [])
                 .accessibilityLabel("Back 10 seconds")
@@ -115,7 +110,7 @@ struct AudioSurfaceView: View {
 
     /// Buttons rather than a pop-up menu, whose title does not follow Text size.
     private var speeds: some View {
-        LazyVGrid(columns: columns(minimum: 64), alignment: .leading, spacing: SoftmaxDesignTokens.spacing[1]) {
+        AudioControlFlow {
             ForEach(AudioSurfaceSession.rates, id: \.self) { rate in
                 let selected = session.rate == rate
                 Button(String(format: "%@%g×", selected ? "✓ " : "", rate)) { session.setRate(rate) }
@@ -174,5 +169,35 @@ struct AudioSurfaceView: View {
         let tail = String(format: "%02d", total % 60)
         return total < 3600 ? "\(total / 60):\(tail)"
             : "\(total / 3600):\(String(format: "%02d", total / 60 % 60)):\(tail)"
+    }
+}
+
+/// Controls side by side, wrapping onto further rows. Every control is laid out, also when scrolled away.
+private struct AudioControlFlow: Layout {
+    private let spacing = SoftmaxDesignTokens.spacing[1]
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var origin = CGPoint.zero, rowHeight: CGFloat = 0
+        return subviews.map { view in
+            let size = view.sizeThatFits(.unspecified)
+            if origin.x > 0, origin.x + size.width > width {
+                origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing); rowHeight = 0
+            }
+            let frame = CGRect(origin: origin, size: size)
+            origin.x += size.width + spacing; rowHeight = max(rowHeight, size.height)
+            return frame
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let all = frames(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: all.map(\.maxX).max() ?? 0, height: all.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(frame.size))
+        }
     }
 }
