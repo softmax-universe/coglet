@@ -56,11 +56,8 @@ import XCTest
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
-<<<<<<< 7a83fe505e71aacd682df7f2f34d0e5e64657503
-                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, WebTools.descriptor] + AccountService.allCases.map(\.descriptor) {
-=======
-                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor) {
->>>>>>> 8832366449217a4ba63dc78db85e34c21b5837e9
+                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, WebTools.descriptor,
+                           ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
@@ -97,17 +94,12 @@ import XCTest
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
-<<<<<<< 7a83fe505e71aacd682df7f2f34d0e5e64657503
-            "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
-            "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement",
-            "web.search limit,query;query", "web.search_images limit,query;query",
-            "web.search_videos limit,query;query", "web.fetch url;url"
-=======
             "calendar.events from,to;",
             "media.generate_image aspect_ratio,prompt,size;prompt", "media.edit_image aspect_ratio,path,prompt,size;prompt,path",
             "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
-            "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement"
->>>>>>> 8832366449217a4ba63dc78db85e34c21b5837e9
+            "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement",
+            "web.search limit,query;query", "web.search_images limit,query;query",
+            "web.search_videos limit,query;query", "web.fetch url;url"
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
