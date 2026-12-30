@@ -5,7 +5,7 @@ import FoundationNetworking
 #endif
 @testable import SoftmaxCore
 
-@MainActor private final class SessionSocketHarness {
+@MainActor final class SessionSocketHarness {
     let socket = FakeSocket()
     var receive: (@MainActor (String) -> Void)?
     var disconnected: (@MainActor () -> Void)?
