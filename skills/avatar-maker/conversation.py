@@ -1,6 +1,6 @@
 """Local conversation adapter. Authentication and person ingress belong to the host."""
-from maker import TOOLS, call
 from make_example import ASSETS
+from maker import TOOLS, call
 from validate import bear, need
 
 
