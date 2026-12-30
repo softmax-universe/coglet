@@ -9,6 +9,7 @@ import SwiftUI
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var mapSession: MapSurfaceSession?
+    private(set) var whiteboardSession: WhiteboardSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
