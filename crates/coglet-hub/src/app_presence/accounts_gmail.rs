@@ -140,15 +140,19 @@ impl Accounts {
     }
 
     /// The account that reads go to, out of those that work.
-    pub(super) fn chosen(&self, mut active: Vec<Value>) -> Outcome<Option<String>> {
-        let memory = self.gmail.lock().map_err(|_| "unavailable")?;
-        if let Some(chosen) = &memory.kept.chosen {
+    pub(super) fn chosen(&self, config: &str, mut active: Vec<Value>) -> Outcome<Option<String>> {
+        let chosen = {
+            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            memory.kept.chosen.clone()
+        };
+        if let Some(chosen) = chosen {
             if active.iter().any(|a| a["id"] == chosen.as_str()) {
-                return Ok(Some(chosen.clone()));
+                return Ok(Some(chosen));
             }
-            // With several accounts, another mailbox is never read in its place. With one,
-            // a new sign-in (from another Mac, say) takes over, as it always has.
-            if memory.kept.seen.len() > 1 || active.len() != 1 {
+            // While it is still there, no other mailbox is read in its place. When it is
+            // gone and one is left (signed in anew on another Mac, say), that one is it.
+            let all = self.accounts(config, false)?;
+            if all.iter().any(|a| a["id"] == chosen.as_str()) || active.len() != 1 {
                 return Err("sign_in_again");
             }
         }

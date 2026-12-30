@@ -225,7 +225,7 @@ impl Accounts {
         };
         let active = self.accounts(&config, true)?;
         if service.tool == private::GMAIL {
-            return self.chosen(active);
+            return self.chosen(&config, active);
         }
         active.first().map(id_of).transpose()
     }
