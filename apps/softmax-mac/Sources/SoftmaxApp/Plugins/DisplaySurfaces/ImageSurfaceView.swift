@@ -77,6 +77,7 @@ final class ImageSurfaceRecovery: ObservableObject {
 
     func open(_ url: URL, policy: DisplayURLPolicy) {
         close()
+        guard policy.allowsNavigation(to: url) else { phase = .failed; return }
         source = (url, policy)
         begin()
     }
