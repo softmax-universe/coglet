@@ -1,11 +1,11 @@
 """End-to-end local authoring and model-tool boundary tests; no services."""
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from maker import Maker, TOOLS, call, serve
+from maker import TOOLS, Maker, call, serve
 from validate import Invalid, validate
 
 

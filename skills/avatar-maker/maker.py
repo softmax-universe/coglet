@@ -2,15 +2,15 @@
 import copy
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import sqlite3
 import stat
 import tempfile
+from pathlib import Path
 
 from make_example import ASSETS, example
-from validate import Invalid, MAX_JSON, json_data, need, obj, validate
+from validate import MAX_JSON, Invalid, json_data, need, obj, validate
 
 ASSET_NAMES = {'biscuit': '01-biscuit', 'pebble': '04-pebble', 'bramble': '07-bramble'}
 
