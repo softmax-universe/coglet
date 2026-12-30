@@ -86,7 +86,7 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
     try {
       const answer = await fetch(ROUTE); if (!answer.ok) throw new Error();
       saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved };
-      show(); say("");
+      apply(bear, saved); show(); say("");
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
   }
@@ -105,6 +105,7 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
     paint();
   }
   $("tab-talk").addEventListener("click", () => tab(false));
+  bear.addEventListener("click", () => { if (!panel.hidden) tab(false); });
   $("tab-customize").addEventListener("click", () => tab(true));
   for (const id of ["tab-talk", "tab-customize"]) $(id).addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

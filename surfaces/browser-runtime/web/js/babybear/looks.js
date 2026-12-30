@@ -11,11 +11,13 @@ export function selectionOf(choice) {
   return { bear: bearOf(choice?.avatar) ?? 1,
     scheme: schemes.some(s => s.name === choice?.colors) ? choice.colors : "original" };
 }
-export function apply(bear, choice) { bear.appearance = selectionOf(choice); }
+// The service answers the default also where nobody chose: this origin's pick stays then.
+export function apply(bear, choice) {
+  if (choice && (choice.avatar !== DEFAULT.avatar || choice.colors !== DEFAULT.colors)) bear.appearance = selectionOf(choice);
+}
 export async function wear(bear) {
   const answer = await fetch(ROUTE).catch(() => undefined);
   if (!answer?.ok) return;
   const choice = await answer.json().catch(() => undefined);
-  // The service answers the default also where nobody chose: this origin's pick stays then.
-  if (choice && (choice.avatar !== DEFAULT.avatar || choice.colors !== DEFAULT.colors)) apply(bear, choice);
+  apply(bear, choice);
 }

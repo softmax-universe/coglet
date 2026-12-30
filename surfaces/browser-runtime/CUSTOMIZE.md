@@ -9,16 +9,24 @@ added by the preview. The corner face's presence arbitration is unchanged.
 ## Shared catalog and API mapping
 
 `web/js/babybear/catalog.js` is the single registry of ten bears and eight
-schemes. API `avatar` is the decimal catalog ID as a string (`"1"` through
-`"10"`). The existing `"classic"` is an alias for ID 1 (Biscuit), retained until
-the person explicitly picks a bear. API `colors` is the scheme's `name`:
-`original`, `tuxedo`, `panda`, `cocoa`, `blossom`, `mint`, `midnight`, `sunshine`.
-`original` means that bear's own palette. Bear and colors are independent.
-Unknown names render with the default but are never written back as defaults;
-changing colors alone preserves an unknown avatar and outfit. Saving nothing
-is disabled. An account choice overrides `babybear-appearance-v1` local storage;
-the origin picker is hidden after the account choice loads and cannot replace it.
-A failed GET leaves the origin fallback alone and Customize cannot save it.
+schemes. The mapping (`web/js/babybear/looks.js`):
+
+| API `avatar` | catalog ID |
+| --- | --- |
+| `biscuit` (and the existing `classic`) | 1 |
+| `mochi`, `purl`, `pebble`, `pop` | 2, 3, 4, 5 |
+| `nimbus`, `bramble`, `cocoa`, `fig`, `luna` | 6, 7, 8, 9, 10 |
+
+API `colors` is the scheme's `name`: `original`, `tuxedo`, `panda`, `cocoa`,
+`blossom`, `mint`, `midnight`, `sunshine`. `original` means that bear's own
+palette. Bear and colors are independent. Unknown names draw as the default but
+are never written back as defaults; changing colors alone keeps an unknown
+avatar and the outfit.
+
+A saved choice overrides `babybear-appearance-v1` local storage and hides the
+origin picker. The service answers `classic`/`original` also where nothing was
+chosen, so that pair leaves the origin's own pick alone. A save therefore writes
+`biscuit` for a kept `classic`. A failed GET changes nothing.
 
 ## Renderer seam
 
@@ -33,7 +41,8 @@ the animation loop. A WebGL2 stage can replace this implementation independently
 
 World ignores zero-size reflows while Talk is hidden. ResizeObserver reflows
 against actual geometry when Talk is visible again, retaining saved placements.
-The Adopt me tag is hidden in Customize.
+In Customize the Adopt me tag and the corner bear's bubble and field are
+hidden; a click on the corner bear goes back to Talk.
 
 ## Verification and delivery
 

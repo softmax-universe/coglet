@@ -230,7 +230,7 @@
   #customize h1 { font-size: clamp(1.8rem, 4vw, 3rem); }
   .looks-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; margin: 1.5rem 0; }
   .look-stage { position: sticky; top: 1rem; align-self: start; min-width: 0; }
-  #look-preview { display: block; width: 100%; aspect-ratio: 1; border-radius: 28px; }
+  #look-preview { display: block; width: 100%; max-width: max(240px, 100svh - 330px); margin: auto; aspect-ratio: 1; border-radius: 28px; }
   #look-name { margin: 1rem 0 .2rem; font-size: 1.6rem; }
   #look-about, #look-scheme, .look-later { color: var(--muted); }
   #look-behaviors { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
@@ -250,10 +250,15 @@
   #look-status { flex: 1; font-size: .85rem; }
   #look-save { background: #0b4f4a; color: #96f7e4; }
   .customizing #tag { display: none; }
+  /* The corner bear keeps clear of Save. A click on it goes back to Talk, where its field is. */
+  .customizing coglet-babybear::part(bubble), .customizing coglet-babybear::part(voice), .customizing coglet-babybear::part(form) { display: none; }
+  .customizing .look-actions { padding-right: calc(var(--bear) + 30px); }
   @media (max-width: 650px) {
     .looks-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
     .look-stage { position: static; }
     #customize { padding-top: 1rem; }
+    body.customizing { --bear: 72px; }
+    #look-preview { max-width: 100%; }
     #look-behaviors { flex-wrap: nowrap; overflow-x: auto; padding: .25rem; }
     #look-behaviors button { flex-shrink: 0; }
     .look-actions { gap: .4rem; }

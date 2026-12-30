@@ -136,13 +136,12 @@ try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.evaluate(() => scrollTo(0, 0));
-    console.log(JSON.stringify(await page.evaluate(() => {
-      const box = e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
-      const root = document.querySelector('coglet-babybear').shadowRoot;
-      return { inner: [innerWidth, innerHeight], host: box(document.querySelector('coglet-babybear')),
-        parts: [...root.querySelectorAll('#bear, form, #bubble, #voice, details')].map(e => [e.id || e.tagName, box(e)]),
-        actions: ['look-status', 'look-undo', 'look-save'].map(id => [id, box(document.getElementById(id))]) };
-    })));
+    assert.equal(await page.evaluate(() => ['look-undo', 'look-save'].every(id => {
+      const button = document.getElementById(id), r = button.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+    })), true, 'the corner bear leaves Undo and Save free');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#customize button, #cogent-tabs button')]
+      .every(b => b.getBoundingClientRect().height >= 44)), true, '44 px targets');
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Talk', exact: true }).click();
     const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
@@ -156,6 +155,19 @@ try {
     assert.deepEqual(await page.evaluate(() => world.state.placements), kept);
     assert.deepEqual(errors, []); await page.close();
   }
+  saved = { avatar: "classic", colors: "original", outfit: null };
+  const fresh = await browser.newPage();
+  await fresh.addInitScript(() => {
+    localStorage.setItem('babybear-appearance-v1', JSON.stringify({ bear: 10, scheme: 'midnight' }));
+    window.Worker = class { postMessage() {} terminate() {} };
+  });
+  await fresh.goto(url); await fresh.waitForFunction(() => globalThis.world);
+  assert.equal(await fresh.evaluate(() => bear.shadowRoot.querySelector('details').hidden), false, 'nothing chosen keeps this origin\'s pick');
+  await fresh.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await fresh.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+  await fresh.locator('coglet-babybear').locator('#bear').click();
+  assert.equal(await fresh.locator('#customize').isVisible(), false, 'the corner bear leads back to Talk');
+  await fresh.close();
   saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf' };
   const page = await browser.newPage();
   await page.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
