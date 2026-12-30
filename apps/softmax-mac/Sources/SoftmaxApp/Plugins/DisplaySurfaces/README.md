@@ -192,6 +192,11 @@ payloads with `window.softmax.emit('selection', {value:'blue'})`.
 
 The opaque-origin script-only iframe uses a nonpersistent WebKit store, strict
 CSP, deny-all resource rules, navigation denial and WebKit Lockdown Mode.
+The native message handler and trusted main-frame relay live in a named isolated
+`WKContentWorld`, not the page world. Caller frames cannot address the native
+handler directly; state RPC also runs in that isolated world. Teardown removes
+both its handler and user script.
+
 Readiness is a one-shot handshake fenced in both the parent relay and native
 handler; repeated readiness never schedules another state transfer. Events are
 limited to 20/second, 4 KiB payloads and names of 1–64 ASCII letters, digits,
