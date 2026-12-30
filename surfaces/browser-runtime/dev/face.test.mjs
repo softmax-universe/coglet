@@ -747,6 +747,51 @@ test("Connect's no-winner handoff stops playback, capture, drawing and new talk 
   assert.equal(globalThis.uttered, undefined, "late output cannot resume playback");
 });
 
+for (const theirs of [true, undefined]) {
+  test(`a tab stays silent after arbitration becomes ${theirs}, including late output`, async (t) => {
+    const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    t.after(() => {
+      if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+      else delete globalThis.navigator;
+      delete globalThis.talkStream;
+    });
+    Object.defineProperty(globalThis, "navigator", { configurable: true,
+      value: { permissions: { query: async () => ({ state: "granted" }) } } });
+    let captures = 0, cancelled = 0;
+    globalThis.talkStream = () => {
+      captures++;
+      return { began: Promise.resolve(), sound: true, end: async () => {}, cancel() { cancelled++; } };
+    };
+    const it = await bear({ tab: true });
+    t.after(() => { it.element.isConnected = false; it.element.disconnectedCallback(); });
+    globalThis.app(false, false); globalThis.turn(false); globalThis.face({ theirs: false });
+    await settle();
+    it.told({ say: "Speaking as the winner." });
+    globalThis.uttered.heard(true);
+    globalThis.stopped = false;
+    globalThis.face({ theirs });
+    assert.equal(globalThis.stopped, true, "loss stops playback synchronously");
+    assert.equal(it.element.hidden, true);
+    globalThis.uttered = undefined;
+    // Arrives after the old coglet has stopped, not just during the callback.
+    await settle();
+    it.told({ say: "Late answer." }); it.told({ news: "Late news." });
+    assert.equal(globalThis.uttered, undefined, "late output stays silent");
+    it.part("#mic").dispatchEvent(new Event("click"));
+    globalThis.dispatchEvent(Object.assign(new Event("keydown"), { key: "Alt" }));
+    pass(500); await settle();
+    assert.equal(captures, 0, "loss gates new capture too");
+    globalThis.face({ theirs: false }); await settle();
+    it.part("#mic").dispatchEvent(new Event("click")); await settle();
+    assert.equal(captures, 1, "winning permits capture again");
+    globalThis.face({ theirs });
+    assert.equal(cancelled, 1, "loss stops active capture synchronously");
+    globalThis.face({ theirs: false }); await settle();
+    it.told({ say: "Winning again." });
+    assert.ok(globalThis.uttered, "winning permits playback again");
+  });
+}
+
 test("removing the last tab element leaves and unwatches; reattachment retains one participation", async () => {
   globalThis.joined = []; globalThis.left = 0;
   const a = new Babybear(), b = new Babybear();
