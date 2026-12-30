@@ -89,8 +89,11 @@ final class ShellModel: ObservableObject {
     lazy var bears = BearLooks()
     lazy var faceHost = FaceHost(shell: self)
     lazy var replies: ReplyController = makeReplyController()
+<<<<<<< 606c232843bfdad67b5b87219559ab5c89e8519a
     // The type is written out because the `blocked` closure reads this property, which
     // Swift cannot infer from its own initializer.
+=======
+>>>>>>> b3d6dabfddcb315e62febacc77bd809c4abf270c
     lazy var browserTurnTools: BrowserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
         currentTurn: { [unowned self] in faceHost.hubConversation.turn },
@@ -710,6 +713,7 @@ final class ShellModel: ObservableObject {
     // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
     private var browserConnectionSubscription: AnyCancellable?
+    private var browserUsabilitySubscription: AnyCancellable?
     private var browserEnabledSubscription: AnyCancellable?
     private var browserServerSubscription: AnyCancellable?
     private let testingBrowserService: BrowserBridgeService?
@@ -734,11 +738,13 @@ final class ShellModel: ObservableObject {
         }
         browserServiceStorage = service
         service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
-        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
+        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] _ in
             self?.objectWillChange.send()
-            self?.updateCompanionBrowser(bundleID: $0)
             self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
+        }
+        browserUsabilitySubscription = service.$usableBundleID.removeDuplicates().sink { [weak self] in
+            self?.updateCompanionBrowser(bundleID: $0)
         }
         // Switching a browser on or off changes the status without a connection change.
         browserEnabledSubscription = service.$enabled.dropFirst().sink { [weak self] _ in

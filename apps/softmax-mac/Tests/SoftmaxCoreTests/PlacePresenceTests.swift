@@ -37,12 +37,12 @@ final class PlacePresenceTests: XCTestCase {
         XCTAssertTrue(context.places.isEmpty)
         XCTAssertNil(CompanionApps.icons(context: context, pending: []).first?.place)
     }
-    func testV9BrowserFallbackNeedsNoExtensionAndAmbiguityClearsSite() {
+    func testV9SiteNeedsNoExtensionAndAmbiguityClearsSite() {
         var context = CompanionAppContext(foreground: browser, running: [browser])
         context.routerReported(places: [place()])
         XCTAssertEqual(CompanionApps.icons(context: context, pending: []).first?.id, "https://example.com")
         context.routerReported(places: [])
-        XCTAssertEqual(CompanionApps.icons(context: context, pending: []).first?.id, browser.bundleID)
+        XCTAssertNil(CompanionApps.icons(context: context, pending: []).first?.id)
         XCTAssertNil(CompanionApps.icons(context: context, pending: []).first?.place)
     }
     func testApplicationAndGameUseTheSameDisplayRecord() {
@@ -68,7 +68,7 @@ final class PlacePresenceTests: XCTestCase {
     private func computer(inFront: Bool) -> HubPlace {
         HubPlace(id: "app:computer", name: "Computer", icon: nil, inFront: inFront)
     }
-    func testConnectedSiteAndAppAreMarkedAndAnUnconnectedAppKeepsItsOwnIcon() throws {
+    func testConnectedSiteAndAppAreMarkedAndAnUnconnectedAppUsesComputer() throws {
         var web = context()
         report([computer(inFront: false), place()], to: &web)
         XCTAssertTrue(try front(web).isConnected)
@@ -83,8 +83,8 @@ final class PlacePresenceTests: XCTestCase {
         report([computer(inFront: true)], to: &plain)
         let icon = try front(plain)
         XCTAssertFalse(icon.isConnected)
-        XCTAssertEqual(icon.id, claims.bundleID)
-        XCTAssertEqual(icon.label, claims.name)
+        XCTAssertEqual(icon.id, "computer")
+        XCTAssertEqual(icon.label, "Computer use: \(claims.name)")
         XCTAssertNil(icon.place)
         XCTAssertNil(plain.domainByBundleID[claims.bundleID])
         XCTAssertEqual(CompanionApps.icons(context: plain, pending: []).count, 1)
@@ -101,7 +101,7 @@ final class PlacePresenceTests: XCTestCase {
         // The registration ends while its app stays in front.
         report([computer(inFront: true)], to: &context)
         XCTAssertFalse(try front(context).isConnected)
-        XCTAssertEqual(try front(context).id, editor.bundleID)
+        XCTAssertEqual(try front(context).id, "computer")
 
         report([place("app:editor")], to: &context)
         context.updateApps(from: .init(foreground: browser, running: [editor, browser]))
@@ -109,7 +109,12 @@ final class PlacePresenceTests: XCTestCase {
 
         report([place()], to: &context)
         context.routerTold(bundleID: editor.bundleID)
-        XCTAssertFalse(try front(context).isConnected)
+        let icons = CompanionApps.icons(context: context, pending: [])
+        // Withhold the unconnected browser, not the editor's independent background connection.
+        XCTAssertEqual(icons.map(\.id), ["editor"])
+        XCTAssertEqual(icons.first?.app, editor)
+        XCTAssertEqual(icons.first?.isForeground, false)
+        XCTAssertFalse(icons.contains { $0.app?.bundleID == browser.bundleID })
 
         report([place()], to: &context)
         context.routerDisconnected()
@@ -123,13 +128,13 @@ final class PlacePresenceTests: XCTestCase {
         XCTAssertEqual(try front(context).id, CompanionApps.computerID)
         XCTAssertFalse(try front(context).isConnected)
     }
-    func testComputerUpdatesStayOnTheFrontAppsOwnIcon() throws {
+    func testComputerUpdatesStayOnTheComputerIcon() throws {
         let update = HubPendingDomainUpdate(domain: "computer", badge: .init(symbol: "C", label: "Computer"), count: 1)
         for app in [editor, browser] {
             var context = CompanionAppContext(foreground: app, running: [app])
             report([computer(inFront: true)], to: &context, pending: [update])
             let icons = CompanionApps.icons(context: context, pending: [update])
-            XCTAssertEqual(icons.map(\.id), [app.bundleID])
+            XCTAssertEqual(icons.map(\.id), ["computer"])
             XCTAssertEqual(icons.first?.pending, update)
         }
     }
