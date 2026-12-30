@@ -135,7 +135,7 @@ import FoundationNetworking
               data.count <= Self.maxClipBytes, let suffix = Self.fileSuffix(data, video: clip == .video) else {
             return Self.unavailable("Gemini returned no \(clip.replyType) that can be kept. It may have refused the prompt.")
         }
-        guard let url = try? store.save(data, suffix: suffix) else {
+        guard let url = try? store.stage(data, suffix: suffix) else {
             return Self.unavailable("The clip could not be saved on this Mac.")
         }
         let seconds = await duration(url)
