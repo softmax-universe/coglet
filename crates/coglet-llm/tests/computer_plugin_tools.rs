@@ -1135,6 +1135,8 @@ fn live_stream_presentation_and_ui_tools_keep_untrusted_content_fences() {
         "display.kinds",
         "display.present",
         "display.update_presentation",
+        "display.show_ui",
+        "display.update_ui",
     ] {
         assert!(CAPABILITIES.contains(&name));
         assert!(!browser::allowed_after_page(name));
