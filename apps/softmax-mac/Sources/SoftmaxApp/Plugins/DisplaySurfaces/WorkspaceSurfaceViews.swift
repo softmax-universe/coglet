@@ -59,6 +59,7 @@ struct FileStagingShelfView: View {
     let urls: [URL]
     let policy: DisplayURLPolicy
     var body: some View {
+        GeometryReader { viewport in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
