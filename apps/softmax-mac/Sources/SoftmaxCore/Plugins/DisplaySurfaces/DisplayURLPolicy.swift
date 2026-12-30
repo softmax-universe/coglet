@@ -10,11 +10,12 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
+    case scene3d(DisplayScene3D)
 
     public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
-        case .text, .table, .shelf, .widget, .map: return nil
+        case .text, .table, .shelf, .widget, .map, .scene3d: return nil
         }
     }
 
