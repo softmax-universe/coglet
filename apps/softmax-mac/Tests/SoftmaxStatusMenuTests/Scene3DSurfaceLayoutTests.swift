@@ -140,6 +140,61 @@ import XCTest
         }
     }
 
+    func testAggregateOBJIndexBudgetPreservesSurfacesAtCapacity() async throws {
+        final class Host: DisplaySurfaceHost {
+            var windows: [AppKitDisplaySurfaceWindow] = []
+            let policy: DisplayURLPolicy
+            init(policy: DisplayURLPolicy) { self.policy = policy }
+            func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
+                            onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+                let window = AppKitDisplaySurfaceWindow(id: id, content: content, title: title,
+                    policy: policy, after: nil, onClosed: onClosed)
+                windows.append(window)
+                return window
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("budget.obj")
+        // Two groups, each below the old per-group limit, collectively fill the budget exactly.
+        let triangle = "f 1 2 3\n"
+        let atLimit = "v 0 0 0\nv 1 0 0\nv 0 1 0\ng first\n"
+            + String(repeating: triangle, count: 100_000) + "g second\n"
+            + String(repeating: triangle, count: 100_000)
+        try atLimit.write(to: url, atomically: true, encoding: .utf8)
+        let session = Scene3DSession(scene: DisplayScene3D(model: url.absoluteString))
+        defer { session.release() }
+        XCTAssertNil(session.failure, "exact aggregate limit must remain accepted")
+        XCTAssertEqual(session.parts, ["first", "second"])
+        let policy = DisplayURLPolicy(allowedFolders: [folder])
+        let host = Host(policy: policy)
+        let manager = DisplaySurfaceManager(host: host, policy: policy)
+        defer { host.windows.forEach { $0.close() } }
+        for index in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep \(index)")) }
+        let original = manager.list()
+        let originalWindows = host.windows.compactMap(\.window)
+        let tool = try XCTUnwrap(DisplayTools(surfaces: manager).sceneTools.first { $0.name == "display.show_3d" })
+        // Also reject a quad when only one triangle remains: a face cannot overshoot the budget.
+        let overBudget = [atLimit + "g third\n" + triangle,
+                          String(atLimit.dropLast(triangle.count)) + "f 1 2 3 1\n"]
+        for text in overBudget {
+            XCTAssertLessThan(text.utf8.count, DisplayScene3D.maxModelBytes)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            let result = try await tool.perform(["scene": ["model": url.absoluteString]])
+            XCTAssertEqual(result["error"] as? String, "Unsupported")
+            XCTAssertEqual(manager.list(), original)
+            XCTAssertEqual(originalWindows.count, DisplaySurfaceManager.maxSurfaces)
+            for (surface, window) in zip(host.windows, originalWindows) {
+                XCTAssertTrue(surface.window === window)
+                XCTAssertNotNil(window.contentView, "failed admission must not close an original window")
+            }
+            XCTAssertNil(try XCTUnwrap(host.windows.last).sceneParts)
+            XCTAssertFalse(session.update(DisplayScene3D(model: url.absoluteString, camera: .init(yaw: 10))))
+            XCTAssertEqual(session.parts, ["first", "second"], "failed update retains the loaded scene")
+        }
+    }
+
     func testUnreadableModelKeepsTheShownScene() {
         let session = Scene3DSession(scene: DisplayScene3D(parts: parts))
         XCTAssertFalse(session.update(DisplayScene3D(model: "file:///nonexistent/model.usdz")))
