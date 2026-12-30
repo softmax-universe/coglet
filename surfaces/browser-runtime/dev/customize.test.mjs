@@ -4,9 +4,15 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
-const root = new URL("../", import.meta.url);
+const root = new URL("../", import.meta.url), models = mkdtempSync(`${tmpdir()}/bears-`);
+execFileSync(process.execPath, [fileURLToPath(new URL("bear-models.mjs", import.meta.url)), models]);
+let solid = false; // Without the models the page shows the compact bears, the fallback.
 let saved = { avatar: "classic", colors: "original", outfit: null }, refuse = false;
 const server = createServer(async (req, res) => {
   if (req.url === "/v1/connect/appearance") {
@@ -18,6 +24,11 @@ const server = createServer(async (req, res) => {
     return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(saved));
   }
   let text, type = "text/javascript";
+  const model = /\/babybear\/models\/([\w-]+\.js)$/.exec(req.url);
+  if (model) {
+    text = solid ? await readFile(`${models}/${model[1]}`) : undefined;
+    return res.writeHead(text ? 200 : 404, { "content-type": type }).end(text);
+  }
   if (req.url === "/") {
     type = "text/html";
     text = (await readFile(new URL("pages/playground.html", root), "utf8")).replace('src="LOGO"', 'src="data:,"');
@@ -272,5 +283,51 @@ try {
   await page.locator('#look-colors [data-value="panda"]').click();
   await page.locator('#look-save').click(); await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
   assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf' });
+  // The real 3D bears, on the stage and all ten tiles. No model loads before Customize opens.
+  solid = true; saved = { avatar: 'bramble', colors: 'original', outfit: null };
+  for (const width of [1280, 390]) {
+    const three = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    const loaded = []; three.on('request', r => { if (r.url().includes('/models/')) loaded.push(r.url()); });
+    await three.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+    await three.goto(url); await three.waitForFunction(() => globalThis.world); await three.evaluate(() => initialWear);
+    assert.deepEqual(loaded, []);
+    let release, requested;
+    const held = new Promise(r => { release = r; }), started = new Promise(r => { requested = r; });
+    await three.route('**/models/02-mochi.js', async route => { requested(); await held; await route.continue(); });
+    await three.evaluate(async () => {
+      const { BearRenderer } = await import('/runtime/js/babybear/bear-renderer.js'), draw = BearRenderer.prototype.draw;
+      window.portraits = 0;
+      BearRenderer.prototype.draw = function(size, ...args) { if (size === 160) window.portraits++; else window.previewGL = this.canvas.getContext('webgl2'); return draw.call(this, size, ...args); };
+    });
+    await three.getByRole('tab', { name: 'Customize', exact: true }).click(); await started;
+    const hide = value => three.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange'));
+    }, value);
+    if (width === 1280) await three.getByRole('tab', { name: 'Talk', exact: true }).click(); else await hide(true);
+    const before = await three.evaluate(() => window.portraits), requests = loaded.length;
+    release(); await three.waitForTimeout(1500);
+    assert.equal(await three.evaluate(() => window.portraits), before, 'in-flight model does not draw a hidden portrait');
+    assert.equal(loaded.length, requests, 'hidden portraits fetch no further models');
+    assert.ok(before < 10, 'interrupted before completion');
+    if (width === 1280) await three.getByRole('tab', { name: 'Customize', exact: true }).click(); else await hide(false);
+    const drawn = () => three.waitForFunction(() => document.querySelectorAll('#look-avatar canvas[data-renderer="3d"]').length === 10
+      && document.querySelector('#look-preview').dataset.renderer === '3d', null, { timeout: 120000 });
+    await drawn();
+    if (process.argv[2]) await three.screenshot({ path: `${process.argv[2]}/customize-3d-${width}.png`, fullPage: true });
+    const preview = () => three.locator('#look-preview').evaluate(c => c.toDataURL()), original = await preview();
+    await three.locator('#look-colors [data-value=tuxedo]').click(); await drawn();
+    assert.notEqual(await preview(), original, 'the 3D stage takes the selected palette');
+    const stationary = await preview(); await three.waitForTimeout(100);
+    assert.equal(await preview(), stationary, '3D Reduce Motion stays still');
+    if (width === 390) await hide(true);
+    await three.evaluate(() => window.previewGL.getExtension('WEBGL_lose_context').loseContext());
+    if (width === 390) {
+      await three.waitForTimeout(100); assert.equal(await preview(), stationary, 'context failure does not paint hidden preview');
+      await hide(false);
+    }
+    await three.waitForFunction(() => document.querySelector('#look-preview').dataset.renderer === 'compact');
+    assert.notEqual(await preview(), stationary, 'context loss repaints fallback without an interaction or draw call');
+    await three.close();
+  }
   console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
-} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+} finally { await browser.close(); server.closeAllConnections(); server.close(); rmSync(models, { recursive: true, force: true }); }
