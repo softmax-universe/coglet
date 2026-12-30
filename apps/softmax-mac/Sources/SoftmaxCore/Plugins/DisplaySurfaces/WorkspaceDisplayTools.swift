@@ -59,7 +59,7 @@ extension DisplayTools {
               args["detail"] == nil || args["detail"] is String else { throw AgentToolArguments.Failure.invalid }
         func number(_ key: String) throws -> Double? {
             guard let raw = args[key] else { return nil }
-            guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite
+            guard !(raw is String), let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite
             else { throw AgentToolArguments.Failure.invalid }
             return n.doubleValue
         }

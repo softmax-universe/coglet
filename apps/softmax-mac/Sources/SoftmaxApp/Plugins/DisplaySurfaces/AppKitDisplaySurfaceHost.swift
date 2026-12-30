@@ -27,6 +27,10 @@ import SwiftUI
                                                      index: edgeIndex), display: true)
     }
 
+    func windowDidEndLiveResize(_ notification: Notification) {
+        if window?.level == .floating { pinToEdge() }
+    }
+
     private func stopObserving() {
         if let edgeObserver { NotificationCenter.default.removeObserver(edgeObserver) }
         edgeObserver = nil

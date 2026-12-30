@@ -55,7 +55,7 @@ struct FileStagingShelfView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(urls, id: \.self) { url in
+                ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
                     HStack(alignment: .top, spacing: 12) {
                         ShelfThumbnail(url: url, policy: policy).frame(width: 48, height: 48)
                         VStack(alignment: .leading, spacing: 6) {
@@ -73,7 +73,7 @@ struct FileStagingShelfView: View {
                     .onDrag {
                         // Recheck symlinks at the effect boundary, not only when opening the shelf.
                         guard url.isFileURL, case .success = policy.validate(url) else { return NSItemProvider() }
-                        return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+                        return NSItemProvider(object: url as NSURL)
                     }
                     .accessibilityHint("Drag to another app to use this file")
                     Divider()
