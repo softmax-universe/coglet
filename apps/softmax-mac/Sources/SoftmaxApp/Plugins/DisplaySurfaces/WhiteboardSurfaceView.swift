@@ -185,9 +185,10 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
         defer { NSGraphicsContext.restoreGraphicsState() }
         context.setLineWidth(2); context.setStrokeColor(ink.cgColor)
         for element in board.elements where element.step <= board.step {
-            let rect = WhiteboardExport.bounds(element)
+            let rect = WhiteboardExport.shape(element)
             if board.highlighted.contains(element.id) {
-                context.setFillColor(paper.cgColor); context.fill(rect.insetBy(dx: -5, dy: -5))
+                context.setFillColor(paper.cgColor)
+                context.fill(WhiteboardExport.bounds(element).insetBy(dx: -5, dy: -5))
             }
             func line(_ points: [DisplayWhiteboard.Point]) {
                 context.beginPath()
