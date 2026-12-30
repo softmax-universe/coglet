@@ -39,7 +39,9 @@ fn keeping(connections: Vec<Value>) -> (Accounts, Asked, World) {
                 .collect();
             json!({"items":items})
         } else if body["endpoint"] == PROFILE {
-            let of = kept.iter().find(|c| c["id"] == body["connected_account_id"]);
+            let of = kept
+                .iter()
+                .find(|c| c["id"] == body["connected_account_id"]);
             json!({"status":200,"data":{"emailAddress":of.unwrap()["address"]}})
         } else {
             json!({"status":200,"data":{"resultSizeEstimate":0}})
@@ -121,7 +123,10 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
     assert_eq!(listed["accounts"][0]["default"], true);
     assert_eq!(listed["accounts"][0]["address"], "home@example.com");
     assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
-    assert_eq!(ask(&accounts, "default", Some("ca_old"))["error"], "unknown_account");
+    assert_eq!(
+        ask(&accounts, "default", Some("ca_old"))["error"],
+        "unknown_account"
+    );
     let _ = asked.try_iter().count();
 
     assert_eq!(ask(&accounts, "again", Some("ca_old"))["state"], "sign_in");
@@ -130,7 +135,10 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
     world.lock().unwrap().push(again);
     let listed = ask(&accounts, "status", None);
     // Forgotten only: ending it at Google would end the new sign-in too.
-    assert_eq!(changes(&asked), ["DELETE /api/v3.1/connected_accounts/ca_old"]);
+    assert_eq!(
+        changes(&asked),
+        ["DELETE /api/v3.1/connected_accounts/ca_old"]
+    );
     assert_eq!(listed["accounts"][1]["id"], "ca_again");
     assert_eq!(listed["accounts"][1]["default"], true);
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
@@ -145,7 +153,13 @@ fn a_foreign_id_is_never_touched() {
     wider["auth_config"]["id"] = json!("ac_2");
     connections.extend([other, wider]);
     let (accounts, asked, _) = keeping(connections);
-    for id in ["ca_other", "ca_wider", "ca_gone", "../auth_configs/ac_1", ""] {
+    for id in [
+        "ca_other",
+        "ca_wider",
+        "ca_gone",
+        "../auth_configs/ac_1",
+        "",
+    ] {
         for action in ["disconnect", "again", "default"] {
             let answer = ask(&accounts, action, Some(id));
             assert_eq!(answer["error"], "unknown_account", "{action} {id}");
@@ -185,7 +199,10 @@ fn one_of_two_sign_ins_of_a_mailbox_is_only_forgotten() {
     let _ = asked.try_iter().count();
     let answer = ask(&accounts, "disconnect", Some("ca_new"));
     assert_eq!(answer["state"], "connected");
-    assert_eq!(changes(&asked), ["DELETE /api/v3.1/connected_accounts/ca_new"]);
+    assert_eq!(
+        changes(&asked),
+        ["DELETE /api/v3.1/connected_accounts/ca_new"]
+    );
 }
 
 #[test]
