@@ -9,9 +9,6 @@ import SoftmaxBrowser
 final class BlockedNoticeTests: XCTestCase {
     private let presenter = BlockedNoticePresenter()
 
-    override func setUp() async throws { _ = NSApplication.shared }
-    override func tearDown() async throws { presenter.dismissAll() }
-
     private func card(_ notice: BlockedNotice) -> NSWindow? {
         NSApp.windows.first { $0.identifier?.rawValue == "softmax.blocked.\(notice.id)" && $0.isVisible }
     }
@@ -21,6 +18,8 @@ final class BlockedNoticeTests: XCTestCase {
     }
 
     func testTheExtensionCardOffersNothingThatEnables() throws {
+        _ = NSApplication.shared
+        defer { presenter.dismissAll() }
         var acted = 0
         presenter.show(.extensionOff, turn: "a") { acted += 1 }
         let window = try XCTUnwrap(card(.extensionOff))
@@ -34,6 +33,8 @@ final class BlockedNoticeTests: XCTestCase {
     }
 
     func testOnlyAPressOfItsButtonActsAndReturnDoesNot() throws {
+        _ = NSApplication.shared
+        defer { presenter.dismissAll() }
         var acted = 0
         presenter.show(.noAccessibility, turn: "a") { acted += 1 }
         let window = try XCTUnwrap(card(.noAccessibility))
@@ -48,6 +49,8 @@ final class BlockedNoticeTests: XCTestCase {
     }
 
     func testNotNowAndClosingChangeNothingAndTheTurnIsNotAskedAgain() throws {
+        _ = NSApplication.shared
+        defer { presenter.dismissAll() }
         var acted = 0
         presenter.show(.noAccessibility, turn: "a") { acted += 1 }
         let window = try XCTUnwrap(card(.noAccessibility))
@@ -61,6 +64,8 @@ final class BlockedNoticeTests: XCTestCase {
     }
 
     func testNothingIsClippedAndTheTextIsReadableInBothAppearances() throws {
+        _ = NSApplication.shared
+        defer { presenter.dismissAll() }
         for notice in [BlockedNotice.extensionOff, .noAccessibility] {
             presenter.show(notice, turn: nil)
             let window = try XCTUnwrap(card(notice))
