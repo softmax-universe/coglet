@@ -5,6 +5,38 @@ import SoftmaxCore
 @testable import Softmax
 
 @MainActor final class LiveUILayoutTests: XCTestCase {
+    func testDataImagesLoadWhileRemoteImagesStayBlocked() async throws {
+        _ = NSApplication.shared
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <script>
+            let width=null, failed=false, blocked=false, sent=false;
+            const report=()=>{
+              if(!sent && width!==null && failed && blocked){sent=true; softmax.emit('images',{width});}
+            };
+            addEventListener('securitypolicyviolation',e=>{
+              if(e.violatedDirective==='img-src'){blocked=true; report();}
+            });
+            const local=new Image();
+            local.onload=()=>{width=local.naturalWidth; report();};
+            local.onerror=()=>{width=0; report();};
+            local.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+            const remote=new Image();
+            remote.onload=()=>softmax.emit('leak');
+            remote.onerror=()=>{failed=true; report();};
+            remote.src='https://example.invalid/image.png';
+            </script>
+            """, state: try DisplayUIState([:])))
+        defer { session.release() }
+        let reported = expectation(description: "data image loads and remote image is blocked")
+        session.configure { event in
+            XCTAssertEqual(event.name, "images")
+            XCTAssertEqual(event.payload.object["width"] as? Int, 1)
+            reported.fulfill()
+        }
+        _ = session.makeWebView()
+        await fulfillment(of: [reported], timeout: 5)
+    }
+
     func testResponsiveGeometrySandboxAndNoReloadUpdates() async throws {
         _ = NSApplication.shared
         let state = try DisplayUIState(["count": 1])
