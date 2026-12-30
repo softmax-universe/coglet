@@ -1275,12 +1275,22 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(face.exists, "Escape keeps idle Babybear visible")
         let status = app.menuBars.descendants(matching: .statusItem).firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 5))
+        // Escape no longer hides the face. Exercise the visible-state menu
+        // action first, then reopen the menu to prove Show restores it.
         status.click()
         let summon = app.menuItems["menu.summon_coglet"]
         XCTAssertTrue(summon.waitForExistence(timeout: 5))
-        XCTAssertEqual(summon.label, "Show Babybear")
+        // Native NSMenuItem exposes AXTitle, not AXLabel.
+        XCTAssertEqual(summon.title, "Hide Babybear")
+        summon.click()
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "Hide Babybear dismisses the visible face")
+        XCTAssertFalse(chat.exists)
+        status.click()
+        XCTAssertTrue(summon.waitForExistence(timeout: 5))
+        XCTAssertEqual(summon.title, "Show Babybear")
         summon.click()
         XCTAssertTrue(face.waitForExistence(timeout: 5), "Show Babybear restores the dismissed face")
+        XCTAssertTrue(face.buttons["face.open_chat"].exists)
         face.buttons["face.open_chat"].rightClick()
         let hide = app.menuItems["face.menu.hide"]
         XCTAssertTrue(hide.waitForExistence(timeout: 5))
