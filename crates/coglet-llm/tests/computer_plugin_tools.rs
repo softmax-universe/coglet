@@ -852,7 +852,7 @@ fn scene_model_names_fence_web_and_effects() {
                 }
             },
         );
-        let offered = [read, "browser.open", "apps.launch", "web.fetch", "web.search",
+        let offered = ["browser.open", "apps.launch", "web.fetch", "web.search",
             "display.show_3d", "display.update_3d", "clipboard.write"];
         let mut seen = Vec::new();
         Planner::with_endpoint("fixture".into(), endpoint).unwrap()
