@@ -70,9 +70,18 @@ fn old_waiting_messages_upgrade_once_in_both_orders_and_remain_writable() {
     // a hold-only row. Its initializer does not replace the compatibility view.
     store.db.execute_batch("CREATE TABLE IF NOT EXISTS presence_holds(id INTEGER PRIMARY KEY,cogent TEXT,coglet TEXT,cbor_bytes BLOB,delivery_json TEXT);").unwrap();
     store.db.execute("INSERT OR IGNORE INTO domain_unread_updates(cogent,domain,delivery_id,text) VALUES('c','app',?1,'update 3')",[format!("{:032x}",3)]).unwrap();
-    assert_eq!(store.domain_pending_updates("c").unwrap(),[("app".into(),4)]);
+    assert_eq!(
+        store.domain_pending_updates("c").unwrap(),
+        [("app".into(), 4)]
+    );
     // Return to the original fixture without consuming the independent hold.
-    store.db.execute("DELETE FROM domain_unread_updates WHERE cogent='c' AND delivery_id=?1",[format!("{:032x}",3)]).unwrap();
+    store
+        .db
+        .execute(
+            "DELETE FROM domain_unread_updates WHERE cogent='c' AND delivery_id=?1",
+            [format!("{:032x}", 3)],
+        )
+        .unwrap();
     // Pre-upgrade SQL remains readable and writable. Reinitialization must
     // neither recopy old holds nor invent unread bubbles for hold-only rows.
     let msg = delivery(&sender, 5);
