@@ -91,6 +91,7 @@ struct ImageEditorView: View {
             if let exportError { Text(exportError).fixedSize(horizontal: false, vertical: true).padding(8) }
         }
         }
+        }
         .font(.system(size: 13 * textScale))
         .task(id: url) { session.open(url, policy: policy) }
         .onDisappear { session.release() }
