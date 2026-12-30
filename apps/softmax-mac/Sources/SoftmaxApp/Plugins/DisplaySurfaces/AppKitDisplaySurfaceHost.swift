@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
@@ -19,6 +20,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .code, .diff, .log:
+            let session = SourceSurfaceSession(content: content)
+            sourceSession = session
+            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
         case .map(let map):
             let session = MapSurfaceSession(map: map)
             mapSession = session
@@ -55,6 +60,16 @@ import SwiftUI
         window = win
     }
 
+    func updateLog(_ log: DisplayLog) -> Bool {
+        guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
+        sourceSession.content = .log(log)
+        return true
+    }
+
+    func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {
+        sourceSession?.onDecision = handler
+    }
+
     func updateMap(_ map: DisplayMap) -> Bool {
         guard !closing, let mapSession else { return false }
         mapSession.update(map)
@@ -64,6 +79,7 @@ import SwiftUI
     func close() {
         guard !closing else { return }
         closing = true
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
@@ -79,6 +95,7 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         if let win = window {

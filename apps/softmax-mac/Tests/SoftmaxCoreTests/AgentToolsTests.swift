@@ -93,6 +93,8 @@ import XCTest
         XCTAssertEqual(offered, [
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
+            "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
+            "display.append_log id,text,title;text", "display.diff_decisions id;id",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
