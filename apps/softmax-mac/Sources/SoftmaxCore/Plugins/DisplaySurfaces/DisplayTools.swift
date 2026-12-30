@@ -27,11 +27,7 @@ extension AgentToolArguments {
     nonisolated static let showTool = "display.show"
     nonisolated static let closeTool = "display.close"
     nonisolated static let listTool = "display.list"
-<<<<<<< 63ce83b21953bed60788b4c488d29e2b16d5a304
-    nonisolated static let toolNames = [showTool, closeTool, listTool] + mapToolNames + audioToolNames
-=======
-    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + mapToolNames
->>>>>>> ada690f19c52a0b66cd7827f833fe20779f4f92b
+    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + mapToolNames + audioToolNames
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     static let titlePrefix = "Shown by Babybear \u{2014} "
 
