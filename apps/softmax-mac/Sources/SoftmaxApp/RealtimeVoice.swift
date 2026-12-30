@@ -38,6 +38,7 @@ import FaceMac
     var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
+    private var audioReplyStarted = false
     private var replyTurn: String?
     private let transcribe: @MainActor (Utterance) async throws -> String
     private let deliver: @MainActor (String) async throws -> Void
