@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Bear picker</title>
+<meta name="claude:search" content="A viewer for ten animated toy bears. Pick a bear, a colour scheme and a behaviour, search the behaviours, and watch the clip on a large stage in the scheme's own backdrop colour.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light;--bg:#f5dc9a;--ink:#20202a;--panel:#fffdf8;--line:#20202a1f;--soft:#5b5a66}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif;transition:background .35s;overflow-x:clip}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,440px);height:100%}
+.stage{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:4px;position:relative}
+video{display:block;width:min(100%,calc(100vh - 215px),760px);aspect-ratio:1;object-fit:cover;background:var(--bg)}
+.cap{width:min(100%,620px);text-align:center;color:var(--cap,#20202a)}h1{margin:0;font-size:clamp(28px,3.4vw,44px);line-height:1.05;letter-spacing:-.02em}.cap p{margin:6px 0 0;text-wrap:balance}
+#src{font-size:14px;opacity:.85}
+.side{background:var(--panel);display:flex;flex-direction:column;height:100%;overflow:hidden}
+fieldset{border:0;margin:0;padding:18px 20px 0}legend{float:left;width:100%}.bears,.schemes{clear:both}legend,label.t{padding:0;font-weight:700;font-size:15px;margin-bottom:8px;display:block}
+.bears{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.schemes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid #2f63e0;outline-offset:2px}
+.bears button,.schemes button{border-radius:14px;font-size:13px;padding:4px 2px 6px;border:2px solid transparent;min-height:44px}
+.bears img{display:block;width:100%;aspect-ratio:1;border-radius:10px;object-fit:cover}
+.bears span,.schemes span{display:block;margin-top:4px;text-align:center}
+[aria-pressed=true]{border-color:var(--ink)!important;font-weight:700}
+.sw{display:flex!important;height:30px;border-radius:9px;overflow:hidden;margin:0 4px!important;box-shadow:inset 0 0 0 1px var(--line)}.sw i{flex:1}.sw i:first-child{flex:2}
+.find{padding:18px 20px 10px;border-bottom:1px solid var(--line)}
+input{font:inherit;width:100%;height:46px;padding:0 16px;border-radius:23px;border:2px solid var(--line);background:#fff;color:inherit}
+#list{overflow-y:auto;flex:1;padding:4px 20px 28px}#list h2{font-size:15px;margin:16px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{min-height:44px;padding:0 15px;border-radius:22px;border:2px solid var(--line);background:#fff}
+.chips [aria-pressed=true]{background:var(--ink);color:#fff}
+#none{padding:16px 0;color:var(--soft)}
+.bar{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:10px}.bar button{min-height:44px;padding:0 18px;border-radius:22px;background:#20202a;color:#fff;font-weight:700}
+@media(max-width:820px){html,body{height:auto}main{display:block}.stage{position:sticky;top:0;z-index:2;background:var(--bg);transition:background .35s;padding:0 16px 12px}video{width:min(100%,42vh)}h1{font-size:26px}.cap p{font-size:15px;margin-top:2px}#about{display:none}
+.side{height:auto;overflow:visible}#list{overflow:visible}.bar{margin-top:6px}}
+@media(max-width:820px) and (min-width:560px){.bears{grid-template-columns:repeat(10,minmax(0,1fr))}.schemes{grid-template-columns:repeat(8,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){body,.stage{transition:none}}
+</style></head><body><main>
+<section class="stage" aria-label="Clip"><video id="v" loop muted playsinline preload="auto"></video>
+<div class="cap"><h1 id="title" aria-live="polite">Bramble</h1><p id="about"></p><p id="src"></p></div>
+<div class="bar"><button type="button" id="play">Pause</button><button type="button" id="swap" hidden></button><button type="button" id="any">Surprise me</button></div></section>
+<section class="side" aria-label="Choices">
+<fieldset><legend>Bear</legend><div class="bears" id="bears"></div></fieldset>
+<fieldset><legend>Colours</legend><div class="schemes" id="schemes"></div></fieldset>
+<div class="find"><label class="t" for="q">Behaviour</label><input id="q" type="search" placeholder="Search, e.g. sleepy, wave, waiting" autocomplete="off"></div>
+<div id="list"></div></section></main>
+<script>{
+const D=/*DATA*/null,$=i=>document.getElementById(i),v=$('v'),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const G={state:'Everyday states',waiting:'Long waits',signature:'Thinking ideas',emotion:'Feelings',gesture:'Gestures',touch:'Touch',life:'Little life',activity:'Activities'};
+const nice=s=>(s[0].toUpperCase()+s.slice(1)).replace(/-/g,' ');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const st={bear:'07',scheme:'original',beh:'idle',live:false,play:!calm};
+{const h=location.hash.slice(1).split('/');if(D.bears.some(b=>b.n==h[0]))st.bear=h[0];if(D.schemes.some(s=>s.n==h[1]))st.scheme=h[1];if(h[2]=='loop'||D.behaviors.some(b=>b.n==h[2]))st.beh=h[2]}
+const bear=()=>D.bears.find(b=>b.n==st.bear),beh=()=>D.behaviors.find(b=>b.n==st.beh);
+$('bears').innerHTML=D.bears.map(b=>`<button type="button" data-v="${b.n}"><img src="${b.poster}" alt="" loading="lazy"><span>${esc(b.name)}</span></button>`).join('');
+const sw=()=>$('schemes').innerHTML=D.schemes.map(s=>{const c=s.c||D.own[st.bear];return `<button type="button" data-v="${s.n}"><span class="sw">${c.map(x=>`<i style="background:${x}"></i>`).join('')}</span><span>${esc(s.label)}</span></button>`}).join('');
+function list(){const q=$('q').value.trim().toLowerCase().split(/\s+/).filter(Boolean),hit=b=>q.every(w=>(b.n+' '+G[b.g]+' '+b.a+' '+b.k.join(' ')).toLowerCase().includes(w));let h='';
+if(!q.length)h='<h2>The original</h2><div class="chips"><button type="button" data-v="loop">10 second loop</button></div>';
+for(const g in G){const m=D.behaviors.filter(b=>b.g==g&&hit(b));if(m.length)h+=`<h2>${G[g]}</h2><div class="chips">${m.map(b=>`<button type="button" data-v="${b.n}">${nice(b.n)}</button>`).join('')}</div>`}
+$('list').innerHTML=h||'<p id="none">No behaviour matches that. Try a feeling, such as happy, or a gesture, such as wave.</p>';mark()}
+function mark(){for(const [i,x] of [['bears',st.bear],['schemes',st.scheme],['list',st.beh]])for(const b of $(i).querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v==x)}
+const lum=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);return .3*c[0]+.59*c[1]+.11*c[2]};
+function show(){const b=bear(),loop=st.beh=='loop',e=beh(),has=!loop&&st.scheme=='original'&&D.blender[st.bear].includes(st.beh),live=!loop&&(st.live||!has);
+const url=loop?b.loop:live?`out/live/${st.bear}/${st.scheme}/${st.beh}.mp4`:`out/clips/${st.bear}/${st.beh}.mp4`,s=D.schemes.find(x=>x.n==st.scheme),bg=loop||!s.bg?D.bg[st.bear]:s.bg;
+document.documentElement.style.setProperty('--bg',bg);document.documentElement.style.setProperty('--cap',lum(bg)<.5?'#fff':'#20202a');
+$('title').textContent=b.name+(loop?'':', '+nice(st.beh).toLowerCase());$('about').textContent=loop?b.about:e.a;
+$('src').textContent=loop?'The original loop, in the bear’s own colours':(live?'Recorded from the live version':'Rendered in Blender')+' · '+(e.o?'loops':'plays once')+' · '+e.l+' s';
+$('swap').hidden=!has;$('swap').textContent=live?'Show Blender':'Show live version';
+if(v.getAttribute('src')!=url){v.src=url;v.setAttribute('aria-label',$('title').textContent)}if(st.play)v.play().catch(()=>{st.play=false;btn()});btn();mark();history.replaceState(null,'','#'+[st.bear,st.scheme,st.beh].join('/'))}
+const btn=()=>$('play').textContent=st.play?'Pause':'Play';
+v.addEventListener('error',()=>{$('src').textContent='This clip is missing: '+v.getAttribute('src')});
+$('bears').onclick=x=>{const b=x.target.closest('button');if(b){st.bear=b.dataset.v;sw();show()}};
+$('schemes').onclick=x=>{const b=x.target.closest('button');if(b){st.scheme=b.dataset.v;if(st.beh=='loop'&&st.scheme!='original')st.beh='idle';show()}};
+$('list').onclick=x=>{const b=x.target.closest('button');if(b){st.beh=b.dataset.v;if(st.beh=='loop')st.scheme='original';show()}};
+$('q').oninput=list;$('play').onclick=()=>{st.play=!st.play;st.play?v.play():v.pause();btn()};$('swap').onclick=()=>{st.live=!st.live;show()};
+const pick=a=>a[Math.floor(Math.random()*a.length)];$('any').onclick=()=>{st.bear=pick(D.bears).n;st.scheme=pick(D.schemes).n;st.beh=pick(D.behaviors).n;sw();show();list()};
+sw();list();show()}
+</script></body></html>
