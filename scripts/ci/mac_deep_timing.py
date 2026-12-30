@@ -28,9 +28,17 @@ def summarize(run, payload):
         raise ValueError('only completed runs/jobs have final timing')
     if len({j['id'] for j in jobs}) != len(jobs):
         raise ValueError('duplicate job IDs')
-    rows = []
-    for job in jobs:
-        duration = seconds(job['started_at'], job['completed_at'])
+    attempts = sorted({j['run_attempt'] for j in jobs})
+    if attempts != list(range(1, run['run_attempt'] + 1)):
+        raise ValueError('jobs JSON lacks attempts: fetch with filter=all')
+    rows, executed = [], {}
+    for job in sorted(jobs, key=lambda j: j['run_attempt']):
+        execution = (job['name'], job.get('runner_id'), job['started_at'],
+                     job['completed_at'])
+        first = executed.setdefault(execution, job['run_attempt'])
+        # GitHub can stamp a skipped job as completed before it started.
+        duration = (0 if job['conclusion'] == 'skipped'
+                    else seconds(job['started_at'], job['completed_at']))
         if duration < 0:
             raise ValueError('negative job duration')
         steps = []
