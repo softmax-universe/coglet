@@ -61,6 +61,7 @@ public struct MediaStore: Sendable {
             .compactMap { name -> (name: String, date: Date, bytes: Int)? in
                 let path = folder.appendingPathComponent(name).path
                 guard let facts = try? files.attributesOfItem(atPath: path),
+                      facts[.type] as? FileAttributeType == .typeRegular,
                       let date = facts[.modificationDate] as? Date, let bytes = facts[.size] as? Int else { return nil }
                 return (name, date, bytes)
             }
