@@ -9,5 +9,9 @@
   "sdk/surface-go/surface.go": 1183,
   "sdk/surface-rust/src/store.rs": 1068,
   "sdk/surface-rust/src/surface.rs": 1310,
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
   "sdk/surface-swift/Sources/CogletSurface/Session.swift": 1038
+=======
+  "sdk/surface-swift/Sources/CogletSurface/Session.swift": 1031
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
 }

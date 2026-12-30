@@ -359,9 +359,18 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
             HandsFreeSettings(enabled: $model.handsFree,
                 available: model.preferredVoiceRoute == .openaiRealtime || model.preferredVoiceRoute == .geminiLive,
                 shortcut: model.hotkeyName)
+=======
+            SettingsRow(title: "Hands-Free", subtitle: "Requires a delegated live-voice Face runtime and Input Monitoring. Keep the microphone live during replies; audio goes to the selected provider. Press the talk key or Escape to stop.") {
+                // Native-only consent: a provider or app-control invocation cannot enable capture.
+                Toggle("Hands-Free", isOn: $model.handsFree).labelsHidden()
+                    .accessibilityIdentifier("settings.audio.hands_free")
+                    .disabled(model.handsFreeTransitioning || (model.preferredVoiceRoute != .openaiRealtime && model.preferredVoiceRoute != .geminiLive))
+            }
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })

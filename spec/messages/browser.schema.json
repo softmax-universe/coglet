@@ -94,6 +94,102 @@
         }
       ]
     },
+    "browser-ad-location": {
+      "additionalProperties": false,
+      "properties": {
+        "height_milli": {
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "width_milli": {
+          "maximum": 10000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "x_milli": {
+          "$ref": "#/$defs/browser-milli"
+        },
+        "y_milli": {
+          "$ref": "#/$defs/browser-milli"
+        }
+      },
+      "required": [
+        "x_milli",
+        "y_milli",
+        "width_milli",
+        "height_milli"
+      ],
+      "type": "object"
+    },
+    "browser-ad-report": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "const": 0
+            },
+            "locations": {
+              "items": {
+                "$ref": "#/$defs/browser-ad-location"
+              },
+              "maxItems": 0,
+              "minItems": 0,
+              "type": "array"
+            },
+            "step": {
+              "maximum": 19,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "truncated": {
+              "const": false
+            }
+          },
+          "required": [
+            "step",
+            "count",
+            "locations",
+            "truncated"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "maximum": 256,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "locations": {
+              "items": {
+                "$ref": "#/$defs/browser-ad-location"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            "step": {
+              "maximum": 19,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "step",
+            "count",
+            "locations",
+            "truncated"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "browser-batch": {
       "additionalProperties": false,
       "properties": {
@@ -122,6 +218,14 @@
     "browser-batch-result": {
       "additionalProperties": false,
       "properties": {
+        "ads": {
+          "items": {
+            "$ref": "#/$defs/browser-ad-report"
+          },
+          "maxItems": 20,
+          "minItems": 1,
+          "type": "array"
+        },
         "completed": {
           "maximum": 20,
           "minimum": 0,
@@ -2036,6 +2140,22 @@
           "required": [
             "kind",
             "ref"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "hide"
+            },
+            "report": {
+              "const": true
+            }
+          },
+          "required": [
+            "kind",
+            "report"
           ],
           "type": "object"
         }

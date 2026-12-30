@@ -10,6 +10,7 @@ public struct AudioConfiguration: Equatable, Sendable {
     /// VoiceProcessingIO. Avoids the slow duplex/AEC graph construction for
     /// push-to-talk, which never plays audio while the microphone is open.
     public var captureOnly = false
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
     /// Hands-free must fail closed on routes without hardware AEC, including Bluetooth.
     public var requireEchoCancellation = false
     public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true,
@@ -18,6 +19,15 @@ public struct AudioConfiguration: Equatable, Sendable {
         self.echoCancellation = echoCancellation
         self.captureOnly = captureOnly
         self.requireEchoCancellation = requireEchoCancellation
+=======
+    public var requiresEchoCancellation = false
+    public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true,
+                captureOnly: Bool = false, requiresEchoCancellation: Bool = false) {
+        self.inputUID = inputUID; self.outputUID = outputUID
+        self.echoCancellation = echoCancellation
+        self.captureOnly = captureOnly
+        self.requiresEchoCancellation = requiresEchoCancellation
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
     }
 }
 
@@ -280,7 +290,11 @@ enum AudioOutputFormat {
         usedBluetooth = try AudioDevices.usesBluetooth(
             inputUID: configuration.inputUID, outputUID: configuration.outputUID)
         let useAEC = configuration.echoCancellation && !usedBluetooth
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
         if configuration.requireEchoCancellation && !useAEC { throw FaceAudioError.aecUnavailable }
+=======
+        if configuration.requiresEchoCancellation && !useAEC { throw FaceAudioError.aecUnavailable }
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
         try input.setVoiceProcessingEnabled(useAEC)
         if useAEC && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable

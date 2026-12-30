@@ -97,7 +97,20 @@ struct BabybearPresence: View {
                         .padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if host.handsFreeMicLive {
+                    Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color.primary).padding(5)
+                        .background(.regularMaterial, in: Circle())
+                        .accessibilityLabel("Microphone live")
+                }
+            }
             .accessibilityElement(children: .ignore)
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
             .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.liveMicrophone ? "microphone live" : (host.voiceStatus ?? host.driver.state.label))" } ?? "Babybear, \(host.liveMicrophone ? "microphone live" : (host.voiceStatus ?? host.driver.state.label))")
+=======
+            .accessibilityValue(host.handsFreeMicLive ? "Microphone live. Press the talk key or Escape to stop." : "Microphone closed")
+            .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.voiceStatus ?? host.driver.state.label)" } ?? "Babybear, \(host.voiceStatus ?? host.driver.state.label)")
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
     }
 }

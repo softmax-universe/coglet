@@ -114,6 +114,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") { [weak self] in
             if self?.titleHidesBabybear == true { hideFace() } else { summonCoglet() }
         }
+        add("Stop Hands-Free", id: "menu.stop_hands_free", action: model.stopHandsFree)
         add("Type to Babybear", id: "menu.type_to_babybear", action: typeToBabybear)
         add("Cogent signed out — Sign In…", id: "menu.cogent_sign_in", sensitive: true,
             adapterSynchronous: false) { model.cogentConnection.signIn() }
@@ -163,6 +164,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = command.item.identifier?.rawValue else { continue }
             if ["menu.needs_attention", "menu.permissions", "menu.check_updates"].contains(id), id != action?.controlID { continue }
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
+            if id == "menu.stop_hands_free", !model.handsFree { continue }
             if id == "menu.cogent_sign_in", !model.cogentConnection.offersSignIn { continue }
             if id == "menu.summon_coglet" {
                 titleHidesBabybear = model.faceHost.visible
@@ -263,12 +265,17 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private func refreshStatus() {
         guard let button = statusItem.button else { return }
         let state = model.menuPresentation
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
         let label = "Softmax, \(state.label), \(model.hubStatus)" + (model.handsFreeLive ? ", microphone live — talk shortcut to mute" : "")
+=======
+        let label = "Softmax, \(model.handsFreeMicLive ? "Microphone live, " : "")\(state.label), \(model.hubStatus)"
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
         if button.toolTip != label {
             button.setAccessibilityTitle(label)
             button.setAccessibilityLabel(label)
             button.toolTip = label
         }
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
         if model.handsFreeLive {
             animation?.invalidate(); animation = nil; presentation = nil
             // The override replaces the cached asset even if activity stays Ready.
@@ -276,6 +283,10 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             button.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Microphone live")
             return
         }
+=======
+        button.title = model.handsFreeMicLive ? "●" : ""
+        statusItem.length = model.handsFreeMicLive ? NSStatusItem.variableLength : NSStatusItem.squareLength
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
         guard presentation != state else { return }
         presentation = state
         animation?.invalidate()

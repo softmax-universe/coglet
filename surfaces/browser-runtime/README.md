@@ -560,6 +560,13 @@ node dev/test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter ../../target/browser-ru
 `node dev/connect.test.mjs PATH/TO/cogorad PATH/TO/cogora-adapter` tests Softmax Connect
 on two sites, with cookies of framed sites shared and kept apart. `node --test dev/page.test.mjs`
 tests, without a browser or Cogora, that page reporting exposes no listener state and sends metadata only in an authorized interval (ADR-0079).
+Own-origin top-level HTTP(S) runtime pages use the same collector, readiness and
+private listener interval as Connect, taking the site from their own origin. A
+framed runtime never starts the top-level collector. The adoption page supplies
+`application-name` and a local inline favicon; neither path reads the page title.
+`node dev/page-top.test.mjs` checks the adoption page's icon and top-level reporting,
+focus, visibility, stop and reconnect with and without a listener in offline Chromium.
+
 `node dev/page-browser.test.mjs` uses Playwright Chromium (as above) to embed Connect and compare parent messages and icon requests with and without a listener. `node dev/retry.test.mjs`
 tests that its frame gets over failed requests and says when signing out fails, with Playwright's Chromium and without Cogora.
 

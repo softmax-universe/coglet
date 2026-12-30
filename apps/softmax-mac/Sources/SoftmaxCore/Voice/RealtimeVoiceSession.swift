@@ -84,6 +84,7 @@ import FoundationNetworking
     private var admissionDeadline: Task<Void, Never>?
     private var settingUp = false
     public var isTurnActive: Bool { turn != nil }
+    public var hasReplyInFlight: Bool { responseActive || rendering }
     private var turn: UInt64?
     private var pending: Utterance?
     private var began = false
@@ -215,6 +216,15 @@ import FoundationNetworking
         pendingBarge = nil
         if ready { beginProviderTurn() } else { warm() }
     }
+    /// Newer speech replaces the current input. Self-segmenting capture can start an utterance while
+    /// the provider is still connecting: nothing to cancel there, and `cancelTurn` would close the setup.
+    public func replaceTurn(operation: UInt64) {
+        // An expiring socket is renewed by `begin`; cancelling on it first would report it lost.
+        if ready && !manager.tokenStillUsable(margin: 15) { close() }
+        else if hasReplyInFlight { interrupt() }
+        else if ready { cancelTurn() }
+        begin(operation: operation)
+    }
     public func submit(_ utterance: Utterance) {
         guard turn == utterance.operationID else { return }
         pending = utterance
@@ -231,13 +241,21 @@ import FoundationNetworking
         encoder = nil; liveOrigin = nil; liveRate = 0; liveSamples = 0; uploadedSamples = 0
         liveBuffer = []; liveStopped = false
     }
+    // Gemini cancels generation through server VAD on new audio, not a cancel
+    // command. Permit interruption input while draining old output, but do not
+    // begin/commit the replacement provider turn until the old terminal event:
+    // its tracker, text, tools and playback must not acquire the new attribution.
     private var mayUpload: Bool {
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
         // Gemini's server VAD needs new microphone audio to interrupt the old
         // reply. Keep its output fenced, but let admitted input reach the socket.
         // beginProviderTurn/sendPending still wait for the old reply's terminal
         // frame so its completion cannot be attributed to the new turn.
         ready && (!discardingResponse || (gemini != nil && !transcriptionOnly && nativeFactory == nil))
             && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+=======
+        ready && (!discardingResponse || route == .geminiLive) && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the

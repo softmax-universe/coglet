@@ -104,14 +104,32 @@ final class ShellModel: ObservableObject {
         },
         blocked: { [unowned self] notice, turn in
             guard !testing else { return }
-            blockedNotices.show(notice, turn: turn)
+            if notice.id == BlockedNotice.extensionOff.id {
+                extensionRecovery.show(adapter: browserService.adapter, turn: turn,
+                                       request: browserTurnTools.recoveryRequest(for: turn)) { [weak self] request in
+                    self?.continueAfterExtensionEnable(request)
+                }
+            } else { blockedNotices.show(notice, turn: turn) }
         }
     )
     let blockedNotices = BlockedNoticePresenter()
+    lazy var extensionRecovery = BrowserExtensionRecovery(notices: blockedNotices)
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
     var realtimeVoice: AppRealtimeVoice?
+    // Session-only opt-in: launch, sleep and faults always return to PTT.
+    @Published var handsFree = false {
+        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
+    }
+    @Published var handsFreeMicLive = false
+    @Published var handsFreeTransitioning = false
+    lazy var handsFreeAudio = HandsFreeAudio()
+    lazy var pttPlayback = EngineFacePlayback()
+    func stopHandsFree() {
+        handsFree = false
+        realtimeVoice?.stopHandsFreeCapture()
+    }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
     let cogentConnection = CogentConnection()
@@ -462,7 +480,11 @@ final class ShellModel: ObservableObject {
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
     var updateAudioIsActive: Bool {
+<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
         handsFreeLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
+=======
+        handsFreeMicLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
+>>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }
@@ -722,6 +744,7 @@ final class ShellModel: ObservableObject {
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.objectWillChange.send()
             self?.updateCompanionBrowser(bundleID: $0)
+            self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
         }
         // Switching a browser on or off changes the status without a connection change.

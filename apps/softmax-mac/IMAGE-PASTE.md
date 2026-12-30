@@ -47,4 +47,6 @@ These fixtures are not a real-model vision or OS clipboard proof.
 For the remaining attended acceptance check, paste a screenshot with a visible
 word or colored shape, ask Babybear what it shows, and verify the answer. Repeat
 with sharing off and confirm no Cogent connection is used. No native Mac or real
-provider check is performed by a CAOS job; native tests run through `mac-ci`.
+provider check is performed by a CAOS job. Native tests run in
+`softmax-mac-deep.yml`, on `main` or dispatched on a branch; the `mac-ci` label
+does not start it.
