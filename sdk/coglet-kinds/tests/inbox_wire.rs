@@ -5,7 +5,7 @@ use serde_json::Value;
 #[test]
 fn golden_cbor_and_public_types_agree() {
     let fixtures: Vec<Value> =
-        serde_json::from_str(include_str!("../../../spec/fixtures/user-inbox/wire.json")).unwrap();
+        serde_json::from_str(include_str!("../../../spec/user-inbox/wire.json")).unwrap();
     assert!(!fixtures.is_empty());
     for fixture in fixtures {
         let bytes = hex::decode(fixture["cbor_hex"].as_str().unwrap()).unwrap();
