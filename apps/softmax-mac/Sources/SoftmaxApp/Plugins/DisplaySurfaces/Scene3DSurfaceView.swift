@@ -376,16 +376,9 @@ struct Scene3DPins: View {
                 if let at = orbit.project(callouts[index].point, width: size.width, height: size.height),
                    (0...size.width).contains(at.x), (0...size.height).contains(at.y) {
                     Circle().fill(Color.accentColor).frame(width: 8, height: 8).position(x: at.x, y: at.y)
-                    Text(verbatim: callouts[index].label)
-                        .softmaxFont(SoftmaxDesignTokens.fontCaption)
-                        .lineLimit(2)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface,
-                                    in: RoundedRectangle(cornerRadius: 6))
-                        .frame(width: width)
-                        // Kept inside the view, above the dot when there is room.
-                        .position(x: min(max(at.x, width / 2 + 8), size.width - width / 2 - 8),
-                                  y: at.y > 56 ? at.y - 30 : at.y + 30)
+                    Scene3DCalloutLayout(point: at) {
+                        Scene3DCalloutLabel(text: callouts[index].label)
+                    }
                 }
             }
         }
