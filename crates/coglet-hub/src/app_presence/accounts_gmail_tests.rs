@@ -254,6 +254,49 @@ fn status_preserves_a_missing_default_until_an_explicit_choice() {
 }
 
 #[test]
+fn held_status_cannot_restore_the_previous_default() {
+    use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let (entered, held) = std::sync::mpsc::channel();
+    let (release, resume) = std::sync::mpsc::channel();
+    let resume = Mutex::new(resume);
+    let once = AtomicBool::new(false);
+    let (accounts, asked, world) = keeping_with_hook(two(), move |path| {
+        if path == "DELETE /api/v3.1/connected_accounts/ca_old"
+            && !once.swap(true, Ordering::SeqCst)
+        {
+            entered.send(()).unwrap();
+            resume.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+    });
+    let accounts = accounts.kept_at(file.clone());
+    ask(&accounts, "status", None);
+    world.lock().unwrap()[1]["status"] = json!("EXPIRED");
+    world.lock().unwrap().push(connection(
+        "ca_again", "ACTIVE", "2026-03", "home@example.com",
+    ));
+    std::thread::scope(|scope| {
+        let status = scope.spawn(|| ask(&accounts, "status", None));
+        // Cleanup is after status snapshots the old choice. The mock serves other
+        // requests concurrently while this one exchange is held, without sleeps.
+        held.recv_timeout(Duration::from_secs(10)).unwrap();
+        let selected = ask(&accounts, "default", Some("ca_new"));
+        assert_eq!(selected["accounts"][0]["id"], "ca_new");
+        assert_eq!(selected["accounts"][0]["default"], true);
+        release.send(()).unwrap();
+        let listed = status.join().unwrap();
+        assert_eq!(listed["accounts"][0]["default"], true);
+        assert_eq!(listed["accounts"][1]["default"], false);
+    });
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    // Reconciliation must also preserve the explicit choice on disk.
+    let connections = world.lock().unwrap().clone();
+    let (restarted, asked, _) = keeping(connections);
+    assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+}
+
+#[test]
 fn the_choice_outlasts_the_hub() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
