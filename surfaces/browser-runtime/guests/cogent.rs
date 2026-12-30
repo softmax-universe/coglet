@@ -382,6 +382,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         .iter()
                         .any(|w| w.from == from && w.form.is_some());
                     // Recognize private detail attempts before cutting away their markers.
+                    let search_text = turn.text.trim().to_owned();
                     let details = detail_answer(&turn.text);
                     turn.text = cut(turn.text.trim()).to_owned();
                     picture = turn.image.is_some();
