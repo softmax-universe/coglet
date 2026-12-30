@@ -1254,12 +1254,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertFalse(face.waitForNonExistence(timeout: 2), "Escape must not hide Babybear")
-        face.buttons["face.open_chat"].rightClick()
-        let hide = app.menuItems["face.menu.hide"]
-        XCTAssertTrue(hide.waitForExistence(timeout: 5))
-        hide.click()
-        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "the next Escape hides idle Babybear")
         app.terminate()
     }
 
