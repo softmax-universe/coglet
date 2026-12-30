@@ -106,8 +106,8 @@ public final class BearModel {
         let planes = try c.blob(h.blobs["texture"]), w = h.tex
         guard planes.count == w * w * 4 else { throw BearError.badFile("texture size") }
         var px = Data(count: w * w * 4)
-        px.withUnsafeMutableBytes { o in
-            planes.withUnsafeBytes { i in
+        px.withUnsafeMutableBytes { (o: UnsafeMutableRawBufferPointer) in
+            planes.withUnsafeBytes { (i: UnsafeRawBufferPointer) in
                 for p in 0..<4 {
                     for y in 0..<w {
                         var a: UInt8 = 0
