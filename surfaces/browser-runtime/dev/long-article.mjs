@@ -7,7 +7,7 @@ import {join, resolve} from 'node:path';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 
 const source = process.argv[2];
-if (!source) throw new Error('usage: node dev/long-article.mjs PATH/TO/CHROMELET [RESULT.json]');
+if (!source) throw new Error('usage: node dev/long-article.mjs PATH/TO/SOURCE [RESULT.json]');
 const load = path => import(pathToFileURL(resolve(source, path)).href);
 const [{run}, {drivers}, {closeLeftovers}, {requests}] = await Promise.all([
   load('evals/tests/scripted.mjs'), load('evals/run.mjs'), load('evals/browser.mjs'), load('evals/stories/long-article.mjs'),
