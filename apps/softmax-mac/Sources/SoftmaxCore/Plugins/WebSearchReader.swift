@@ -16,9 +16,10 @@ import FoundationXML
             throw WebToolFailure.unsupportedContent
         }
         guard let source = String(data: response.data, encoding: .utf8) else { throw WebToolFailure.unsupportedContent }
-        let text = await extract(source, html: response.mime.contains("html"), limit: 8_000)
-        return ["url": response.url.absoluteString, "untrusted_text": text,
-                "truncated": response.data.count > 8_000]
+        let html = response.mime.contains("html")
+        let extracted = await Task.detached { WebText.extractResult(source, html: html) }.value
+        return ["url": response.url.absoluteString, "untrusted_text": extracted.text,
+                "truncated": extracted.truncated]
     }
 
     public func search(_ query: String, kind: String, limit: Int) async throws -> [[String: Any]] {
