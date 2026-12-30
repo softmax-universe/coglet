@@ -59,6 +59,8 @@ async function fixture({ realConversation = false } = {}) {
   await runInNewContext(`(async () => { ${source} })()`, globals);
   const settle = () => new Promise(resolve => setImmediate(resolve));
   return { bear, nodes, sessions, listeners, settle,
+    producerCalls: () => producerCalls, renders: () => renders,
+    releaseProducer: () => resolveProducer({ ok: true, json: async () => ({ candidates: [], current: {} }) }),
     event: event => watch({ event }),
     account: value => { account = value; },
     hold: () => { hold = true; },
