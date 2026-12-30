@@ -188,6 +188,14 @@ struct ImageEditorExportControls: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .windowBackgroundColor))
+        .coordinateSpace(name: "image-editor.exports")
+        .onPreferenceChange(ImageEditorControlFrames.self, perform: onFrames)
+    }
+    private func measure(_ name: String) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: ImageEditorControlFrames.self,
+                value: [name: proxy.frame(in: .named("image-editor.exports"))])
+        }
     }
     @ViewBuilder private var buttons: some View {
         Button("Copy PNG", action: copy).disabled(!session.canExport)
