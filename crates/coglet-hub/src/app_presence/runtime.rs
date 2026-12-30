@@ -653,6 +653,9 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
+                if super::media::handles(cap) {
+                    return Ok(bridge.make_image(cap, &args, || active(super::media::LONGEST)));
+                }
                 if accounts::reads(cap) {
                     return Ok(bridge.read_account(cap, &args, active(accounts::LONGEST)));
                 }

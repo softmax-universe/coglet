@@ -50,6 +50,7 @@ struct Peer {
 pub struct Bridge {
     backend: Arc<AppPresenceBackend>,
     accounts: Arc<Accounts>,
+    media: super::media::Media,
     peers: Mutex<BTreeMap<String, Arc<Peer>>>,
     lifecycle: tokio::sync::Mutex<()>,
     next: std::sync::atomic::AtomicU64,
@@ -59,6 +60,7 @@ impl Bridge {
         Arc::new(Self {
             backend,
             accounts,
+            media: super::media::Media::new(super::secrets::gemini().unwrap_or_else(|_| Arc::new(|_| Err("unavailable".into())))),
             peers: Mutex::new(BTreeMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
             next: std::sync::atomic::AtomicU64::new(1),
@@ -69,7 +71,7 @@ impl Bridge {
             .lock()
             .unwrap()
             .get("computer")
-            .map(|p| p.catalog.clone())
+            .map(|p| p.catalog.iter().filter(|e| !e["name"].as_str().is_some_and(super::media::handles) || self.media.available()).cloned().collect())
             .ok_or_else(|| "Computer disconnected".into())
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
@@ -84,6 +86,11 @@ impl Bridge {
             (true, false) => json!({"error": "deadline_exceeded"}),
             (true, true) => self.accounts.read(tool, args),
         }
+    }
+    /// Host interception retains the same catalog enablement gate as account reads.
+    pub fn make_image(&self, tool: &str, args: &Value, active: impl Fn() -> bool) -> Value {
+        if !self.offers(tool) { return json!({"error": "switched_off"}); }
+        self.media.run(tool, args, active)
     }
     /// Whether the app offers Chrome control on its `computer` registration.
     pub fn offers_browser(&self) -> bool {
