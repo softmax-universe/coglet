@@ -34,7 +34,10 @@ public final class PermissionRequestRecovery {
         guard let request else {
             // Older/local ingress may not retain the person's words. Keep the
             // useful settings action without inventing a request to continue.
-            notices.show(notice, turn: turn) {
+            let fallback = BlockedNotice(id: notice.id, title: notice.title,
+                text: "Open the permission settings and allow Softmax. The original request is unavailable, so please ask again afterward.",
+                action: notice.action)
+            notices.show(fallback, turn: turn) {
                 if eligible() { openPermission() }
             }
             return
