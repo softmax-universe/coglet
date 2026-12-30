@@ -348,6 +348,7 @@ final class ShellModel: ObservableObject {
         files: SpotlightFileSearch(),
         appleScript: appleScript,
         windows: AXWindowArranger(),
+        web: WebSearchPlugin(),
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.

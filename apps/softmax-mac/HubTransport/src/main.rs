@@ -124,9 +124,13 @@ async fn run() -> Result<()> {
         };
         let link = result.ok();
         let mut conversation =
+<<<<<<< 444a89a7efeac84060de013ad2a3ae5c0a047c9a
             match Conversation::connect_offering(&device, addr, &conversation::OFFER_MAC_MOODS)
                 .await
             {
+=======
+            match Conversation::connect_offering(&device, addr, &conversation::OFFER_V9).await {
+>>>>>>> f3596a878017bdc858f5e52b768f0d90d108a8ed
                 Ok(conversation) => Some(conversation),
                 Err(err) if err.downcast_ref::<tokio::time::error::Elapsed>().is_some() => {
                     if let Some(link) = link {
@@ -187,7 +191,7 @@ async fn run() -> Result<()> {
                     match &mut conversation { Some(c) => c.next().await, None => std::future::pending().await }
                 } => {
                     let Some(event) = event else { break; };
-                    if matches!(&event, Message::PresenceUpdate { .. }) {
+                    if matches!(&event, Message::PresenceUpdate { .. } | Message::PlacePresence { .. } | Message::SitePresence { .. }) {
                         emit(serde_json::to_value(&event)?).await?;
                         continue;
                     }

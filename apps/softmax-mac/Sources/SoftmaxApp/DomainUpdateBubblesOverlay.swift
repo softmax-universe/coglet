@@ -274,6 +274,10 @@ final class DomainUpdateBubblesOverlay {
         var pids: [String: Int32] = [:]
         var images: [String: NSImage] = [:]
         for icon in icons {
+            if let place = icon.place {
+                if let bytes = place.icon { images[icon.id] = NSImage(data: bytes) }
+                continue
+            }
             // A Java client's own icon is the generic Java one; draw the fallback tile instead.
             guard icon.id != CompanionApps.computerID, let app = icon.app, !app.bundleID.hasPrefix("java:") else { continue }
             if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] {
@@ -451,9 +455,9 @@ private struct CompanionAppIconButton: View {
     @ViewBuilder private var artwork: some View {
         if let image {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-        } else if icon.id == CompanionApps.minecraftDomain {
+        } else if icon.place == nil && icon.id == CompanionApps.minecraftDomain {
             BlockTile()
-        } else if icon.id == CompanionApps.mindustryDomain {
+        } else if icon.place == nil && icon.id == CompanionApps.mindustryDomain {
             MindustryTile()
         } else if icon.id == CompanionApps.computerID {
             tile.overlay(Image(systemName: "desktopcomputer")

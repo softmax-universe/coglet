@@ -87,6 +87,10 @@ pub trait Host {
     fn write_file(&mut self, _path: &str, _bytes: &[u8]) -> Result<(), HostError> {
         Err(HostError::PermissionDenied)
     }
+    /// Removes a file, if it is there. Part of the same transaction as writes.
+    fn remove_file(&mut self, _path: &str) -> Result<(), HostError> {
+        Err(HostError::PermissionDenied)
+    }
 }
 
 pub use coglet_guest_macros::coglet;
@@ -162,6 +166,14 @@ pub mod __private {
         }
         fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
             std::fs::write(path, bytes).map_err(|error| HostError::FileSystem(error.to_string()))
+        }
+        fn remove_file(&mut self, path: &str) -> Result<(), HostError> {
+            match std::fs::remove_file(path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(HostError::FileSystem(error.to_string()))
+                }
+                _ => Ok(()),
+            }
         }
         fn call(&mut self, operation: Operation, bytes: &[u8]) -> i32 {
             let Ok(len) = u32::try_from(bytes.len()) else {
@@ -288,6 +300,9 @@ impl<'a, H: Host> Context<'a, H> {
     }
     pub fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
         self.host.write_file(path, bytes)
+    }
+    pub fn remove_file(&mut self, path: &str) -> Result<(), HostError> {
+        self.host.remove_file(path)
     }
     pub fn timer(&mut self, id: &str, at: u64) -> Result<(), HostError> {
         self.send(
