@@ -308,6 +308,18 @@ impl Host {
             .take()
     }
 
+    #[allow(dead_code)]
+    pub fn files(&self, id: &str) -> BTreeMap<String, String> {
+        self.slots[id].service.state_snapshot().files
+    }
+
+    #[allow(dead_code)]
+    pub fn redeliver(&mut self, id: &str) {
+        let slot = self.slots.get_mut(id).unwrap();
+        let (_, work) = slot.held.take().expect("failed delivery");
+        slot.queue.push_front(work);
+    }
+
     /// Queues a message; one to an unknown path is kept in `outside`.
     pub fn send(&mut self, from: &str, to: &str, kind: &str, body: Value) {
         let Some(slot) = self.slots.values_mut().find(|s| s.path == to) else {

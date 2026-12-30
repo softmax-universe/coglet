@@ -149,13 +149,27 @@ impl<H: Host> Disk for Context<'_, H> {
 /// lists them, so the index has to say which there are.
 pub struct Files<'a> {
     disk: &'a mut dyn Disk,
-    /// Digests of what this wake read or wrote, so that no file is read twice.
+    /// Digests of what this wake read or wrote, to skip unchanged writes.
     seen: &'a mut BTreeMap<String, [u8; 32]>,
+}
+
+fn file_path(name: &str) -> Result<String, HostError> {
+    if name.split('/').any(|p| {
+        p.is_empty()
+            || p == "."
+            || p == ".."
+            || p.eq_ignore_ascii_case(".git")
+            || p.chars()
+                .any(|c| c <= '\u{1f}' || c == '\u{7f}' || c == '\\')
+    }) {
+        return Err(HostError::InvalidArgument);
+    }
+    Ok(format!("{SPLIT_DIR}{name}"))
 }
 
 impl Files<'_> {
     pub fn get(&mut self, name: &str) -> Result<Option<Vec<u8>>, HostError> {
-        let bytes = self.disk.read(&format!("{SPLIT_DIR}{name}"))?;
+        let bytes = self.disk.read(&file_path(name)?)?;
         if let Some(bytes) = &bytes {
             self.seen.insert(name.into(), Sha256::digest(bytes).into());
         }
@@ -168,7 +182,7 @@ impl Files<'_> {
         }
         let digest: [u8; 32] = Sha256::digest(bytes).into();
         if self.seen.get(name) != Some(&digest) {
-            self.disk.write(&format!("{SPLIT_DIR}{name}"), bytes)?;
+            self.disk.write(&file_path(name)?, bytes)?;
             self.seen.insert(name.into(), digest);
         }
         Ok(())
@@ -176,7 +190,7 @@ impl Files<'_> {
     /// Removes the file. One that is not there is no error.
     pub fn remove(&mut self, name: &str) -> Result<(), HostError> {
         self.seen.remove(name);
-        self.disk.remove(&format!("{SPLIT_DIR}{name}"))
+        self.disk.remove(&file_path(name)?)
     }
 }
 
