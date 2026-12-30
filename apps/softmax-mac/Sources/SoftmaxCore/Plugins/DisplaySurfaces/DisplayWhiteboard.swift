@@ -150,7 +150,7 @@ public enum WhiteboardNotation {
         guard !nodes.isEmpty, nodes.count <= 16, edges.count <= 32 else { throw WhiteboardError.unsupportedDiagram }
         let horizontal = source.contains("graph LR") || source.contains("flowchart LR")
         // One height that holds the longest label, so arrows meet the drawn box edges.
-        let height = nodes.reduce(80.0) { max($0, Double(WhiteboardExport.lines($1.1).count) * 22 + 24) }
+        let height = nodes.reduce(80.0) { max($0, WhiteboardExport.textLayout($1.1).reduce(24) { $0 + $1.height }) }
         func point(_ id: String) -> DisplayWhiteboard.Point {
             let index = nodes.firstIndex(where: { $0.0 == id }) ?? 0
             return .init(origin.x + (horizontal ? Double(index) * 340 : 0),
