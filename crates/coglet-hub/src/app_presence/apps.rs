@@ -252,7 +252,9 @@ mod tests {
         let question = super::shared_question(&quiet, "help me sign in").unwrap();
         super::hold_after_answer(&quiet, &question, "What is your password?");
         assert!(super::shared_question(&quiet, "it's blue horse").is_none());
-        for _ in 0..coglet_llm::computer::HISTORY_TURNS { quiet.count(); }
+        for _ in 0..coglet_llm::computer::HISTORY_TURNS {
+            quiet.count();
+        }
         assert!(super::shared_question(&quiet, "hello").is_some());
         super::hold_after_answer(&quiet, "hello", "Good morning.");
         assert!(!quiet.holds());
