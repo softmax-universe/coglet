@@ -292,6 +292,51 @@ public host:
 
 It puts a frame with `web/connect.html` in the corner.
 
+### Presence without another bear
+
+A site that already runs its own Softmax runtime and UI can opt into **presence
+only**, without an extension:
+
+```html
+<script src="https://HOST/runtime/js/connect.js" data-presence-only async></script>
+```
+
+This loads an empty, zero-sized `presence.html` frame: no layout space, focus
+stop, accessibility content, bear, audio, adoption or sign-in prompt. It loads
+no bear modules. `data-look` is ignored even if supplied. `data-icon` and the
+metadata rules below work exactly as in ordinary Connect. The site learns
+nothing about sign-in or listening; there are no messages back from this frame.
+Only an already signed-in account can register a runtime, and only its own live
+app listener can receive reports (ADR-0079/0080). Signed-out visitors get no
+runtime, session or Cogent. This mode never provisions or updates a Cogent.
+Browser third-party cookie restrictions still apply: if the frame cannot see an
+existing account, it stays silent. Sign in on the public host separately; this
+mode does not request storage access or open a window.
+
+For a strict including-site CSP, add `https://HOST` to **script-src** (or its
+`script-src-elem` override) and **frame-src**. No Cogora source is needed in the
+including page's **connect-src**, **img-src**, **worker-src** or **media-src**:
+the frame's own policy covers its runtime connection and Worker. Icon reads
+happen in the including page under its CSP. For a same-origin `data-icon`, keep
+`connect-src 'self'` (fetch) and add `blob:` to `img-src` (bounded PNG decode).
+A same-origin favicon needs `img-src 'self'`; a cross-origin favicon needs its
+origin there and CORS. A cross-origin `data-icon` additionally needs its origin
+in `connect-src`. None of these icon permissions is mandatory: blocked images
+fall back to a first-letter tile, with no extra CSP allowances. Thus the only
+mandatory additions are the public host in script-src and frame-src.
+
+The frame stays a live document, not `display:none`: its visibility follows
+the tab, not its pixel area. Focus facts come from the including page, not the
+unfocusable frame. Reports are event-driven, not animation/timer heartbeats;
+background timer throttling cannot make an unchanged report expire. Hidden,
+blur and page-close transitions use the existing reporting and connection
+cleanup path. Back/forward-cache restoration starts a fresh runtime.
+
+Host installation for this change: `web/js/connect.js`, `web/presence.html`,
+`web/js/connect-presence.js` and `web/js/coglet-runtime.js`. Keep the existing
+runtime modules, Worker and core.wasm available. No server or wire change is
+required. Each side can ship independently; including sites opt in afterwards.
+
 A site may choose its display icon in Babybear with optional `data-icon`:
 
 ```html
