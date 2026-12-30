@@ -139,12 +139,14 @@ public enum CompanionApps {
             guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID || (context.hasPlaceSnapshot && app.bundleID == "com.google.Chrome") }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
+        // With place records, computer-use updates go on the front app's own icon.
+        let computerUpdate = context.hasPlaceSnapshot ? unread.first { $0.domain == computerID } : nil
         var icons: [CompanionAppIcon] = []
         func add(_ app: RunningCompanionApp, isForeground: Bool) {
             let domain = domain(for: app)
             let id = domain ?? app.bundleID
             guard !icons.contains(where: { $0.id == id }) else { return }
-            let update = unread.first { $0.domain == domain }
+            let update = unread.first { $0.domain == domain } ?? (isForeground && domain == nil ? computerUpdate : nil)
             let place = context.places.first { $0.id == "app:\(id)" }
             let label = place?.displayName ?? (domain == minecraftDomain ? "Minecraft" : domain == mindustryDomain ? "Mindustry" : app.name)
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
