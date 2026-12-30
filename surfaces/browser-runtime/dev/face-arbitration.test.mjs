@@ -136,6 +136,12 @@ test("malformed snapshots never answer a poll, change its revision or suppress i
     assert.deepEqual(it.state(), [false, true, "extension"], "a valid reply still answers the poll");
   }
   const it = await worker("web"); joined();
+  const valid = { type: "face_state", generation: ME, request: 1, revision: 2,
+    winner_generation: ME, winner_kind: "web", lease_ms: 15000 };
+  for (const key of Object.keys(valid).filter(key => key !== "type")) {
+    const missing = { ...valid }; delete missing[key]; server.frame(missing);
+    assert.deepEqual(it.state(), [false, undefined, null], `missing ${key}`);
+  }
   it.answer(OTHER, "extension", { revision: "999", winner_generation: "invalid", winner_kind: "unknown" });
   assert.deepEqual(it.state(), [false, undefined, null]);
   pass(5000);
