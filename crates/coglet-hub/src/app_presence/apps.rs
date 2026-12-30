@@ -94,7 +94,9 @@ async fn request(
     let presence = backend.clone();
     let asking = tokio::task::spawn_blocking(move || {
         cogent.ask_app(&app.path, Some(&question), voice, APP_TURN, || {
-            !stopped.load(std::sync::atomic::Ordering::SeqCst) && !*stop.borrow() && valid()
+            !stopped.load(std::sync::atomic::Ordering::SeqCst)
+                && !*stop.borrow()
+                && valid()
                 && presence.runtime_app_valid(&app)
         })
     });
@@ -417,7 +419,14 @@ mod tests {
                 assert!(backend.runtime_app_at(None).is_none());
             }
         }
-        for update in [vec![], vec![RuntimeApp { path: "/replacement".into(), ..app.clone() }], vec![app.clone(), app.clone()]] {
+        for update in [
+            vec![],
+            vec![RuntimeApp {
+                path: "/replacement".into(),
+                ..app.clone()
+            }],
+            vec![app.clone(), app.clone()],
+        ] {
             backend.set_runtime_apps(vec![app.clone()]).await.unwrap();
             backend.runtime_app_ready(&app).await.unwrap();
             let entered = root.path().join("entered");
@@ -426,12 +435,18 @@ mod tests {
             let _ = std::fs::remove_file(&release);
             std::fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\nwhile test ! -f '{}'; do sleep 0.01; done\necho aa.bb.cc\n", entered.display(), release.display())).unwrap();
             let (tell, sent) = std::sync::mpsc::channel();
-            let c = Arc::new(Cogent::new(Settings { cloudflared: tool.clone(), url: cogora(tell) }));
+            let c = Arc::new(Cogent::new(Settings {
+                cloudflared: tool.clone(),
+                url: cogora(tell),
+            }));
             let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
             cancel.send(false).unwrap();
-            let asking = tokio::spawn(async move { request(&b, c, a, "hello", false, || true, stop).await });
+            let asking =
+                tokio::spawn(async move { request(&b, c, a, "hello", false, || true, stop).await });
             let until = Instant::now() + Duration::from_secs(5);
-            while !entered.exists() && Instant::now() < until { tokio::time::sleep(Duration::from_millis(5)).await; }
+            while !entered.exists() && Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
             assert!(entered.exists());
             backend.set_runtime_apps(update).await.unwrap();
             std::fs::write(&release, "").unwrap();
