@@ -11,6 +11,8 @@ import SwiftUI
     enum Phase: Equatable { case loading, ready, failed }
     typealias Load = @Sendable (URL, DisplayURLPolicy) async throws -> Data
 
+    typealias DecodeWaveform = @Sendable (Data, String) async throws -> [Float]
+
     let audio: DisplayAudio
     @Published private(set) var phase = Phase.loading
     @Published private(set) var time = 0.0
@@ -23,16 +25,20 @@ import SwiftUI
     private(set) var released = false
     private(set) var player: AVAudioPlayer?
     private(set) var loading: Task<Void, Never>?
+    private(set) var waveformLoading: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
     private var pendingSeek: Double?
     private let policy: DisplayURLPolicy
     private let load: Load
+    private let decodeWaveform: DecodeWaveform
 
     init(audio: DisplayAudio, policy: DisplayURLPolicy,
-         load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) }) {
+         load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) },
+         decodeWaveform: @escaping DecodeWaveform = { await AudioWaveform.peaks(data: $0, pathExtension: $1) }) {
         self.audio = audio
         self.policy = policy
         self.load = load
+        self.decodeWaveform = decodeWaveform
         start()
     }
 
@@ -47,16 +53,14 @@ import SwiftUI
             do {
                 let data = try await load(url, policy)
                 try Task.checkCancellation()
-                let peaks = await AudioWaveform.peaks(data: data, pathExtension: url.pathExtension)
-                try Task.checkCancellation()
-                self?.finish(data, peaks: peaks)
+                self?.finish(data)
             } catch {
                 self?.fail()
             }
         }
     }
 
-    private func finish(_ data: Data, peaks: [Float]) {
+    private func finish(_ data: Data) {
         guard !released else { return }
         guard let player = try? AVAudioPlayer(data: data), player.duration > 0,
               player.duration <= Self.maxSeconds else { return fail() }
@@ -64,11 +68,23 @@ import SwiftUI
         player.rate = rate
         player.prepareToPlay()
         self.player = player
-        self.peaks = peaks
         duration = player.duration
         phase = .ready
         if let pendingSeek { move(to: pendingSeek) }
         pendingSeek = nil
+        // Optional drawing must neither delay controls nor scan samples on the main actor.
+        // Keep a separate cancellation handle; a decoder that ignores it is release-fenced too.
+        let decodeWaveform = decodeWaveform, pathExtension = audio.url.pathExtension
+        waveformLoading = Task.detached(priority: .utility) { [weak self] in
+            let peaks = (try? await decodeWaveform(data, pathExtension)) ?? []
+            guard !Task.isCancelled else { return }
+            await self?.publishWaveform(peaks)
+        }
+    }
+
+    private func publishWaveform(_ peaks: [Float]) {
+        guard !released, phase == .ready else { return }
+        self.peaks = peaks
     }
 
     private func fail() {
@@ -131,6 +147,7 @@ import SwiftUI
         guard !released else { return }
         released = true
         loading?.cancel(); loading = nil
+        waveformLoading?.cancel(); waveformLoading = nil
         ticker?.cancel(); ticker = nil
         player?.stop(); player = nil
         playing = false
@@ -143,7 +160,7 @@ enum AudioWaveform {
 
     /// Loudest sample of each slice, scaled so that the loudest slice is 1. Empty when the file
     /// cannot be decoded for drawing; playback does not depend on it.
-    static func peaks(data: Data, pathExtension: String) async -> [Float] {
+    nonisolated static func peaks(data: Data, pathExtension: String) async -> [Float] {
         // `AVAudioFile` reads only files. The copy is private to this user and removed at once.
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("softmax-audio-\(UUID().uuidString)", isDirectory: true)
