@@ -27,7 +27,7 @@ public enum WhiteboardExport {
                             height: max(22, ceil(ascent + descent + leading)))
 #else
             // Non-Apple model tests only; native qualification uses CoreText above.
-            let width = text.reduce(0.0) { $0 + ($1.isASCII ? 10 : 20) }
+            let width = text.reduce(0.0) { $0 + ($1.unicodeScalars.allSatisfy(\.isASCII) ? 10 : 20) }
             return TextLine(text: text, width: width, ascent: 16, height: 22)
 #endif
         }

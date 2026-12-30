@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SoftmaxCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -209,9 +210,16 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
                 let textRect = WhiteboardExport.textBounds(element)
                 var top = textRect.minY + 10
                 for line in WhiteboardExport.textLayout(element.text) {
-                    (line.text as NSString).draw(at: CGPoint(x: textRect.minX + 12, y: top), withAttributes: [
-                        .font: NSFont(name: "Menlo", size: 16) ?? NSFont.monospacedSystemFont(ofSize: 16, weight: .regular),
-                        .foregroundColor: ink])
+                    let attributed = NSAttributedString(string: line.text, attributes: [
+                        NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithName("Menlo" as CFString, 16, nil),
+                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): ink.cgColor])
+                    context.saveGState()
+                    context.translateBy(x: textRect.minX + 12, y: top + line.ascent)
+                    context.scaleBy(x: 1, y: -1)
+                    context.textMatrix = .identity
+                    context.textPosition = .zero
+                    CTLineDraw(CTLineCreateWithAttributedString(attributed), context)
+                    context.restoreGState()
                     top += line.height
                 }
             }

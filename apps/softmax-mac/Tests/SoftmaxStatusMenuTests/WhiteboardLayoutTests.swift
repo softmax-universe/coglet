@@ -5,6 +5,33 @@ import XCTest
 @testable import Softmax
 
 @MainActor final class WhiteboardLayoutTests: XCTestCase {
+    func testWideUnicodeUsesMeasuredLinesInCanvasAndSVG() throws {
+        for text in [String(repeating: "漢", count: 24), String(repeating: "👩🏽‍💻", count: 24),
+                     "ASCII 漢字 e\u{301} 👩🏽‍💻\n" + String(repeating: "界", count: 24)] {
+            let layout = WhiteboardExport.textLayout(text)
+            XCTAssertGreaterThan(layout.count, 1)
+            XCTAssertEqual(layout.map(\.text).joined(), text.replacingOccurrences(of: "\n", with: ""))
+            let element = DisplayWhiteboard.Element(kind: .label, points: [.init(0, 0)], text: text)
+            let rect = WhiteboardExport.textBounds(element)
+            XCTAssertEqual(rect.height, layout.reduce(24) { $0 + $1.height })
+            let font = NSFont(name: "Menlo", size: 16)!
+            for line in layout {
+                let rendered = (line.text as NSString).size(withAttributes: [.font: font])
+                XCTAssertLessThanOrEqual(rendered.width, 256)
+                XCTAssertLessThanOrEqual(rendered.width, line.width + 1)
+                XCTAssertLessThanOrEqual(rendered.height, line.height)
+            }
+            let board = DisplayWhiteboard(elements: [element])
+            let svg = String(decoding: WhiteboardExport.svg(board), as: UTF8.self)
+            XCTAssertEqual(svg.components(separatedBy: "<tspan ").count - 1, layout.count)
+            for line in layout where !line.text.isEmpty {
+                XCTAssertTrue(svg.contains(">\(line.text)</tspan>"))
+            }
+            XCTAssertTrue(svg.contains("xml:space=\"preserve\""))
+            XCTAssertTrue(svg.contains("lengthAdjust=\"spacingAndGlyphs\""))
+            XCTAssertNotNil(WhiteboardPainter.png(board))
+        }
+    }
     func testCanvasTransformAndBoundedZoom() {
         let view = WhiteboardCanvas(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         let centre = CGPoint(x: 320, y: 240)
