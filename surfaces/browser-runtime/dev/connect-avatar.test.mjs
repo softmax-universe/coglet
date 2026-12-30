@@ -21,7 +21,9 @@ async function fixture({ realConversation = false } = {}) {
     .replace(/^import .*;$/gm, '').replace('export function', 'function');
   let account = { state: 'account', cogent: 'fixture', avatar_conversation: true };
   const globals = {
-    document: { getElementById: id => {
+    Option: class {},
+    avatarOptions: () => ({ show() { renders++; }, clear() {} }),
+    document: { createElement: element, getElementById: id => {
       if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id);
     }, querySelector: () => bear, body: element() },
     parent: {}, top: {}, window: {}, location: { hash: '', reload() {} },
