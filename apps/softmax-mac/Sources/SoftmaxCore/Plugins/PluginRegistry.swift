@@ -68,7 +68,7 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         guard let manager = displaySurfaces else { throw DisplaySurfaceError.pluginDisabled }
         let id = plugin.descriptor.id
         try manager.surfaceRegistry.register(plugin.surfaceKinds, owner: id, enabled: { [weak self] in
-            self?.isEnabled(id) == true
+            self?.isEnabled(id) == true && self?.active.contains(id) == true
         })
         register(plugin as any SoftmaxPlugin)
     }
