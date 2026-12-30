@@ -8,7 +8,9 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
+    private(set) var audioSession: AudioSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
@@ -49,6 +51,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .code, .diff, .log:
+            let session = SourceSurfaceSession(content: content)
+            sourceSession = session
+            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):
@@ -59,6 +65,10 @@ import SwiftUI
             let session = MapSurfaceSession(map: map)
             mapSession = session
             root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+        case .audio(let audio):
+            let session = AudioSurfaceSession(audio: audio, policy: policy)
+            audioSession = session
+            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -105,17 +115,34 @@ import SwiftUI
         }
     }
 
+    func updateLog(_ log: DisplayLog) -> Bool {
+        guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
+        sourceSession.content = .log(log)
+        return true
+    }
+
+    func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {
+        sourceSession?.onDecision = handler
+    }
+
     func updateMap(_ map: DisplayMap) -> Bool {
         guard !closing, let mapSession else { return false }
         mapSession.update(map)
         return true
     }
 
+    func seekAudio(seconds: Double, span: Int?) -> Bool {
+        guard !closing, let audioSession else { return false }
+        return audioSession.seek(to: seconds, span: span)
+    }
+
     func close() {
         guard !closing else { return }
         closing = true
         stopObserving()
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -131,7 +158,9 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         if let win = window {
             window = nil

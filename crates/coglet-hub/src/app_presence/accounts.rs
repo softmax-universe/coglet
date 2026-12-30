@@ -13,6 +13,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "accounts_gmail.rs"]
+mod gmail;
+
 const COMPOSIO: &str = "https://backend.composio.dev";
 /// The page where the person signs in.
 const SIGN_IN: &str = "https://connect.composio.dev/";
@@ -91,6 +94,7 @@ pub(super) struct Accounts {
     /// no lock: whoever has the key can reach every sign-in in the project.
     user: Option<String>,
     client: Mutex<Option<reqwest::blocking::Client>>,
+    gmail: Mutex<gmail::Memory>,
 }
 
 impl Accounts {
@@ -101,6 +105,7 @@ impl Accounts {
             spotify,
             user: std::env::home_dir().and_then(|home| user_of(&home)),
             client: Mutex::default(),
+            gmail: Mutex::default(),
         }
     }
 
@@ -120,6 +125,7 @@ impl Accounts {
             return json!({"kind":"account","error":"unknown_service"});
         };
         let answer = match asked["do"].as_str() {
+            _ if service.tool == private::GMAIL => self.gmail_settings(service, asked),
             Some("status") => self.status(service),
             Some("connect") => self.connect(service),
             Some("disconnect") => self.disconnect(service),
@@ -162,6 +168,11 @@ impl Accounts {
         if !self.accounts(&config, true)?.is_empty() {
             return Ok(json!({"state": "connected"}));
         }
+        self.link(&config)
+    }
+
+    /// A new sign-in under these permissions, beside any there already are.
+    fn link(&self, config: &str) -> Outcome<Value> {
         let link = self.call(
             "POST",
             "/connected_accounts/link",
@@ -183,14 +194,7 @@ impl Accounts {
             let unfinished = self.accounts(&config, false)?;
             accounts.extend(unfinished.into_iter().filter(|a| a["status"] != "ACTIVE"));
             for account in &accounts {
-                let path = format!("/connected_accounts/{}", id_of(account)?);
-                let revoke = [("revoke_on_delete", "true")];
-                // A service can refuse to end a sign-in that has already ended there. Composio
-                // still has to forget it, or the person could never sign in again.
-                if self.call("DELETE", &path, &revoke, None).is_err() {
-                    ended &= account["status"] != "ACTIVE";
-                    let _ = self.call("DELETE", &path, &[], None);
-                }
+                ended &= self.end(account)?;
             }
             if !self.accounts(&config, true)?.is_empty() {
                 return Err("unavailable");
@@ -202,11 +206,28 @@ impl Accounts {
         Ok(json!({"state": "not_connected"}))
     }
 
+    /// Ends one sign-in, and says whether the service confirmed it.
+    fn end(&self, account: &Value) -> Outcome<bool> {
+        let path = format!("/connected_accounts/{}", id_of(account)?);
+        let revoke = [("revoke_on_delete", "true")];
+        // A service can refuse to end a sign-in that has already ended there. Composio
+        // still has to forget it, or the person could never sign in again.
+        if self.call("DELETE", &path, &revoke, None).is_err() {
+            let _ = self.call("DELETE", &path, &[], None);
+            return Ok(account["status"] != "ACTIVE");
+        }
+        Ok(true)
+    }
+
     fn signed_in(&self, service: &Service) -> Outcome<Option<String>> {
         let Some(config) = self.config(service)? else {
             return Ok(None);
         };
-        self.accounts(&config, true)?.first().map(id_of).transpose()
+        let active = self.accounts(&config, true)?;
+        if service.tool == private::GMAIL {
+            return self.chosen(&config, active);
+        }
+        active.first().map(id_of).transpose()
     }
 
     /// The set of permissions at Composio that has this service's name.
@@ -247,15 +268,41 @@ impl Accounts {
         if active {
             query.push(("statuses", "ACTIVE"));
         }
-        let found = self.call("GET", "/connected_accounts", &query, None)?;
-        let found = found["items"].as_array().ok_or("invalid_answer")?;
-        // Asked for above, and checked again: another sign-in may have wider permissions.
-        let own = |a: &&Value| {
-            a["auth_config"]["id"] == config
-                && a["user_id"] == user
-                && (!active || a["status"] == "ACTIVE")
-        };
-        Ok(found.iter().filter(own).cloned().collect())
+        let mut accounts = Vec::new();
+        let mut cursors = Vec::new();
+        // Absence is meaningful only after every page. Bound the work, but never
+        // return a partial list as if it proved a saved connection was removed.
+        for _ in 0..20 {
+            let mut page_query = query.clone();
+            if let Some(cursor) = cursors.last() {
+                page_query.push(("cursor", String::as_str(cursor)));
+            }
+            let page = self.call("GET", "/connected_accounts", &page_query, None)?;
+            let found = page["items"].as_array().ok_or("invalid_answer")?;
+            // Asked for above, and checked on every page: another sign-in may
+            // belong to someone else or have wider permissions.
+            accounts.extend(
+                found
+                    .iter()
+                    .filter(|a| {
+                        a["auth_config"]["id"] == config
+                            && a["user_id"] == user
+                            && (!active || a["status"] == "ACTIVE")
+                    })
+                    .cloned(),
+            );
+            let cursor = match page.get("next_cursor") {
+                None | Some(Value::Null) => return Ok(accounts),
+                Some(Value::String(cursor)) if cursor.is_empty() => return Ok(accounts),
+                Some(Value::String(cursor)) => cursor,
+                _ => return Err("invalid_answer"),
+            };
+            if cursors.contains(cursor) {
+                return Err("invalid_answer");
+            }
+            cursors.push(cursor.clone());
+        }
+        Err("unavailable")
     }
 
     fn slack(&self, args: &Value, now: SystemTime) -> Outcome<Value> {
@@ -524,7 +571,7 @@ fn note(error: &str) -> Option<&'static str> {
             "Nothing was read. The person has not signed in to this account. They can, in Softmax Settings, under Plugins."
         }
         "sign_in_again" => {
-            "Nothing was read. The sign-in has ended. The person can disconnect and connect the account in Softmax Settings, under Plugins."
+            "Nothing was read. The sign-in has ended. The person can sign in to it again, or disconnect and connect it, in Softmax Settings, under Plugins."
         }
         "not_allowed" => {
             "Nothing was read. The service does not allow this for the person's account or workspace."

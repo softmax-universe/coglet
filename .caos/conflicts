@@ -1,0 +1,12 @@
+100644 c7886d00b76b8f42213891fabd6270a4759a4345 1	apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+100644 a0b4d045d7371bcbf73bc2a56b4b2e7c7506765d 2	apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+100644 ec064835e28480b495818aef56b8f4dee919c1fd 3	apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+
+Auto-merging apps/softmax-mac/README.md
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/FacePanel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Menu.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/OrbOverlay.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/SettingsRowText.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Windows.swift

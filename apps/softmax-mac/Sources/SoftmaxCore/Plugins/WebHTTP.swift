@@ -1,6 +1,7 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
+import dnssd
 #else
 import Glibc
 #endif
@@ -29,25 +30,87 @@ public enum WebHTTP {
             || (a == 198 && b == 51 && c == 100) || (a == 203 && b == 0 && c == 113))
     }
 
-    private static func resolve(_ host: String) throws -> String {
-        var hints = addrinfo()
-        hints.ai_family = AF_INET
-        var first: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &first) == 0, let first else { throw WebToolFailure.unavailable }
-        defer { freeaddrinfo(first) }
-        var cursor: UnsafeMutablePointer<addrinfo>? = first
+    // DNSServiceRef owns cancellable resolver work, not a blocking getaddrinfo worker.
+    // Every callback, completion and deallocation is serialized on this queue.
+    #if canImport(Darwin)
+    private final class Resolution: @unchecked Sendable {
+        let queue = DispatchQueue(label: "Softmax.web-dns")
+        var service: DNSServiceRef?
+        var continuation: CheckedContinuation<[String], Error>?
         var addresses: [String] = []
-        while let entry = cursor {
-            var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-            guard getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer,
-                              socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { throw WebToolFailure.invalidURL }
-            let address = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            guard isPublicIPv4(address) else { throw WebToolFailure.invalidURL }
-            addresses.append(address)
-            cursor = entry.pointee.ai_next
+        var cancelled = false
+
+        func finish(_ result: Result<[String], Error>) {
+            if let service { DNSServiceRefDeallocate(service); self.service = nil }
+            let pending = continuation
+            continuation = nil
+            pending?.resume(with: result)
         }
-        guard let address = addresses.first else { throw WebToolFailure.unavailable }
-        return address
+
+        func cancel() {
+            queue.async {
+                self.cancelled = true
+                self.finish(.failure(CancellationError()))
+            }
+        }
+
+        func resolve(_ host: String) async throws -> [String] {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { pending in
+                    queue.async {
+                        self.continuation = pending
+                        guard !self.cancelled else { self.finish(.failure(CancellationError())); return }
+                        let status = DNSServiceGetAddrInfo(&self.service, 0, 0,
+                            DNSServiceProtocol(kDNSServiceProtocol_IPv4), host, { _, flags, _, error, _, address, _, context in
+                                guard let context else { return }
+                                let owner = Unmanaged<Resolution>.fromOpaque(context).takeUnretainedValue()
+                                guard error == 0, let address else {
+                                    owner.finish(.failure(WebToolFailure.unavailable)); return
+                                }
+                                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                                guard getnameinfo(address, socklen_t(address.pointee.sa_len), &buffer,
+                                                  socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else {
+                                    owner.finish(.failure(WebToolFailure.unavailable)); return
+                                }
+                                let ip = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                                // Check every delivered address, including earlier entries in a batch.
+                                guard isPublicIPv4(ip) else { owner.finish(.failure(WebToolFailure.invalidURL)); return }
+                                owner.addresses.append(ip)
+                                if flags & DNSServiceFlags(kDNSServiceFlagsMoreComing) == 0 {
+                                    owner.finish(.success(owner.addresses))
+                                }
+                            }, Unmanaged.passUnretained(self).toOpaque())
+                        guard status == 0, let service = self.service,
+                              DNSServiceSetDispatchQueue(service, self.queue) == 0 else {
+                            self.finish(.failure(WebToolFailure.unavailable)); return
+                        }
+                    }
+                }
+            } onCancel: { self.cancel() }
+        }
+    }
+
+    #endif
+
+    struct Network: Sendable {
+        var resolve: @Sendable (String) async throws -> [String] = { host in
+            #if canImport(Darwin)
+            return try await Resolution().resolve(host)
+            #else
+            // The app is Darwin-only; portable tests inject resolution. Fail closed.
+            throw WebToolFailure.unavailable
+            #endif
+        }
+        var now: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        var sleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(for: .seconds(seconds))
+        }
+        var transfer: @Sendable (URL, String, TimeInterval) async throws -> Data = { url, address, remaining in
+            let transfer = Transfer()
+            return try await withTaskCancellationHandler {
+                try await Task.detached { try transfer.run(url, address: address, remaining: remaining) }.value
+            } onCancel: { transfer.cancel() }
+        }
     }
 
     /// Cancellation can arrive before or after launch; the lock closes that race.
@@ -58,17 +121,16 @@ public enum WebHTTP {
         func cancel() {
             lock.lock(); defer { lock.unlock() }
             cancelled = true
-            if let process, process.isRunning { process.terminate() }
+            if let process, process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
         }
-        func run(_ url: URL) throws -> Data {
+        func run(_ url: URL, address: String, remaining: TimeInterval) throws -> Data {
             try Task.checkCancellation()
             let host = url.host!
-            let address = try resolve(host)
             let child = Process(), pipe = Pipe()
             child.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
             child.environment = ["PATH": "/usr/bin:/bin", "LANG": "C"]
             child.arguments = ["--disable", "--silent", "--globoff", "--noproxy", "*", "--proto", "=https",
-                               "--max-time", "15", "--connect-timeout", "5", "--max-filesize", String(maxBytes),
+                               "--max-time", String(remaining), "--connect-timeout", String(min(5, remaining)), "--max-filesize", String(maxBytes),
                                "--resolve", "\(host):443:\(address)", "--include", "--user-agent", "SoftmaxApp/1.0 (public web reader)", "--request", "GET",
                                "--header", "Accept: text/html,text/plain,application/json,text/markdown", "--url", url.absoluteString]
             child.standardOutput = pipe
@@ -77,6 +139,15 @@ public enum WebHTTP {
             if cancelled { lock.unlock(); throw CancellationError() }
             do { try child.run(); process = child; lock.unlock() }
             catch { lock.unlock(); throw error }
+            defer {
+                // A read failure must not leave a child or pipe alive either.
+                lock.lock()
+                if child.isRunning { _ = kill(child.processIdentifier, SIGKILL) }
+                process = nil
+                lock.unlock()
+                child.waitUntilExit()
+                try? pipe.fileHandleForReading.close()
+            }
             var data = Data()
             while let chunk = try pipe.fileHandleForReading.read(upToCount: 8192), !chunk.isEmpty {
                 data.append(chunk)
@@ -94,11 +165,36 @@ public enum WebHTTP {
     }
 
     public static func get(_ initial: URL) async throws -> Response {
-        try await get(initial) { url in
-            let transfer = Transfer()
-            return try await withTaskCancellationHandler {
-                try await Task.detached { try transfer.run(url) }.value
-            } onCancel: { transfer.cancel() }
+        try await get(initial, network: Network())
+    }
+
+    static func get(_ initial: URL, network: Network) async throws -> Response {
+        let deadline = network.now() + 15
+        // Structured cancellation joins the resolver's cleanup before returning. There is
+        // no orphaned getaddrinfo task; expiry cancels DNSServiceRef or the current curl.
+        return try await withThrowingTaskGroup(of: Response.self) { group in
+            group.addTask {
+                try await get(initial) { url in
+                    try Task.checkCancellation()
+                    guard network.now() < deadline else { throw WebToolFailure.unavailable }
+                    let addresses = try await network.resolve(url.host!)
+                    try Task.checkCancellation()
+                    guard !addresses.isEmpty, addresses.allSatisfy(isPublicIPv4) else { throw WebToolFailure.invalidURL }
+                    let remaining = deadline - network.now()
+                    guard remaining > 0 else { throw WebToolFailure.unavailable }
+                    let raw = try await network.transfer(url, addresses[0], remaining)
+                    try Task.checkCancellation()
+                    guard network.now() < deadline else { throw WebToolFailure.unavailable }
+                    return raw
+                }
+            }
+            group.addTask {
+                try await network.sleep(max(0, deadline - network.now()))
+                throw WebToolFailure.unavailable
+            }
+            defer { group.cancelAll() }
+            guard let response = try await group.next() else { throw WebToolFailure.unavailable }
+            return response
         }
     }
 

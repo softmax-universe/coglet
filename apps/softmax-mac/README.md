@@ -5,6 +5,16 @@ Bundle ID: `com.softmax.app`; display name: **Softmax**. The app is an
 `LSUIElement` agent (no Dock icon). Face uses the Companion vectors in `Design/Face`;
 some other shell surfaces remain placeholders pending design/polish integration.
 
+## Next permitted release
+
+- Escape dismisses Babybear one layer at a time: close the bubble, stop a running
+  turn, then hide the face. Repeated Escape can finish dismissal for three seconds
+  after focus returns to the previous app; other typing/clicks end that sequence.
+  An unrelated Escape in another app only stops a running turn. Show Babybear and
+  the usual summon controls restore the face. In floating-orb mode the orb stays
+  available as a summon control; Escape never changes the saved orb setting.
+  No keyboard permission or launch behaviour changes are needed.
+
 ## Build and run
 
 On a Mac, install Xcode with a Swift 6 toolchain, select it with `xcode-select`,
