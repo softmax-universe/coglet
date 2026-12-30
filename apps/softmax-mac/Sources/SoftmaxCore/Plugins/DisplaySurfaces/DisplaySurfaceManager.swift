@@ -98,6 +98,11 @@ extension DisplaySurfaceWindow {
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
         case .map(let map): try map.validate()
+        case .scene3d(let scene):
+            try scene.validate()
+            if let url = scene.modelURL, case .failure(let rejection) = policy.validate(url) {
+                throw DisplaySurfaceError.rejected(rejection)
+            }
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
