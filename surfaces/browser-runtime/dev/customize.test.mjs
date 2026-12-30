@@ -296,7 +296,9 @@ try {
       && document.querySelector('#look-preview').dataset.renderer === '3d', null, { timeout: 120000 });
     await drawn();
     if (process.argv[2]) await three.screenshot({ path: `${process.argv[2]}/customize-3d-${width}.png`, fullPage: true });
+    const preview = () => three.locator('#look-preview').evaluate(c => c.toDataURL()), original = await preview();
     await three.locator('#look-colors [data-value=tuxedo]').click(); await drawn();
+    assert.notEqual(await preview(), original, 'the 3D stage takes the selected palette');
     await three.close();
   }
   console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
