@@ -18,6 +18,25 @@ import XCTest
         }
     }
 
+    func testReplacementTakesTheFreedSlotInsteadOfCoveringASurvivor() throws {
+        let host = AppKitDisplaySurfaceHost()
+        var surfaces: [any DisplaySurfaceWindow] = []
+        defer { surfaces.forEach { $0.close() } }
+        func open() throws -> NSWindow {
+            let surface = host.makeWindow(id: UUID(), content: .widget(DisplayWidget(title: "CI")),
+                                          title: "Workspace", onClosed: { _ in })
+            surfaces.append(surface)
+            return try XCTUnwrap((surface as? AppKitDisplaySurfaceWindow)?.window)
+        }
+        let first = try open()
+        let freed = first.frame
+        let survivor = try open()
+        surfaces[0].close()
+        let replacement = try open()
+        XCTAssertEqual(replacement.frame, freed)
+        XCTAssertFalse(replacement.frame.intersects(survivor.frame))
+    }
+
     func testBothSurfacesFloatAndReleaseExclusionOnClose() throws {
         let policy = DisplayURLPolicy(allowedFolders: [])
         for content: DisplayContent in [.shelf([URL(fileURLWithPath: "/tmp/missing")]),
