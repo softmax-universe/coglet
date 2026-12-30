@@ -153,7 +153,7 @@ export class BearRenderer {
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
     if (P.props.length) {
       at = use("prop"); gl.bindVertexArray(this.#props.vao);
-      gl.uniform4fv(at("pal[0]"), this.#props.h.palette.slice(0, 64).flatMap(c => [...propColor(c, pal.mono), 1]));
+      gl.uniform4fv(at("pal[0]"), this.#props.h.palette.slice(0, 96).flatMap(c => [...propColor(c, pal.mono), 1]));
       for (const p of P.props.slice(0, 96)) {
         const r = this.#props.h.meshes[p.mesh]; if (!r?.[1]) continue;
         const [a, b, c] = [0, 4, 8].map(i => p.m.slice(i, i + 3)), k = 1e-3 / max(1e-30, dot(a, cross(b, c)));
