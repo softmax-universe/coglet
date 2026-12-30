@@ -137,8 +137,8 @@ rank; the existing person-call behavior still reveals it. Where an extension
 cannot draw, it is locally unavailable there; the page may use the existing
 local fallback, not claim that a server lease transferred to it.
 
-Softmax.app's bundled hub holds the Mac's lease and tells the app, from the first
-snapshot on, when to quiesce and when it is on its own again. While quiet the app
+Softmax.app's bundled hub holds the Mac's lease and tells the app, from joining
+on, when to quiesce and when it is on its own again. While quiet the app
 hides the face and what hangs from it (icons and reply bubble), ignores the talk
 key and the Talk button, stops hands-free listening and speaks no replies. A
 conversation window that is already open stays.
