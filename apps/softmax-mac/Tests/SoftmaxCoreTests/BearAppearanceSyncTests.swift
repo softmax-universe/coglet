@@ -38,6 +38,20 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(preferences.bear, "luna")
         XCTAssertEqual(preferences.appearanceCache.saved?.outfit, "future-coat")
     }
+    func testColorsOnlyEditBeforeFirstBindDoesNotPromoteDownloadedBear() throws {
+        let d = storage()
+        let p = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
+        let remote = look(0, explicit: false)
+        XCTAssertTrue(p.appearanceCache.receive(remote))
+        p.scheme = "panda"
+        p.appearanceCache.choseLocally()
+        sync.choose(bear: false)
+        sync.bind(owner: "a")
+        let change = try XCTUnwrap(sync.read(remote, owner: "a", generation: sync.generation))
+        XCTAssertEqual(change.colors, "panda")
+        XCTAssertNil(change.avatar, "downloaded bear was never a local choice")
+    }
+
     func testFirstSyncNeverOverwritesTwoExplicitChoicesIncludingDefaults() {
         let d = storage()
         let p = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
