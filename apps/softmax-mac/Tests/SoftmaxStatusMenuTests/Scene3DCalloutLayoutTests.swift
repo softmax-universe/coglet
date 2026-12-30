@@ -21,7 +21,9 @@ import XCTest
                                   CGPoint(x: 0, y: size.height), CGPoint(x: size.width, y: size.height),
                                   CGPoint(x: size.width / 2, y: 0), CGPoint(x: size.width / 2, y: size.height),
                                   CGPoint(x: 0, y: size.height / 2), CGPoint(x: size.width, y: size.height / 2)] {
-                        try check(size: size, point: point, scale: scale, scheme: scheme)
+                        for text in ["Upper label\nLower label", String(repeating: "Long wrapping callout label ", count: 8)] {
+                            try check(text: text, size: size, point: point, scale: scale, scheme: scheme)
+                        }
                     }
                 }
             }
