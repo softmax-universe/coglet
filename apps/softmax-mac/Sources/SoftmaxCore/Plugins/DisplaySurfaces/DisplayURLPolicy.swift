@@ -14,6 +14,7 @@ public enum DisplayContent: Equatable, Sendable {
     case code(DisplayCode)
     case diff(DisplayDiff)
     case log(DisplayLog)
+    case liveUI(DisplayLiveUI)
 
     public var url: URL? {
         switch self {
