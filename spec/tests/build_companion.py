@@ -307,6 +307,19 @@ def fixtures(family, rules):
         over('overlay-state-result', setp(['items'], [sample(rules, rules['overlay-item'])] * 65), 'state-items-over')
         over('overlay-dismissed', setp(['reason'], 'timeout'), 'dismissed-unknown-reason')
     if family == 'browser':
+        for label in ('A', 'Dark page', 'a' * 64):
+            ok('browser-edit-args', setp(['edits'], [{'kind': 'css', 'css': 'p{}', 'label': label}]),
+               'edit-label-valid-' + str(len(label)))
+        for i, label in enumerate(('', 'a' * 65, ' leading', 'a\n', '<b>', 'é')):
+            over('browser-edit-args', setp(['edits'], [{'kind': 'css', 'css': 'p{}', 'label': label}]),
+                 'edit-label-invalid-' + str(i))
+        for i, target in enumerate(('A' * 32, '0' * 31, '0' * 32 + '\n')):
+            over('browser-edit-args', setp(['edits'], [{'kind': 'undo', 'change_id': target}]),
+                 'undo-id-invalid-' + str(i))
+        over('browser-edit-args', setp(['edits'], [{'kind': 'undo', 'label': 'Grey', 'steps': 1}]),
+             'undo-target-with-steps')
+        over('browser-edit-args', setp(['edits'], [{'kind': 'undo', 'label': 'Grey', 'change_id': '0' * 32}]),
+             'undo-two-targets')
         steps = rules['browser-step']['items']
         ok('browser-batch', setp(['steps'], [sample(rules, s) for s in steps] + [sample(rules, steps[0])] * (20 - len(steps))), 'batch-steps-max')
         over('browser-batch', setp(['steps'], [sample(rules, steps[0])] * 21), 'batch-steps-over')
