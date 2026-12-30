@@ -89,7 +89,9 @@ final class ShellModel: ObservableObject {
     lazy var bears = BearLooks()
     lazy var faceHost = FaceHost(shell: self)
     lazy var replies: ReplyController = makeReplyController()
-    lazy var browserTurnTools = BrowserTurnTools(
+    // The type is written out because the `blocked` closure reads this property, which
+    // Swift cannot infer from its own initializer.
+    lazy var browserTurnTools: BrowserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
         currentTurn: { [unowned self] in faceHost.hubConversation.turn },
         wholeTasks: { [unowned self] in browserService.wholeTasks },
