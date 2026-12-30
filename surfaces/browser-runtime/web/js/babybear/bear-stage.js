@@ -60,7 +60,7 @@ export class Stage3D {
   #open(assets) {
     const off = document.createElement("canvas");
     this.#renderer = new BearRenderer(off, assets.props);
-    off.addEventListener("webglcontextlost", () => { if (this.#renderer?.canvas === off) this.#fail(Error("WebGL context lost")); });
+    off.addEventListener("webglcontextlost", () => { if (this.#renderer?.canvas === off) { this.#fail(Error("WebGL context lost")); this.ready(); } });
   }
   #fail(error) {
     console.warn("3D bear unavailable:", error.message);
