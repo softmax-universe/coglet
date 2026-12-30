@@ -15,10 +15,10 @@ mod attention;
 pub mod code;
 mod hints;
 mod matches;
-pub mod reading;
 pub mod media;
 pub mod output;
 pub mod prompt;
+pub mod reading;
 pub mod script;
 pub mod tabs;
 mod task;
@@ -497,7 +497,9 @@ impl Session {
             }
             "browser.extract" => {
                 self.read_page = true;
-                if let Some(out) = self.reading.result(raw) { return out; }
+                if let Some(out) = self.reading.result(raw) {
+                    return out;
+                }
                 let text = clip(raw["text"].as_str().unwrap_or(""), MAX_PAGE_BYTES);
                 let mut out = json!({
                     "tab_id": raw["tab_id"].as_u64(),

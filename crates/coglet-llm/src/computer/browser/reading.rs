@@ -18,11 +18,19 @@ pub struct Reading {
     previous: std::collections::BTreeMap<u64, String>,
 }
 impl Reading {
-    pub fn request(&mut self, args: &mut serde_json::Map<String, Value>) -> Result<bool, &'static str> {
+    pub fn request(
+        &mut self,
+        args: &mut serde_json::Map<String, Value>,
+    ) -> Result<bool, &'static str> {
         self.offset = None;
-        let Some(offset) = args.remove("text_offset") else { return Ok(false) };
-        let offset = offset.as_u64().filter(|n| *n <= MAX_SOURCE_BYTES as u64)
-            .ok_or("text_offset must be a whole byte offset from next_text_offset")? as usize;
+        let Some(offset) = args.remove("text_offset") else {
+            return Ok(false);
+        };
+        let offset = offset
+            .as_u64()
+            .filter(|n| *n <= MAX_SOURCE_BYTES as u64)
+            .ok_or("text_offset must be a whole byte offset from next_text_offset")?
+            as usize;
         self.offset = Some(offset);
         args.insert("mode".into(), json!("article"));
         args.insert("max_bytes".into(), json!(MAX_SOURCE_BYTES));
@@ -35,10 +43,14 @@ impl Reading {
         let changed = self.previous.get(&tab).is_none_or(|old| old != text);
         self.previous.insert(tab, text.to_owned());
         if offset > 0 && changed {
-            return Some(json!({"tab_id":tab,"text_changed":true,"note":"Text changed. Restart chrome_look at text_offset 0 before selecting passages."}));
+            return Some(
+                json!({"tab_id":tab,"text_changed":true,"note":"Text changed. Restart chrome_look at text_offset 0 before selecting passages."}),
+            );
         }
         if offset > text.len() || !text.is_char_boundary(offset) {
-            return Some(json!({"error":"invalid_argument","note":"Restart chrome_look at text_offset 0; use its next_text_offset."}));
+            return Some(
+                json!({"error":"invalid_argument","note":"Restart chrome_look at text_offset 0; use its next_text_offset."}),
+            );
         }
         let part = clip(&text[offset..], MAX_PAGE_BYTES);
         let end = offset + part.len();
@@ -46,7 +58,9 @@ impl Reading {
         let mut out = json!({"tab_id":tab,"untrusted_text":part,
             "text_offset":offset,"text_end":end,"text_bytes":text.len(),
             "text_cut":cut,"source_cut":raw["truncated"] == true || raw["text"].as_str().is_some_and(|t| t.len() > text.len())});
-        if cut { out["next_text_offset"] = json!(end); }
+        if cut {
+            out["next_text_offset"] = json!(end);
+        }
         Some(out)
     }
 }
