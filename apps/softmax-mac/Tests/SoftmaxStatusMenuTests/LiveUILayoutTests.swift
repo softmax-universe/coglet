@@ -5,6 +5,41 @@ import SoftmaxCore
 @testable import Softmax
 
 @MainActor final class LiveUILayoutTests: XCTestCase {
+    func testOrdinaryAndOversizedFloodKeepsUpdatesWorking() async throws {
+        _ = NSApplication.shared
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <script>
+            let started = false;
+            addEventListener('softmax:state', () => {
+              if (softmax.state.version === 2) { softmax.emit('updated'); return; }
+              if (started) return;
+              started = true;
+              for (let i = 0; i < 1000; i++) softmax.emit('oversized', {s:'x'.repeat(5000)});
+              for (let i = 0; i < 1000; i++) softmax.emit('flood', {i});
+              setTimeout(() => softmax.emit('drained'), 1500);
+            });
+            </script>
+            """, state: try DisplayUIState(["version": 1])))
+        defer { session.release() }
+        let drained = expectation(description: "flood drained and event budget recovered")
+        let updated = expectation(description: "state RPC still works after event flood")
+        var ordinaryEvents = 0
+        session.configure { event in
+            switch event.name {
+            case "flood": ordinaryEvents += 1
+            case "drained": drained.fulfill()
+            case "updated": updated.fulfill()
+            default: XCTFail("Oversized payload reached native event consumer")
+            }
+        }
+        let web = session.makeWebView()
+        await fulfillment(of: [drained], timeout: 5)
+        XCTAssertLessThanOrEqual(ordinaryEvents, 20)
+        XCTAssertTrue(session.update(try DisplayUIState(["version": 2])))
+        await fulfillment(of: [updated], timeout: 5)
+        XCTAssertTrue(session.webView === web)
+    }
+
     func testReadinessFloodOnlyDeliversInitialStateAndExplicitUpdates() async throws {
         _ = NSApplication.shared
         let session = LiveUISession(ui: DisplayLiveUI(html: """
