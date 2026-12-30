@@ -25,6 +25,14 @@ struct BabybearPresentation {
         return bear
     }
 
+    /// Playback cues own articulation (including silent gaps). A driver-only
+    /// speaking pose, such as a design capture, has no acoustic cues to override it.
+    func voicePose(cues: VoiceCues?, calm: Bool, settlingEmphasis: Double = 0) -> BearVoicePose {
+        BearVoicePose(shape: mode == .reply ? (cues?.shape.rawValue ?? "open") : "closed",
+            level: cues?.level ?? mouth, emphasis: cues?.emphasis ?? settlingEmphasis,
+            listening: mode == .mic ? level : 0, speaking: mode == .reply, calm: calm)
+    }
+
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
         driver.tick()
         var expression = driver.state.label.lowercased()
@@ -74,15 +82,12 @@ struct BabybearPresence: View {
     var body: some View {
         let state = BabybearPresentation(driver: host.driver, routerInjured: host.routerInjured)
         let bear = state.floatingBear(freezeMotion: freezeMotion, reduceMotion: reduceMotion)
-        let cues = host.voiceCues
+        let cues = host.speech.active ? host.voiceCues : nil
         return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
-            .environment(\.bearVoicePose, BearVoicePose(
-                shape: state.mode == .reply ? cues.shape.rawValue : "closed",
-                level: cues.level, emphasis: cues.emphasis,
-                listening: state.mode == .mic ? state.level : 0,
-                speaking: state.mode == .reply, calm: freezeMotion || reduceMotion))
+            .environment(\.bearVoicePose, state.voicePose(cues: cues,
+                calm: freezeMotion || reduceMotion, settlingEmphasis: host.voiceCues.emphasis))
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .topTrailing) {
                 if host.liveMicrophone {
