@@ -107,8 +107,15 @@ public struct Utterance: Sendable, Equatable {
                 // The bounded stream may still hold frames from an earlier capture,
                 // and the final drain at release is authoritative: forward only
                 // frames produced by this held press.
-                guard keys.allowsLiveFrames, startedAt != nil, state == .listening, frame.timestamp >= captureOpenedAt,
-                      frame.timestamp - captureOpenedAt < 0.5 || liveForwarded else { continue }
+                guard startedAt != nil, state == .listening, frame.timestamp >= captureOpenedAt else { continue }
+                if !keys.allowsLiveFrames {
+                    // Gesture recognition intentionally withholds these frames. Give
+                    // forwarding its normal startup window after that wait, not
+                    // from microphone open (a single toggle tap can wait >0.5s).
+                    liveForwardingWindowStart = frame.timestamp
+                    continue
+                }
+                guard frame.timestamp - liveForwardingWindowStart < 0.5 || liveForwarded else { continue }
                 liveForwarded = true
                 onLiveFrame?(frame, operationID)
             }
