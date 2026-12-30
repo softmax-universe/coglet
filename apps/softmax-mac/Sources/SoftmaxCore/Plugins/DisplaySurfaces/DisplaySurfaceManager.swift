@@ -19,6 +19,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+    var whiteboardSession: WhiteboardSession? { get }
     func updateWidget(_ widget: DisplayWidget) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
 }
