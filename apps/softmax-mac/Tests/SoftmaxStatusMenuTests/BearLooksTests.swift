@@ -70,7 +70,7 @@ final class BearLooksTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         XCTAssertFalse(model.appControlRegistrationFailed)
-        let entries = model.appControls.registrations
+        let entries = model.appControls.registrationInventory()
         XCTAssertTrue(entries.contains { $0.id == "settings.general.bear" })
         XCTAssertTrue(entries.contains { $0.id == "settings.general.bear_colors" })
     }
