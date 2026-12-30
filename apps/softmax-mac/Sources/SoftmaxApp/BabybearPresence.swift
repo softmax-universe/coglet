@@ -86,11 +86,8 @@ struct BabybearPresence: View {
         return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
-            .environment(\.bearVoicePose, BearVoicePose(
-                shape: state.mode == .reply ? cues.shape.rawValue : "closed",
-                level: cues.level, emphasis: cues.emphasis,
-                listening: state.mode == .mic ? state.level : 0,
-                speaking: state.mode == .reply, calm: freezeMotion || reduceMotion))
+            .environment(\.bearVoicePose, state.voicePose(cues: cues,
+                calm: freezeMotion || reduceMotion))
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .topTrailing) {
                 if host.liveMicrophone {
