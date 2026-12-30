@@ -48,8 +48,7 @@ import XCTest
         XCTAssertTrue(owned.list().isEmpty)
     }
     func testMapToolsOwnershipListingAndClose() async throws {
-        let host = Host(), manager = DisplaySurfaceManager(host: Host())
-        _ = manager
+        let host = Host()
         let owned = DisplaySurfaceManager(host: host)
         let tools = DisplayTools(surfaces: owned).toolSet.tools
         func invoke(_ name: String, _ args: [String: Any]) async throws -> [String: Any] {
