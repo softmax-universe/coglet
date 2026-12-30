@@ -116,14 +116,12 @@ import XCTest
                             primaryTop: primary.maxY, textScale: scale, displays: screens, displayIndex: -1)
                         let image = try raster1x(canvas)
                         let noBadge = try raster1x(baseline)
-                        var changed = 0
-                        for y in 0..<image.pixelsHigh {
-                            for x in 0..<image.pixelsWide {
-                                if image.colorAt(x: x, y: y) != noBadge.colorAt(x: x, y: y) { changed += 1 }
-                            }
-                        }
-                        if changed > 0 { renderedBadges += 1 }
-                        XCTAssertEqual(changed > 0, index == expectedOwner)
+                        let pixels = try XCTUnwrap(image.bitmapData)
+                        let baselinePixels = try XCTUnwrap(noBadge.bitmapData)
+                        let changed = Data(bytes: pixels, count: image.bytesPerRow * image.pixelsHigh) !=
+                            Data(bytes: baselinePixels, count: noBadge.bytesPerRow * noBadge.pixelsHigh)
+                        if changed { renderedBadges += 1 }
+                        XCTAssertEqual(changed, index == expectedOwner)
                         if index == expectedOwner {
                             // At 1x, require opaque black backing and white glyphs inside the badge,
                             // not just its white border or the underlying mark's stroke.
