@@ -458,6 +458,8 @@ mod graph {
             });
             (address, requests)
         }
+        static NO_SEARCH: PublicSearchQueries = PublicSearchQueries(Vec::new());
+
         fn task<'a>(endpoint: &'a str, offered: &'a [String]) -> Task<'a> {
             let _ = rustls::crypto::ring::default_provider().install_default();
             Task {
