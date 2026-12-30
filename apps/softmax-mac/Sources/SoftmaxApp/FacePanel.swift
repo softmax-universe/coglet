@@ -24,6 +24,7 @@ final class FaceHost: ObservableObject {
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }
+    @Published var liveMicrophone = false
     @Published var revision = 0
     @Published var compact = false
     @Published private(set) var voiceStatus: String?
@@ -53,7 +54,7 @@ final class FaceHost: ObservableObject {
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver(),
          playbackDevice: (any FacePlaybackDevice)? = nil) {
         self.shell = shell; self.driver = driver; looks = shell.bears
-        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? EngineFacePlayback())
+        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? shell.captureModePlayback)
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
@@ -240,7 +241,7 @@ final class FaceHost: ObservableObject {
         guard speech.active || realtimeAudio.active else { speechClock?.invalidate(); speechClock = nil; return }
         observedPlayback.sample(); speech.tick()
     }
-    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
+    func cancel() { shell?.handsFree = false; shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
 
 @MainActor

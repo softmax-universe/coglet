@@ -67,6 +67,13 @@ struct BabybearPresence: View {
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
             .environment(\.faceSceneVisible, visible)
+            .overlay(alignment: .topTrailing) {
+                if host.liveMicrophone {
+                    Image(systemName: "mic.fill").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.primary).padding(4).background(.regularMaterial, in: Circle())
+                        .accessibilityLabel("Microphone live — talk shortcut to mute")
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {
                     Text(status).font(.caption2).multilineTextAlignment(.center)
@@ -74,6 +81,6 @@ struct BabybearPresence: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.voiceStatus ?? host.driver.state.label)" } ?? "Babybear, \(host.voiceStatus ?? host.driver.state.label)")
+            .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.liveMicrophone ? "microphone live" : (host.voiceStatus ?? host.driver.state.label))" } ?? "Babybear, \(host.liveMicrophone ? "microphone live" : (host.voiceStatus ?? host.driver.state.label))")
     }
 }

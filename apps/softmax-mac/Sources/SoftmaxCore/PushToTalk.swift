@@ -47,6 +47,8 @@ public struct Utterance: Sendable, Equatable {
     public var inputLevel: Float { state == .listening ? audio.inputLevel : 0 }
     public var onChange: (() -> Void)?
     /// A user/system cancel of an active listening/thinking/speaking turn (never fired by setState transitions).
+    /// Local hands-free owner consumes the existing talk shortcut as instant mute.
+    public var consumeKeyPress: (() -> Bool)?
     public var onCancel: (() -> Void)?
     public var routeToPermissions: (() -> Void)?
     public var permissionProvider: (() -> PermissionSnapshot)?
@@ -127,6 +129,7 @@ public struct Utterance: Sendable, Equatable {
         return true
     }
     public func handle(_ event: PushToTalkKeyEvent, at timestamp: TimeInterval? = nil) {
+        if case .press = event, consumeKeyPress?() == true { return }
         if case .press = event, let permissionProvider { permissions = permissionProvider() }
         switch event {
         case .permissionDenied:

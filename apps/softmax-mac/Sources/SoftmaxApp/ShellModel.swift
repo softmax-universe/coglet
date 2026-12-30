@@ -440,10 +440,16 @@ final class ShellModel: ObservableObject {
     private var hotkeyRecordingSubscription: AnyCancellable?
     let cues = SoundCues()
     private let drawingCues = SoundCues()
+    /// Session-only opt-in: a relaunch always returns to privacy-first PTT.
+    @Published var handsFree = false {
+        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
+    }
+    @Published var handsFreeLive = false
+    let captureModePlayback = CaptureModePlayback()
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
     var updateAudioIsActive: Bool {
-        (ptt.state == .listening && !microphoneCapture.captureFailed)
+        handsFreeLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }

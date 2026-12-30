@@ -263,11 +263,16 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private func refreshStatus() {
         guard let button = statusItem.button else { return }
         let state = model.menuPresentation
-        let label = "Softmax, \(state.label), \(model.hubStatus)"
+        let label = "Softmax, \(state.label), \(model.hubStatus)" + (model.handsFreeLive ? ", microphone live — talk shortcut to mute" : "")
         if button.toolTip != label {
             button.setAccessibilityTitle(label)
             button.setAccessibilityLabel(label)
             button.toolTip = label
+        }
+        if model.handsFreeLive {
+            animation?.invalidate(); animation = nil; presentation = nil
+            button.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Microphone live")
+            return
         }
         guard presentation != state else { return }
         presentation = state
