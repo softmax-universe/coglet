@@ -614,7 +614,7 @@ class Babybear extends HTMLElement {
   #submit(what) {
     // Half an emoji, where something was cut, or a longer page would keep it from arriving.
     const whole = (_, value) => typeof value === "string" ? value.toWellFormed() : value;
-    const made = (page) => JSON.stringify({ ...what, page, cogent: this.#cogent }, whole);
+    const made = (page) => JSON.stringify({ ...what, avatar: this.avatarSession?.scope(), page, cogent: this.#cogent }, whole);
     let page = what.page ?? undefined, over;
     while (page && (over = new TextEncoder().encode(made(page)).length - MOST_SUBMITTED) > 0) {
       page = page.slice(0, -Math.ceil(over / 3));
@@ -662,7 +662,11 @@ class Babybear extends HTMLElement {
       try { text = await this.beforeAnswer(actions) ?? text; }
       catch { text = "I could not check the result. Please try again."; }
     }
-    this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...told, do: actions } }));
+    // Direct private callback, never an externally dispatchable DOM event.
+    if (answer !== this.#answer) return;
+    if (!told.late && told.avatar) this.avatarSession?.deliver(told.avatar);
+    const { avatar: privateAvatar, ...publicTold } = told;
+    this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...publicTold, do: actions } }));
     if (answer !== this.#answer) return; // Asked again, stopped or gone meanwhile.
     this.#checking = false;
     if (this.#listening) { // The person has the word.

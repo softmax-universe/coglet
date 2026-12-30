@@ -105,6 +105,7 @@ impl Logs {
         log.set("at", json!(at));
         log.set("turn", json!(turn));
         log.set("hub", json!(env!("CARGO_PKG_VERSION")));
+        log.set("timing_version", json!(1));
         // Only now, because `finish` may write it from here on.
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         open.retain(|entry| entry.strong_count() > 0);
@@ -145,9 +146,34 @@ impl TurnLog {
         let body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         body.handed_over || body.private_from.is_some() || body.steps.iter().any(reads_private)
     }
+    /// Optional workers may outlive a turn, but must not prolong its log lifetime.
+    pub fn observer(&self) -> impl Fn(&'static str, Instant) + Send + 'static {
+        let entry = Arc::downgrade(&self.0);
+        move |name, began| {
+            if let Some(entry) = entry.upgrade() {
+                TurnLog(entry).phase(name, began);
+            }
+        }
+    }
+    /// Numeric-only phase observation; names are fixed at the call sites.
+    pub fn phase(&self, name: &'static str, began: Instant) {
+        let completed = Instant::now();
+        self.step_at(
+            name,
+            completed,
+            json!({"took_ms": completed.duration_since(began).as_millis() as u64}),
+        );
+    }
     /// Adds a step, with the time since the turn began.
     pub fn step(&self, kind: &str, value: Value) {
-        let mut step = json!({"step": kind, "at_ms": self.0.began.elapsed().as_millis() as u64});
+        self.step_at(kind, Instant::now(), value);
+    }
+    /// A producer's monotonic completion, not the later channel receipt.
+    pub fn step_at(&self, kind: &str, completed: Instant, value: Value) {
+        let at = completed
+            .saturating_duration_since(self.0.began)
+            .as_millis() as u64;
+        let mut step = json!({"step": kind, "at_ms": at});
         if let (Some(step), Value::Object(value)) = (step.as_object_mut(), value) {
             step.extend(value);
         }
@@ -476,6 +502,71 @@ fn value_at(name: &str, tail: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_receipts_preserve_overlapping_producer_intervals() {
+        let (writer, _) = sync_channel(WAITING);
+        let began = Instant::now() - Duration::from_secs(10);
+        let log = TurnLog(Arc::new(Entry {
+            writer,
+            began,
+            body: Mutex::default(),
+        }));
+        let (send, receive) = std::sync::mpsc::channel();
+        // Calls ran at [100, 300] and [200, 400], received after 10 s.
+        for (end, took) in [(300, 200), (400, 200)] {
+            send.send((began + Duration::from_millis(end), json!({"took_ms": took})))
+                .unwrap();
+        }
+        for (completed, value) in receive.try_iter() {
+            log.step_at("chrome_model", completed, value);
+        }
+        let body = log.0.body.lock().unwrap();
+        let intervals: Vec<_> = body
+            .steps
+            .iter()
+            .map(|s| {
+                let end = s["at_ms"].as_u64().unwrap();
+                (end - s["took_ms"].as_u64().unwrap(), end)
+            })
+            .collect();
+        assert_eq!(intervals, [(100, 300), (200, 400)]);
+        // Union, not the sum (400), is the covered time (300).
+        let covered =
+            intervals[0].1 - intervals[0].0 + intervals[1].1 - intervals[1].0.max(intervals[0].1);
+        assert_eq!(covered, 300);
+        assert!(body.steps.iter().all(|s| {
+            s.as_object()
+                .unwrap()
+                .keys()
+                .all(|key| ["step", "at_ms", "took_ms"].contains(&key.as_str()))
+        }));
+    }
+
+    #[test]
+    fn optional_observers_do_not_hold_a_finished_log_open() {
+        let written = logged(|logs| {
+            let log = logs.begin("synthetic");
+            let observe = log.observer();
+            drop(log);
+            observe("catch_up", Instant::now());
+        });
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0]["timing_version"], 1);
+        assert_eq!(written[0]["steps"], json!([]));
+    }
+
+    #[test]
+    fn phase_observations_are_fixed_numeric_fields() {
+        let written = logged(|logs| {
+            let log = logs.begin("synthetic");
+            log.phase("turn_custody", Instant::now());
+        });
+        let step = &written[0]["steps"][0];
+        assert_eq!(step["step"], "turn_custody");
+        assert!(step["at_ms"].is_u64() && step["took_ms"].is_u64());
+        assert_eq!(step.as_object().unwrap().len(), 3);
+    }
 
     fn lines(dir: &Path) -> Vec<Value> {
         let mut out = Vec::new();

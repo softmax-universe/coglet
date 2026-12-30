@@ -3,7 +3,7 @@ import { avatarOptions } from './avatar-options.js';
 
 export function avatarConversation(host, { conversation, call }) {
   const path = `/avatar-conversation/${encodeURIComponent(conversation)}`;
-  let epoch = 0, ended = false;
+  let epoch = 0, ended = false, candidates = [];
   const form = document.createElement('form');
   const brief = document.createElement('input');
   brief.maxLength = 256; brief.required = true;
@@ -21,6 +21,7 @@ export function avatarConversation(host, { conversation, call }) {
   const view = avatarOptions(cards, {}); // No independently authenticated person ingress exists here.
   form.append(brief, base, submit); host.append(form, refresh, status, cards);
   function reset() {
+    candidates = [];
     view.clear(); base.replaceChildren(new Option('New alternatives', '')); brief.value = '';
   }
   reset();
@@ -35,6 +36,7 @@ export function avatarConversation(host, { conversation, call }) {
       const data = await response.json();
       if (ended || started !== epoch) return;
       view.show(data);
+      candidates = data.candidates.map(c => c.candidate);
       base.replaceChildren(new Option('New alternatives', ''));
       for (const [i, candidate] of data.candidates.entries()) {
         base.add(new Option(`Revise alternative ${i + 1}`, candidate.candidate));
@@ -54,6 +56,14 @@ export function avatarConversation(host, { conversation, call }) {
   });
   return {
     request,
+    scope() { return ended ? undefined : { conversation, candidates: [...candidates] }; },
+    deliver(result) {
+      if (ended || result?.conversation !== conversation || !Array.isArray(result.calls) || result.calls.length !== 1) return;
+      const { name, arguments: args } = result.calls[0];
+      if (!['avatar_make', 'avatar_edit', 'avatar_preview', 'avatar_current'].includes(name)) return;
+      // The server rechecks ownership and validates all arguments. No identity from the model.
+      return request(name, args);
+    },
     clear() { epoch++; reset(); status.textContent = ''; submit.disabled = false; },
     close() { ended = true; epoch++; reset(); host.replaceChildren(); },
   };
