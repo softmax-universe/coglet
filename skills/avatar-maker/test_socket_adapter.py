@@ -100,8 +100,12 @@ class SocketTests(unittest.TestCase):
                                          'name': 'avatar_current', 'arguments': {}}).encode())
             with patch('socket_adapter.MAX_SCOPES', 0):
                 self.assertEqual(json.loads(adapter.dispatch(request, 1)), {'outcome': 'quota'})
-            # A worker that cannot complete within budget is terminated/joined.
+            # Expired work never starts; a worker with an exhausted startup
+            # budget is killed and joined rather than left behind.
             self.assertEqual(json.loads(adapter.dispatch(request, 0)), {'outcome': 'unavailable'})
+            self.assertEqual(json.loads(adapter.dispatch(request, .0001)), {'outcome': 'unavailable'})
+            import multiprocessing
+            self.assertEqual(multiprocessing.active_children(), [])
 
 
 if __name__ == '__main__':
