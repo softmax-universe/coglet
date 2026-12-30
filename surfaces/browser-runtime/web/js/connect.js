@@ -19,8 +19,9 @@
 // Presence facts go only to the frame, on a schedule independent of listeners.
 (() => {
   const script = document.currentScript;
-  const page = new URL("../connect.html", script.src);
-  const reads = script.dataset?.look !== undefined && /^https?:/.test(location.origin);
+  const presenceOnly = script.dataset?.presenceOnly !== undefined;
+  const page = new URL(presenceOnly ? "../presence.html" : "../connect.html", script.src);
+  const reads = !presenceOnly && script.dataset?.look !== undefined && /^https?:/.test(location.origin);
   // The frame takes a look only from this origin.
   if (reads) page.hash = `look=${encodeURIComponent(location.origin)}`;
   const frame = document.createElement("iframe");
