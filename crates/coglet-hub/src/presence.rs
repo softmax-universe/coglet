@@ -746,3 +746,5 @@ mod updates;
 
 #[cfg(test)]
 mod overflow_tests;
+#[cfg(test)]
+mod waiting_tests;
