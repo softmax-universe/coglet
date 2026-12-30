@@ -13,7 +13,7 @@ final class BrowserUsabilityMonitor {
     }
 
     func start(bundleID: String?, interval: Duration = .milliseconds(500),
-               status: @escaping @Sendable () async throws -> Bool,
+               status: @escaping @MainActor () async throws -> Bool,
                changed: @escaping @MainActor (String?) -> Void) {
         stop()
         changed(nil)
