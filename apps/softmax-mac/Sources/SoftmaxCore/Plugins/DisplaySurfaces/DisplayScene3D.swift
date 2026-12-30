@@ -257,13 +257,7 @@ extension DisplayTools {
             guard try surfaces.updateScene(existing, scene: scene) else { return ["error": "Denied"] }
             id = existing
         } else {
-            var title = "3D scene"
-            if let rawTitle = args["title"] {
-                guard let text = rawTitle as? String, text.utf8.count <= AgentToolArguments.maxTitleBytes else {
-                    throw AgentToolArguments.Failure.invalid
-                }
-                if !text.isEmpty { title = text }
-            }
+            let title = try AgentToolArguments.optionalTitle(args["title"], fallback: "3D scene")
             do { id = try surfaces.open(content, title: Self.titlePrefix + title) }
             catch DisplaySurfaceError.unreadableScene { return ["error": "Unsupported"] }
             prune(); opened.append(id)
