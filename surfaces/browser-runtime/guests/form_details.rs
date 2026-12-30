@@ -4,7 +4,6 @@ use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 const STATE: &str = "/data/form-details.json";
-const SETTINGS: &str = "/code/settings.json";
 const LIMIT: usize = 8192;
 /// The store gives each of its repository calls 45 seconds, and a save makes two.
 const STORE_WAIT: u64 = 100_000_000;
@@ -27,10 +26,6 @@ pub struct Form {
     pub origin: String,
     pub fields: Vec<String>,
     pub allowed_fields: Vec<String>,
-}
-#[derive(Default, Deserialize)]
-struct Settings {
-    form_details_store: Option<String>,
 }
 #[derive(Default, Deserialize, Serialize)]
 struct State {
@@ -74,6 +69,20 @@ struct Pending {
     saving: bool,
     /// Times the browser asked for more, which it does twice at most.
     rounds: u8,
+    #[serde(default)]
+    stores: Vec<crate::attached_stores::Store>,
+    #[serde(default)]
+    queries: Vec<Query>,
+    #[serde(default)]
+    conflicts: std::collections::BTreeMap<String, Vec<(String, Value)>>,
+}
+#[derive(Deserialize, Serialize)]
+struct Query {
+    name: String,
+    path: String,
+    id: String,
+    done: bool,
+    values: serde_json::Map<String, Value>,
 }
 /// The fields of the store that `store: details` reads and writes.
 #[rustfmt::skip]
@@ -261,8 +270,50 @@ fn lookup<H: Host>(
     p: &mut Pending,
     e: &Event,
 ) -> Result<(), HostError> {
-    let body = json!({"store":"details","fields":p.form.fields,"purpose":"form"});
-    request(ctx, m, p, body, e)
+    p.queries.clear();
+    p.conflicts.clear();
+    let fit = |s: &crate::attached_stores::Store| {
+        let usage = s.usage.to_ascii_lowercase();
+        p.form
+            .fields
+            .iter()
+            .filter(|field| {
+                field.split(['.', '_']).any(|word| {
+                    usage
+                        .split(|c: char| !c.is_alphanumeric())
+                        .any(|w| w == word)
+                })
+            })
+            .count()
+    };
+    let mut ordered: Vec<_> = p.stores.iter().collect();
+    ordered.sort_by_key(|s| std::cmp::Reverse(fit(s)));
+    // Old pending forms keep their original destination when resumed.
+    if p.stores.is_empty() {
+        let body = json!({"store":"details","fields":p.form.fields,"purpose":"form"});
+        return request(ctx, m, p, body, e);
+    }
+    for store in ordered {
+        let id = ctx.next_id()?;
+        let body = json!({"store":"details","id":id,"fields":p.form.fields,"purpose":"form"});
+        act(
+            ctx,
+            m,
+            "router.send",
+            json!({"target_path":store.path,"kind":"store","correlation_id":id,"payload_json":body.to_string()}),
+            e,
+        )?;
+        p.queries.push(Query {
+            name: store.name.clone(),
+            path: store.path.clone(),
+            id,
+            done: false,
+            values: Default::default(),
+        });
+    }
+    p.at = ctx.logical_time;
+    p.request = p.queries[0].id.clone();
+    ctx.timer(&p.request, p.at.saturating_add(STORE_WAIT))
 }
 #[allow(clippy::too_many_arguments)]
 pub fn start<H: Host>(
@@ -277,11 +328,11 @@ pub fn start<H: Host>(
     if !valid(&form) {
         return Ok(json!({"say":"Those form fields or that destination are not allowed."}));
     }
-    let settings: Settings = json_file(ctx, SETTINGS)?;
-    let Some(store) = settings
-        .form_details_store
-        .filter(|s| s.starts_with('/') && s.len() <= 256)
-    else {
+    let stores: Vec<_> = crate::attached_stores::configured(ctx)?
+        .into_iter()
+        .filter(|s| s.details)
+        .collect();
+    let Some(store) = stores.first().map(|s| s.path.clone()) else {
         return Ok(
             json!({"say":"No form-details store is configured. Please choose a store in your Cogent settings."}),
         );
@@ -311,6 +362,9 @@ pub fn start<H: Host>(
         missing: vec![],
         saving: false,
         rounds: 0,
+        stores,
+        queries: vec![],
+        conflicts: Default::default(),
     };
     lookup(ctx, m, &mut p, e)?;
     state.pending.push(p);
@@ -336,7 +390,7 @@ fn ready<H: Host>(
         .form
         .fields
         .iter()
-        .filter(|f| !p.values.contains_key(*f))
+        .filter(|f| !p.values.contains_key(*f) || p.conflicts.contains_key(*f))
         .cloned()
         .collect();
     if !p.missing.is_empty() {
@@ -349,7 +403,7 @@ fn ready<H: Host>(
             ctx,
             m,
             p,
-            json!({"form_details_waiting":true,"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); omit fields to skip them. Dates are YYYY-MM-DD and phones like +12025550123; an address has line1, line2 (or null), city, region, postal_code and a two-letter country; an emergency contact has name, relation and phone. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "))}),
+            json!({"form_details_waiting":true,"say":format!("Please provide {} as canonical JSON values. May I keep them in your store? Reply with a JSON object containing values and keep (true or false); for retention also name one store with store. Conflicting fields need your choice: use choices mapping each field to a store name, or supply your own value. Available stores and conflict sources: {}; omit fields to skip them. Dates are YYYY-MM-DD and phones like +12025550123; an address has line1, line2 (or null), city, region, postal_code and a two-letter country; an emergency contact has name, relation and phone. Say Cancel to stop. This form expires after five minutes. Journal copies cannot reliably be removed.",p.missing.join(", "), choices(p))}),
             e,
         )?;
         return Ok(Ready::Pending);
@@ -373,6 +427,42 @@ fn ready<H: Host>(
     }
     reply(ctx, m, p, body, e)?;
     Ok(Ready::Pending)
+}
+fn choices(p: &Pending) -> String {
+    let names: Vec<_> = p.stores.iter().map(|s| s.name.as_str()).collect();
+    let conflicts: Vec<_> = p
+        .conflicts
+        .iter()
+        .map(|(f, vs)| {
+            (
+                f,
+                vs.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    json!({"stores":names,"conflicts":conflicts}).to_string()
+}
+/// Merge only after every store has answered or timed out. Arrival order is irrelevant.
+fn merged(p: &mut Pending) {
+    for field in &p.form.fields {
+        // Previously selected values (in particular the person's) remain authoritative.
+        if p.values.contains_key(field) {
+            continue;
+        }
+        let candidates: Vec<_> = p
+            .queries
+            .iter()
+            .filter_map(|q| q.values.get(field).map(|v| (q.name.clone(), v.clone())))
+            .collect();
+        if let Some((_, first)) = candidates.first() {
+            if candidates.iter().any(|(_, v)| v != first) {
+                p.conflicts.insert(field.clone(), candidates);
+            } else {
+                p.values.insert(field.clone(), first.clone());
+            }
+        }
+    }
+    p.queries.clear();
 }
 pub fn cancelled(b: &Value) -> bool {
     b["ask"]["seen"] != true
@@ -410,8 +500,61 @@ pub fn heard<H: Host>(
     b: &Value,
     e: &Event,
 ) -> Result<bool, HostError> {
+    // Cancellation must retire this face before expiry can dispatch partial results.
+    if matches!(kind, "cogent.ask" | "babybear.ask") && cancelled(b) {
+        let mut state: State = json_file(ctx, STATE)?;
+        if let Some(at) = state.pending.iter().position(|p| p.to == from) {
+            let mut p = state.close(at, ctx.logical_time);
+            p.number = b["number"].clone();
+            let text = "The form was cancelled. No more details will be shared.";
+            say(ctx, m, &p, text, e)?;
+            save(ctx, &state)?;
+            return Ok(true);
+        }
+    }
+    // Timers may be delivered after messages: expiry is checked at acceptance too.
+    expire(ctx, m, e)?;
     let mut state: State = json_file(ctx, STATE)?;
     if kind == "store.result" {
+        if let Some(at) = state.pending.iter().position(|p| {
+            p.queries
+                .iter()
+                .any(|q| q.path == from && b["id"] == q.id && !q.done)
+        }) {
+            let p = &mut state.pending[at];
+            let q = p
+                .queries
+                .iter_mut()
+                .find(|q| q.path == from && b["id"] == q.id && !q.done)
+                .unwrap();
+            q.done = true;
+            if ctx.logical_time < p.at.saturating_add(STORE_WAIT)
+                && b["error"].is_null()
+                && b.to_string().len() <= LIMIT
+                && let Some(values) = b["values"].as_object().filter(|v| {
+                    v.iter()
+                        .all(|(f, v)| p.form.fields.contains(f) && canonical(f, v))
+                })
+            {
+                q.values = values.clone();
+            }
+            if p.queries.iter().all(|q| q.done) {
+                merged(p);
+                if ready(ctx, m, p, e)? == Ready::Terminal {
+                    state.close(at, ctx.logical_time);
+                }
+            }
+            save(ctx, &state)?;
+            return Ok(true);
+        }
+        // A duplicate or forged reply cannot fall through to the legacy/save path.
+        if state
+            .pending
+            .iter()
+            .any(|p| !p.queries.is_empty() && b["id"] == p.request)
+        {
+            return Ok(true);
+        }
         let Some(at) = state
             .pending
             .iter()
@@ -419,6 +562,10 @@ pub fn heard<H: Host>(
         else {
             return Ok(true);
         };
+        if ctx.logical_time >= state.pending[at].at.saturating_add(STORE_WAIT) {
+            expire(ctx, m, e)?;
+            return Ok(true);
+        }
         let p = &mut state.pending[at];
         let failed = !b["error"].is_null();
         let values = b["values"].as_object().filter(|v| {
@@ -454,16 +601,6 @@ pub fn heard<H: Host>(
     }
     if !matches!(kind, "cogent.ask" | "babybear.ask") {
         return Ok(false);
-    }
-    if cancelled(b)
-        && let Some(at) = state.pending.iter().position(|p| p.to == from)
-    {
-        let mut p = state.close(at, ctx.logical_time);
-        p.number = b["number"].clone();
-        let text = "The form was cancelled. No more details will be shared.";
-        say(ctx, m, &p, text, e)?;
-        save(ctx, &state)?;
-        return Ok(true);
     }
     let done = &b["chrome_task_result"];
     if let Some(at) = state
@@ -562,6 +699,51 @@ pub fn heard<H: Host>(
         reply(ctx, m, p, notice, e)?;
         return Ok(true);
     }
+    let supplied = answer["values"].as_object().cloned().unwrap_or_default();
+    let mut answer = answer;
+    if let Some(selected) = answer["choices"].as_object().cloned() {
+        if !answer["values"].is_object() {
+            answer["values"] = json!({});
+        }
+        for (field, name) in selected {
+            if let Some(value) = p
+                .conflicts
+                .get(&field)
+                .and_then(|vs| vs.iter().find(|(n, _)| name == *n))
+                .map(|(_, v)| v.clone())
+            {
+                answer["values"]
+                    .as_object_mut()
+                    .unwrap()
+                    .entry(field)
+                    .or_insert(value);
+            } else {
+                reply(
+                    ctx,
+                    m,
+                    p,
+                    json!({"form_details_waiting":true,"say":"Choose a listed store for each conflicting field, or supply values. Nothing was saved or sent."}),
+                    e,
+                )?;
+                return Ok(true);
+            }
+        }
+    }
+    // With several stores, consent alone cannot choose a retention destination.
+    if answer["keep"] == true
+        && !supplied.is_empty()
+        && (p.stores.len() > 1 || answer.get("store").is_some())
+        && !p.stores.iter().any(|s| answer["store"] == s.name)
+    {
+        reply(
+            ctx,
+            m,
+            p,
+            json!({"form_details_waiting":true,"say":format!("Name one store for retention, or set keep to false. {}", choices(p))}),
+            e,
+        )?;
+        return Ok(true);
+    }
     let Some(values) = answer["values"].as_object().filter(|v| {
         answer.to_string().len() <= LIMIT
             && answer["keep"].is_boolean()
@@ -583,9 +765,13 @@ pub fn heard<H: Host>(
         .retain(|f| !p.missing.contains(f) || values.contains_key(f));
     p.values.extend(values.clone());
     p.missing.clear();
-    if answer["keep"] == true && !values.is_empty() {
+    p.conflicts.clear();
+    if answer["keep"] == true && !supplied.is_empty() {
+        if let Some(store) = p.stores.iter().find(|s| answer["store"] == s.name) {
+            p.store = store.path.clone();
+        }
         p.saving = true;
-        let body = json!({"store":"details_save","values":values,"source":"person_said"});
+        let body = json!({"store":"details_save","values":supplied,"source":"person_said"});
         request(ctx, m, p, body, e)?;
     } else if ready(ctx, m, p, e)? == Ready::Terminal {
         state.close(at, ctx.logical_time);
@@ -596,6 +782,15 @@ pub fn heard<H: Host>(
 pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
     let now = ctx.logical_time;
+    for at in (0..state.pending.len()).rev() {
+        let p = &mut state.pending[at];
+        if !p.queries.is_empty() && now >= p.at.saturating_add(STORE_WAIT) {
+            merged(p);
+            if ready(ctx, m, p, e)? == Ready::Terminal {
+                state.close(at, now);
+            }
+        }
+    }
     let expired = |p: &Pending| {
         now >= p.at.saturating_add(if p.request.is_empty() {
             300_000_000
