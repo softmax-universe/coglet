@@ -41,6 +41,30 @@ final class CaptureModeLifecycleTests: XCTestCase {
         #endif
     }
 
+    @MainActor func testFailedExplicitStartMuteDoesNotRetryBoot() async throws {
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("capture-start-failure-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = RuntimeHost(directory: root)
+        _ = await host.selectCaptureMode(.handsFree)
+        var mute: Task<Bool, Never>?
+        host.onHelperFault = { mute = Task { @MainActor in await host.selectCaptureMode(.pushToTalk) } }
+        await host.start() // No installed runtime configuration: expected failure.
+        let generation = host.generation
+        let selection = try XCTUnwrap(mute)
+        let selected = await selection.value
+        XCTAssertFalse(selected)
+        XCTAssertEqual(host.state, .error)
+        XCTAssertEqual(host.generation, generation, "mute cannot retry a failed enable")
+        let mode = await host.captureModeForTesting()
+        XCTAssertEqual(mode, .pushToTalk)
+        host.onHelperFault = nil
+        await host.stop()
+        #else
+        XCTFail("Native acceptance must enable COGLET_RUNTIME_TEST_HOOKS")
+        #endif
+    }
+
     @MainActor func testStoppedSelectionOnlyRecordsMode() async throws {
         #if COGLET_RUNTIME_TEST_HOOKS
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("capture-stopped-" + UUID().uuidString)
