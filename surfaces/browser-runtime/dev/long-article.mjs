@@ -40,8 +40,18 @@ try {
       : refs.map(ref => ({kind: 'insert', ref, where: 'after', html: '<aside><b>My note:</b> check this assumption against another winter.</aside>'}));
     return use('edit', {tab_id, edits});
   });
-  // Save the unchanged harness result, including per-turn state, checks, steps and timings.
-  if (process.argv[3]) await writeFile(process.argv[3], JSON.stringify(result, null, 2) + '\n');
+  // Retain every harness field, and identify the exact bytes exercised, not the source's latest build.
+  const digest = async url => createHash('sha256').update(await readFile(url)).digest('hex');
+  const provenance = {};
+  for (const path of ['crates/coglet-hub/src/app_presence/chrome/coglets.wasm',
+    'crates/coglet-hub/src/app_presence/chrome/graph.json', 'crates/coglet-llm/src/computer/browser.pack.json',
+    'scripts/chromelet.lock.json']) {
+    provenance[path] = await digest(new URL(`../../../${path}`, import.meta.url));
+  }
+  provenance.scenario = await digest(resolve(source, 'evals/stories/long-article.mjs'));
+  provenance.runner = await digest(resolve(source, 'evals/run.mjs'));
+  provenance.checks = await digest(resolve(source, 'evals/tasks/rewrite.mjs'));
+  if (process.argv[3]) await writeFile(process.argv[3], JSON.stringify({...result, provenance}, null, 2) + '\n');
   console.log(JSON.stringify({passed: result.passed, checks_failed: result.checks_failed,
     turns: result.turns?.map(t => ({say: t.say, failed_checks: t.failed_checks})), broken: result.broken}, null, 2));
   assert.deepEqual(result.turns?.map(t => t.say), requests.map(t => t.say));
