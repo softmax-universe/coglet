@@ -29,7 +29,9 @@ public struct DisplayWhiteboard: Codable, Equatable, Sendable {
             default: count = 1...1
             }
             guard !id.isEmpty, id.utf8.count <= 80, count.contains(points.count), points.allSatisfy(\.valid),
-                  text.utf8.count <= 2048, (0...1000).contains(step), ["cogent", "user"].contains(author)
+                  text.utf8.count <= 2048, text.unicodeScalars.allSatisfy({
+                      !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
+                  }), (0...1000).contains(step), ["cogent", "user"].contains(author)
             else { throw WhiteboardError.invalid }
         }
     }
