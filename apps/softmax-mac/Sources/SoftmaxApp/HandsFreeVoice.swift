@@ -15,7 +15,7 @@ import FaceMac
         // switches CaptureModePlayback to the unrelated PTT clock. All of this is
         // synchronous: no new mic frames or asynchronous cleanup can delay mute.
         if wasLive { session.interrupt() }
-        shell.captureModePlayback.duplex.stopCapture()
+        stopHandsFreeCapture()
         handsInput.reset(); handsTurnOpen = false
     }
     func captureModeChanged() {
