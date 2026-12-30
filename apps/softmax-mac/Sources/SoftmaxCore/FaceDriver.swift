@@ -45,7 +45,12 @@ extension FaceDriver {
               (0...60000).contains(durationMS) else { throw FaceError.invalidArgument }
         let name = name.lowercased()
         tick()
-        if let seconds = BearBehaviour.gestures[name], durationMS > 0 {
+        if durationMS == 0 {
+            // An immediate expression reset cancels overlays, but not speech state.
+            expiry = nil; gestureExpiry = nil
+            mood = "neutral"; moodIntensity = 0
+            behaviour = "neutral"; self.intensity = 0
+        } else if let seconds = BearBehaviour.gestures[name] {
             behaviour = name
             self.intensity = Double(intensity) / 1000
             gestureExpiry = now() + min(seconds, Double(durationMS) / 1000)
