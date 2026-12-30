@@ -34,6 +34,10 @@ async function fixture({ realConversation = false } = {}) {
     watchSoftmaxApp: cb => cb(false),
     addEventListener: (name, cb) => { listeners[name] = cb; },
     fetch: async (url, options) => {
+      if (url.includes('/avatar-conversation/')) {
+        producerCalls++;
+        return new Promise(resolve => { resolveProducer = resolve; });
+      }
       if (options.method !== 'GET') return { ok: true };
       if (hold) return new Promise(resolve => { resolveAbout = resolve; });
       return { ok: true, json: async () => account };
