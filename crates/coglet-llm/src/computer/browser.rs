@@ -786,7 +786,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "The person said no, or did not answer the card. Do not ask for this again in this task."
         }
         ("turned_off", _) => {
-            "This is off until the person turns it on in the Softmax extension's setup page in Chrome. Tell them so."
+            "The extension refused because something is switched off, but this older response does not identify which switch. Say that you cannot tell which; do not invent an open-tab access setting or claim a site permission will fix it."
         }
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."
