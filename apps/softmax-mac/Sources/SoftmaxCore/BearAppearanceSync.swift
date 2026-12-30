@@ -99,8 +99,8 @@ public struct BearAppearanceSync {
             s.generation = nextGeneration
             defaults.set(try? JSONEncoder().encode(accounts), forKey: archiveKey)
             cache.restore(saved: s.cached, localChoice: s.localChoice)
-            preferences.bear = (s.dirtyBear || s.localChoice) ? s.chosenBear : s.cached?.catalogBear
-            preferences.scheme = (s.dirtyColors || s.localChoice) ? s.chosenColors : s.cached?.colors
+            preferences.bear = s.chosenBear
+            preferences.scheme = s.chosenColors
         }
         s.owner = owner
         s.revision = nil
