@@ -6,7 +6,10 @@ const QUERY: &str = "Search the attached notes Store for SCHEMA.md. Does it ment
 fn direct_search_does_not_call_a_model_and_correlates_the_answer() {
     for kind in ["babybear.ask", "cogent.ask"] {
         let mut f = attached();
-        f.hears(FACE, kind, json!({"number":7,"ask":{"text":QUERY}}));
+        f.put("/code/manifest.json", &json!({"id":format!("coglet:{}", "1".repeat(64)),
+            "required_capabilities":["chat.step"]}));
+        f.hears(FACE, kind, json!({"number":7,"ask":{"text":QUERY,
+            "avatar":{"conversation":"chat-a","candidates":["private-token"]}}}));
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!((&*sent[0].1, &*sent[0].2), (STORE, "helper.ask"));
