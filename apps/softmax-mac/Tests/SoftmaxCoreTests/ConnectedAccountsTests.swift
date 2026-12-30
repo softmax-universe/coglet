@@ -78,6 +78,52 @@ import XCTest
         XCTAssertEqual(AccountAnswer([:], for: .slack), .failed)
     }
 
+    private func listed(_ accounts: [(String, Bool)], state: String = "connected") -> AccountAnswer {
+        AccountAnswer(["kind": "account", "service": "gmail", "state": state, "accounts": accounts.map {
+            ["id": $0.0, "address": "\($0.0)@example.com", "expired": $0.1, "default": $0.0 == "ca_1"] as [String: Any]
+        }], for: .gmail)
+    }
+    private func settle(_ done: () -> Bool) async {
+        for _ in 0..<2000 where !done() { try? await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertTrue(done())
+    }
+
+    func testAddingWaitsForASecondWorkingAccount() async {
+        let one = listed([("ca_1", false)])
+        let two = listed([("ca_1", false), ("ca_2", false)])
+        let hub = Hub([one, .signIn(page), one, two])
+        let accounts = make(hub)
+        accounts.look(.gmail)
+        await settle { accounts.state(.gmail) == .connected }
+        accounts.add(.gmail)
+        await settle { accounts.accounts(.gmail).count == 2 }
+        XCTAssertEqual(accounts.state(.gmail), .connected)
+        XCTAssertEqual(hub.asked, [.status, .add, .status, .status])
+        XCTAssertEqual(hub.opened, [page])
+        accounts.openAgain(.gmail)
+        XCTAssertEqual(hub.opened, [page, page])
+    }
+
+    func testEachButtonNamesOneAccountAndAFailureKeepsTheList() async {
+        let hub = Hub([listed([("ca_1", true), ("ca_2", false)]), .failed])
+        let accounts = make(hub)
+        accounts.look(.gmail)
+        await settle { accounts.accounts(.gmail).count == 2 }
+        XCTAssertTrue(accounts.accounts(.gmail)[0].expired)
+        XCTAssertEqual(accounts.state(.gmail), .connected)
+        accounts.disconnect(.gmail, account: "ca_2")
+        await settle { accounts.state(.gmail) == .failed }
+        XCTAssertEqual(accounts.accounts(.gmail).map(\.id), ["ca_1", "ca_2"])
+        XCTAssertEqual(hub.named, [nil, "ca_2"])
+    }
+
+    func testOnlyExpiredAccountsAreNotConnected() async {
+        let accounts = make(Hub([listed([("ca_1", true)], state: "not_connected")]))
+        accounts.look(.gmail)
+        await settle { accounts.state(.gmail) == .notConnected }
+        XCTAssertEqual(accounts.accounts(.gmail).count, 1)
+    }
+
     func testAccountsAreOffUntilThePersonTurnsThemOn() async {
         for service in AccountService.allCases { XCTAssertFalse(service.descriptor.enabledByDefault) }
     }
