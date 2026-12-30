@@ -276,6 +276,7 @@ public actor BrowserBridgeAdapter {
         if emitEvent {
             emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
         }
+        if let cancelSetup { await cancelSetup() }
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
     }
