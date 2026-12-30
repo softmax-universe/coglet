@@ -345,7 +345,8 @@ impl Actor for Router {
                     ..
                 } if *adapter == self.operator_adapter_id => {
                     if event_name == "presence.set" {
-                        if let Ok(mode) = serde_json::from_value::<ObservationMode>(payload.clone()) {
+                        if let Ok(mode) = serde_json::from_value::<ObservationMode>(payload.clone())
+                        {
                             self.apply_observation_change(mode, &mut fx.outputs);
                         }
                     } else if event_name == "presence.flush"

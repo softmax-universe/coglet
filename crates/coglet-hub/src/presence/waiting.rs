@@ -4,7 +4,8 @@ use super::*;
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     let legacy: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='presence_holds' AND type='table')",
-        [], |r| r.get(0),
+        [],
+        |r| r.get(0),
     )?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS presence_waiting(
