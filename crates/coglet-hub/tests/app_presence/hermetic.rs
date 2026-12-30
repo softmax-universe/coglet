@@ -182,8 +182,11 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                     assert_eq!(messages[2]["content"], "Displayed fixture-card.");
                 }
                 if step >= 4 {
-                    // The one before the request says which app was in front.
-                    assert_eq!(messages.len(), 8, "failed/cancelled turns must not be retained");
+                    // Four retained dialogue messages, updates, screen facts,
+                    // two system messages (fixed rules and dynamic context), and this request.
+                    assert_eq!(messages.len(), 9, "failed/cancelled turns must not be retained");
+                    assert_eq!(messages[7]["role"], "system");
+                    assert!(messages[7]["content"].as_str().unwrap().starts_with("Current host local wall-clock time:"));
                     let facts = messages[6]["content"].as_str().unwrap();
                     assert!(facts.starts_with("Screen facts"), "{facts}");
                     assert_eq!(messages[3]["content"], "Show a card");

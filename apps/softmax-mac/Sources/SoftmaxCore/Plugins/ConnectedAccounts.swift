@@ -36,18 +36,44 @@ public enum AccountService: String, CaseIterable, Sendable {
     }
 }
 
-public enum AccountAction: String, Sendable { case status, connect, disconnect }
+/// `add`, `again` and `makeDefault` are for Gmail, which can have several accounts.
+public enum AccountAction: String, Sendable {
+    case status, connect, disconnect, add, again, makeDefault = "default"
+}
+
+/// One of several accounts at a service, named by Composio's ID for its sign-in.
+public struct LinkedAccount: Equatable, Sendable {
+    public let id: String
+    /// Empty when Google did not tell it.
+    public let address: String
+    public let expired: Bool
+    public let isDefault: Bool
+    public init(id: String, address: String, expired: Bool = false, isDefault: Bool = false) {
+        self.id = id; self.address = address; self.expired = expired; self.isDefault = isDefault
+    }
+}
 
 /// The hub's answer to one question about an account.
 public enum AccountAnswer: Equatable, Sendable {
     /// `forgotten`: signed out here, but the service did not confirm it.
     case connected, notConnected, forgotten, signIn(URL), noKey, failed
+    /// Every Gmail account. `forgotten`: one was removed, but Google did not confirm it.
+    case accounts([LinkedAccount], forgotten: Bool)
 
     /// Only Composio's own sign-in page is ever opened.
     public init(_ reply: [String: Any], for service: AccountService) {
         self = .failed
         guard reply["kind"] as? String == "account", reply["service"] as? String == service.rawValue else { return }
         if reply["error"] as? String == "no_key" { self = .noKey }
+        if let listed = reply["accounts"] as? [[String: Any]] {
+            let accounts = listed.compactMap { entry -> LinkedAccount? in
+                guard let id = entry["id"] as? String, !id.isEmpty else { return nil }
+                return LinkedAccount(id: id, address: entry["address"] as? String ?? "",
+                                     expired: entry["expired"] as? Bool ?? true, isDefault: entry["default"] as? Bool ?? false)
+            }
+            self = .accounts(accounts, forgotten: reply["state"] as? String == "forgotten")
+            return
+        }
         switch reply["state"] as? String {
         case "connected": self = .connected
         case "not_connected": self = .notConnected
@@ -62,11 +88,13 @@ public enum AccountAnswer: Equatable, Sendable {
 
 /// What Settings shows for each account.
 @MainActor public final class ConnectedAccounts: ObservableObject {
-    public typealias Ask = @MainActor (AccountService, AccountAction) async -> AccountAnswer
+    public typealias Ask = @MainActor (AccountService, AccountAction, String?) async -> AccountAnswer
     public enum State: Equatable, Sendable { case unknown, asking, connected, notConnected, forgotten, signingIn, noKey, failed }
 
     @Published public private(set) var states: [AccountService: State] = [:]
+    @Published public private(set) var linked: [AccountService: [LinkedAccount]] = [:]
     private var work: [AccountService: Task<Void, Never>] = [:]
+    private var pages: [AccountService: URL] = [:]
     private let ask: Ask
     private let open: @MainActor (URL) -> Void
     private let pause: Duration
@@ -78,6 +106,7 @@ public enum AccountAnswer: Equatable, Sendable {
     }
 
     public func state(_ service: AccountService) -> State { states[service] ?? .unknown }
+    public func accounts(_ service: AccountService) -> [LinkedAccount] { linked[service] ?? [] }
 
     /// The row came into view. A sign-in that is under way goes on, and `forgotten` stays on show.
     public func look(_ service: AccountService) {
@@ -85,28 +114,50 @@ public enum AccountAnswer: Equatable, Sendable {
         start(service, .status)
     }
     public func connect(_ service: AccountService) { start(service, .connect) }
-    public func disconnect(_ service: AccountService) { start(service, .disconnect) }
+    public func disconnect(_ service: AccountService, account: String? = nil) { start(service, .disconnect, account) }
+    public func add(_ service: AccountService) { start(service, .add) }
+    /// The same page again, without asking for another sign-in.
+    public func openAgain(_ service: AccountService) { if let page = pages[service] { open(page) } }
+    public func signInAgain(_ service: AccountService, account: String) { start(service, .again, account) }
+    public func makeDefault(_ service: AccountService, account: String) { start(service, .makeDefault, account) }
 
-    private func start(_ service: AccountService, _ action: AccountAction) {
+    private func start(_ service: AccountService, _ action: AccountAction, _ account: String? = nil) {
         work[service]?.cancel()
         states[service] = .asking
-        work[service] = Task { [weak self] in await self?.run(service, action) }
+        work[service] = Task { [weak self] in await self?.run(service, action, account) }
     }
 
-    private func run(_ service: AccountService, _ action: AccountAction) async {
-        let answer = await ask(service, action)
+    private func run(_ service: AccountService, _ action: AccountAction, _ account: String?) async {
+        let answer = await ask(service, action, account)
         guard !Task.isCancelled else { return }
-        guard case .signIn(let page) = answer else { states[service] = Self.state(answer); return }
+        guard case .signIn(let page) = answer else { show(service, answer); return }
         states[service] = .signingIn
+        // With another account already working, only a new one ends the wait.
+        let before = working(accounts(service))
+        pages[service] = page
         open(page)
         for _ in 0..<Self.looks {
             try? await Task.sleep(for: pause)
             guard !Task.isCancelled else { return }
-            let now = await ask(service, .status)
+            let now = await ask(service, .status, nil)
             guard !Task.isCancelled else { return }
             if now == .connected { states[service] = .connected; return }
+            if case .accounts(let listed, _) = now, !working(listed).subtracting(before).isEmpty {
+                show(service, now); return
+            }
         }
-        states[service] = .notConnected
+        states[service] = before.isEmpty ? .notConnected : .connected
+    }
+
+    private func working(_ accounts: [LinkedAccount]) -> Set<String> {
+        Set(accounts.filter { !$0.expired }.map(\.id))
+    }
+
+    /// A failure keeps the accounts that were listed before.
+    private func show(_ service: AccountService, _ answer: AccountAnswer) {
+        if case .accounts(let listed, _) = answer { linked[service] = listed }
+        if answer == .notConnected || answer == .forgotten { linked[service] = nil }
+        states[service] = Self.state(answer)
     }
 
     private static func state(_ answer: AccountAnswer) -> State {
@@ -116,6 +167,8 @@ public enum AccountAnswer: Equatable, Sendable {
         case .forgotten: return .forgotten
         case .noKey: return .noKey
         case .signIn, .failed: return .failed
+        case .accounts(let listed, let forgotten):
+            return forgotten ? .forgotten : listed.contains(where: { !$0.expired }) ? .connected : .notConnected
         }
     }
 }

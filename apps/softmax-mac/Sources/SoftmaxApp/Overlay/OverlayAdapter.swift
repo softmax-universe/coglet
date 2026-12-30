@@ -12,41 +12,6 @@ public protocol OverlayEscapeKeyMonitor: AnyObject {
     func stop()
 }
 
-/// Listen-only Escape monitor using local + global `NSEvent` monitors (never prompts for TCC).
-@MainActor
-public final class AppKitOverlayEscapeKeyMonitor: OverlayEscapeKeyMonitor {
-    private static let escapeKeyCode: UInt16 = 53
-    private var localMonitor: Any?
-    private var globalMonitor: Any?
-
-    public init() {}
-
-    public func start(onEscape: @escaping @MainActor () -> Bool) {
-        guard localMonitor == nil else { return }
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.keyCode == Self.escapeKeyCode else { return event }
-            return onEscape() ? nil : event
-        }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
-            guard event.keyCode == Self.escapeKeyCode else { return }
-            Task { @MainActor in
-                _ = onEscape()
-            }
-        }
-    }
-
-    public func stop() {
-        if let localMonitor {
-            NSEvent.removeMonitor(localMonitor)
-            self.localMonitor = nil
-        }
-        if let globalMonitor {
-            NSEvent.removeMonitor(globalMonitor)
-            self.globalMonitor = nil
-        }
-    }
-}
-
 // MARK: - Pending Action Record
 
 private struct PendingOverlayAction {

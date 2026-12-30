@@ -14,6 +14,18 @@ final class BabybearFaceTests: XCTestCase {
         XCTAssertFalse(library.beats.isEmpty)
     }
 
+    func testOneShotReturnsToMoodAndMouthKeepsMoving() {
+        let player = BearFacePlayer()
+        player.set(state: "happy", now: 0)
+        player.beat("yes", now: 0.5)
+        _ = player.frame(now: 0.8, level: 0.8)
+        XCTAssertTrue(player.inBeat)
+        let frame = player.frame(now: 2, level: 0.8)
+        XCTAssertFalse(player.inBeat)
+        XCTAssertEqual(player.showing, "happy")
+        XCTAssertGreaterThan(frame.mo, 0)
+    }
+
     func testDisconnectedFaceWearsHeadwrapLocalFX() {
         XCTAssertTrue(BearFaceRig.localFX.contains("headwrap"))
         let disconnected = BearLibrary.shared.resolve("disconnected")

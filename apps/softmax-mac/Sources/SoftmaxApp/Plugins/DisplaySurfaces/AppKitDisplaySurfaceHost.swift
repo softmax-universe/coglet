@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private(set) var whiteboardSession: WhiteboardSession?
     private let player: (any MoviePlayerHandle)?
@@ -51,10 +52,17 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
         case .whiteboard(let board):
             let session = WhiteboardSession(board)
             whiteboardSession = session
             root = AnyView(SoftmaxWindowRoot { WhiteboardSurfaceView(session: session) }); player = nil
+=======
+        case .code, .diff, .log:
+            let session = SourceSurfaceSession(content: content)
+            sourceSession = session
+            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
+>>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):
@@ -111,6 +119,16 @@ import SwiftUI
         }
     }
 
+    func updateLog(_ log: DisplayLog) -> Bool {
+        guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
+        sourceSession.content = .log(log)
+        return true
+    }
+
+    func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {
+        sourceSession?.onDecision = handler
+    }
+
     func updateMap(_ map: DisplayMap) -> Bool {
         guard !closing, let mapSession else { return false }
         mapSession.update(map)
@@ -121,6 +139,7 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
@@ -137,6 +156,7 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         if let win = window {

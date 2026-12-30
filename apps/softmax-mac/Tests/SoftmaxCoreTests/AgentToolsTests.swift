@@ -96,7 +96,13 @@ import XCTest
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
+<<<<<<< bfb12521867fd105588ff10303bfd7d64e7838c9
             "display.draw commands,id,title;commands", "display.read_whiteboard id;id",
+=======
+            "display.annotate_screen marks,targetFrame,ttl;marks", "display.clear_annotations ;",
+            "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
+            "display.append_log id,text,title;text", "display.diff_decisions id;id",
+>>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
