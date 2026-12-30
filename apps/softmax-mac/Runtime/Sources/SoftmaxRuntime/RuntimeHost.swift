@@ -376,7 +376,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             let macOSSnapshots = wantsMacOS ? ((try? await macOSHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]) : [:]
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
-            let installed = try await executor.start(localReset: localReset, generation: expected,
+            let installed = try await executor.start(localReset: localReset, generation: expected, handsFree: handsFreeCaptureMode,
                 appMailbox: mailbox, appCapture: capture,
                 browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil,
                 screenHandler: screenHandler, screenMailbox: nextScreenMailbox, screenSnapshots: screenSnapshots,
@@ -531,11 +531,16 @@ private final class HelperExitRelay: @unchecked Sendable {
             deliver(received); return accepted
         } catch { return false }
     }
+    private var handsFreeCaptureMode = false
+    /// An orderly replacement rebuilds sibling app/extension custody too. Never
+    /// relabel a live mailbox with the new speech grant epoch.
     public func selectCaptureMode(handsFree: Bool, generation expected: UInt64) async -> Bool {
         guard generation == expected, state == .running, !busy, !isTerminating, !installedBrowserMode else { return false }
-        cancelOutput()
-        do { return try await executor.selectCaptureMode(handsFree: handsFree, generation: expected) }
-        catch { return false }
+        await stop()
+        guard !isTerminating, state == .stopped else { return false }
+        handsFreeCaptureMode = handsFree
+        await boot(localReset: false)
+        return !isTerminating && state == .running && handsFreeCaptureMode == handsFree
     }
     public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
         guard generation == expected, state == .running, !isTerminating else { return }
