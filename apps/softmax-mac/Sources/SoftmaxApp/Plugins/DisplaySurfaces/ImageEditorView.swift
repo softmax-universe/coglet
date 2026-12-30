@@ -173,6 +173,7 @@ struct ImageEditorExportControls: View {
             if session.busy {
                 Text("Rendering latest edit… Export unavailable.")
                     .accessibilityIdentifier("image-editor.busy")
+                    .background(measure("busy"))
             } else if session.failed {
                 Text("Unable to render latest edit. Export unavailable.")
                 Button("Retry render") { session.retry() }
