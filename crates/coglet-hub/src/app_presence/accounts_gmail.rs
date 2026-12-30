@@ -24,6 +24,8 @@ struct Kept {
 pub(super) struct Memory {
     file: Option<PathBuf>,
     kept: Kept,
+    /// An existing file could not be loaded; only an explicit saved choice can recover it.
+    load_failed: bool,
     /// Counts the changes to `kept`, so that a list from before one isn't used.
     revision: u64,
 }
