@@ -211,6 +211,55 @@ import XCTest
         session.dispose()
     }
 
+    func testHeldPreparationKeepsMainActorResponsiveAndRetiresLateOpen() async throws {
+        let url = try fixture()
+        for retirement in 0..<3 {
+            let entered = expectation(description: "preparation held")
+            let gate = DispatchSemaphore(value: 0)
+            let host = AppKitDisplaySurfaceHost()
+            host.pdfPreparation = PDFPreparationWorker {
+                entered.fulfill()
+                _ = gate.wait(timeout: .now() + 5)
+            }
+            let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [url]))
+            host.policyProvider = { manager.policy }
+            let survivor = try manager.open(.text("Keep"))
+            let opening = Task { @MainActor in try await manager.openAsync(.pdf(url)) }
+            await fulfillment(of: [entered], timeout: 2)
+            let heartbeat = Task { @MainActor in manager.list().count }
+            let count = await heartbeat.value
+            XCTAssertEqual(count, 1, "Held PDF preparation must not block the main actor")
+            switch retirement {
+            case 0: opening.cancel()
+            case 1: manager.closeAll()
+            default: manager.setEnabled(false); manager.setEnabled(true)
+            }
+            gate.signal()
+            do { _ = try await opening.value; XCTFail("Retired preparation published") }
+            catch { XCTAssertTrue(error is CancellationError) }
+            XCTAssertEqual(manager.list().map(\.id), retirement == 0 ? [survivor] : [])
+            manager.closeAll()
+        }
+    }
+
+    func testPreparedSnapshotStripsActionsAndSurvivesSourceReplacement() async throws {
+        let url = try fixture()
+        let source = try XCTUnwrap(PDFDocument(url: url))
+        let page = try XCTUnwrap(source.page(at: 0))
+        for type in [PDFAnnotationSubtype.link, .widget] {
+            page.addAnnotation(PDFAnnotation(bounds: CGRect(x: 10, y: 10, width: 20, height: 20),
+                forType: type, withProperties: nil))
+        }
+        try XCTUnwrap(source.dataRepresentation()).write(to: url)
+        let snapshot = try await PDFPreparationWorker().prepare(url: url, policy: .init(allowedFolders: [url]))
+        try Data("not a PDF anymore".utf8).write(to: url)
+        let session = PDFSurfaceSession(snapshot: snapshot)
+        XCTAssertEqual(session.document?.pageCount, 2)
+        XCTAssertTrue(session.document?.page(at: 0)?.annotations.isEmpty == true)
+        XCTAssertNil(snapshot.takeDocument(), "Native handoff is single-use")
+        session.dispose()
+    }
+
     private func assertSearchingContrast(_ host: NSView, dark: Bool) throws {
         // Render precisely 1 pixel per point. Sample only the searching label's region.
         let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == "pdf-searching" })
