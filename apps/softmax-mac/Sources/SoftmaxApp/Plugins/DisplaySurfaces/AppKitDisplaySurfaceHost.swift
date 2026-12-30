@@ -11,9 +11,11 @@ import SwiftUI
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private(set) var audioSession: AudioSurfaceSession?
+    private(set) var liveSession: LiveStreamSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
+    private var liveWindowBox: LiveStreamWindowBox?
     private var closing = false
     private var widgetModel: LiveWidgetModel?
     private var edgeObserver: NSObjectProtocol?
@@ -46,11 +48,24 @@ import SwiftUI
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         after previous: NSWindow?, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         after previous: NSWindow?, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .liveStream(let stream):
+            let session = LiveStreamSession(source: stream, policy: policy,
+                companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
+            liveSession = session
+            // WindowBox is weak: SwiftUI closures must not keep a closed NSWindow alive.
+            let box = LiveStreamWindowBox()
+            liveWindowBox = box
+            root = AnyView(SoftmaxWindowRoot {
+                LiveStreamSurfaceView(session: session,
+                    end: { session.end(); box.window?.performClose(nil) },
+                    pictureInPicture: { box.toggleFloating() },
+                    fullscreen: { box.window?.toggleFullScreen(nil) })
+            }); player = nil
         case .code, .diff, .log:
             let session = SourceSurfaceSession(content: content)
             sourceSession = session
@@ -104,6 +119,7 @@ import SwiftUI
         }
         SoftmaxWindowExclusionRegistry.shared.register(win)
         window = win
+        liveWindowBox?.window = win
         self.edgeIndex = edgeIndex
         if compact {
             pinToEdge()
@@ -144,6 +160,8 @@ import SwiftUI
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
+        liveSession?.end(); liveSession = nil
+        liveWindowBox = nil
         guard let win = window else { return }
         window = nil
         SoftmaxWindowExclusionRegistry.shared.unregister(win)
@@ -162,6 +180,8 @@ import SwiftUI
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
+        liveSession?.end(); liveSession = nil
+        liveWindowBox = nil
         if let win = window {
             window = nil
             SoftmaxWindowExclusionRegistry.shared.unregister(win)
@@ -175,6 +195,7 @@ import SwiftUI
 
 @MainActor final class AppKitDisplaySurfaceHost: DisplaySurfaceHost {
     /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
+    var liveRegistrationProvider: (String) -> LiveStreamRegistration? = { _ in nil }
     var policyProvider: () -> DisplayURLPolicy = { .standard() }
 
     /// Lifecycle facts only; AppDelegate owns activation policy and the main menu.
@@ -217,7 +238,10 @@ import SwiftUI
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, edgeIndex: slot, onClosed: onClosed)
+                                                 after: opened.last?.window, liveRegistration: {
+            if case .liveStream(let stream) = content { return liveRegistrationProvider(stream.id) }
+            return nil
+        }(), edgeIndex: slot, onClosed: onClosed)
         surface.onPlacementChanged = { [weak self] in self?.reflowCompactWindows() }
         surface.onWindowClosed = { [weak self] in
             self?.reflowCompactWindows()
@@ -233,5 +257,23 @@ import SwiftUI
             surface.window?.makeKeyAndOrderFront(nil)
         }
         return surface
+    }
+}
+
+/// Uses .normal windows even while floating, so compact shelf reflow never moves a live drop-in.
+@MainActor private final class LiveStreamWindowBox {
+    weak var window: NSWindow?
+    private var savedFrame: NSRect?
+    func toggleFloating() {
+        guard let window else { return }
+        if let savedFrame {
+            window.level = .normal
+            window.setFrame(savedFrame, display: true)
+            self.savedFrame = nil
+        } else {
+            savedFrame = window.frame
+            window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+            window.setContentSize(NSSize(width: 480, height: 320))
+        }
     }
 }
