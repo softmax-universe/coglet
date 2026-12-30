@@ -38,6 +38,29 @@ final class BearLooksTests: XCTestCase {
     }
     private func forget() { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
+    func testNativePickerChoicesEnterConditionalSyncAndRemoteReceiveDoesNot() throws {
+        defer { forget() }
+        let saved = try preferences()
+        let looks = BearLooks(preferences: saved, provider: FakeBears())
+        let sync = saved.appearanceSync
+        sync.bind(owner: "fixture-account")
+        var remote = BearAppearance(avatar: "bramble", colors: "original", outfit: "future-coat")
+        remote.explicit = false; remote.revision = 0
+        _ = sync.read(remote, owner: "fixture-account", generation: sync.generation)
+        looks.receive(remote)
+        XCTAssertFalse(sync.hasPendingChoice)
+        looks.scheme = "panda"
+        let change = try XCTUnwrap(sync.read(remote, owner: "fixture-account", generation: sync.generation))
+        XCTAssertEqual(change.colors, "panda")
+        XCTAssertNil(change.avatar)
+        remote.colors = "panda"; remote.explicit = true; remote.revision = 1
+        sync.finish(remote, conflict: false, owner: "fixture-account", generation: sync.generation)
+        looks.receive(remote)
+        XCTAssertFalse(sync.hasPendingChoice)
+        XCTAssertEqual(looks.scheme, "panda")
+        XCTAssertEqual(saved.appearanceCache.saved?.outfit, "future-coat")
+    }
+
     func testNothingIsOfferedOrChangedUntilABearIsBundled() throws {
         defer { forget() }
         let saved = try preferences()
