@@ -185,9 +185,10 @@ export function reportPage() {
  *  Only a page that draws a face may ask. */
 export function joinFace(kind) {
   if (kind !== "web" && kind !== "extension") throw new Error(`unknown face kind ${kind}`);
+  if (faceKind) return; // A page has one face.
   faceKind = kind;
   tellFace(UNKNOWN_FACE);
-  facePatience = setTimeout(tellFace, FACE_PATIENCE, NO_FACE);
+  facePatience = setTimeout(() => tellFace(NO_FACE), FACE_PATIENCE);
   worker.postMessage({ type: "face-join", kind });
 }
 export function leaveFace() {

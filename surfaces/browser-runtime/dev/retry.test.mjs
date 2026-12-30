@@ -77,6 +77,13 @@ for (const how of ["drop", "page", "refuse"]) {
     assert.equal(posts(), 2);
   });
 }
+await check("a stranger's frame asks without loading the runtime", "nobody", {}, async (frame, says) => {
+  let loaded = false;
+  frame.owner().page().on("request", (request) => { loaded ||= request.url().includes("coglet-runtime"); });
+  await frame.locator("html").evaluate(() => location.reload());
+  await says("nobody has adopted me");
+  assert.equal(loaded, false);
+});
 await check("a failed GET after meeting is said, and a click tries again", "nobody", {}, async (frame, says) => {
   await says("nobody has adopted me");
   // The focus makes the frame ask too, so it has it before a failure is planned.

@@ -274,9 +274,9 @@ test("a tab's bear joins as web, shows while it wins, and goes while another fac
   element.addEventListener("cogent-turn", () => { turns += 1; });
   element.connectedCallback();
   assert.deepEqual(globalThis.joined, ["web"]);
+  globalThis.face({ active: false, theirs: undefined, winner_kind: null });
   globalThis.app(null); // No app, and no window of the extension.
   globalThis.turn(false);
-  globalThis.face({ active: false, theirs: undefined, winner_kind: null });
   globalThis.runtime({ event: "connected", runtime: "r1", path: "/user/someone/runtimes/tab" });
   await settle();
   assert.equal(element.theirs, undefined);
