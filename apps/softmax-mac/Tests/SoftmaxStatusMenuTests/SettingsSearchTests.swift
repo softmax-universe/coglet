@@ -22,6 +22,15 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
+    /// Display surfaces is registered apart from the list, and a row's title can differ from
+    /// the descriptor's name. Both still have to be found.
+    func testDisplaySurfacesAndPluginRowTitlesFindPluginsInBothSearches() {
+        assertFinds(DisplaySurfacesPlugin.descriptor.name, tab: .plugins)
+        for descriptor in BuiltInPlugins.descriptors + [DisplaySurfacesPlugin.descriptor] {
+            assertFinds(PluginPresentation(descriptor).title, tab: .plugins)
+        }
+    }
+
     func testRowNamesAndReorderedWordsFindTheirTab() {
         for query in ["dark mode", "light mode", "launch at login", "LOGIN at launch", " \t dark\n mode "] {
             assertFinds(query, tab: .general)
