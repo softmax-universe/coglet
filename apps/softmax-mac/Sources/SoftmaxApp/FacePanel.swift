@@ -151,7 +151,7 @@ final class FaceHost: ObservableObject {
         }
     }
     /// Face arbitration: while another face has the person, this one neither draws, listens nor
-    /// speaks. A request under way goes on, and its reply stays text.
+    /// speaks. A reply under way stays text; hands-free switches off and ends its turn.
     func setElsewhere(_ away: Bool) {
         guard elsewhere.value != away else { return }
         shell?.ptt.suppressed = away

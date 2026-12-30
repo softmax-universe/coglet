@@ -44,6 +44,20 @@ async fn monotonic_send_deadline_and_stale_frames() {
 }
 
 #[test]
+fn a_lease_that_outlived_a_sleep_is_dropped() {
+    let mut lease = Lease::default();
+    let now = Instant::now();
+    lease.poll(now, G).unwrap();
+    lease.state(&state(1), now, G).unwrap();
+    lease.expire(now);
+    assert!(lease.until.is_some());
+    // The monotonic time is the same, but the wall clock has moved past the lease.
+    lease.held = Some(SystemTime::now() - LEASE);
+    lease.expire(now);
+    assert!(lease.until.is_none());
+}
+
+#[test]
 fn invalid_snapshots_and_counter_exhaustion_fail_closed() {
     let mut lease = Lease::default();
     let now = Instant::now();
