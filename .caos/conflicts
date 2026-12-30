@@ -1,6 +1,0 @@
-100644 40f781d1004bfe48f21093576ffb3a867e9f4747 1	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
-100644 ff3d43211b8ebf730974cd50f85a4f7528d5f58e 2	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
-100644 eee76abbb3fe9c035b46c0627404045e3c49f269 3	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
-
-Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
-CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
