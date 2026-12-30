@@ -217,8 +217,7 @@ import FaceMac
             capture.onBegin = { [weak self, weak shell] operation in
                 guard let self, let shell, self.handsFreeCapture?.isOpen == true else { return }
                 localTask?.cancel(); shell.cancelHubConversation()
-                if session.hasReplyInFlight { session.interrupt() } else { session.cancelTurn() }
-                session.begin(operation: operation)
+                session.replaceTurn(operation: operation)
             }
             capture.onFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
             capture.onSubmit = { [weak self] utterance in self?.session.submit(utterance) }
