@@ -1129,7 +1129,7 @@ fn source_display_tools_keep_untrusted_content_fences() {
 }
 
 #[test]
-fn live_stream_and_presentation_tools_keep_untrusted_content_fences() {
+fn live_stream_presentation_and_ui_tools_keep_untrusted_content_fences() {
     for name in [
         "display.open_live_stream",
         "display.kinds",
