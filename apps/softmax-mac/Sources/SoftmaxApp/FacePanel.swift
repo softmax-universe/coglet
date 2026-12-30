@@ -24,11 +24,8 @@ final class FaceHost: ObservableObject {
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }
-<<<<<<< 9604eb1daafdeec928ab7b0fe915ca4a9b3381e6
     @Published var liveMicrophone = false
-=======
     @Published private(set) var voiceCues = VoiceCues()
->>>>>>> bf56a22ef88060da90d42c22cc52488c51494f31
     @Published var revision = 0
     @Published var compact = false
     @Published private(set) var voiceStatus: String?
