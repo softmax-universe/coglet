@@ -93,7 +93,22 @@ try {
   await page.getByRole('status').filter({ hasText: 'No authoring choice selected' }).waitFor();
   assert.deepEqual((await rpc({ owner: 'a', op: 'state' })).ok, { revision: 2, selected: null });
   assert.deepEqual((await rpc({ owner: 'b', op: 'state' })).ok, { revision: 0, selected: null });
-  await page.evaluate(() => options.clear());
+  await page.evaluate(async response => {
+    options.clear();
+    const { avatarOptions } = await import('/js/avatar-options.js');
+    let finish;
+    window.held = avatarOptions(document.createElement('div'), { person: () => new Promise(resolve => { finish = resolve; window.releaseHeld = finish; }) });
+    window.heldHost = document.createElement('div'); document.body.append(heldHost);
+    window.late = avatarOptions(heldHost, { person: () => new Promise(resolve => { window.releaseLate = resolve; }) });
+    late.show(response);
+  }, edit);
+  await page.locator('body > div button').first().click();
+  await page.evaluate(() => {
+    late.clear();
+    releaseLate({ revision: 1, selected: { candidate: 'old-owner' } });
+  });
+  await page.waitForTimeout(20);
+  assert.equal(await page.locator('body > div').textContent(), 'Undo avatar selection');
   assert.equal(await page.locator('canvas').count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS request → private canvas → revision → person selection → undo; owner isolation');
