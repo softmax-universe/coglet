@@ -44,7 +44,8 @@ public struct BearAppearanceSync {
 
     public func choose(bear: Bool) {
         var s = state
-        if bear { s.dirtyBear = true } else { s.dirtyColors = true }
+        if bear { s.dirtyBear = true; s.chosenBear = preferences.bear }
+        else { s.dirtyColors = true; s.chosenColors = preferences.scheme }
         s.blocked = false
         s.generation &+= 1
         state = s
