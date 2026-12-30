@@ -36,6 +36,8 @@ TARGETS = {
     "SoftmaxAppSurfaceTests": "Surface/Tests/SoftmaxAppSurfaceTests",
 }
 MAC_TARGETS = {
+    "BearKit": "BearKit",
+    "BearKitTests": "BearKit/Tests/BearKitTests",
     "BabybearFace": "BabybearFace/Sources/BabybearFace",
     "BabybearFaceTests": "BabybearFace/Tests/BabybearFaceTests",
     "SoftmaxRuntime": "Runtime/Sources/SoftmaxRuntime",
