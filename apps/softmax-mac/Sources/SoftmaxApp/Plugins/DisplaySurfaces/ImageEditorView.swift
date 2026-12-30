@@ -166,6 +166,7 @@ struct ImageEditorExportControls: View {
     var copy: () -> Void
     var save: () -> Void
     var provider: () -> NSItemProvider
+    var onFrames: ([String: CGRect]) -> Void = { _ in }
     @Environment(\.softmaxTextScale) private var textScale
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
