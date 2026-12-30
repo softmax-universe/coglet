@@ -693,6 +693,7 @@ impl Session {
             "untrusted_title": clip(page["title"].as_str().unwrap_or(""), 256),
             "untrusted_page": shown,
         });
+        edit::changes(page, &mut out);
         if let Some(note) = hints::table(page).filter(|_| self.queries) {
             out["note"] = json!(note);
         }
