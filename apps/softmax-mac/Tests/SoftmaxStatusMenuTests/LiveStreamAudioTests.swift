@@ -20,7 +20,7 @@ import XCTest
         // Assert BEFORE manual rendering creates an output graph: catches an early/empty start.
         XCTAssertTrue(engine.attachedNodes.contains { $0 is AVAudioMixerNode })
         let mixer = engine.mainMixerNode
-        XCTAssertFalse(engine.inputConnectionPoints(for: mixer, inputBus: 0).isEmpty)
+        XCTAssertNotNil(engine.inputConnectionPoint(for: mixer, inputBus: 0))
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
         try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 2048)
         try engine.start()
