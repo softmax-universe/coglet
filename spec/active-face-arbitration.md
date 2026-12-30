@@ -149,8 +149,8 @@ app-to-extension-to-page hierarchy. Before the first local answer, the page
 draws nothing, as ADR-0072 already requires. No network result is cached as
 permission to suppress another face offline. Sign-out retires participation,
 clears the principal/binding association in the consumer and does not trigger
-silent enrollment under an anonymous identity. Changing account requires a new authenticated connection and join; never join
-identities automatically.
+silent enrollment under an anonymous identity. Changing account requires a new
+authenticated connection and join; never join identities automatically.
 
 This is deliberately not a claim of partition-proof global exclusion: during
 network loss an isolated local fallback cannot know another browser profile's
