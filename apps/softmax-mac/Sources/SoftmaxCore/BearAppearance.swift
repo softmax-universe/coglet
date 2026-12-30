@@ -49,10 +49,8 @@ public struct BearAppearanceCache {
 
     public func acknowledgeLocalChoice(_ appearance: BearAppearance) {
         defaults.set(try? JSONEncoder().encode(appearance), forKey: Self.cachedKey)
-        clearLocalChoice()
+        defaults.set(false, forKey: Self.localKey)
     }
-
-    public func clearLocalChoice() { defaults.set(false, forKey: Self.localKey) }
 
     public func restore(saved: BearAppearance?, localChoice: Bool) {
         if let saved, let data = try? JSONEncoder().encode(saved) {
