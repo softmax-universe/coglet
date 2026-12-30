@@ -164,6 +164,43 @@ import FoundationNetworking
         XCTAssertEqual(try Data(contentsOf: url), mp4)
     }
 
+    func testTurnFenceDiscardsHeldClipOnTurnChangeOrExpiration() async throws {
+        for expires in [false, true] {
+            let wire = Wire(), surfaces = try folder(), store = MediaStore(surfaces: surfaces)
+            let retained = try (0..<20).map { _ in try save(store, mp4) }
+            wire.body = try reply("video", mp4)
+            let held = HeldDuration()
+            var turn: String? = "live"
+            let media = MediaGenerationCore(key: { "fixture" }, send: { wire.send($0) },
+                store: store, duration: { _ in await held.wait() })
+            let task = Task { @MainActor in
+                await MediaTurnCall.run(turn: "live", deadline: Date().addingTimeInterval(expires ? 0.1 : 10),
+                    currentTurn: { turn }) {
+                    _ = try? await media.generateVideo(["prompt": "a boat"])
+                    return true
+                }
+            }
+            while !held.started { try await Task.sleep(for: .milliseconds(1)) }
+            if expires { try await Task.sleep(for: .milliseconds(150)) } else { turn = nil }
+            held.release()
+            let result = await task.value
+            XCTAssertNil(result)
+            XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: store.folder.path)),
+                           Set(retained.map(\.lastPathComponent)))
+            for url in retained { XCTAssertEqual(try Data(contentsOf: url), mp4) }
+        }
+    }
+
+    @MainActor private final class HeldDuration {
+        var started = false
+        var continuation: CheckedContinuation<Double?, Never>?
+        func wait() async -> Double? {
+            started = true
+            return await withCheckedContinuation { continuation = $0 }
+        }
+        func release() { continuation?.resume(returning: 4); continuation = nil }
+    }
+
     func testOldAndSurplusClipsAreRemovedAndOtherFilesStay() throws {
         let surfaces = try folder()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
