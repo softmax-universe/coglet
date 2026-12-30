@@ -77,7 +77,7 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
 
     func testDoubleTapHidesWithoutSpeechOrSecondStartInEitherMode() async throws {
         for mode in [TalkMode.hold, .toggle] {
-            for code: CGKeyCode in [58, 61] {
+            for code in [CGKeyCode(58), CGKeyCode(61)] {
                 let talk = Talk(mode)
                 talk.keys.key.keyCode = Int(code)
                 let model = ShellModel(testing: true)
