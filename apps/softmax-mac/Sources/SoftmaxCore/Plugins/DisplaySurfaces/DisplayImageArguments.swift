@@ -2,7 +2,7 @@ import Foundation
 import CoreFoundation
 
 extension AgentToolArguments {
-    static var imageProperties: [String: Any] {
+    @MainActor static var imageProperties: [String: Any] {
         ["type": "array", "minItems": 1, "maxItems": DisplayImageCollection.maxImages,
          "items": ["type": "object", "additionalProperties": false, "required": ["url"],
                    "properties": ["url": PluginTool.string(maxURLBytes),
