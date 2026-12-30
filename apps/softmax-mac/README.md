@@ -289,9 +289,12 @@ semantic mouth/eye changes remain visible. VoiceOver has a state label and nativ
 buttons. Hiding suspends the render timer; expression expiry uses monotonic time.
 
 The bear and its color scheme are two saved choices (`BearPreferences`), drawn
-through `BearAvatarProvider`. No build bundles one yet, so today's Babybear is
-drawn and no picker, menu or command for them appears. An unknown id or a bear
-that fails to load also draws today's Babybear.
+through `BearAvatarProvider`. The app bundles the ten BearKit models and eight
+schemes; choose them in Settings → General, from the right-click menu on
+Babybear or with **Next bear** in the command list. Babybear stays the default.
+An unknown id, or a model or Metal that fails, draws today's Babybear and keeps
+the saved choice. A bear that waits more than 12 seconds for an answer changes
+to its long wait; Reduce Motion holds one still pose.
 
 Runtime integration owns synthesis, grants, deadlines and action outcomes. Its
 `RuntimeSpeechPlayback` feeds mono Float32 PCM through
