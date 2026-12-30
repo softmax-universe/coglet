@@ -274,7 +274,6 @@ struct ImageSurfaceView: View {
     @State private var gallery: ImageGalleryState
     @State private var hasLoaded = false
     @AppStorage("appearance") private var appearance = "System"
-    @Environment(\.colorScheme) private var systemScheme
     @AppStorage("textScale") private var textScale = 1.0
 
     init(url: URL, policy: DisplayURLPolicy, load: ImageSurfaceRecovery.Load? = nil) {
@@ -296,8 +295,9 @@ struct ImageSurfaceView: View {
             if hasLoaded || collection.images.count > 1 { controls }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        // Restyle this content only: `preferredColorScheme` would also restyle the window.
-        .environment(\.colorScheme, appearance == "Dark" ? .dark : appearance == "Light" ? .light : systemScheme)
+        // `preferredColorScheme` restyles the whole window: not for a lone image that only shows its failure.
+        .preferredColorScheme(!hasLoaded && collection.images.count == 1 ? nil
+            : appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         .font(.system(size: SoftmaxDesignTokens.fontBody * textScale))
     }
 
