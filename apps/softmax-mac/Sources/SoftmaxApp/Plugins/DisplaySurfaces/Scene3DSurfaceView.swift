@@ -386,7 +386,13 @@ struct Scene3DPins: View {
 }
 
 final class OrbitSceneView: SCNView {
-    weak var session: Scene3DSession?
+    weak var session: Scene3DSession? {
+        didSet { session?.resizeViewport(bounds.size) }
+    }
+    override func layout() {
+        super.layout()
+        session?.resizeViewport(bounds.size)
+    }
     override var acceptsFirstResponder: Bool { true }
     override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
     override func mouseDragged(with event: NSEvent) {
