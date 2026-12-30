@@ -78,8 +78,12 @@ not synthesize expected answers. Each case gets an isolated, initially empty
 inbox and default rules. No Rust imports are needed by the runner or bridge.
 The suite checks all six operations, omitted fields, unknown fields, repeated
 put, ordering, cursor boundaries, replacement, invalid limits and nonmutation.
-[`spec/fixtures/user-inbox/wire.json`](fixtures/user-inbox/wire.json) pins message
-values and CBOR bytes; Rust and Python tests independently check those goldens.
+[`spec/user-inbox/wire.json`](user-inbox/wire.json) pins message values and
+CBOR bytes; Rust and Python tests independently check those goldens. These
+handwritten SDK-kind vectors live beside this spec, not in `spec/fixtures/`:
+that directory is exhaustively classified by `codegen/contracts.json` and
+reserved for CDDL-backed schema families. Inbox has no generated schema family;
+its wire behavior is checked by the inbox suite and its public Rust types.
 
 Rules have no common nonempty language. The `inbox-rules-example` fixture opts
 into the sample `{"example_label":"new"}` rule content used by the test double's
