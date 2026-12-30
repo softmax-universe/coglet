@@ -90,10 +90,18 @@ fn hold_after_answer(quiet: &super::secret_talk::Quiet, question: &str, answer: 
 
 /// Routing failure leaves the turn open for computer use; stopped turns never fall back.
 #[derive(Debug, PartialEq)]
-enum AppReply { Answer(String), Fallback, Stopped }
+enum AppReply {
+    Answer(String),
+    Fallback,
+    Stopped,
+}
 async fn request(
-    backend: &AppPresenceBackend, cogent: Arc<Cogent>, app: RuntimeApp,
-    text: &str, voice: bool, current: impl Fn() -> bool,
+    backend: &AppPresenceBackend,
+    cogent: Arc<Cogent>,
+    app: RuntimeApp,
+    text: &str,
+    voice: bool,
+    current: impl Fn() -> bool,
     mut cancelled: signal::Receiver<bool>,
 ) -> AppReply {
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
@@ -111,7 +119,9 @@ async fn request(
         let _ = backend.runtime_app_silent(&destination).await;
     }
     // Recheck after readiness publication: cancellation and session changes fence fallback too.
-    if *cancelled.borrow() || !current() { return AppReply::Stopped; }
+    if *cancelled.borrow() || !current() {
+        return AppReply::Stopped;
+    }
     match said {
         Some(said) => AppReply::Answer(said.to_owned()),
         None => AppReply::Fallback,
@@ -120,18 +130,39 @@ async fn request(
 /// Returns false only when computer use must continue with this same question and turn.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer(
-    backend: &AppPresenceBackend, handle: &FaceHandle, cogent: Arc<Cogent>, app: RuntimeApp,
-    turn: &str, text: &str, voice: bool, current: impl Fn() -> bool,
-    cancelled: signal::Receiver<bool>, log: &TurnLog, quiet: &super::secret_talk::Quiet,
+    backend: &AppPresenceBackend,
+    handle: &FaceHandle,
+    cogent: Arc<Cogent>,
+    app: RuntimeApp,
+    turn: &str,
+    text: &str,
+    voice: bool,
+    current: impl Fn() -> bool,
+    cancelled: signal::Receiver<bool>,
+    log: &TurnLog,
+    quiet: &super::secret_talk::Quiet,
 ) -> bool {
-    let said = match request(backend, cogent, app, text, voice, &current, cancelled.clone()).await {
+    let said = match request(
+        backend,
+        cogent,
+        app,
+        text,
+        voice,
+        &current,
+        cancelled.clone(),
+    )
+    .await
+    {
         AppReply::Fallback => return false,
-        AppReply::Stopped => { let _ = handle.fail_turn(turn).await; return true; }
+        AppReply::Stopped => {
+            let _ = handle.fail_turn(turn).await;
+            return true;
+        }
         AppReply::Answer(said) => said,
     };
     hold_after_answer(quiet, text, &said);
-    let spoken = current() && !*cancelled.borrow()
-        && handle.speak(turn, &said, true).await.unwrap_or(false);
+    let spoken =
+        current() && !*cancelled.borrow() && handle.speak(turn, &said, true).await.unwrap_or(false);
     log.set("outcome", json!(if spoken { "done" } else { "failed" }));
     if !(spoken && handle.finish_turn(turn).await.unwrap_or(false)) {
         let _ = handle.fail_turn(turn).await;
@@ -339,7 +370,9 @@ mod tests {
                     probed.send(path.to_owned()).unwrap();
                     let reply = if body["body"]["app_ask"]["text"].is_string() {
                         json!({"trouble": "disconnected"})
-                    } else { json!({"app": "ready"}) };
+                    } else {
+                        json!({"app": "ready"})
+                    };
                     let said = json!({"body": {"number": body["body"]["number"],
                         "app": reply["app"], "trouble": reply["trouble"]}});
                     format!("data: {said}\n\n")
@@ -393,15 +426,39 @@ mod tests {
         // A successful probe followed by a failed question keeps the turn open for computer use.
         let app = backend.runtime_app_at(None).unwrap();
         let (cancel, cancelled) = signal::channel(false);
-        assert_eq!(request(&backend, cogent.clone(), app.clone(), "hello", false,
-            || true, cancelled.clone()).await, AppReply::Fallback);
+        assert_eq!(
+            request(
+                &backend,
+                cogent.clone(),
+                app.clone(),
+                "hello",
+                false,
+                || true,
+                cancelled.clone()
+            )
+            .await,
+            AppReply::Fallback
+        );
         assert!(backend.runtime_app_at(None).is_none());
         backend.runtime_app_ready(&app).await.unwrap();
-        assert_eq!(request(&backend, cogent.clone(), app.clone(), "hello", false,
-            || false, cancelled.clone()).await, AppReply::Stopped);
+        assert_eq!(
+            request(
+                &backend,
+                cogent.clone(),
+                app.clone(),
+                "hello",
+                false,
+                || false,
+                cancelled.clone()
+            )
+            .await,
+            AppReply::Stopped
+        );
         cancel.send(true).unwrap();
-        assert_eq!(request(&backend, cogent, app, "hello", false,
-            || true, cancelled).await, AppReply::Stopped);
+        assert_eq!(
+            request(&backend, cogent, app, "hello", false, || true, cancelled).await,
+            AppReply::Stopped
+        );
         // Losing the face forgets it.
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
