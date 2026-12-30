@@ -297,6 +297,10 @@ impl Wire for Server {
 }
 
 #[cfg(test)]
+#[path = "http_tests.rs"]
+mod bounds_tests;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn the_data_lines_of_an_event_are_joined_with_newlines() {
