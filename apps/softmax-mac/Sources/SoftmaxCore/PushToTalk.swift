@@ -241,7 +241,8 @@ public struct Utterance: Sendable, Equatable {
     }
     private func finish(at timestamp: TimeInterval? = nil) {
         guard let start = startedAt else { return }
-        timer?.cancel(); timer = nil; startedAt = nil; pressOwnsCapture = false; uiCaptureActive = false
+        timer?.cancel(); timer = nil; startedAt = nil; pendingToggleFinish = nil
+        pressOwnsCapture = false; uiCaptureActive = false
         let end = min(timestamp ?? now(), start + 120)
         onMilestone?(.keyUp)
         let captured = audio.stop()
