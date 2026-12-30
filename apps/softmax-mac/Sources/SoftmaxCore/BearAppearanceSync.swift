@@ -18,6 +18,15 @@ public struct BearAppearanceSync {
         var chosenColors: String?
         var cached: BearAppearance?
         var localChoice = false
+        var sent: Sent?
+    }
+    /// The last write sent and not yet answered. Kept with its account, so a reply that is
+    /// late or lost (offline, quit, account switch) is still recognised as this app's own.
+    private struct Sent: Codable {
+        var revision: UInt64
+        var avatar: String?
+        var colors: String?
+        var generation: UInt64
     }
     private var state: State {
         get { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State() }
