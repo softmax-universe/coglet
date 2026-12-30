@@ -28,9 +28,13 @@ extension FaceAudioKit: HandsFreePCMSource {}
     public var onOutputChange: (@MainActor () -> Void)?
     public var isRunning: Bool { kit.isRunning }
     public var renderedFrames: Int64 { Int64(kit.renderedPlaybackFrames - baseline) }
-    public init() {}
+    public convenience init() {
+        self.init(kit: FaceAudioKit(configuration: .init(requireEchoCancellation: true)))
+    }
+    init(kit: any HandsFreePCMSource) { self.kit = kit }
     public func startCapture() throws {
         try kit.startCapture()
+        ownsPlayback = true
         graph = kit.graphGeneration; samples = 0; origin = ProcessInfo.processInfo.systemUptime
         baseline = kit.renderedPlaybackFrames; scheduled = 0
         kit.observeCapture { [weak self] in self?.poll() }
