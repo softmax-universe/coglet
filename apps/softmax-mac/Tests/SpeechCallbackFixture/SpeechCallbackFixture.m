@@ -32,6 +32,7 @@ static NSMutableArray<NSArray<NSString *> *> *hints;
 // fake taking a Swift closure elides the isolation thunk and MISSES the RC3 trap.
 @interface SFSpeechRecognizer (CallbackFixture)
 + (void)fixture_authorize:(void (^)(SFSpeechRecognizerAuthorizationStatus))callback;
++ (SFSpeechRecognizerAuthorizationStatus)fixture_status;
 - (BOOL)fixture_supportsOnDeviceRecognition;
 - (SFSpeechRecognitionTask *)fixture_recognitionTaskWithRequest:(SFSpeechRecognitionRequest *)request
     resultHandler:(void (^)(SFSpeechRecognitionResult *, NSError *))callback;
