@@ -46,7 +46,7 @@ public final class BearPlayer {
             }
         }
     }
-    final class Layer { let tr: Track; var t = 0.0, w = 0.0, on = true; init(_ t: Track) { tr = t } }
+    final class Layer { let tr: Track; var t = 0.0, w = 0.0, on = true, once = false; init(_ t: Track) { tr = t } }
 
     static func scaled(_ c: String) -> Bool { c.hasPrefix("b_") || c.hasPrefix("h_") || c.hasPrefix("br") || ["eL", "eR", "fL", "fR", "ch", "wide"].contains(c) }
     static let dt = 1.0 / 240, smooth = 0.028, fade = 0.22
