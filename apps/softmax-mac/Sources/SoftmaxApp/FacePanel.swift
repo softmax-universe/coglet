@@ -163,6 +163,7 @@ final class FaceHost: ObservableObject {
     }
     /// Voice was switched off: stop talking now, but keep the words coming.
     func silenceReply() {
+        shell?.realtimeVoice?.silenceReply()
         hubConversation.silenceCurrentTurn()
         if runtimeStream != nil { runtimeSilent = true; runtimeSpeech.stop() }
         if realtimeAudio.active { stopRealtime() }
