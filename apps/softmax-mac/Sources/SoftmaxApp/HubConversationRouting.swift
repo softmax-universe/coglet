@@ -144,6 +144,9 @@ extension ShellModel {
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64,
                              localScrollRequest: String? = nil) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
+        // Even a command handled locally supersedes a refused router request.
+        // Do this before any await, not only when starting another router turn.
+        permissionRecovery.dismiss()
         replies.presenter.clear()
         switch routeLocalScroll(localScrollRequest ?? text, source: source) {
         case .handled:
