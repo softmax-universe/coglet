@@ -107,7 +107,8 @@ public struct Utterance: Sendable, Equatable {
                 // The bounded stream may still hold frames from an earlier capture,
                 // and the final drain at release is authoritative: forward only
                 // frames produced by this held press.
-                guard startedAt != nil, state == .listening, frame.timestamp >= captureOpenedAt else { continue }
+                guard startedAt != nil, pendingToggleFinish == nil, state == .listening,
+                      frame.timestamp >= captureOpenedAt else { continue }
                 if !keys.allowsLiveFrames {
                     // Gesture recognition intentionally withholds these frames.
                     // Let the first eligible frame start forwarding even after
