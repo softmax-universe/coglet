@@ -96,8 +96,6 @@ try {
   await page.evaluate(async response => {
     options.clear();
     const { avatarOptions } = await import('/js/avatar-options.js');
-    let finish;
-    window.held = avatarOptions(document.createElement('div'), { person: () => new Promise(resolve => { finish = resolve; window.releaseHeld = finish; }) });
     window.heldHost = document.createElement('div'); document.body.append(heldHost);
     window.late = avatarOptions(heldHost, { person: () => new Promise(resolve => { window.releaseLate = resolve; }) });
     late.show(response);
