@@ -234,6 +234,9 @@ import SwiftUI
     private static func obj(_ data: Data) -> SCNNode? {
         guard let text = String(data: data, encoding: .utf8) else { return nil }
         var vertices: [SCNVector3] = [], indices: [Int32] = []
+        // Whole-model budget: flushing a group must not grant another geometry allocation budget.
+        var totalIndices = 0
+        let maxIndices = 600_000
         let root = SCNNode()
         var name = "model"
         func flush() {
