@@ -74,12 +74,19 @@ extension DisplaySurfaceWindow {
     public func open(_ content: DisplayContent, title: String? = nil) throws -> SurfaceID {
         guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
         try validate(content)
-        while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
         let id = SurfaceID()
         let resolved = Self.title(title, for: content)
-        windows[id] = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
+        let window = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
             self?.windowClosedByUser(closed)
         }
+        // Scene decoding can fail even after URL admission. Commit capacity eviction only once
+        // the replacement is ready; failure must leave every existing surface untouched.
+        if case .scene3d = content, window.sceneParts == nil {
+            window.close()
+            throw DisplaySurfaceError.unreadableScene
+        }
+        while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
+        windows[id] = window
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
         return id
     }
