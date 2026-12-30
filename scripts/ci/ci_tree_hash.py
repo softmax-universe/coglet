@@ -281,7 +281,10 @@ def verify_suite_run(
     jobs_by_name: dict[str, list[dict]] = {}
     for job in jobs:
         if isinstance(job, dict) and isinstance(job.get("name"), str):
-            jobs_by_name.setdefault(job["name"], []).append(job)
+            name = job["name"]
+            if mac_deep and name == "softmax-mac-deep-gate":
+                name = "softmax-mac-gate"
+            jobs_by_name.setdefault(name, []).append(job)
 
     if suite == "softmax-mac":
         return _verify_mac_jobs(
