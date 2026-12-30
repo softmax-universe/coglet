@@ -104,6 +104,16 @@ import XCTest
         XCTAssertEqual(manager.list().count, 2)
     }
 
+    /// The hub refuses the app's whole registration when it does not know one of these names.
+    func testHubAllowsEveryPluginTool() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let source = try ["computer.rs", "computer/private.rs"].map {
+            try String(contentsOf: root.appendingPathComponent("crates/coglet-llm/src/" + $0), encoding: .utf8)
+        }.joined()
+        for name in AgentToolName.all { XCTAssertTrue(source.contains("\"\(name)\""), name) }
+    }
+
     /// The planner refuses the whole catalog when one entry is larger than this.
     func testCatalogEntriesStayWithinThePlannerBound() throws {
         for tool in DisplayTools(surfaces: DisplaySurfaceManager(host: Host())).sceneTools {
