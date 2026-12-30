@@ -214,6 +214,30 @@ final class TrustedCatalogTests: XCTestCase {
         }
     }
 
+    func testBrowserEditLabelTrailingHyphen() throws {
+        let catalog = try load(withRule(["op": "regexp", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$"]))
+        for label in ["A", "Change-1", "Change _-", "A" + String(repeating: "-", count: 63)] {
+            XCTAssertNoThrow(try catalog.check(operation: "widget.set", output: false, value: .text(label)), label)
+        }
+        for label in ["", "-Change", " Change", "A" + String(repeating: "-", count: 64), "A/", "A\n", "Aé"] {
+            XCTAssertThrowsError(try catalog.check(operation: "widget.set", output: false, value: .text(label)), label)
+        }
+        // Keep malformed ranges and dialect-sensitive escapes fail-closed.
+        for pattern in ["[z-a]", "[a--z]", "[a-\\\\d]", "[a-", "[]"] {
+            XCTAssertThrowsError(try load(withRule(["op": "regexp", "pattern": pattern])), pattern)
+        }
+    }
+
+    func testCurrentBrowserCatalogLoads() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let raw = Array(try Data(contentsOf: root.appendingPathComponent("spec/catalogs/browser.catalog.v1.json")))
+        let pin = try String(contentsOf: root.appendingPathComponent("spec/catalogs/browser.catalog.v1.sha256"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertNoThrow(try TrustedExtensionCatalog(json: raw, sha256: pin))
+    }
+
     func testIntentFixedWidthASCIITailIntersection() throws {
         // The exact release-catalog expression must load without opening the
         // parser to general hex escapes or changing full-match semantics.
