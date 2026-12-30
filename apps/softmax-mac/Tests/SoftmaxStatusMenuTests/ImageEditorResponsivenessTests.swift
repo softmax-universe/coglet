@@ -140,6 +140,15 @@ private final class HeldImageRender: @unchecked Sendable {
                     }
                 }
                 XCTAssertGreaterThanOrEqual(best, 4.5, "1x busy/export text, scale \(scale), dark \(dark)")
+                held.gate.signal()
+                try await settle(session)
+                XCTAssertTrue(session.failed)
+                session.undo()
+                try await settle(session)
+                XCTAssertTrue(session.canExport)
+                host.layoutSubtreeIfNeeded()
+                XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
+                XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
             }
         }
     }
