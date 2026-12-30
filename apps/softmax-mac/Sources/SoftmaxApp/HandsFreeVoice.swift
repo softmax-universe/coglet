@@ -8,8 +8,14 @@ import FaceMac
     func stopHandsFree() {
         guard let shell else { return }
         shell.captureModePlayback.duplex.onFrame = nil
-        shell.captureModePlayback.duplex.stopCapture()
+        let wasLive = shell.handsFreeLive
         shell.handsFreeLive = false; shell.faceHost.liveMicrophone = false
+        // Stop/sample the renderer and truncate at the heard position while the
+        // duplex graph still owns its clock. stopCapture releases that graph and
+        // switches CaptureModePlayback to the unrelated PTT clock. All of this is
+        // synchronous: no new mic frames or asynchronous cleanup can delay mute.
+        if wasLive { session.interrupt() }
+        shell.captureModePlayback.duplex.stopCapture()
         handsInput.reset(); handsTurnOpen = false
     }
     func captureModeChanged() {
