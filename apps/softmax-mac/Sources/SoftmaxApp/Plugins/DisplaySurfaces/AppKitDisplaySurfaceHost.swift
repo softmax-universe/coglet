@@ -60,6 +60,10 @@ import SwiftUI
             let session = MapSurfaceSession(map: map)
             mapSession = session
             root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+        case .scene3d(let scene):
+            let session = Scene3DSession(scene: scene)
+            sceneSession = session
+            root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
