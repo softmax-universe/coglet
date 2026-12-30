@@ -4,7 +4,11 @@ import Foundation
 internal enum GeneratedSchema {
     static let rules: [Swift.String: SchemaNode] = {
         var rules: [Swift.String: SchemaNode] = [:]
+<<<<<<< 3d4e399ec159f506c96ce91fd497dfc4941850c2
         rules.reserveCapacity(449)
+=======
+        rules.reserveCapacity(447)
+>>>>>>> 9316f1df03253d80cacc9c63ebfc1e385761c262
         registerRules_Types_abi(into: &rules)
         registerRules_Types_browser_1(into: &rules)
         registerRules_Types_browser_2(into: &rules)

@@ -67,6 +67,10 @@ test("frame keeps only current facts, never asks parent, and gates/fences privat
   assert.deepEqual(sent, [], "nothing leaves frame without a listener or readiness");
   p.interval("early"); assert.equal(sent.length, 0);
   p.enable();
+  const enabledCount = sent.length;
+  p.enable();
+  assert.equal(sent.length, enabledCount, "enabling twice does not duplicate a report or collector");
+  assert.equal(sent.filter((m) => m.type === "page").length, 1);
   assert.equal(sent.at(-1).session, "early", "start before initialization survives");
   assert.equal(sent.at(-1).page.site, "https://shop.test", "origin is browser supplied");
   assert.ok(sent.at(-1).page.focused_ms >= 10000);

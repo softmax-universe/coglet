@@ -51,6 +51,98 @@ final class HubConversationLinkTests: XCTestCase {
         }
     }
 
+    @MainActor func testRichMoodVersionAndLegacyRouterStaySupported() async throws {
+        for version in [1, 7, 9, 10] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":\(version)}\n", in: directory)
+            let link = ProcessHubLink(executable: helper)
+            defer { link.stop() }
+            let connected = expectation(description: "version \(version)")
+            try link.start(key: Data(repeating: 3, count: 32)) { event in
+                if case .connected = event { connected.fulfill() }
+            }
+            await fulfillment(of: [connected], timeout: 3)
+            XCTAssertTrue(link.conversationSupported)
+            XCTAssertEqual(link.conversationImagesSupported, version >= 7)
+        }
+    }
+
+    @MainActor func testV10DeliversPlaceSnapshotWithUnreadItems() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let output = """
+        {"state":"connected","conversation_version":10}
+        {"type":"place_presence","revision":42,"places":[],"pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"items":[{"id":"a","text":"Iron smelted"}]}]}
+
+        """
+        let helper = try replayHelper(output, in: directory)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let received = expectation(description: "v10 place snapshot and unread items")
+        link.onConversation = { event in
+            guard case .placePresence(let places, let pending) = event else { return }
+            XCTAssertTrue(places.isEmpty)
+            XCTAssertEqual(pending.first?.domain, "minecraft")
+            XCTAssertEqual(pending.first?.count, 1)
+            XCTAssertEqual(pending.first?.items.first?.text, "Iron smelted")
+            received.fulfill()
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { _ in }
+        await fulfillment(of: [received], timeout: 3)
+    }
+
+    @MainActor func testV10ForwardedProgressDoesNotFailActiveReply() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let id = "12345678-1234-1234-1234-123456789abc"
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"connected","conversation_version":10}'
+        read -r turn
+        echo '{"type":"turn_progress","turn_id":"\(id)","step":"searching"}'
+        echo '{"type":"face_mood","turn_id":"\(id)","name":"happy","intensity":800,"duration_ms":3000}'
+        echo '{"type":"speech_reply","turn_id":"\(id)","text":"Hello","chunk":0,"final_chunk":false}'
+        echo '{"type":"turn_progress","turn_id":"\(id)","step":"searching"}'
+        echo '{"type":"speech_audio","turn_id":"\(id)","chunk":0,"seq":0,"pcm":"AAA=","final_audio":true,"final_chunk":false}'
+        echo '{"type":"turn_done","turn_id":"\(id)"}'
+        read -r done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let connected = expectation(description: "v10 connected")
+        let done = expectation(description: "reply completes after progress")
+        var kinds: [String] = [], failures = 0
+        link.onConversation = { event in
+            switch event {
+            case .mood: kinds.append("mood")
+            case .speech: kinds.append("speech")
+            case .audio: kinds.append("audio")
+            case .turnDone: kinds.append("done"); done.fulfill()
+            case .failed: failures += 1
+            default: break
+            }
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { event in
+            if case .connected = event { connected.fulfill() }
+            if case .failed = event { failures += 1 }
+            if case .offline = event { failures += 1 }
+        }
+        await fulfillment(of: [connected], timeout: 3)
+        try link.conversationTurn(text: "Hello", turnID: id, source: .text)
+        await fulfillment(of: [done], timeout: 3)
+        XCTAssertEqual(kinds, ["mood", "speech", "audio", "done"])
+        XCTAssertEqual(failures, 0)
+        XCTAssertTrue(link.conversationSupported)
+    }
+
     /// A presence line of exactly `bytes` bytes, padded with JSON whitespace.
     private func presenceLine(revision: Int, bytes: Int? = nil) -> String {
         let head = "{\"type\":\"presence_update\",\"revision\":\(revision),\"active_app\":\"fixture\""
@@ -76,6 +168,11 @@ final class HubConversationLinkTests: XCTestCase {
     }
 
     @MainActor func testV9PlaceSnapshotsArriveWithoutAnActiveTurn() async throws {
+        try await placeSnapshotsArrive(version: 9)
+        try await placeSnapshotsArrive(version: 10)
+    }
+
+    @MainActor private func placeSnapshotsArrive(version: Int) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -84,7 +181,7 @@ final class HubConversationLinkTests: XCTestCase {
         let object: [String: Any] = ["type": "place_presence", "revision": 1, "places": [place], "pending_updates": []]
         let json = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
         let padded = json + String(repeating: " ", count: 20_000)
-        let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":9}\n" + padded + "\n" + json + "\n", in: directory)
+        let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":\(version)}\n" + padded + "\n" + json + "\n", in: directory)
         let link = ProcessHubLink(executable: helper)
         defer { link.stop() }
         let received = expectation(description: "two snapshots with the same revision")

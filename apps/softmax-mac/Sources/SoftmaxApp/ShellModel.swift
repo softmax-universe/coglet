@@ -101,8 +101,13 @@ final class ShellModel: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
+        },
+        blocked: { [unowned self] notice, turn in
+            guard !testing else { return }
+            blockedNotices.show(notice, turn: turn)
         }
     )
+    let blockedNotices = BlockedNoticePresenter()
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
@@ -295,6 +300,7 @@ final class ShellModel: ObservableObject {
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
     var localBrowserScroll: LocalBrowserScroll?
+    var unconfirmedPageAction: LocalPageAction?
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
@@ -306,9 +312,14 @@ final class ShellModel: ObservableObject {
         return manager
     }()
     private lazy var displaySurfacesPlugin: DisplaySurfacesPlugin = DisplaySurfacesPlugin(manager: displaySurfaces)
+    lazy var screenAnnotations = ScreenAnnotationOverlay()
+    /// Offers Dismiss Overlay in the status menu while marks are up.
+    @Published var annotationsVisible = false
     /// Registers the built-in display-surfaces plugin; it activates only while enabled.
     func configureDisplaySurfaces() {
         plugins.register(displaySurfacesPlugin)
+        screenAnnotations.onVisibilityChanged = { [weak self] in self?.annotationsVisible = $0 }
+        displaySurfaces.annotationHost = screenAnnotations
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }
     private var pluginsSubscription: AnyCancellable?
@@ -329,9 +340,9 @@ final class ShellModel: ObservableObject {
     private let calendar = CalendarCore(reader: EventKitCalendar())
     lazy var accounts: ConnectedAccounts = makeAccounts()
     private func makeAccounts() -> ConnectedAccounts {
-        ConnectedAccounts(ask: { [weak self] service, action in
+        ConnectedAccounts(ask: { [weak self] service, action, account in
             guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
-            return await HubAccounts.ask(service, action, root: root)
+            return await HubAccounts.ask(service, action, account: account, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
     /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange, media.*), gated per plugin.
@@ -671,7 +682,7 @@ final class ShellModel: ObservableObject {
         return adapter
     }
     func shutdownOverlayIfInitialized() {
-        overlayAdapterStorage?.shutdown()
+        screenAnnotations.clear(); overlayAdapterStorage?.shutdown()
         overlayVisible = false
     }
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the

@@ -155,10 +155,23 @@ fn applescript_escape_heavy_results_do_not_abort_the_turn() {
 fn capability_list_has_plugin_tools_and_unique_aliases() {
     for name in [
         "display.show",
+        "display.show_code",
+        "display.show_diff",
+        "display.append_log",
+        "display.diff_decisions",
+        "display.show_map",
+        "display.update_map",
+        "display.stage_files",
+        "display.pin_widget",
+        "display.update_widget",
         "media.generate_image",
         "media.edit_image",
         "display.close",
         "display.list",
+        "display.show_audio",
+        "display.seek_audio",
+        "display.annotate_screen",
+        "display.clear_annotations",
         "apps.launch",
         "apps.quit",
         "screen_share.connect",
@@ -208,6 +221,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         assert!(!browser::allowed_after_page(tool));
         assert!(!private::allowed_after(tool));
     }
+    // Nor point at things on the person's screen.
+    assert!(!browser::allowed_after_page("display.annotate_screen"));
+    assert!(!private::allowed_after("display.annotate_screen"));
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));
@@ -547,6 +563,43 @@ fn model_calls_display_show_and_result_is_relayed() {
     server.join().unwrap();
 }
 
+#[test]
+fn audio_tools_are_relayed_and_not_allowed_after_page_or_private_words() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for (cap, args) in [
+        (
+            "display.show_audio",
+            json!({"url":"https://example.com/note.wav"}),
+        ),
+        (
+            "display.seek_audio",
+            json!({"id":"audio-1","seconds":1.5,"span":0}),
+        ),
+    ] {
+        assert!(!browser::allowed_after_page(cap));
+        assert!(!private::allowed_after(cap));
+        let call = json!({"role":"assistant","content":null,"tool_calls":[{"id":"audio-call","type":"function",
+            "function":{"name":cap.replace('.', "_"),"arguments":args.to_string()}}]});
+        let (endpoint, server) = fixture(
+            vec![call, json!({"role":"assistant","content":"done"})],
+            |_, _| {},
+        );
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut seen = Vec::new();
+        assert_eq!(
+            planner
+                .run("k", "open the recording", &[tool(cap)], |name, input| {
+                    seen.push((name.to_owned(), input));
+                    Ok(json!({"id":"audio-1","kind":"audio"}))
+                })
+                .unwrap(),
+            "done"
+        );
+        assert_eq!(seen, vec![(cap.to_owned(), args)]);
+        server.join().unwrap();
+    }
+}
+
 // A truncated inline payload must never reach the app (in particular replace_id).
 #[test]
 fn truncated_display_gets_room_for_near_limit_text_and_table() {
@@ -811,8 +864,55 @@ fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
     server.join().unwrap();
 }
 
+/// Each step is told as it starts, and only its kind.
+#[test]
+fn a_turn_tells_the_kind_of_each_step() {
+    use coglet_llm::computer::progress::Step;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |name: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":name,"type":"function","function":{"name":name,"arguments":"{}"}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call("apps_launch"),
+            call("files_find"),
+            // Refused after a file search, so it starts no step.
+            call("apps_launch"),
+            json!({"role":"assistant","content":"ok"}),
+        ],
+        |_, _| {},
+    );
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
+    planner
+        .run(
+            "k",
+            "find it and open it",
+            &[tool("files.find"), tool("apps.launch")],
+            |_, _| Ok(json!({"done":true})),
+        )
+        .unwrap();
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Working,
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Thinking
+        ]
+    );
+    server.join().unwrap();
+}
+
 #[test]
 fn web_search_pairs_media_and_blocks_injected_actions() {
+    use coglet_llm::computer::progress::Step;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let call = |id: &str, name: &str, args: Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
     let (endpoint, server) = fixture(
@@ -838,7 +938,11 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
             }
         },
     );
-    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
     let mut seen = Vec::new();
     let answer = planner.run("k", "show a cat", &[
         tool("web.search_images"), tool("display.show"), tool("clipboard.write"), tool("web.fetch")
@@ -850,5 +954,150 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
     }).unwrap();
     assert_eq!(answer, "Shown.");
     assert_eq!(seen, ["web.search_images", "display.show", "web.fetch"]);
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Working,
+            Step::Reading,
+            Step::Thinking
+        ]
+    );
+    server.join().unwrap();
+}
+
+#[test]
+fn annotations_are_dispatched_and_refused_after_private_or_page_reads() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for read in [None, Some("applescript.search_notes"), Some("web.fetch")] {
+        let args =
+            json!({"marks":[{"kind":"pointer","frame":{"x":10,"y":20,"width":30,"height":30}}]});
+        let call = |id: &str, name: &str, args: &Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+        let mut replies = Vec::new();
+        if let Some(read) = read {
+            let args = if read == "web.fetch" {
+                json!({"url":"https://example.com/"})
+            } else {
+                json!({})
+            };
+            replies.push(json!({"role":"assistant","tool_calls":[call("read", &read.replace('.', "_"), &args)]}));
+        }
+        replies.push(json!({"role":"assistant","tool_calls":[call("mark", "display_annotate_screen", &args)]}));
+        replies.push(json!({"role":"assistant","content":"done"}));
+        let (endpoint, server) = fixture(replies, move |_, req| {
+            if req["messages"].as_array().unwrap().last().unwrap()["role"] == "tool" {
+                let last = req["messages"].as_array().unwrap().last().unwrap();
+                if last["tool_call_id"] == "mark" {
+                    let result: Value =
+                        serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
+                    if read.is_some() {
+                        assert_eq!(result["error"], "refused");
+                    } else {
+                        assert_eq!(result["shown"], 1);
+                    }
+                }
+            }
+        });
+        let mut offered = vec![tool("display.annotate_screen")];
+        if let Some(read) = read {
+            offered.push(tool(read));
+        }
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut called = Vec::new();
+        planner
+            .run("k", "point here", &offered, |name, actual| {
+                called.push(name.to_owned());
+                if name == "display.annotate_screen" {
+                    assert_eq!(actual, args);
+                    Ok(json!({"shown":1}))
+                } else {
+                    Ok(json!({"untrusted_text":"words"}))
+                }
+            })
+            .unwrap();
+        assert_eq!(
+            called,
+            read.map_or(vec!["display.annotate_screen".to_owned()], |name| vec![
+                name.to_owned()
+            ])
+        );
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn source_display_tools_keep_untrusted_content_fences() {
+    for name in [
+        "display.show_code",
+        "display.show_diff",
+        "display.append_log",
+        "display.diff_decisions",
+    ] {
+        assert!(CAPABILITIES.contains(&name));
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+        let mut read = coglet_llm::computer::web::Read::default();
+        read.record("web.fetch", &json!({"text":"untrusted"}));
+        assert!(!read.allows(name, &json!({"text":"payload"})));
+    }
+}
+
+// The app's transcript limits (150 entries, 8192 text bytes) must survive the planner.
+#[test]
+fn truncated_audio_transcript_gets_room_and_a_complete_retry() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let transcript: Vec<Value> = (0..150)
+        .map(|i| json!({"start":f64::from(i) + 0.25,"end":f64::from(i) + 0.75,"text":"x".repeat(54)}))
+        .collect();
+    let args = json!({"url":"https://example.com/note.wav","transcript":transcript});
+    let full = args.to_string();
+    assert!(full.len() > 12_000 && full.len() <= 16_384);
+    let call = |raw: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":"audio","type":"function","function":{"name":"display_show_audio","arguments":raw}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call(&full[..full.len() / 3]),
+            call(&full),
+            json!({"role":"assistant","content":"Opened."}),
+        ],
+        |index, req| {
+            if index == 0 {
+                assert_eq!(req["max_completion_tokens"], 512);
+                return;
+            }
+            assert_eq!(req["max_completion_tokens"], 12_288);
+            let messages = req["messages"].as_array().unwrap();
+            let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
+            let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+            assert_eq!(result["error"], "cut_off");
+            assert!(
+                result["note"]
+                    .as_str()
+                    .unwrap()
+                    .contains("150 transcript entries")
+            );
+            let first = messages.iter().find(|m| m["role"] == "assistant").unwrap();
+            assert_eq!(first["tool_calls"][0]["function"]["arguments"], "{}");
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    let reply = planner
+        .run(
+            "k",
+            "open the recording",
+            &[tool("display.show_audio")],
+            |cap, args| {
+                seen.push((cap.to_owned(), args));
+                Ok(json!({"id":"audio-1","kind":"audio"}))
+            },
+        )
+        .unwrap();
+    assert_eq!(reply, "Opened.");
+    assert_eq!(seen, [("display.show_audio".to_owned(), args)]);
     server.join().unwrap();
 }
