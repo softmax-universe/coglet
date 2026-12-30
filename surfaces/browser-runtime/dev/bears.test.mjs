@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { bears, schemes, behaviors, sequences } from "../web/js/babybear/catalog.js";
 import { CompactPlayer } from "../web/js/babybear/compact.js";
+import { Player } from "../web/js/babybear/pose.js";
 import { appearance, selection, load, save } from "../web/js/babybear/selection.js";
 const legacy = JSON.parse(readFileSync(new URL("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", import.meta.url)));
 const source = JSON.parse(readFileSync(new URL("../../../apps/softmax-mac/BearKit/Assets/behaviors.json", import.meta.url)));
