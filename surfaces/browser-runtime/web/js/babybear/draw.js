@@ -63,7 +63,7 @@ export function draw(g, pose) {
   p.across = (x) => x + p.yaw * 34 + (x * p.yaw > 0 ? -abs(x) * abs(p.yaw) * 0.25 : 0);
   dot(g, "rgba(0,0,0,.35)", 180 + p.hx * 0.5, 318, 96 * (1 - p.hy * 0.004), 12);
   // Drawn larger than it shows, for smooth edges.
-  const solid = clay(p, min(640, 2 * g.canvas.width));
+  const solid = !p.appearance || p.appearance.legacy ? clay(p, min(360, g.canvas.width)) : undefined;
   if (solid) g.drawImage(solid, 0, 0, 360, 360);
   scoped(g, () => {
     g.translate(180 + p.hx, 192 + p.hy);
@@ -78,6 +78,8 @@ export function draw(g, pose) {
 }
 
 function plush(g, p) {
+  const shape = !p.appearance?.legacy && p.appearance?.shape;
+  if (shape) g.scale(shape[0], shape[1]);
   for (const side of [-1, 1]) ear(g, p, side);
   head(g, p);
   for (const side of [-1, 1]) {
@@ -93,15 +95,21 @@ function plush(g, p) {
 
 function ear(g, p, side) {
   scoped(g, () => {
+    const earSize = p.appearance?.legacy ? 1 : p.appearance?.shape[2] ?? 1;
+    g.scale(earSize, earSize);
     g.translate(side * 78, -72 + p.earDrop * 14);
     g.rotate((side < 0 ? p.earL : p.earR) * PI / 180 + side * 0.15 + side * p.earDrop * 0.5);
-    dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, 0xc9935f], [1, 0x8f5d37]), 0, -6, 38, 38);
-    dot(g, radial(g, [0, -2, 2], [0, -4, 24], [0, 0xffc9bb], [1, 0xe59a8a]), 0, -4, 21, 21);
+    dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, color(p, "ear", 0xc9935f)], [1, color(p, "main", 0x8f5d37)]), 0, -6, 38, 38);
+    dot(g, radial(g, [0, -2, 2], [0, -4, 24], [0, color(p, "inner", 0xffc9bb)], [1, color(p, "inner", 0xe59a8a)]), 0, -4, 21, 21);
   });
 }
 
+function color(p, role, fallback) {
+  return p.appearance && !p.appearance.legacy ? parseInt(p.appearance.colors[role].slice(1), 16) : fallback;
+}
+
 function head(g, p) {
-  const fur = radial(g, [-38 + p.yaw * 20, -52, 10], [0, 0, RX * 1.15], [0, 0xe3ad76], [0.45, 0xc08550], [1, 0x7f4f2c]);
+  const fur = radial(g, [-38 + p.yaw * 20, -52, 10], [0, 0, RX * 1.15], [0, color(p, "light", 0xe3ad76)], [0.45, color(p, "main", 0xc08550)], [1, color(p, "main", 0x7f4f2c)]);
   fill(g, fur, () => {
     for (let i = 0; i < 120; i++) {
       const a = i / 120 * TAU, k = 1 + 0.012 * sin(a * 34) + 0.006 * sin(a * 13 + 1);
@@ -110,16 +118,18 @@ function head(g, p) {
     g.closePath();
   });
   line(g, 1.2, rgba(0xffdcb4, 0.1), () => {
-    for (let i = 0; i < 70; i++) {
+    const texture = p.appearance?.legacy ? undefined : p.appearance?.shape[3];
+    for (let i = 0; i < (texture === "smooth" ? 0 : texture ? 40 : 70); i++) {
       const a = wobble(i) * TAU, r = 0.35 + 0.55 * wobble(i + 9), x = cos(a) * RX * r, y = sin(a) * RY * r;
-      g.moveTo(x, y); g.lineTo(x + 2 * cos(a + 0.4), y + 5);
+      g.moveTo(x, y); g.lineTo(x + (texture === "cord" ? 0 : 2 * cos(a + 0.4)), y + 5);
+      if (texture === "knit") { g.moveTo(x, y + 5); g.lineTo(x + 4, y); }
     }
   });
   dot(g, radial(g, [48, -42, 0], [48, -42, 150], [0, 0xffe6c8, 0], [0.72, 0xffe6c8, 0], [1, 0xffe6c8, 0.28]), 0, 0, RX, RY);
   if (p.glow) dot(g, radial(g, [-100, -100, 10], [-100, -100, 260], [0, 0xffe28c, 0.55 * p.glow], [1, 0xffe28c, 0]), 0, 0, RX, RY);
   const x = p.across(0) * 0.8;
-  dot(g, radial(g, [x - 10, 24, 4], [x, 40, 58], [0, 0xfff0d8], [1, 0xe8c79c]), x, 42, 54, 39 + p.mo * 8);
-  fill(g, 0x3b2418, () => {
+  dot(g, radial(g, [x - 10, 24, 4], [x, 40, 58], [0, color(p, "muzzle", 0xfff0d8)], [1, color(p, "muzzle", 0xe8c79c)]), x, 42, 54, 39 + p.mo * 8);
+  fill(g, color(p, "nose", 0x3b2418), () => {
     g.moveTo(x - 13, 22);
     g.quadraticCurveTo(x, 14, x + 13, 22);
     g.quadraticCurveTo(x + 12, 34, x, 37);
