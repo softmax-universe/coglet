@@ -127,11 +127,17 @@ try {
     const tile = await page.locator('#look-avatar canvas').first().evaluate(c => c.toDataURL());
     await page.waitForTimeout(100);
     assert.equal(await page.locator('#look-avatar canvas').first().evaluate(c => c.toDataURL()), tile, 'tiles do not animate');
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    const hiddenDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.draws), hiddenDraws, 'hidden document stops drawing');
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
     await page.getByRole('button', { name: 'Resting', exact: true }).click();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Talk', exact: true }).click();
+    const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.draws), talkDraws, 'Talk stops preview drawing');
     await page.evaluate(() => world.act(['place star on player']));
     const kept = await page.evaluate(() => structuredClone(world.state.placements));
     await page.getByRole('tab', { name: 'Customize', exact: true }).click(); await page.waitForTimeout(100);

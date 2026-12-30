@@ -4,7 +4,7 @@ export const DEFAULT = { avatar: "classic", colors: "original", outfit: null };
 export const ROUTE = "/v1/connect/appearance";
 export function selectionOf(choice) {
   const id = choice?.avatar === "classic" ? 1 : Number(choice?.avatar);
-  return { bear: bears.some(b => String(b.id) === String(id)) ? id : 1,
+  return { bear: bears.some(b => String(b.id) === choice?.avatar) ? id : 1,
     scheme: schemes.some(s => s.name === choice?.colors) ? choice.colors : "original" };
 }
 export function apply(bear, choice) { bear.appearance = selectionOf(choice); }
