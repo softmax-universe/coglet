@@ -47,7 +47,7 @@ fn removal_legacy_undo_and_id_undo_remain_distinct() {
         ),
     ] {
         let raw = wire(&value);
-        let edit = BrowserEdit::from_cbor(&raw).unwrap();
+        let edit: BrowserEdit = coglet_types::decode_typed("browser-edit", &raw).unwrap();
         let branch = match edit {
             BrowserEdit::Variant7(_) => 7,
             BrowserEdit::Variant9(_) => 9,
