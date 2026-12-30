@@ -11,6 +11,8 @@ struct BabybearPresentation {
     let level: Double
     let mouth: Double
     let intensity: Double
+    /// What a bundled bear does: listening, speaking and waiting come before any mood.
+    let activity: String
 
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
         driver.tick()
@@ -19,14 +21,6 @@ struct BabybearPresentation {
         case .neutral: break
         case .concerned: expression = "sad"
         default: expression = driver.expression.rawValue
-        }
-        // Transport/activity state outranks a mood while listening, speaking or waiting.
-        // A mood must not make an unanswered turn appear idle (or claim tool work).
-        switch driver.state {
-        case .listening: expression = "listening"
-        case .speaking: expression = "speaking"
-        case .thinking: expression = "thinking"
-        case .idle: break
         }
         // Offline Babybear is visibly injured; connecting heals it straight back to "idle".
         let injured = routerInjured && driver.state == .idle
@@ -37,6 +31,12 @@ struct BabybearPresentation {
         case .listening(let input): mode = .mic; level = FloatingBearStyle.level(input); mouth = 0
         case .speaking(let output):
             mode = .reply; level = FloatingBearStyle.level(output); mouth = FloatingBearStyle.level(output)
+        }
+        switch driver.state {
+        case .idle: activity = self.expression
+        case .thinking: activity = "thinking"
+        case .listening: activity = "listening"
+        case .speaking: activity = "speaking"
         }
         // Preserve the existing contract's continuous happy/concerned intensity.
         switch driver.expression {
@@ -71,7 +71,7 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
-        return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
+        return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
             .environment(\.faceSceneVisible, visible)

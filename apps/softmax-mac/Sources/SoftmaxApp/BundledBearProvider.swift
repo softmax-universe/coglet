@@ -7,7 +7,7 @@ import SoftmaxCore
 @MainActor final class BundledBearProvider: BearAvatarProvider {
     let bears = Set(BearCatalog.bears.dropFirst().map(\.id))
     let schemes = Set(BearCatalog.schemes.map(\.id))
-    let behaviours: Set<String> = ["idle", "happy", "sad", "concerned", "thinking", "listening",
+    let behaviours: Set<String> = ["idle", "happy", "sad", "thinking", "listening",
                                    "speaking", "working", "long-wait", "disconnected"]
     private let loadAssets: () throws -> BearAssets
     private lazy var assets: Result<BearAssets, Error> = Result { try loadAssets() }
@@ -28,43 +28,53 @@ import SoftmaxCore
 }
 
 @MainActor final class BundledBearSession: ObservableObject {
+    static let longWaitAfter = Duration.seconds(12)
     @Published var controller: BearController?
     @Published var failed = false
-    private var previous: BearAvatarInput?
-    private var stateName: String?
-    private var thinkingSince: ContinuousClock.Instant?
-    private let clock = ContinuousClock()
+    private(set) var stateName: String?
+    private var input: BearAvatarInput?
+    private var intensity: Double?
+    private var waitedLong = false
 
     func update(_ input: BearAvatarInput, provider: BundledBearProvider) {
         guard !failed else { return }
         do {
             if controller == nil { controller = try provider.controller(input.bear, scheme: input.scheme) }
-            guard let controller else { return }
-            if previous?.scheme != input.scheme { controller.setScheme(input.scheme) }
-            if input.behaviour == "thinking" {
-                if thinkingSince == nil { thinkingSince = clock.now }
-            } else { thinkingSince = nil }
-            applyState(input)
-            previous = input
+            else if self.input?.scheme != input.scheme { controller?.setScheme(input.scheme) }
+            self.input = input
+            if input.behaviour != "thinking" { waitedLong = false }
+            apply()
         } catch { fail() }
     }
-    func applyState(_ input: BearAvatarInput) {
-        guard let controller else { return }
-        let longWait = thinkingSince.map { $0.duration(to: clock.now) >= .seconds(12) } ?? false
-        let name = input.behaviour == "thinking" && longWait ? "long-wait" : input.behaviour
-        // Never restart a thinking sequence for each voice-level or view update.
-        let resolved = name == "concerned" ? "sad" : name
-        if stateName != resolved || previous?.intensity != input.intensity {
-            controller.setState(resolved, intensity: input.intensity)
-            stateName = resolved
-        }
-        // Zero, not nil: BearKit's nil permits a canned speech track.
-        let mouth = input.mouth.isFinite ? min(1, max(0, input.mouth)) : 0
-        controller.voiceLevel = { mouth }
-        controller.isStill = input.still
+    /// The answer is still not here: change from the bear's thinking idea to its long wait.
+    func longWait() {
+        guard input?.behaviour == "thinking" else { return }
+        waitedLong = true
+        apply()
+    }
+    private func apply() {
+        guard let controller, let input else { return }
+        let name = waitedLong ? "long-wait" : input.behaviour
+        // Set visibility and stillness first, so a state change draws the right pose.
         controller.isVisible = input.visible
+        controller.isStill = input.still
+        // Never restart a thinking sequence for each voice-level or view update.
+        if stateName != name || intensity != input.intensity {
+            controller.setState(name, intensity: input.intensity)
+            stateName = name; intensity = input.intensity
+        }
+        // A level, even zero, takes over the mouth, so give one only while speaking.
+        // While speaking it is never nil: nil would play BearKit's built-in speech track.
+        let mouth = input.mouth.isFinite ? min(1, max(0, input.mouth)) : 0
+        controller.voiceLevel = input.behaviour == "speaking" ? { mouth } : nil
     }
     func fail() { controller = nil; failed = true }
+}
+
+/// True when a bundled bear, not the fallback, is on screen.
+struct BearDrawnKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 private struct BundledBearFace: View {
@@ -76,14 +86,15 @@ private struct BundledBearFace: View {
         Group {
             if let controller = session.controller, !session.failed {
                 BundledBearHost(controller: controller, input: input, session: session)
+                    .preference(key: BearDrawnKey.self, value: true)
             } else { fallback() }
         }
         .onAppear { session.update(input, provider: provider) }
         .onChange(of: input) { _, value in session.update(value, provider: provider) }
         .task(id: input.behaviour) {
             guard input.behaviour == "thinking" else { return }
-            do { try await Task.sleep(for: .seconds(12)) } catch { return }
-            session.applyState(input)
+            do { try await Task.sleep(for: BundledBearSession.longWaitAfter) } catch { return }
+            session.longWait()
         }
     }
 }
@@ -95,13 +106,18 @@ private struct BundledBearHost: NSViewRepresentable {
     let input: BearAvatarInput
     let session: BundledBearSession
     func makeNSView(context: Context) -> BearMetalView {
-        let view = BearMetalView(controller, framesPerSecond: 30)
-        view.onFailure = { Task { @MainActor in session.fail() } }
-        view.isPaused = input.still || !input.visible
+        let view = BearMetalView(controller, framesPerSecond: frameRate)
+        view.onFailure = { [weak session] in session?.fail() }
         return view
     }
     func updateNSView(_ view: BearMetalView, context: Context) {
-        view.isPaused = input.still || !input.visible
+        view.preferredFramesPerSecond = frameRate
     }
     static func dismantleNSView(_ view: BearMetalView, coordinator: ()) { view.isPaused = true }
+    /// Half rate at rest, and less again in Low Power Mode, as today's Babybear does.
+    private var frameRate: Int {
+        let active = input.behaviour == "speaking" || input.behaviour == "listening"
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return active ? 30 : 10 }
+        return active ? 30 : 20
+    }
 }

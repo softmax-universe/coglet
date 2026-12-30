@@ -33,7 +33,7 @@ import SwiftUI
 /// The Metal view itself, for AppKit and UIKit. Transparent; draws only while it is in a window.
 @MainActor public final class BearMetalView: MTKView, MTKViewDelegate {
     private let controller: BearController, queue: MTLCommandQueue?, clock = ContinuousClock()
-    public var onFailure: (() -> Void)?
+    public var onFailure: (@MainActor () -> Void)?
     private var last: ContinuousClock.Instant?
     public init(_ c: BearController, framesPerSecond: Int = 60) {
         controller = c; queue = c.renderer.assets.device.makeCommandQueue()
@@ -51,8 +51,18 @@ import SwiftUI
     #if os(macOS)
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(occlusionChanged),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        occlusionChanged()
+    }
+    /// A covered or closed window draws nothing.
+    @objc private func occlusionChanged() {
         last = nil
-        isPaused = window == nil || controller.isStill || !controller.isVisible
+        isPaused = window?.occlusionState.contains(.visible) != true || controller.isStill || !controller.isVisible
+        if controller.isStill { needsDisplay = true }
     }
     #endif
     public func draw(in view: MTKView) {
@@ -64,7 +74,7 @@ import SwiftUI
         controller.renderer.draw(into: d.texture, commandBuffer: cb)
         let failure = onFailure
         cb.addCompletedHandler { buffer in
-            if buffer.status == .error { DispatchQueue.main.async { failure?() } }
+            if buffer.status == .error { Task { @MainActor in failure?() } }
         }
         cb.present(d); cb.commit()
     }

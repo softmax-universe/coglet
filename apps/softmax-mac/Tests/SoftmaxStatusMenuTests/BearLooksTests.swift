@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import FaceMac
+import Metal
 import SoftmaxAppSurface
 import SoftmaxCore
 @testable import Softmax
@@ -113,13 +114,49 @@ final class BearLooksTests: XCTestCase {
         XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
     }
 
-    func testConversationActivityOutranksMood() throws {
+    func testEveryBundledModelLoadsInEveryScheme() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "no Metal device")
+        let provider = BundledBearProvider()
+        for bear in BearCatalog.bears.dropFirst() {
+            let session = BundledBearSession()
+            for scheme in BearCatalog.schemes {
+                session.update(input(bear.id, scheme.id, "idle"), provider: provider)
+                XCTAssertFalse(session.failed, "\(bear.id) \(scheme.id)")
+                XCTAssertNotNil(session.controller, "\(bear.id) \(scheme.id)")
+            }
+        }
+    }
+
+    func testALongWaitLastsUntilTheAnswer() throws {
+        try XCTSkipIf(MTLCreateSystemDefaultDevice() == nil, "no Metal device")
+        let provider = BundledBearProvider(), session = BundledBearSession()
+        session.update(input("bramble", "tuxedo", "thinking"), provider: provider)
+        XCTAssertEqual(session.stateName, "thinking")
+        session.longWait()
+        session.update(input("bramble", "tuxedo", "thinking"), provider: provider)
+        XCTAssertEqual(session.stateName, "long-wait")
+        session.update(input("bramble", "tuxedo", "speaking"), provider: provider)
+        XCTAssertEqual(session.stateName, "speaking")
+        session.longWait()
+        XCTAssertEqual(session.stateName, "speaking")
+        session.update(input("bramble", "tuxedo", "thinking"), provider: provider)
+        XCTAssertEqual(session.stateName, "thinking", "a new wait starts over")
+    }
+
+    private func input(_ bear: String, _ scheme: String, _ behaviour: String) -> BearAvatarInput {
+        BearAvatarInput(bear: bear, scheme: scheme, behaviour: behaviour,
+            intensity: 1, mouth: 0, still: false, visible: true)
+    }
+
+    func testConversationActivityComesBeforeMood() throws {
         let driver = LocalFaceDriver()
         try driver.setExpression("happy", intensity: 1000, durationMS: 60000)
-        for (state, expected) in [(FaceState.thinking, "thinking"), (.listening(level: 0.3), "listening"),
-                                  (.speaking(level: 0.4), "speaking")] {
+        for (state, expected) in [(FaceState.idle, "happy"), (.thinking, "thinking"),
+                                  (.listening(level: 0.3), "listening"), (.speaking(level: 0.4), "speaking")] {
             driver.setState(state)
-            XCTAssertEqual(BabybearPresentation(driver: driver).expression, expected)
+            let presentation = BabybearPresentation(driver: driver)
+            XCTAssertEqual(presentation.activity, expected)
+            XCTAssertEqual(presentation.expression, "happy", "today's Babybear keeps its mood")
         }
     }
 

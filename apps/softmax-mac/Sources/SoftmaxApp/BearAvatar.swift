@@ -91,14 +91,15 @@ struct BearAvatarView<Classic: View>: View {
     var body: some View {
         if let avatar = looks.avatar(behaviour: behaviour, intensity: intensity, mouth: mouth, still: still, visible: visible,
                                     fallback: { AnyView(classic()) }) {
-            avatar.overlay(alignment: .bottom) {
+            avatar.overlayPreferenceValue(BearDrawnKey.self, alignment: .bottom) { drawn in
                 // Keep the listening and speaking level visible, as on today's Babybear.
-                GeometryReader { geo in
+                // The fallback face draws its own.
+                if drawn { GeometryReader { geo in
                     FloatingLevelBars(mode: mode, level: level, time: still ? 0.5 : nil)
                         .frame(width: geo.size.width * 0.45, height: geo.size.height * 0.12)
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
                         .environment(\.faceSceneVisible, visible)
-                }
+                } }
             }
         } else {
             classic()
@@ -106,7 +107,7 @@ struct BearAvatarView<Classic: View>: View {
     }
 }
 
-/// Settings → General, shown only when a build bundles another bear.
+/// Settings → General, shown only when there is another bear to choose.
 struct BearSettingsSection: View {
     @ObservedObject var looks: BearLooks
     let model: ShellModel
