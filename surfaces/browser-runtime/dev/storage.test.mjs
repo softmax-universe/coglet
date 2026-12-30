@@ -72,7 +72,9 @@ try {
         await bear.locator("input").press("Enter");
         await bear.locator("#bubble").filter({ hasText: "A typed answer." }).waitFor({ timeout: 5000 });
         if (path === "/bear") {
-          await page.evaluate(async () => {
+          const audio = await context.newPage();
+          await audio.goto(`http://127.0.0.1:${server.address().port}/empty`);
+          await audio.evaluate(async () => {
             const Native = AudioContext;
             window.rates = [];
             window.AudioContext = class extends Native {
