@@ -15,7 +15,7 @@ import FoundationNetworking
     }
     func close() { closed = true }
 }
-@MainActor private final class SessionSocketHarness {
+@MainActor private final class HandsFreeSocketHarness {
     let socket = HandsFreeSocket()
     var receive: (@MainActor (String) -> Void)?
     var requests = 0
@@ -31,15 +31,15 @@ private struct HandsFreeTokens: RealtimeTokenSource {
     }
 }
 @MainActor final class HandsFreeSessionTests: XCTestCase, @unchecked Sendable {
-    private func session(_ h: SessionSocketHarness, route: VoiceRoute) -> RealtimeVoiceSession {
+    private func session(_ h: HandsFreeSocketHarness, route: VoiceRoute) -> RealtimeVoiceSession {
         RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: route, tokens: HandsFreeTokens(route: route)), sockets: h.make)
     }
-    private func settle(_ h: SessionSocketHarness) async {
+    private func settle(_ h: HandsFreeSocketHarness) async {
         for _ in 0..<1000 { if h.receive != nil { return }; await Task.yield() }
         XCTFail("socket did not start")
     }
     func testFinishedReplyBargeInTruncatesAfterSynchronousPlaybackStop() async throws {
-        let h = SessionSocketHarness(), voice = session(h, route: .openaiRealtime)
+        let h = HandsFreeSocketHarness(), voice = session(h, route: .openaiRealtime)
         voice.requiresSessionAdmission = true
         voice.warm(); await settle(h)
         h.receive?("{\"type\":\"session.updated\"}")
@@ -80,7 +80,7 @@ private struct HandsFreeTokens: RealtimeTokenSource {
         // Exercise both live capture and release-only input before the server can
         // acknowledge interruption: Gemini's VAD cannot interrupt without audio.
         for live in [true, false] {
-            let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+            let h = HandsFreeSocketHarness(), voice = session(h, route: .geminiLive)
             voice.requiresSessionAdmission = true
             voice.warm(); await settle(h)
             h.receive?("{\"setupComplete\":{}}")
@@ -143,7 +143,7 @@ private struct HandsFreeTokens: RealtimeTokenSource {
     }
     func testHandsFreeEndpointBargeInRetainsAdmittedSocketForBothRoutes() async {
         for route in [VoiceRoute.openaiRealtime, .geminiLive] {
-            let h = SessionSocketHarness(), voice = session(h, route: route)
+            let h = HandsFreeSocketHarness(), voice = session(h, route: route)
             voice.requiresSessionAdmission = true
             voice.warm(); await settle(h)
             h.receive?(route == .openaiRealtime ? "{\"type\":\"session.updated\"}" : "{\"setupComplete\":{}}")

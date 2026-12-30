@@ -139,14 +139,15 @@ import XCTest
                            line: fixture.line, jumpRevision: fixture.jump, follow: fixture.follow)
                 .environment(\.softmaxTextScale, fixture.scale)
                 .environment(\.colorScheme, fixture.dark ? .dark : .light)
-                .environment(\.colorSchemeContrast, fixture.high ? .increased : .standard)
         }
     }
 
     @MainActor private final class Mounted {
         let host: NSHostingView<Harness>
         let window: NSWindow
+        private let fixture: Fixture
         init(_ fixture: Fixture) {
+            self.fixture = fixture
             host = NSHostingView(rootView: Harness(fixture: fixture))
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -155,6 +156,10 @@ import XCTest
             settle()
         }
         func settle() {
+            // colorSchemeContrast is read-only: the window appearance supplies it.
+            window.appearance = NSAppearance(named: fixture.high
+                ? (fixture.dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
+                : (fixture.dark ? .darkAqua : .aqua))
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             host.layoutSubtreeIfNeeded()
