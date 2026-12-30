@@ -240,7 +240,15 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     }
 
     #if SOFTMAX_TEST_HOST
-    var highlightedID: String? { menu.highlightedItem?.identifier?.rawValue }
+    // Observe AppKit's tracking notification rather than polling highlightedItem:
+    // pointer tracking can report a highlight through the delegate while that
+    // property is nil. Never infer a highlight from the pointer or registry.
+    private(set) var highlightedID: String?
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu === self.menu else { return }
+        highlightedID = item?.identifier?.rawValue
+    }
     #endif
 
     // Native unit tests inspect the same menu used for production tracking.
