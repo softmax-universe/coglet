@@ -119,6 +119,7 @@ public struct BearFaceView: View {
     public var badge: BearForeheadBadge? = nil
     @Environment(\.bearForeheadBadge) private var environmentBadge
     @Environment(\.floatingFace) private var floating
+    @Environment(\.bearVoicePose) private var voicePose
     public var expression: String
     public var intensity: Double = 1
     public var mouthLevel: Double? = nil
@@ -230,6 +231,7 @@ public struct BearFaceView: View {
         let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel, settled: settled), intensity: intensity,
                                                    library: .shared, time: now, mouthLevel: mouthLevel)
         var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+        pose = voicePose.apply(to: pose)
         pose.badge = badge ?? environmentBadge
         return pose
     }
@@ -292,6 +294,7 @@ public struct BearFaceFrame: View {
     public var badge: BearForeheadBadge? = nil
     @Environment(\.bearForeheadBadge) private var environmentBadge
     @Environment(\.floatingFace) private var floating
+    @Environment(\.bearVoicePose) private var voicePose
     public var expression: String
     public var time: Double
     public var intensity: Double = 1
@@ -319,7 +322,8 @@ public struct BearFaceFrame: View {
                                                    intensity: intensity, library: library, time: time, mouthLevel: mouthLevel)
         let pose: BearPose = {
             var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
-            pose.badge = badge ?? environmentBadge
+            pose = voicePose.apply(to: pose)
+        pose.badge = badge ?? environmentBadge
             return pose
         }()
         GeometryReader { geo in

@@ -27,7 +27,9 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     private var ended = false
     private var rate: Double?
     private var scheduled: Int64 = 0
-    private var envelopes: [(end: Int64, level: Double)] = []
+    private var envelopes: [(end: Int64, level: Double, cues: VoiceCues)] = []
+    private var analyzer = VoiceCueAnalyzer()
+    public private(set) var cues = VoiceCues()
     public private(set) var level: Double = 0
     public var active: Bool { token != nil }
     /// The token that an output change ended. Its producer may continue on a new one.
@@ -55,11 +57,18 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
         let unheard = scheduled - max(0, device.renderedFrames)
         guard frame.samples.count <= Int(frame.sampleRate),
               unheard + Int64(frame.samples.count) <= Int64(frame.sampleRate * 10),
-              envelopes.count < 512 else { throw FacePlaybackError.capacity }
+              envelopes.count + Int(ceil(Double(frame.samples.count) / (frame.sampleRate * 0.02))) <= 2048 else { throw FacePlaybackError.capacity }
         rate = frame.sampleRate
-        scheduled += Int64(frame.samples.count)
-        let rms = sqrt(frame.samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(frame.samples.count))
-        envelopes.append((scheduled, rms)); pending += 1
+        // Follow the rendered cursor, not synthesis delivery/chunk boundaries.
+        let window = max(1, Int(frame.sampleRate * 0.02))
+        for start in stride(from: 0, to: frame.samples.count, by: window) {
+            let samples = frame.samples[start..<min(start + window, frame.samples.count)]
+            let hints = analyzer.analyze(samples, sampleRate: frame.sampleRate)
+            let rms = sqrt(samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count))
+            scheduled += Int64(samples.count)
+            envelopes.append((scheduled, rms, hints))
+        }
+        pending += 1
         do {
             try device.schedule(frame) { [weak self] in
                 guard let self, self.token == token else { return }
@@ -76,6 +85,7 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
         let position = max(0, device.renderedFrames)
         envelopes.removeAll { $0.end <= position }
         level = position > 0 ? envelopes.first?.level ?? 0 : 0
+        cues = position > 0 ? envelopes.first?.cues ?? VoiceCues() : VoiceCues()
         onChange?()
     }
     public func stop() {
@@ -87,6 +97,7 @@ public enum FacePlaybackError: Error { case stale, invalidPCM, capacity }
     }
     private func clear() {
         pending = 0; ended = false; rate = nil; scheduled = 0; envelopes.removeAll(); level = 0
+        analyzer = VoiceCueAnalyzer(); cues = VoiceCues()
     }
     private func completeIfDrained() {
         guard active, ended, pending == 0 else { return }
