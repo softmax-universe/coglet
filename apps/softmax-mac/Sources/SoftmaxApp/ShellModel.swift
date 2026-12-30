@@ -114,6 +114,7 @@ final class ShellModel: ObservableObject {
     )
     let blockedNotices = BlockedNoticePresenter()
     lazy var extensionRecovery = BrowserExtensionRecovery(notices: blockedNotices)
+    lazy var permissionRecovery = PermissionRequestRecovery(notices: blockedNotices)
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
@@ -736,6 +737,7 @@ final class ShellModel: ObservableObject {
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] _ in
             self?.objectWillChange.send()
             self?.extensionRecovery.dismiss()
+            self?.permissionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
         }
         browserUsabilitySubscription = service.$usableBundleID.removeDuplicates().sink { [weak self] in

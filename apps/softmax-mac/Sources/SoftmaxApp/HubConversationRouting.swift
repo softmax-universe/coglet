@@ -86,6 +86,7 @@ extension ShellModel {
 
     func clearHubPresenceState() {
         extensionRecovery.dismiss()
+        permissionRecovery.dismiss()
         updateCompanionAccess { $0.routerDisconnected() }
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
@@ -98,6 +99,7 @@ extension ShellModel {
         retireLocalScroll()
         browserTurnTools.turnCancelled()
         extensionRecovery.dismiss()
+        permissionRecovery.dismiss()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
         if !inFlightDomainConsumes.isEmpty {
@@ -142,6 +144,9 @@ extension ShellModel {
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64,
                              localScrollRequest: String? = nil) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
+        // Even a command handled locally supersedes a refused router request.
+        // Do this before any await, not only when starting another router turn.
+        permissionRecovery.dismiss()
         replies.presenter.clear()
         switch routeLocalScroll(localScrollRequest ?? text, source: source) {
         case .handled:
@@ -190,11 +195,23 @@ extension ShellModel {
         }
     }
 
+    /// Permission recovery resubmits only the person's words, not a browser restart
+    /// wrapper or any tool call. All existing action approvals run on the new turn.
+    func continueAfterPermissionGrant(_ request: String) {
+        do {
+            guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
+            try startRouterTurn(request, request: request, source: .text, on: connection)
+        } catch {
+            recordVoiceTurnFailed("Access was granted, but the request could not be sent. Please ask again.")
+        }
+    }
+
     /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.
     func browserToolbarClicked(_ click: BrowserToolbarClick) {
         switch click {
         case .stop:
             extensionRecovery.dismiss()
+            permissionRecovery.dismiss()
             if localBrowserScroll != nil { cancelHubConversation(); return }
             if browserTurnTools.personStopped() { cancelHubConversation() }
         case .restart:

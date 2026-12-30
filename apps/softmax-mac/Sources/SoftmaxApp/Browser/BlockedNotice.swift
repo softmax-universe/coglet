@@ -27,7 +27,7 @@ public struct BlockedNotice: Sendable, Equatable {
         action: nil)
     public static let noAccessibility = BlockedNotice(
         id: "no_accessibility", title: "Softmax needs Accessibility access to move windows",
-        text: "Allow Softmax under Privacy & Security, Accessibility, in System Settings. Then ask again.",
+        text: "Allow Softmax under Privacy & Security, Accessibility, in System Settings. After macOS confirms access, your original words will be sent as a new request. Nothing already sent will be replayed.",
         action: "Open Accessibility Settings")
 }
 
