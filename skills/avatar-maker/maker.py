@@ -124,6 +124,7 @@ class Maker:
         manifest = checked(manifest)
         token = secrets.token_hex(16)
         with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
             count = self.db.execute('SELECT count(*) FROM draft WHERE owner=?', (self.owner,)).fetchone()[0]
             need(count < 24, 'private draft quota reached')
             self.db.execute('INSERT INTO draft VALUES (?,?,?)', (self.owner, token, json.dumps(manifest)))
