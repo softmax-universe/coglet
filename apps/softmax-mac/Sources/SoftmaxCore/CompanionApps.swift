@@ -41,11 +41,17 @@ public struct CompanionAppContext: Equatable, Sendable {
         domains.formUnion(pending.map(\.domain))
         if activeApp != CompanionApps.computerID {
             domains.insert(activeApp)
-        } else if let foreground, let domain = CompanionApps.domain(bundleID: foreground.bundleID) {
-            domains.remove(domain)
+            if let foreground { domainByBundleID[foreground.bundleID] = activeApp }
+        } else if let foreground {
+            let domain = domainByBundleID.removeValue(forKey: foreground.bundleID)
+                ?? CompanionApps.domain(bundleID: foreground.bundleID)
+            if let domain { domains.remove(domain) }
         }
     }
-    public mutating func routerDisconnected() { domains = [] }
+    public mutating func routerDisconnected() {
+        domains = []
+        domainByBundleID = [:]
+    }
 }
 
 /// One icon floating above Babybear.
