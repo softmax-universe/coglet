@@ -7,7 +7,8 @@ import Glibc
 
 /// Reads the Gemini key from the host's broker into memory only, once per request.
 public struct GeminiKeyBroker: Sendable {
-    static let scope = "gemini.inference"
+    // Same binding as coglet-llm's broker_secrets::GEMINI_SCOPE (including image generation).
+    static let scope = "user/coglet-gemini-api-key"
     let executable: String
     let environment: [String: String]
     let timeout: TimeInterval
