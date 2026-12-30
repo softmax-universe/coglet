@@ -95,7 +95,7 @@ async fn event(s: &mut TcpStream, v: Value) {
 #[tokio::test]
 async fn stream_negotiates_polls_and_flushes_leave() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    for enabled in [true, false] {
+    for (enabled, refused) in [(true, false), (false, false), (true, true)] {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (seen, mut frames) = mpsc::unbounded_channel();
