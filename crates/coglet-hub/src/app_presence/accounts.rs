@@ -13,6 +13,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "accounts_gmail.rs"]
+mod gmail;
+
 const COMPOSIO: &str = "https://backend.composio.dev";
 /// The page where the person signs in.
 const SIGN_IN: &str = "https://connect.composio.dev/";
@@ -91,6 +94,7 @@ pub(super) struct Accounts {
     /// no lock: whoever has the key can reach every sign-in in the project.
     user: Option<String>,
     client: Mutex<Option<reqwest::blocking::Client>>,
+    gmail: Mutex<gmail::Memory>,
 }
 
 impl Accounts {
@@ -101,6 +105,7 @@ impl Accounts {
             spotify,
             user: std::env::home_dir().and_then(|home| user_of(&home)),
             client: Mutex::default(),
+            gmail: Mutex::default(),
         }
     }
 
@@ -120,6 +125,7 @@ impl Accounts {
             return json!({"kind":"account","error":"unknown_service"});
         };
         let answer = match asked["do"].as_str() {
+            _ if service.tool == private::GMAIL => self.gmail_settings(service, asked),
             Some("status") => self.status(service),
             Some("connect") => self.connect(service),
             Some("disconnect") => self.disconnect(service),
@@ -524,7 +530,7 @@ fn note(error: &str) -> Option<&'static str> {
             "Nothing was read. The person has not signed in to this account. They can, in Softmax Settings, under Plugins."
         }
         "sign_in_again" => {
-            "Nothing was read. The sign-in has ended. The person can disconnect and connect the account in Softmax Settings, under Plugins."
+            "Nothing was read. The sign-in has ended. The person can sign in to it again, or disconnect and connect it, in Softmax Settings, under Plugins."
         }
         "not_allowed" => {
             "Nothing was read. The service does not allow this for the person's account or workspace."
