@@ -89,7 +89,7 @@ jobs:
   # Check selection and all expected jobs before recording native evidence.
   softmax-mac-deep-gate:
     if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'mac-ci' || github.event.label.name == 'full-ci')
-    needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]
+    needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots, macos-ui-tests-2]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -105,6 +105,7 @@ jobs:
           RUNTIME_RESULT: ${{ needs.macos-runtime-conformance.result }}
           APP_RESULT: ${{ needs.macos-app-release.result }}
           SNAPSHOTS_RESULT: ${{ needs.macos-snapshots.result }}
+          UI_TESTS_2_RESULT: ${{ needs.macos-ui-tests-2.result }}
         run: |
           test "$PATHS_RESULT" = success
           reuse="${REUSE_VERIFIED:-false}"
@@ -113,15 +114,18 @@ jobs:
             test "$RUNTIME_RESULT" = skipped
             test "$APP_RESULT" = skipped
             test "$SNAPSHOTS_RESULT" = skipped
+            test "$UI_TESTS_2_RESULT" = skipped
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == false ]]; then
             test "$SWIFT_RESULT" = success
             test "$RUNTIME_RESULT" = success
             test "$APP_RESULT" = success
             if [[ "$UI_APP_SELECTED" == true ]]; then
               test "$SNAPSHOTS_RESULT" = success
+              test "$UI_TESTS_2_RESULT" = success
             else
               test "$UI_APP_SELECTED" = false
               test "$SNAPSHOTS_RESULT" = skipped
+              test "$UI_TESTS_2_RESULT" = skipped
             fi
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == true ]]; then
             test "$EVENT_NAME" = merge_group
@@ -129,6 +133,7 @@ jobs:
             test "$RUNTIME_RESULT" = skipped
             test "$APP_RESULT" = skipped
             test "$SNAPSHOTS_RESULT" = skipped
+            test "$UI_TESTS_2_RESULT" = skipped
           else
             test "$BUILD_SELECTED" = false
             test "$reuse" = false
@@ -136,6 +141,7 @@ jobs:
             test "$RUNTIME_RESULT" = skipped
             test "$APP_RESULT" = skipped
             test "$SNAPSHOTS_RESULT" = skipped
+            test "$UI_TESTS_2_RESULT" = skipped
           fi
       - uses: actions/checkout@v4
       - name: Record verified Softmax Mac input tree
@@ -744,69 +750,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           save-cache: ${{ github.event_name != 'pull_request' }}
-      - name: Detect Swift/Xcode toolchain and compilation cache support
-        id: toolchain
-        run: |
-          set -euo pipefail
-          swift_ver="$(swift --version)"
-          xcode_ver="$(xcodebuild -version)"
-          printf '%s\n%s\n' "$swift_ver" "$xcode_ver"
-          hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
-          echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
-      - name: Cache Swift compilation CAS and Xcode packages
-        id: swift-cache
-        uses: actions/cache/restore@v4
+      - uses: ./.github/actions/softmax-ui-setup
+        id: ui-setup
         with:
-          path: |
-            apps/softmax-mac/build/CompilationCache.noindex
-            apps/softmax-mac/build/SourcePackages
-          key: softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
-          restore-keys: |
-            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
-            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
-      # Keep incremental products separate from CAS/package downloads. Never
-      # cache xcresults or rendered PNGs: tests and comparisons must run afresh.
-      # Restore only for the same package sources: an app build on top of an older
-      # package's products can read that package's stale module and fail to compile.
-      - name: Cache hosted GUI DerivedData and SwiftPM
-        id: gui-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            apps/softmax-mac/build/Build
-            apps/softmax-mac/build/ModuleCache.noindex
-            apps/softmax-mac/.build-arm64
-          key: softmax-mac-gui-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/*/Sources/**', 'apps/softmax-mac/Sources/SoftmaxCore/**') }}-${{ github.sha }}
-          restore-keys: |
-            softmax-mac-gui-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/*/Sources/**', 'apps/softmax-mac/Sources/SoftmaxCore/**') }}-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip1,aarch64-apple-darwin
-      - uses: ./.github/actions/rust-cache
-        with:
-          shared-key: macos-snapshots-v1
-          workspaces: . -> target
-          save-if: ${{ github.event_name != 'pull_request' }}
-      # Exact key over every tracked file except Swift and docs, with no fallback,
-      # so a restored binary was built from the same Rust inputs. Only builds are
-      # skipped; every test still runs.
-      - name: Key Rust binary inputs
-        id: rust-inputs
-        run: |
-          set -euo pipefail
-          hash="$(git ls-files -s -- . ':(exclude)*.swift' ':(exclude)docs' | shasum -a 256 | cut -c1-64)"
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
-          # Only an exact cache hit may leave these behind for a build step to reuse.
-          rm -rf "$RUNNER_TEMP/prebuilt-helpers" "target/debug/examples/app_surface_peer" "target/debug/examples/qualify_apple_guest"
-      - name: Restore prebuilt Rust binaries
-        id: rust-bins
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ runner.temp }}/prebuilt-helpers
-            target/debug/examples/app_surface_peer
-            target/debug/examples/qualify_apple_guest
-          key: macos-snapshots-rust-bins-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ steps.rust-inputs.outputs.hash }}
+          save-cache: ${{ github.event_name != 'pull_request' }}
       - name: Build mock peer and real speech fixture for GUI qualification
         run: |
           set -euo pipefail
@@ -854,6 +801,11 @@ jobs:
           set -euo pipefail
           xcodebuild test -project Softmax.xcodeproj -scheme Softmax \
             -only-testing:SoftmaxUITests \
+            -skip-testing:SoftmaxUITests/HubPairingValidationTests \
+            -skip-testing:SoftmaxUITests/SoftmaxCatalogCoverageExtensionTests \
+            -skip-testing:SoftmaxUITests/CommandPaletteLayoutTests \
+            -skip-testing:SoftmaxUITests/AppSurfaceWireTests \
+            -skip-testing:SoftmaxUITests/AppSurfaceCommonConformanceTests \
             -destination 'platform=macOS' -derivedDataPath build \
             -resultBundlePath TestResults.xcresult -enableCodeCoverage NO \
             CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_CACHING=YES \
@@ -900,28 +852,123 @@ jobs:
       # Pull requests only restore: their caches are unreadable elsewhere and
       # evict main's. These saves run last, and only after every step passed.
       - name: Save Swift compilation CAS and Xcode packages
-        if: github.event_name != 'pull_request' && steps.swift-cache.outputs.cache-matched-key != steps.swift-cache.outputs.cache-primary-key
+        if: github.event_name != 'pull_request' && steps.ui-setup.outputs.swift-matched-key != steps.ui-setup.outputs.swift-primary-key
         uses: actions/cache/save@v4
         with:
           path: |
             apps/softmax-mac/build/CompilationCache.noindex
             apps/softmax-mac/build/SourcePackages
-          key: ${{ steps.swift-cache.outputs.cache-primary-key }}
+          key: ${{ steps.ui-setup.outputs.swift-primary-key }}
       - name: Save hosted GUI DerivedData and SwiftPM
-        if: github.event_name != 'pull_request' && steps.gui-cache.outputs.cache-matched-key != steps.gui-cache.outputs.cache-primary-key
+        if: github.event_name != 'pull_request' && steps.ui-setup.outputs.gui-matched-key != steps.ui-setup.outputs.gui-primary-key
         uses: actions/cache/save@v4
         with:
           path: |
             apps/softmax-mac/build/Build
             apps/softmax-mac/build/ModuleCache.noindex
             apps/softmax-mac/.build-arm64
-          key: ${{ steps.gui-cache.outputs.cache-primary-key }}
+          key: ${{ steps.ui-setup.outputs.gui-primary-key }}
       - name: Save prebuilt Rust binaries
-        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
+        if: github.event_name != 'pull_request' && steps.ui-setup.outputs.rust-matched-key != steps.ui-setup.outputs.rust-primary-key
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ runner.temp }}/prebuilt-helpers
             target/debug/examples/app_surface_peer
             target/debug/examples/qualify_apple_guest
-          key: ${{ steps.rust-bins.outputs.cache-primary-key }}
+          key: ${{ steps.ui-setup.outputs.rust-primary-key }}
+
+  macos-ui-tests-2:
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.macos == 'true'
+      && needs.changes.outputs.reuse_verified != 'true'
+      && needs.changes.outputs.ui_app == 'true'
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    # Hosted unlocked GUI session is required for XCUITest and reviewed PNGs.
+    runs-on: macos-latest
+    # Cold hosted builds plus the full AX/contrast matrix exceeded 50 minutes.
+    # Allow cache seeding to finish without skipping any qualification.
+    timeout-minutes: 75
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          save-cache: 'false'
+      - uses: ./.github/actions/softmax-ui-setup
+        id: ui-setup
+        with:
+          save-cache: 'false'
+      - name: Build mock peer and real speech fixture for GUI qualification
+        run: |
+          set -euo pipefail
+          [[ -x target/debug/examples/app_surface_peer ]] ||
+            cargo build --locked -p coglet-mock --example app_surface_peer
+          [[ -x target/debug/examples/qualify_apple_guest ]] ||
+            cargo build --locked -p coglet-runtime --features native-engine --example qualify_apple_guest
+          export COGLET_QUALIFY_APPLE_GUEST="$PWD/target/debug/examples/qualify_apple_guest"
+          python3 apps/softmax-mac/tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo" --wal "$RUNNER_TEMP/speech-echo/state.wal"
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: apps/softmax-mac
+        run: xcodegen generate
+      - name: Prebuild all 5 Rust helpers once with shared target dir (dev debug, host-only)
+        env:
+          SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
+          COGLET_HELPER_HOST_ONLY: '1'
+          SOFTMAX_HUB_HELPER_HOST_ONLY: '1'
+          COGLET_HELPER_DEV_DEBUG: '1'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/prebuilt-helpers"
+          mkdir -p "$out"
+          if [[ -x "$out/softmax-hub-link" && -x "$out/softmax-runtime" && -x "$out/browser-installed-host" &&
+                -x "$out/coglet-router-receiver" && -x "$out/coglet-hub" ]]; then
+            echo "Reusing helpers built from the same Rust inputs"
+            exit 0
+          fi
+          bash apps/softmax-mac/scripts/build-helper.sh hub "$out/softmax-hub-link"
+          bash apps/softmax-mac/scripts/build-helper.sh runtime "$out/softmax-runtime"
+          bash apps/softmax-mac/scripts/build-helper.sh browser "$out/browser-installed-host"
+          bash apps/softmax-mac/scripts/build-helper.sh router-receiver "$out/coglet-router-receiver"
+          bash apps/softmax-mac/scripts/build-helper.sh work-hub "$out/coglet-hub"
+      - name: Build and test app (UI shard 2)
+        working-directory: apps/softmax-mac
+        env:
+          COGLET_HELPER_HOST_ONLY: '1'
+          SOFTMAX_HUB_HELPER_HOST_ONLY: '1'
+          SOFTMAX_CI_PREBUILT_HELPER_DIR: ${{ runner.temp }}/prebuilt-helpers
+        run: |
+          set -euo pipefail
+          xcodebuild test -project Softmax.xcodeproj -scheme Softmax \
+            -only-testing:SoftmaxUITests/HubPairingValidationTests \
+            -only-testing:SoftmaxUITests/SoftmaxCatalogCoverageExtensionTests \
+            -only-testing:SoftmaxUITests/CommandPaletteLayoutTests \
+            -only-testing:SoftmaxUITests/AppSurfaceWireTests \
+            -only-testing:SoftmaxUITests/AppSurfaceCommonConformanceTests \
+            -destination 'platform=macOS' -derivedDataPath build \
+            -resultBundlePath TestResults.xcresult -enableCodeCoverage NO \
+            CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_LIMIT_SIZE=2147483648
+      - name: Export live accessibility screenshots and audit evidence
+        if: ${{ !cancelled() }}
+        working-directory: apps/softmax-mac
+        run: xcrun xcresulttool export attachments --path TestResults.xcresult --output-path build/LiveWindowAttachments
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-ui-2-live-window-audit-evidence
+          path: apps/softmax-mac/build/LiveWindowAttachments
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Softmax-ui-2-test-results
+          path: apps/softmax-mac/TestResults.xcresult
+          if-no-files-found: ignore

@@ -223,6 +223,7 @@ def _verify_mac_jobs(
     if require_ui_app:
         required["macos-app-release"] += list(REQUIRED_MACOS_STEPS)
         required["macos-snapshots"] = list(REQUIRED_SNAPSHOT_STEPS)
+        required["macos-ui-tests-2"] = ["Build and test app (UI shard 2)"]
     if require_xcframework:
         required["macos-runtime-conformance"].append(XCFRAMEWORK_STEP_NAME)
     # Both artifact and commit fallback require the aggregate's post-shard proof.
