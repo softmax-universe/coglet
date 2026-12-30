@@ -50,7 +50,12 @@ browser-batch = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, steps: [1*20 
 ; It describes why the step after `completed` stopped, never page text:
 ; conflict (part no longer on the page), permission_denied, invalid_argument,
 ; not_found, deadline_exceeded, unsupported, unavailable, internal.
-browser-batch-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, completed: 0..20, stop: "done" / "error" / "dialog" / "navigated", ? reason: tstr .size (1..64), snapshot: browser-snapshot-result, ? opened: [1*8 browser-opened-tab], ? in_view: [1*20 browser-ref]}
+browser-batch-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, completed: 0..20, stop: "done" / "error" / "dialog" / "navigated", ? reason: tstr .size (1..64), snapshot: browser-snapshot-result, ? opened: [1*8 browser-opened-tab], ? in_view: [1*20 browser-ref], ? ads: [1*20 browser-ad-report]}
+; Reports only completed selector-free hide steps; step is the zero-based batch index.
+; Locations are viewport-relative rectangles captured immediately before hiding, not page text.
+; Count is newly hidden boxes (at most 256); at most 32 locations, with truncated iff omitted.
+browser-ad-location = {x_milli: browser-milli, y_milli: browser-milli, width_milli: 1..10000, height_milli: 1..10000}
+browser-ad-report = {step: 0..19, count: 0, locations: [0*0 browser-ad-location], truncated: false} / {step: 0..19, count: 1..256, locations: [1*32 browser-ad-location], truncated: bool}
 ; `in_view` names the targets of completed `scroll_into_view` steps that show in the viewport
 ; when the batch returns. A target that is not listed must not be reported as shown.
 ; A tab that a step of this batch opened on an allowed origin. It is now an owned task tab.
