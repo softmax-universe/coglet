@@ -7,7 +7,15 @@ import SoftmaxCore
     var onEvent: ((PushToTalkKeyEvent) -> Void)?
     var onRecorded: ((Int, UInt64) -> Void)?
     private(set) var eventTimestamp: TimeInterval?
-    var recording = false { didSet { down = false; pendingModifier = nil; onEvent?(.cancelled) } }
+    var onHide: (() -> Void)?
+    private var gesture = OptionDoubleTap()
+    private var gestureTimer: Task<Void, Never>?
+    private var suppressedOption: Int?
+    var allowsLiveFrames: Bool { !gesture.provisional(at: ProcessInfo.processInfo.systemUptime) }
+    var recording = false { didSet {
+        _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
+        down = false; pendingModifier = nil; onEvent?(.cancelled)
+    } }
     /// Asked as each event arrives while recording. The tap sees every app's keys, so a key is
     /// saved only while this holds.
     var mayRecord: () -> Bool = { false }
