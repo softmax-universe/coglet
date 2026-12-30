@@ -1,0 +1,155 @@
+import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import SoftmaxCore
+
+@MainActor final class MediaGenerationTests: XCTestCase {
+    /// Holds what was sent; answers with one canned reply.
+    private final class Wire: @unchecked Sendable {
+        private let lock = NSLock()
+        private var requests: [URLRequest] = []
+        var status = 200
+        var body = Data()
+        var sent: [URLRequest] { lock.lock(); defer { lock.unlock() }; return requests }
+        func send(_ request: URLRequest) -> (status: Int, body: Data) {
+            lock.lock(); defer { lock.unlock() }
+            requests.append(request)
+            return (status, body)
+        }
+    }
+
+    private let mp4 = Data([0, 0, 0, 24] + Array("ftypmp42".utf8) + [0, 0, 0, 0])
+    private let wav = Data(Array("RIFF".utf8) + [0, 0, 0, 0] + Array("WAVEfmt ".utf8))
+    private let mp3 = Data(Array("ID3".utf8) + [UInt8](repeating: 0, count: 12))
+
+    private func reply(_ type: String, _ data: Data) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["status": "completed", "steps": [
+            ["type": "thought"],
+            ["type": "model_output", "content": [["type": type, "data": data.base64EncodedString()]]]
+        ]])
+    }
+
+    private func folder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("media-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func core(_ wire: Wire, _ surfaces: URL, key: String? = "test-key") -> MediaGenerationCore {
+        MediaGenerationCore(key: { key }, send: { wire.send($0) }, store: MediaStore(surfaces: surfaces))
+    }
+
+    private func body(_ request: URLRequest) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+    }
+
+    func testVideoIsSavedWhereDisplayShowAdmitsItAndTheKeyStaysInTheHeader() async throws {
+        let wire = Wire(), surfaces = try folder()
+        wire.body = try reply("video", mp4)
+        let result = try await core(wire, surfaces).generateVideo(["prompt": "a paper boat", "duration_seconds": 4])
+        let url = try XCTUnwrap(URL(string: try XCTUnwrap(result["url"] as? String)))
+        XCTAssertEqual(url.pathExtension, "mp4")
+        XCTAssertEqual(try Data(contentsOf: url), mp4)
+        guard case .success = DisplayURLPolicy(allowedFolders: [surfaces]).validate(url) else {
+            return XCTFail("display.show would refuse the clip")
+        }
+        let request = try XCTUnwrap(wire.sent.first)
+        XCTAssertEqual(request.url?.host, "generativelanguage.googleapis.com")
+        XCTAssertNil(request.url?.query)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "test-key")
+        let sent = try body(request)
+        XCTAssertEqual(sent["store"] as? Bool, false)
+        XCTAssertEqual((sent["response_format"] as? [String: Any])?["duration"] as? String, "4s")
+        XCTAssertFalse(String(describing: result).contains("test-key"))
+    }
+
+    func testSpeechAndMusicKeepTheirOwnFileTypes() async throws {
+        let wire = Wire(), surfaces = try folder()
+        for (args, data, suffix) in [(["kind": "speech", "prompt": "Good morning"], wav, "wav"),
+                                     (["kind": "music", "prompt": "Soft rain"], mp3, "mp3")] {
+            wire.body = try reply("audio", data)
+            let result = try await core(wire, surfaces).generateAudio(args)
+            XCTAssertTrue((result["url"] as? String)?.hasSuffix(".\(suffix)") == true, suffix)
+        }
+        XCTAssertEqual(try wire.sent.map { try body($0)["model"] as? String },
+                       [MediaGenerationCore.speechModel, MediaGenerationCore.musicModel])
+    }
+
+    func testBadArgumentsAreRefusedBeforeAnythingIsSent() async throws {
+        let wire = Wire(), surfaces = try folder()
+        let core = core(wire, surfaces)
+        let long = String(repeating: "a", count: MediaGenerationCore.maxSpeechBytes + 1)
+        let videos: [[String: Any]] = [[:], ["prompt": "x", "duration_seconds": 9], ["prompt": "x", "duration_seconds": "5"],
+                                       ["prompt": "x", "aspect_ratio": "1:1"], ["prompt": "x", "model": "other"],
+                                       ["prompt": "x", "image_url": "https://example.com/a.png"],
+                                       ["prompt": "x", "image_url": "file:///etc/hosts"]]
+        for args in videos {
+            do { _ = try await core.generateVideo(args); XCTFail("\(args)") } catch {}
+        }
+        let audios: [[String: Any]] = [["prompt": "x"], ["kind": "video", "prompt": "x"], ["kind": "speech", "prompt": long],
+                                       ["kind": "speech", "prompt": "x", "voice": "Nobody"],
+                                       ["kind": "music", "prompt": "x", "voice": "Kore"]]
+        for args in audios {
+            do { _ = try await core.generateAudio(args); XCTFail("\(args)") } catch {}
+        }
+        XCTAssertTrue(wire.sent.isEmpty)
+    }
+
+    func testAReferencePictureFromTheSurfacesFolderGoesWithThePrompt() async throws {
+        let wire = Wire(), surfaces = try folder()
+        let picture = surfaces.appendingPathComponent("boat.png")
+        try Data([0x89, 0x50, 0x4E, 0x47, 1, 2]).write(to: picture)
+        wire.body = try reply("video", mp4)
+        _ = try await core(wire, surfaces).generateVideo(["prompt": "it sails", "image_url": picture.absoluteString])
+        let input = try XCTUnwrap(try body(try XCTUnwrap(wire.sent.first))["input"] as? [[String: Any]])
+        XCTAssertEqual(input.first?["mime_type"] as? String, "image/png")
+    }
+
+    func testNoKeyARefusalAndAWrongFileKeepNothing() async throws {
+        let wire = Wire(), surfaces = try folder()
+        let none = try await core(wire, surfaces, key: nil).generateVideo(["prompt": "x"])
+        XCTAssertEqual(none["error"] as? String, "Unavailable")
+        XCTAssertTrue(wire.sent.isEmpty)
+        wire.status = 403
+        let refused = try await core(wire, surfaces).generateVideo(["prompt": "x"])
+        XCTAssertEqual(refused["error"] as? String, "Unavailable")
+        wire.status = 200
+        wire.body = try reply("video", Data("<html>not a video</html>".utf8))
+        let wrong = try await core(wire, surfaces).generateVideo(["prompt": "x"])
+        XCTAssertEqual(wrong["error"] as? String, "Unavailable")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: surfaces.appendingPathComponent("media").path))
+    }
+
+    func testOldAndSurplusClipsAreRemovedAndOtherFilesStay() throws {
+        let surfaces = try folder()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func store(_ offset: TimeInterval) -> MediaStore {
+            MediaStore(surfaces: surfaces, maxFiles: 2, maxAge: 100, now: { start.addingTimeInterval(offset) })
+        }
+        let first = try store(0).save(mp4, suffix: "mp4")
+        let own = first.deletingLastPathComponent().appendingPathComponent("mine.mp4")
+        try mp4.write(to: own)
+        let second = try store(10).save(mp4, suffix: "mp4")
+        let third = try store(20).save(mp4, suffix: "mp4")
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+        XCTAssertEqual([first, second, third, own].map(exists), [false, true, true, true])
+        let later = try store(500).save(mp4, suffix: "mp4")
+        XCTAssertEqual([second, third, later, own].map(exists), [false, false, true, true])
+    }
+
+    func testTheBrokerIsAskedForTheGeminiScopeAndOnlyACleanKeyIsUsed() async throws {
+        let directory = try folder()
+        let broker = directory.appendingPathComponent("token-broker")
+        try "#!/bin/sh\n[ \"$1 $2 $3\" = 'exec --scope gemini.inference' ] || exit 1\nshift 6\nGEMINI_API_KEY=fixture-key exec \"$@\"\n"
+            .write(to: broker, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
+        let key = await GeminiKeyBroker(executable: broker.path, environment: [:]).key()
+        XCTAssertEqual(key, "fixture-key")
+        let missing = await GeminiKeyBroker(executable: directory.path + "/none", environment: [:]).key()
+        XCTAssertNil(missing)
+        XCTAssertNil(GeminiKeyBroker.key(from: Data("two words".utf8)))
+        XCTAssertNil(GeminiKeyBroker.key(from: Data()))
+    }
+}
