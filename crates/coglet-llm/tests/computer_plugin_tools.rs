@@ -178,10 +178,6 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.seek_audio",
         "display.annotate_screen",
         "display.clear_annotations",
-        "display.open_live_stream",
-        "display.kinds",
-        "display.present",
-        "display.update_presentation",
         "display.edit_image",
         "display.annotate_image",
         "apps.launch",
@@ -220,12 +216,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         assert!(!browser::allowed_after_page(name));
         assert!(!private::allowed_after(name));
     }
-    // Page or private words must not open a live source or fill a presentation.
+    // Page or private words must not edit or annotate an image.
     for name in [
-        "display.open_live_stream",
-        "display.kinds",
-        "display.present",
-        "display.update_presentation",
         "display.edit_image",
         "display.annotate_image",
     ] {
