@@ -128,7 +128,25 @@ runs or another page shows it.
 
 Each guest is its own WebAssembly instance with its own memory. It reaches the
 page only through elements that the page marked: `data-coglet-click` and
-`data-coglet-submit` send events, and `data-coglet-output` accepts text.
+`data-coglet-submit` send events, and `data-coglet-output` accepts text. The one other way
+is an adapter that the page itself registers.
+
+## A site that coglets can use
+
+A top-level page of Cogora's own origin can call `registerPageAdapter({ describe, act })` from
+`coglet-runtime.js`. `page.describe` then returns `describe()`'s `{ text }`, cut to 12 KiB, and
+`page.act` gives `act()` a `{ payload_json }` and returns its `{ payload_json }`, each at most
+16 KiB. A hidden page does not act. Framed pages and extension copies cannot register.
+
+`guests/page_bridge.rs` (`page` in `guests/manifests.json`) passes these on without a model. It
+takes a `router.message` with `{"op": "describe"}` or `{"op": "act", "payload_json": ...}` and
+sends the sender a `page.reply` with `{"status", "result"}` or `{"status", "error"}`.
+
+The playground registers an adapter, whose `payload_json` is `{"lines": [...]}` (at most 40
+actions) and answers `{"did", "missed"}`. For an account it also asks
+`POST /v1/runtimes/{id}/page` to run that coglet. It does so, and says whether it shows
+(`{"type": "page_visibility", "visible"}`), only if Cogora's `registered` lists the feature
+`page-adapter-v1`. A Cogora without it sees no change.
 
 ## A graph without Cogora
 
@@ -281,7 +299,14 @@ Everywhere else the element is hidden and its coglet is stopped.
   it shows and what can be done there. That goes along with every question. The Cogent writes
   each action on a line that starts with `>`, and the page gets those lines with the event
   `cogent-answer` and carries out the ones that it offers. `web/js/babybear.js` lists the
-  other methods, events and attributes for pages.
+  other methods, events and attributes for pages. The page reaches the model as content,
+  not as instructions, so for its owner's faces the Cogent's own prompt says that the page's
+  list of actions, and the form it gives for them, say how to act. What to do still comes
+  from the person, and the page checks every action. An answer to such a question that only
+  announces something to do, with no action line, is shown and remembered as not done. A
+  change of this needs only the
+  new `cogent.wasm` in the stored Cogent. Its new revision has to bring the other files of
+  `/code` again, `settings.json` with the helpers included.
 - **On any other page**: with the attribute `look`, each question that somebody asks goes
   with a read-only look at the page ([below](#what-a-look-at-a-page-reads)). The page writes no
   description. A `page` function goes first. Without the attribute nothing is read.

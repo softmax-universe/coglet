@@ -62,6 +62,8 @@ struct Pending {
     form: Form,
     store: String,
     request: String,
+    #[serde(default)]
+    send: String,
     at: u64,
     values: serde_json::Map<String, Value>,
     asked: Vec<String>,
@@ -78,6 +80,10 @@ struct Pending {
 }
 #[derive(Deserialize, Serialize)]
 struct Query {
+    #[serde(default)]
+    send: String,
+    #[serde(default)]
+    failed: bool,
     name: String,
     path: String,
     id: String,
@@ -255,11 +261,11 @@ fn request<H: Host>(
     b["id"] = json!(id);
     p.request = id.clone();
     p.at = ctx.logical_time;
-    act(
+    p.send = act(
         ctx,
         m,
         "router.send",
-        json!({"target_path":p.store,"kind":"store","correlation_id":id,"payload_json":b.to_string()}),
+        json!({"target_path":p.store,"kind":"store.ask","correlation_id":id,"payload_json":b.to_string()}),
         e,
     )?;
     ctx.timer(&id, ctx.logical_time.saturating_add(STORE_WAIT))
@@ -296,14 +302,16 @@ fn lookup<H: Host>(
     for store in ordered {
         let id = ctx.next_id()?;
         let body = json!({"store":"details","id":id,"fields":p.form.fields,"purpose":"form"});
-        act(
+        let send = act(
             ctx,
             m,
             "router.send",
-            json!({"target_path":store.path,"kind":"store","correlation_id":id,"payload_json":body.to_string()}),
+            json!({"target_path":store.path,"kind":"store.ask","correlation_id":id,"payload_json":body.to_string()}),
             e,
         )?;
         p.queries.push(Query {
+            send,
+            failed: false,
             name: store.name.clone(),
             path: store.path.clone(),
             id,
@@ -356,6 +364,7 @@ pub fn start<H: Host>(
         form,
         store,
         request: String::new(),
+        send: String::new(),
         at: 0,
         values: Default::default(),
         asked: vec![],
@@ -383,6 +392,7 @@ fn ready<H: Host>(
     e: &Event,
 ) -> Result<Ready, HostError> {
     p.request.clear();
+    p.send.clear();
     p.at = ctx.logical_time;
     let timer = ctx.next_id()?;
     ctx.timer(&timer, p.at.saturating_add(300_000_000))?;
@@ -567,6 +577,7 @@ pub fn heard<H: Host>(
             return Ok(true);
         }
         let p = &mut state.pending[at];
+        p.send.clear();
         let failed = !b["error"].is_null();
         let values = b["values"].as_object().filter(|v| {
             b.to_string().len() <= LIMIT
@@ -821,3 +832,7 @@ pub fn expire<H: Host>(ctx: &mut Context<'_, H>, m: &Value, e: &Event) -> Result
 #[cfg(test)]
 #[path = "form_details_tests.rs"]
 mod tests;
+
+#[path = "form_details_send.rs"]
+mod sends;
+pub use sends::{came_back, waiting};

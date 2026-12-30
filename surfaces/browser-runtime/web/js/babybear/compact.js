@@ -5,6 +5,8 @@ import { behaviors, sequences, signatures } from "./catalog.js";
 export class CompactPlayer {
   #player; #sequence; #voice; #library; #state = "idle"; #since = 0;
   #step; #bear = 1; #attention;
+  get rendering() { return this.#attention ?? this.#step ?? this.showing; }
+  get instance() { return (this.#attention ? this.#voice : this.#step ? this.#sequence : this.#player).instance; }
   constructor(legacy) {
     // Legacy names own both classification and expiry, even when their beat
     // duration comes from the expression's v2 block rather than from _beats.
@@ -41,7 +43,7 @@ export class CompactPlayer {
     // Advance the underlying player first so it alone owns beat expiry, including
     // automatic idle antics. A live beat takes priority over compact projections.
     const pose = this.#player.pose(clock, still);
-    if (this.#player.playingBeat) return pose;
+    if (this.#player.playingBeat) { this.#step = undefined; return pose; }
     let name = this.#state, elapsed = clock - this.#since;
     // Waiting for an answer is not evidence of actual work.
     if (name === "thinking" && elapsed >= 10) { name = "long-wait"; elapsed -= 10; }
@@ -59,6 +61,7 @@ export class CompactPlayer {
       if (this.#step !== name) { this.#sequence.show(name, clock); this.#step = name; }
       return { ...this.#sequence.pose(clock, still), name: this.#state };
     }
+    this.#step = undefined;
     return pose;
   }
 }

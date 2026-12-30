@@ -20,6 +20,12 @@ const waiting = new Map(); // page action id -> coglet id
 let core, send;
 let runtime; // The id here, while Cogora knows it.
 let pageReady = false, pageFeature = false, pageAnnounced = false, pageSession;
+// Whether the page shows, told only for a page with an adapter, and only to a Cogora that
+// says it takes this: an older one closes the connection for a frame it does not know.
+let adapterFeature = false, pageVisible;
+function tellVisibility() {
+  if (runtime && adapterFeature && pageVisible !== undefined) send({ type: "page_visibility", visible: pageVisible });
+}
 function announcePage() {
   if (!runtime || !pageReady || !pageFeature || pageAnnounced) return;
   pageAnnounced = true;
@@ -169,10 +175,12 @@ const fromCogora = {
     runtime = runtime_id;
     pageFeature = features?.includes("page-listener-v1") === true;
     announcePage();
+    adapterFeature = features?.includes("page-adapter-v1") === true;
+    tellVisibility();
     faceFeature = features?.includes(FACE) === true;
     // Before "connected", so that no bear shows before it is known whose turn it is.
     joinFace();
-    status("connected", { runtime, path, owner });
+    status("connected", { runtime, path, owner, features: Array.isArray(features) ? features : [] });
   },
   face_joined({ generation }) {
     if (face === null) return send({ type: "face_leave", generation }); // It left meanwhile.
@@ -241,6 +249,10 @@ const fromPage = {
     endFace();
   },
   "page-ready"() { pageReady = true; announcePage(); },
+  "page-visibility"({ visible }) {
+    pageVisible = visible === true;
+    tellVisibility();
+  },
   page({ session, page }) {
     if (runtime && pageAnnounced && pageSession && session === pageSession) {
       send({ ...page, type: "page", session });
@@ -306,6 +318,7 @@ function connection() {
         face = undefined;
         faceLeft = false;
         faceFeature = false;
+        adapterFeature = false;
         runtime = undefined;
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.

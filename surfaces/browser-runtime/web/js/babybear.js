@@ -60,7 +60,7 @@
 //   made no sense. Both wait for `prepared`, a promise, if the page sets one.
 // - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
 //   resolves to "" if there is none, and fails if the cogent did not say.
-import { draw } from "./babybear/draw.js";
+import { FaceStage } from "./babybear/face-stage.js";
 import expressions from "./babybear/expressions.js";
 import { prepare } from "./babybear/picture.js";
 import { CompactPlayer } from "./babybear/compact.js";
@@ -108,7 +108,7 @@ class Babybear extends HTMLElement {
   static observedAttributes = ["words", "on-device", "arbitration-suspended"];
   #player = new CompactPlayer(expressions);
   #appearance; #visible = () => this.#draw();
-  #button; #canvas; #next;
+  #button; #canvas; #next; #stage; #intersection; #onscreen = false;
   #appRuns; // undefined until known
   #inWindow; // whether the extension's window shows it; undefined until known
   #elsewhere = false; // whether Cogora chose another face; undefined while it first decides
@@ -145,7 +145,7 @@ class Babybear extends HTMLElement {
   page; posed; // set by the page
 
   connectedCallback() {
-    if (this.#button) { document.addEventListener("visibilitychange", this.#visible); this.#joinFace(); this.#settle(); return; }
+    if (this.#button) { document.addEventListener("visibilitychange", this.#visible); this.#intersection.observe(this.#button); this.#joinFace(); this.#settle(); return; }
     this.hidden = true;
     // The page's adapter sends clicks on this element to the coglet, and puts
     // what the coglet renders in its text.
@@ -200,9 +200,15 @@ class Babybear extends HTMLElement {
     const chosen = this.#chosen ?? load(storage);
     const choose = value => {
       this.#appearance = appearance(value);
+      this.#stage.select(value);
       this.#player.select(value.bear);
       this.#draw();
     };
+    this.#stage = new FaceStage(this.#canvas, () => this.#draw());
+    this.#intersection = new IntersectionObserver(entries => {
+      this.#onscreen = entries.at(-1).isIntersecting; this.#draw();
+    });
+    this.#intersection.observe(this.#button);
     choose(chosen);
     picker(this.shadowRoot, chosen, value => { if (!this.#chosen) choose(save(storage, value)); });
     if (this.#chosen) this.shadowRoot.querySelector("details").hidden = true;
@@ -223,7 +229,7 @@ class Babybear extends HTMLElement {
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
     this.attributeChangedCallback();
-    if (this.hasAttribute("always")) return;
+    if (this.hasAttribute("always")) { this.#settle(); return; }
     if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
     else {
       watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
@@ -262,6 +268,7 @@ class Babybear extends HTMLElement {
   set appearance(value) {
     this.#chosen = value; this.#appearance = appearance(value);
     this.#player.select(value.bear);
+    this.#stage?.select(value);
     const picker = this.shadowRoot?.querySelector("details");
     if (picker) picker.hidden = true;
     if (this.#button) this.#draw();
@@ -849,6 +856,9 @@ class Babybear extends HTMLElement {
       if (faces.delete(this) && !faces.size) leaveFace();
       this.#settle();
     });
+    // Visibility belongs to this DOM attachment, not the previous placement.
+    this.#onscreen = false;
+    this.#intersection?.disconnect(); this.#stage?.dispose();
     this.#quiet(); // Input and late audio are gated by isConnected immediately.
     document.removeEventListener("visibilitychange", this.#visible);
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
@@ -863,7 +873,7 @@ class Babybear extends HTMLElement {
 
   #draw() {
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
-    if (this.hidden || document.hidden || !this.isConnected || this.#onlyWords) return;
+    if (this.hidden || document.hidden || !this.isConnected || this.#onlyWords || !this.#onscreen) { this.#stage?.pause(); return; }
     const pixels = Math.min(360, Math.round(this.#button.clientWidth * Math.min(2, devicePixelRatio)));
     if (pixels && this.#canvas.width !== pixels) this.#canvas.width = this.#canvas.height = pixels;
     const pose = this.#player.pose(seconds(), calm.matches, this.#listening ? "listening" : this.#speaks ? "speaking" : undefined), gaze = this.#gaze;
@@ -874,7 +884,7 @@ class Babybear extends HTMLElement {
     pose.yaw += 0.22 * gaze.x;
     pose.zip = this.#zipped;
     pose.appearance = this.#appearance;
-    draw(this.#canvas.getContext("2d"), pose);
+    this.#stage.draw(seconds(), calm.matches, pose, { name: this.#player.rendering, instance: this.#player.instance, gaze: calm.matches ? [0, 0] : [gaze.x, gaze.y] });
     this.posed?.(pose);
     const { showing } = this.#player;
     this.#button.setAttribute("aria-label", `Babybear, ${showing}`);

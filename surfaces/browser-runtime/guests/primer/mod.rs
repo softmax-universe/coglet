@@ -96,7 +96,7 @@ fn change(look: &mut Value, new: &Value) -> bool {
 
 /// The rule of softmax.com and Cogora for the name of a Cogent. The model reads it, so it
 /// has no room for anything but a name.
-fn may_be_a_name(name: &Value) -> bool {
+pub(crate) fn may_be_a_name(name: &Value) -> bool {
     let fits = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '’');
     name.as_str().is_some_and(|name| {
         name.trim() == name
@@ -108,7 +108,9 @@ fn may_be_a_name(name: &Value) -> bool {
 /// What the conversation should know of the Cogent's name and of the Primer, if there are any.
 pub fn about<H: Host>(ctx: &mut Context<'_, H>) -> Result<Option<String>, HostError> {
     let mut about = Vec::new();
-    if let Some(name) = look(ctx)?["name"].as_str() {
+    let settings = crate::settings::read(ctx)?;
+    let look = look(ctx)?;
+    if let Some(name) = settings.name.as_deref().or_else(|| look["name"].as_str()) {
         about.push(format!(
             "The person you belong to named you {name}. That is your name, and no other."
         ));
@@ -220,6 +222,7 @@ pub fn came_back<H: Host>(
     let answer = match model::answer(outcome) {
         Err(code) => trouble(code),
         Ok(made) if !asker.tend => json!({"json": made}),
+        Ok(_) if crate::settings::read(ctx)?.memory_paused => trouble("memory_paused"),
         Ok(made) => match model::tended(&made) {
             None => trouble("bad_answer"),
             Some(tended) => {
@@ -241,6 +244,12 @@ pub fn heard<H: Host>(
     cause: &Event,
 ) -> Result<(), HostError> {
     let ask: Value = serde_json::from_str(json).unwrap_or_default();
+    // Reads still work. Even write/tend need a persisted waiting entry, so do not
+    // start them while paused. An already pending tend is checked again on return.
+    let reading = ask["do"] == "recall" || (ask["do"] == "look" && ask["look"].is_null());
+    if crate::settings::read(ctx)?.memory_paused && !reading {
+        return reply(ctx, manifest, from, trouble("memory_paused"), cause);
+    }
     match asked(ctx, manifest, from, &ask, cause)? {
         Some(answer) => reply(ctx, manifest, from, answer, cause),
         None => Ok(()),

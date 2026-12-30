@@ -52,6 +52,35 @@ try {
   assert.equal(first.solid, true, logs.join("\n"));
   assert.ok(first.after > 20000);
   assert.deepEqual(loaded.sort(), ["01-biscuit.js", "library.js"]);
+  // The public API mapping reaches the renderer, including changing/clearing outfits
+  // without changing the model. Compare settled pixels, not a mocked wear callback.
+  const accessories = await page.evaluate(async () => {
+    const { outfits } = await import("/js/babybear/wear.js");
+    const { selectionOf } = await import("/js/babybear/looks.js");
+    const { bears } = await import("/js/babybear/catalog.js");
+    const results = [];
+    const stage = new m.Stage3D(canvas(180));
+    for (const bear of bears) {
+      const choice = { avatar: bear.name.toLowerCase(), colors: "original", outfit: null };
+      stage.select(selectionOf(choice)); await stage.load(); stage.draw(0,true);
+      const base = stage.canvas.toDataURL(), seen = new Set();
+      for (const [outfit] of outfits) {
+        stage.select(selectionOf({...choice,outfit})); stage.draw(0,true);
+        if (!stage.solid) throw Error(`accessory fallback: ${bear.name}/${outfit}`);
+        seen.add(stage.canvas.toDataURL());
+        if (stage.canvas.toDataURL() === base) throw Error(`invisible: ${bear.name}/${outfit}`);
+        stage.select({bear:bear.id,scheme:"mint"});
+        if (stage.look.outfit !== outfit) throw Error("partial selection lost outfit");
+      }
+      stage.select(selectionOf({...choice,outfit:"future-outfit"})); stage.draw(0,true);
+      const unknown = stage.canvas.toDataURL() === base;
+      stage.select(selectionOf(choice)); stage.draw(0,true);
+      results.push([seen.size,unknown,stage.canvas.toDataURL() === base]);
+    }
+    stage.dispose(); stage.canvas.remove(); return results;
+  });
+  assert.deepEqual(accessories,Array.from({length:10},() => [5,true,true]));
+  console.log("ok all five accessories change pixels on every bear; unknown/none restores base");
   // Reduce Motion is still; time moves it otherwise.
   assert.deepEqual(await page.evaluate(() => {
     const at = (t, still) => { stage.draw(stage.since + t, still); return stage.canvas.toDataURL(); };

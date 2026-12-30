@@ -65,7 +65,7 @@ created: 2026-12-02
 | [SLAaaT: Switching Task-Specialized LoRA Adapters as an Explicit Capability Tool](slaaat-lora-adapter-switching-as-tool.md) | `shipped` | medium | — | `neurips-2026-cl-workshops-batch2` |
 | [Bound Vetter schema-rejection retries without changing hold authority](bounded-vetter-schema-rejection.md) | `idea` | high | [#781](https://github.com/softmax-universe/coglet/issues/781) | `Aurora t_19359f9b659b4cec; 2026-12-14 bounded coglet run audit` |
 | [Opt-in window-scoped live visual stream for visual proactivity](live-visual-copresence-stream.md) | `idea` | medium | — | [Thinking Machines Lab: Interaction Models](https://thinkingmachines.ai/blog/interaction-models/) (ADR-0078) |
-| [Interactivity, timing & visual proactivity Harbor eval suite (via `cogent-bench`)](interactivity-eval-suite.md) | `ready` | medium | — | [Thinking Machines Lab: Interaction Models](https://thinkingmachines.ai/blog/interaction-models/) (`FD-bench`, `TimeSpeak`, `CueSpeak`, `ProactiveVideoQA`) |
+| [Interactivity, timing & visual proactivity Harbor eval suite (via `cogent-bench`)](interactivity-eval-suite.md) | `in-progress` | medium | — | [Thinking Machines Lab: Interaction Models](https://thinkingmachines.ai/blog/interaction-models/) (`FD-bench`, `TimeSpeak`, `CueSpeak`, `ProactiveVideoQA`) |
 
 Product-specific skills and ideas moved to [CraftMax](https://github.com/softmax-universe/craftmax/tree/main/skills/cogent); its [ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md) records the product-specific review.
 ArcDirector's System One `choose` is folded into

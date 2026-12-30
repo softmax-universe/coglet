@@ -1,0 +1,16 @@
+[package]
+name = "coglet-interactivity-evals"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+coglet-face = { path = "../../../../coglets/face" }
+coglet-guest-rust = { path = "../../../../sdk/guest-rust" }
+coglet-types = { path = "../../../../crates/coglet-types" }
+coglet-extension-catalog = { path = "../../../../crates/coglet-extension-catalog" }
+ciborium = "0.2"
+serde_json = "1"
+hex = "0.4"

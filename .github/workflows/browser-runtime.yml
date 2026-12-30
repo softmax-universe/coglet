@@ -2,8 +2,9 @@ name: browser-runtime
 # The part of surfaces/browser-runtime's web files that a test covers without Cogora
 # and without a browser: Babybear's face after a failed answer, the Worker's start
 # when it or core.wasm cannot be loaded, and socket/stream transport recovery.
-# It is not a required context. The remaining dev/*.test.mjs need a cogorad
-# or a browser and run locally.
+# It is not a required context. Offline Chromium fixtures also run on main;
+# their cold browser install and software rendering exceed the fast PR budget.
+# Other dev/*.test.mjs that need a cogorad still run locally.
 on:
   push:
     branches: [main]
@@ -43,3 +44,24 @@ jobs:
         run: node --test dev/link.test.mjs dev/face.test.mjs dev/worker.test.mjs dev/face-arbitration.test.mjs dev/load.test.mjs dev/page.test.mjs dev/bears-3d.test.mjs dev/growth.test.mjs
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job browser-face --budget 55
+  browser-fixtures:
+    # Main qualification, not a slower PR/queue context. Cold Chromium setup
+    # plus the real 3D fixtures cannot reliably fit the 60s PR budget.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install isolated browser test dependencies
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/browser-fixtures" playwright@1.65.2
+          "$RUNNER_TEMP/browser-fixtures/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Test Customize, 3D face signals and presence-only embedding
+        env:
+          NODE_PATH: ${{ runner.temp }}/browser-fixtures/node_modules
+        run: node --test surfaces/browser-runtime/dev/customize.test.mjs surfaces/browser-runtime/dev/face-3d-browser.test.mjs surfaces/browser-runtime/dev/presence-only.test.mjs

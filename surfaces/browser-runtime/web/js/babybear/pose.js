@@ -111,6 +111,8 @@ export class Player {
 
   get showing() { return this.#now?.name ?? this.#state; }
   get playingBeat() { return this.#beatEnd !== null; }
+  // Identity changes on every expression start, including a repeated beat.
+  get instance() { return this.#now; }
 
   /** The expression called `name`, or undefined. The name comes from a coglet. */
   #find(name) {

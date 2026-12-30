@@ -176,7 +176,7 @@ fn same_store_form_lookup_and_helper_search_cannot_mix() {
     f.model_says(&model, "CHROME_TASK: Fill the form; do not submit.");
     let sent = f.sent();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].2, "store");
+    assert_eq!(sent[0].2, "store.ask");
     let form_id = sent[0].3["id"].clone();
     assert_ne!(form_id, search_id);
     f.hears(

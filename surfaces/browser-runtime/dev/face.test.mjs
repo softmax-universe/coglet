@@ -19,7 +19,10 @@ const stand = (file, code) => writeFileSync(`${js}/${file}`, code);
 stand("package.json", '{"type":"module"}');
 // As build.sh makes it.
 stand("babybear/expressions.js", `export default ${readFileSync(from("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json"), "utf8")}`);
-stand("babybear/draw.js", "export const draw = (_, pose) => { globalThis.drawn = pose; };");
+stand("babybear/face-stage.js", `export class FaceStage {
+  select() {} pause() {} dispose() {}
+  draw(_clock, _still, pose) { globalThis.drawn = pose; }
+}`);
 stand("babybear/turn.js", "export const takeTurn = () => () => {}, watchTurn = (tell) => { globalThis.turn = tell; };");
 // What Cogora offers. A check changes it and then `tell`s the page.
 globalThis.cogora = { speaks: true, hears: true };
@@ -98,6 +101,7 @@ Object.assign(globalThis, {
   matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
   MutationObserver: class { constructor(tell) { this.tell = tell; } observe(node) { observers.push({ node, tell: this.tell }); } },
   ResizeObserver: class { observe() {} },
+  IntersectionObserver: class { constructor(tell) { this.tell = tell; } observe() { queueMicrotask(() => this.tell([{ isIntersecting: true }])); } disconnect() {} },
   addEventListener: (...all) => page.addEventListener(...all),
   dispatchEvent: (event) => page.dispatchEvent(event),
   // The browser's own, which must not be used.

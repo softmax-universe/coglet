@@ -12,6 +12,7 @@ path = "lib.rs"
 [features]
 babybear = []
 counter = []
+page_bridge = []
 chat = []
 cogent = ["dep:miniz_oxide"]
 

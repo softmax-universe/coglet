@@ -1,17 +1,21 @@
 {
   "version": 1,
   "namespace": "page",
-  "entries": {"page.input": [], "page.output": ["page.canvas"]},
+  "entries": {"page.input": [], "page.output": ["page.canvas"], "page.control": ["page.control"]},
   "schemas": {
     "https://example.invalid/page/1#click": "click",
     "https://example.invalid/page/1#submit": "submit",
     "https://example.invalid/page/1#render": "render",
-    "https://example.invalid/page/1#empty": "empty"
+    "https://example.invalid/page/1#empty": "empty",
+    "https://example.invalid/page/1#description": "description",
+    "https://example.invalid/page/1#payload": "payload"
   },
   "operations": {
     "page.click": {"entry": "page.input", "direction": "event", "input": "https://example.invalid/page/1#click", "resources": [], "single_owner": true},
     "page.submit": {"entry": "page.input", "direction": "event", "input": "https://example.invalid/page/1#submit", "resources": [], "single_owner": true},
-    "page.render": {"entry": "page.output", "direction": "action", "input": "https://example.invalid/page/1#render", "output": "https://example.invalid/page/1#empty", "resources": ["page.canvas"], "single_owner": true}
+    "page.render": {"entry": "page.output", "direction": "action", "input": "https://example.invalid/page/1#render", "output": "https://example.invalid/page/1#empty", "resources": ["page.canvas"], "single_owner": true},
+    "page.describe": {"entry": "page.control", "direction": "action", "input": "https://example.invalid/page/1#empty", "output": "https://example.invalid/page/1#description", "resources": ["page.control"], "single_owner": true},
+    "page.act": {"entry": "page.control", "direction": "action", "input": "https://example.invalid/page/1#payload", "output": "https://example.invalid/page/1#payload", "resources": ["page.control"], "single_owner": true}
   },
   "rules": {
     "empty": {"op": "record", "fields": []},
@@ -25,6 +29,8 @@
     "render": {"op": "record", "fields": [
       {"name": "target", "optional": false, "type": {"op": "ref", "name": "id"}},
       {"name": "text", "optional": false, "type": {"op": "ref", "name": "string"}}
-    ]}
+    ]},
+    "description": {"op": "record", "fields": [{"name": "text", "optional": false, "type": {"op": "intersection", "items": [{"op": "primitive", "name": "tstr"}, {"op": "size", "min": 0, "max": 12288}]}}]},
+    "payload": {"op": "record", "fields": [{"name": "payload_json", "optional": false, "type": {"op": "intersection", "items": [{"op": "primitive", "name": "tstr"}, {"op": "size", "min": 0, "max": 16384}]}}]}
   }
 }

@@ -9,13 +9,14 @@ import { BearPlayer, behaviors as bearBehaviors } from "./bear-player.js";
 import { Stage } from "./stage.js";
 import { appearance, selection } from "./selection.js";
 import { behaviors } from "./catalog.js";
+import { extend, wear } from "./wear.js";
 
 const LOOPS = ["idle", "thinking", "speaking"];
 let library; // shared by every stage, fetched with the first 3D bear
 function shared() {
   return library ??= loadLibrary().then(async l => ({
     lib: bearBehaviors(l.behaviors), schemes: l.schemes.schemes,
-    props: await readProps(Uint8Array.from(atob(l.props), c => c.charCodeAt(0))),
+    props: extend(await readProps(Uint8Array.from(atob(l.props), c => c.charCodeAt(0)))),
   })).catch(e => { library = undefined; throw e; });
 }
 
@@ -30,7 +31,7 @@ export function settled(lib, header, name) {
 }
 
 export class Stage3D {
-  #compact; #renderer; #model; #assets; #player; #loading; #last; #still; #failed = false;
+  #compact; #renderer; #model; #assets; #player; #loading; #last; #still; #failed = false; #generation = 0;
   name = "idle"; since = 0;
   /** `ready` requests repaint after async loading or context loss, even when not animating. */
   constructor(canvas, ready = () => {}) {
@@ -40,21 +41,24 @@ export class Stage3D {
   get solid() { return Boolean(this.#model) && !this.#failed; }
   select(choice) {
     const id = this.look?.id;
-    this.look = { ...appearance(choice), scheme: selection(choice).scheme };
+    const chosen = selection({ outfit: this.look?.outfit ?? null, ...choice });
+    this.look = { ...appearance(chosen), scheme: chosen.scheme, outfit: chosen.outfit };
     this.#compact.select(choice); this.#still = undefined;
-    if (this.look.id !== id || this.#failed) { this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
+    if (this.look.id !== id || this.#failed) { this.#generation++; this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
   }
   /** Fetches the chosen bear, once. draw() does this by itself. */
-  load() { return this.#loading ??= this.#load(this.look.id); }
-  async #load(id) {
+  load() { return this.#loading ??= this.#load(this.look.id, this.#generation); }
+  async #load(id, generation) {
     try {
-      const assets = await shared(), model = await loadBear(id);
-      if (this.look?.id !== id) return;
+      const assets = await shared();
+      if (this.look?.id !== id || generation !== this.#generation) return;
+      const model = await loadBear(id);
+      if (this.look?.id !== id || generation !== this.#generation) return;
       if (!this.#renderer || this.#renderer.lost) this.#open(assets);
       this.#renderer.use(model); this.#assets = assets; this.#model = model;
       this.ready();
     } catch (e) {
-      if (this.look?.id === id) this.#fail(e);
+      if (this.look?.id === id && generation === this.#generation) this.#fail(e);
     }
   }
   #open(assets) {
@@ -70,15 +74,17 @@ export class Stage3D {
   show(name, clock = performance.now() / 1000) {
     this.name = name; this.since = clock; this.#still = undefined;
     if (!this.#player) return;
+    const loop = this.#assets.lib.find(name, this.#model.h.num).loop;
     this.#player.stop();
-    this.#player.setBase(LOOPS.includes(name) ? name : "idle");
-    if (!LOOPS.includes(name)) this.#player.play(name);
+    this.#player.setBase(loop ? name : "idle");
+    if (!loop) this.#player.play(name);
   }
   /** `level` is the loudness of the voice being played, 0...1, or null. */
-  draw(clock, still = false, level = null) {
+  pause() { this.#last = undefined; }
+  draw(clock, still = false, level = null, signals = {}) {
     if (document.hidden) { this.#last = undefined; return; }
     this.load();
-    if (!LOOPS.includes(this.name) && clock - this.since >= (behaviors[this.name] ?? behaviors.idle).dur) {
+    if (!signals.held && !LOOPS.includes(this.name) && clock - this.since >= (behaviors[this.name] ?? behaviors.idle).dur) {
       this.name = "idle"; this.since = clock; this.#still = undefined;
     }
     if (this.#model && this.#renderer && !this.#renderer.lost) {
@@ -94,14 +100,21 @@ export class Stage3D {
             this.show(this.name, this.since); this.#last = undefined;
             this.#player.advance(0.25);
           }
-          player = this.#player; player.level = level;
+          player = this.#player; player.level = level; player.gaze = signals.gaze ?? null;
           player.advance(this.#last === undefined ? 0 : clock - this.#last);
         }
+        player.zip = signals.zip === true;
         const size = this.canvas.width, g = this.canvas.getContext("2d");
+        this.#renderer.wear = this.look.outfit ? wear(this.look.outfit) : null;
         this.#renderer.draw(size, lib, scheme, player);
         if (!this.#renderer.lost) {
           this.#last = clock; this.canvas.dataset.renderer = "3d";
           g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, size, size); g.drawImage(this.#renderer.canvas, 0, 0);
+          if (this.#renderer.zipLine) {
+            const [a, b] = this.#renderer.zipLine;
+            g.strokeStyle = "#777"; g.lineWidth = Math.max(2, size / 100); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+            for (let i = 0; i <= 8; i++) { const x = a[0] + (b[0]-a[0])*i/8, y = a[1] + (b[1]-a[1])*i/8; g.beginPath(); g.moveTo(x,y-size/160); g.lineTo(x,y+size/160); g.stroke(); }
+          }
           return;
         }
       } catch (e) { this.#fail(e); }
@@ -110,7 +123,7 @@ export class Stage3D {
     this.#compact.name = this.name; this.#compact.since = this.since;
     this.#compact.draw(clock, still);
   }
-  dispose() { this.look = this.#model = this.#player = this.#loading = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
+  dispose() { this.#generation++; this.look = this.#model = this.#player = this.#loading = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
 }
 
 /**
