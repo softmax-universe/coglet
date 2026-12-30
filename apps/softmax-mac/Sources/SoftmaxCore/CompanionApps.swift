@@ -24,7 +24,8 @@ public struct CompanionAppContext: Equatable, Sendable {
     public private(set) var domains: Set<String>
     /// Router-reported companion domains keyed by the foreground app's bundle ID.
     public private(set) var domainByBundleID: [String: String] = [:]
-    /// Bundle ID of the browser whose extension is connected.
+    /// Bundle ID of the browser whose extension is connected and confirmed enabled.
+    /// An open native port alone is not usable.
     public var browserBundleID: String?
     /// The app the router was last told is in front. A faceless system agent taking focus
     /// makes it differ from `foreground`, which keeps the previous ordinary app.
