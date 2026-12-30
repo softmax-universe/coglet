@@ -85,7 +85,8 @@ import XCTest
     }
     private func settle(_ done: () -> Bool) async {
         for _ in 0..<2000 where !done() { try? await Task.sleep(for: .milliseconds(1)) }
-        XCTAssertTrue(done())
+        let met = done()
+        XCTAssertTrue(met)
     }
 
     func testAddingWaitsForASecondWorkingAccount() async {
