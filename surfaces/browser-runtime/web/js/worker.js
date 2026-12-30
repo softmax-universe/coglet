@@ -29,6 +29,52 @@ function endPage() {
   pageSession = undefined;
   post({ type: "page-reporting" });
 }
+// Active-face arbitration v1 (spec/active-face-arbitration.md). Only a page that asked
+// for it takes part: a page without pixels must never hold the lease.
+const FACE = "face-arbitration-v1";
+const BINDING = "0".repeat(32); // No computer is enrolled yet, so this names none.
+const POLL = 4000, REPLY = 5000, LEASE = 15_000;
+let faceKind; // "web" or "extension", while the page wants to take part
+let faceFeature = false;
+let face; // This connection's one participation: undefined before it, null after it.
+let faceShown = JSON.stringify({ active: false, theirs: false, winner_kind: null });
+
+/** `theirs` is false wherever Cogora does not arbitrate, and undefined until it first says. */
+function showFace(active, theirs, winner_kind = null) {
+  const state = { active, theirs, winner_kind };
+  if (faceShown === (faceShown = JSON.stringify(state))) return;
+  post({ type: "face", state });
+}
+/** Whether it sent the join. */
+function joinFace() {
+  if (!runtime || !faceKind || !faceFeature || face !== undefined) return false;
+  face = { request: 0, revision: 0 };
+  face.timer = setTimeout(loseFace, REPLY);
+  send({ type: "face_join", peer_key: BINDING, face_kind: faceKind });
+  return true;
+}
+function endFace() {
+  clearTimeout(face?.timer);
+  clearTimeout(face?.expiry);
+  if (face) face = null;
+  showFace(false, false);
+}
+/** Cogora did not answer in time. Its generation must not be used again, so neither
+ *  may the connection. */
+function loseFace() {
+  endFace();
+  send.end();
+}
+/** By the clock that stands still and the one that does not while a computer sleeps. */
+const since = ({ at, wall }) => Math.max(performance.now() - at, Date.now() - wall);
+function pollFace() {
+  // It slept: Cogora retired this one, and would close the connection for the poll.
+  if (face.polled && since(face.polled) >= LEASE) return loseFace();
+  face.polled = { at: performance.now(), wall: Date.now(), request: ++face.request };
+  face.timer = setTimeout(loseFace, REPLY);
+  send({ type: "face_poll", generation: face.generation, request: face.request });
+}
+
 let checked = -Infinity; // When that was last looked up.
 let journals; // The core's folder for them.
 
@@ -121,7 +167,33 @@ const fromCogora = {
     runtime = runtime_id;
     pageFeature = features?.includes("page-listener-v1") === true;
     announcePage();
+    faceFeature = features?.includes(FACE) === true;
+    // Before "connected", so that no bear shows before it is known whose turn it is.
+    if (joinFace()) showFace(false, undefined);
     status("connected", { runtime, path, owner });
+  },
+  face_joined({ generation }) {
+    if (!face || face.generation || !/^[0-9a-f]{32}$/.test(generation)) return;
+    face.generation = generation;
+    clearTimeout(face.timer);
+    pollFace();
+  },
+  face_refused: () => { if (face) endFace(); },
+  face_state({ generation, request, revision, winner_generation, winner_kind, lease_ms }) {
+    const polled = face?.polled;
+    if (!polled || polled.answered || generation !== face.generation || request !== polled.request) return;
+    const mine = winner_generation === generation;
+    if (!(revision >= face.revision) || (winner_generation === null) !== (winner_kind === null) ||
+        lease_ms !== (mine ? LEASE : 0)) return;
+    polled.answered = true;
+    face.revision = revision;
+    clearTimeout(face.timer);
+    clearTimeout(face.expiry);
+    // The lease counts from when the poll was sent, not from when this arrived.
+    const left = mine ? LEASE - since(polled) : 0;
+    if (left > 0) face.expiry = setTimeout(showFace, left, false, true);
+    showFace(left > 0, !(left > 0), winner_kind);
+    face.timer = setTimeout(pollFace, Math.max(0, POLL - since(polled)));
   },
   page_reporting({ session }) {
     if (!runtime || !pageAnnounced) return;
@@ -143,6 +215,15 @@ const fromCogora = {
 };
 
 const fromPage = {
+  "face-join"({ kind }) {
+    faceKind = kind;
+    joinFace();
+  },
+  "face-leave"() {
+    faceKind = undefined;
+    if (face?.generation) send({ type: "face_leave", generation: face.generation });
+    endFace();
+  },
   "page-ready"() { pageReady = true; announcePage(); },
   page({ session, page }) {
     if (runtime && pageAnnounced && pageSession && session === pageSession) {
@@ -205,6 +286,9 @@ function connection() {
         active = false;
         endPage();
         pageFeature = pageAnnounced = false;
+        endFace();
+        face = undefined;
+        faceFeature = false;
         runtime = undefined;
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.

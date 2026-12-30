@@ -67,16 +67,24 @@
     }, true);
   }
   // One bear is enough on this computer. The Softmax app's goes first, then the extension's.
-  // Then there are only words here. Nothing shows before it is known.
+  // Then there are only words here. Nothing shows before it is known. Once the Cogent is
+  // here, Cogora may choose another face too.
+  let local = false, elsewhere = false;
+  const only = () => {
+    const words = local || elsewhere;
+    document.body.classList.toggle("words", words);
+    bear.toggleAttribute("words", words);
+  };
   const known = new Promise((resolve) => {
-    const only = (words) => {
-      document.body.classList.toggle("words", words);
-      bear.toggleAttribute("words", words);
+    const here = (words) => {
+      local = words;
+      only();
       resolve();
     };
-    const late = setTimeout(only, 2000, true);
-    watchSoftmaxApp((runs) => { clearTimeout(late); only(Boolean(runs)); });
+    const late = setTimeout(here, 2000, true);
+    watchSoftmaxApp((runs) => { clearTimeout(late); here(Boolean(runs)); });
   });
+  let leaveFace;
   // The site around this frame learns its size and nothing else.
   const tell = (message) => { if (parent !== window) parent.postMessage(message, "*"); };
   new ResizeObserver(() => tell({ height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
@@ -202,7 +210,11 @@
     wear(bear);
     // Only after the import: an element takes no property before it is defined.
     if (site) bear.page = (unasked) => unasked || bear.hasAttribute("words") ? undefined : look();
-    const { watch, reportPage } = await import("./js/coglet-runtime.js");
+    const runtime = await import("./js/coglet-runtime.js");
+    const { watch, reportPage, joinFace, watchFace } = runtime;
+    leaveFace = runtime.leaveFace;
+    watchFace((face) => { elsewhere = face.theirs === true; only(); });
+    joinFace("web");
     // Only an account's Cogent can be somebody's presence. Cogora's own page is not a site.
     if (mine && !page && parent === top && parent !== window) reportPage?.();
     watch(({ event }) => {
@@ -242,6 +254,7 @@
   $("leave").addEventListener("click", async () => {
     clearAvatar();
     says("");
+    leaveFace?.();
     const left = await call("POST", "/sign-out").catch(() => undefined);
     if (left?.ok) again();
     else says("Signing out did not work, so you may still be signed in. Please try again.");

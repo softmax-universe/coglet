@@ -17,8 +17,6 @@
 //   <meta name="coglets" content="babybear.wasm">
 //
 // The second one lists the coglets in its package. Cogora can launch nothing else there.
-import { presence, pageSink } from "./page-presence.js";
-pageSink((message) => worker.postMessage(message));
 const named = document.querySelector("meta[name=cogora]")?.content;
 /** Where Cogora is. */
 export const cogora = new URL(named ?? "/", import.meta.url);
@@ -28,6 +26,10 @@ const replies = new Map();
 let nextReply = 0;
 let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
+let presence, loading; // page-presence.js, once this page reports
+const NO_FACE = { active: false, theirs: false, winner_kind: null };
+const faces = new Set();
+let faceKind, face = NO_FACE;
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
@@ -35,6 +37,7 @@ function run() {
   const packaged = document.querySelector("meta[name=coglets]")?.content.split(/\s+/).filter(Boolean) ?? [];
   for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
   const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
+  if (faceKind) mine.postMessage({ type: "face-join", kind: faceKind });
   mine.onmessage = ({ data }) => {
     wait = 1000;
     if (mine === worker) handlers[data.type]?.(data);
@@ -68,6 +71,7 @@ function restart(detail) {
   pageReporting();
   worker.terminate();
   forget("the runtime restarted");
+  tellFace(NO_FACE);
   notify({ event: "terminated", ...detail });
   run();
 }
@@ -87,7 +91,11 @@ function render({ target, text }) {
 }
 
 // Private intervals never cross the parent boundary.
-function pageReporting(session) { presence.interval(session); }
+function pageReporting(session) { presence?.interval(session); }
+function tellFace(state) {
+  face = state;
+  for (const listener of [...faces]) listener(state);
+}
 const handlers = {
   "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
@@ -112,9 +120,10 @@ const handlers = {
     replies.delete(reply);
     if (error) reject(new Error(error)); else resolve(ok);
   },
+  face: ({ state }) => tellFace(state),
   status(data) {
-    if (["disconnected", "signed-out", "terminated"].includes(data.event)) presence.reset();
-    if (data.event === "connected") presence.ready();
+    if (["disconnected", "signed-out", "terminated"].includes(data.event)) presence?.reset();
+    if (data.event === "connected") presence?.ready();
     notify(data);
   },
 };
@@ -122,7 +131,7 @@ run();
 // Own top-level web pages use the very same collector and Worker fences as
 // Connect. Framed runtimes still wait for Connect's account-owned enable.
 if (parent === globalThis && /^https?:$/.test(location.protocol) &&
-    location.origin === new URL(import.meta.url).origin) presence.enable();
+    location.origin === new URL(import.meta.url).origin) reportPage();
 
 document.addEventListener("click", (event) => {
   const source = event.target.closest?.("[data-coglet-click]");
@@ -148,13 +157,50 @@ export function reconnect() { restart({}); }
 export function close() {
   clearTimeout(overrun);
   clearTimeout(retry);
-  presence.reset();
+  presence?.reset();
+  leaveFace();
   worker.terminate();
   forget("the runtime closed");
 }
 
-/** Connect enables after account ownership is known; the server fences disclosure. */
-export function reportPage() { presence.enable(); }
+/** Connect enables after account ownership is known; the server fences disclosure.
+ *  Only a web page reports, so a copy of these files elsewhere needs no collector. */
+export function reportPage() {
+  if (!/^https?:$/.test(location.protocol)) return;
+  loading ??= import("./page-presence.js").then((module) => {
+    module.pageSink((message) => worker.postMessage(message));
+    presence = module.presence;
+    presence.enable();
+  }).catch((error) => {
+    loading = undefined;
+    console.warn(`This page cannot report: ${error}`);
+  });
+}
+
+/** Take part in Cogora's choice of the one face that shows, as "web" or "extension".
+ *  Only a page that draws a face may ask. */
+export function joinFace(kind) {
+  if (kind !== "web" && kind !== "extension") throw new Error(`unknown face kind ${kind}`);
+  faceKind = kind;
+  worker.postMessage({ type: "face-join", kind });
+}
+export function leaveFace() {
+  if (!faceKind) return;
+  faceKind = undefined;
+  worker.postMessage({ type: "face-leave" });
+  tellFace(NO_FACE);
+}
+/** Watch `{active, theirs, winner_kind}`: whether this page holds the lease, whether another
+ *  face does (undefined until Cogora first says), and of which kind the winner is. Without
+ *  arbitration both are false, and the page goes by what it knows itself. Returns a
+ *  function that stops watching. */
+export function watchFace(listener) {
+  faces.add(listener);
+  queueMicrotask(() => faces.has(listener) && listener(face));
+  return () => faces.delete(listener);
+}
+// A page that is kept to be shown again stays: its lease runs out by itself.
+addEventListener("pagehide", ({ persisted }) => { if (!persisted) leaveFace(); });
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {

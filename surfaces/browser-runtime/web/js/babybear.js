@@ -70,7 +70,7 @@ import { whose } from "./babybear/whose.js";
 import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
 import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
-import { check, cogora, emit, watch } from "./coglet-runtime.js";
+import { check, cogora, emit, joinFace, watch, watchFace } from "./coglet-runtime.js";
 import "./look.js"; // softmaxLook
 import { watchSoftmaxApp } from "./softmax-app.js";
 
@@ -108,6 +108,7 @@ class Babybear extends HTMLElement {
   #button; #canvas; #next;
   #appRuns; // undefined until known
   #inWindow; // whether the extension's window shows it; undefined until known
+  #elsewhere = false; // whether Cogora chose another face; undefined while it first decides
   #leave; // gives up this window's turn
   #own; // the path of the person's own Cogent, once asked
   #tab; // {runtime, path} while connected
@@ -220,7 +221,12 @@ class Babybear extends HTMLElement {
     this.attributeChangedCallback();
     if (this.hasAttribute("always")) return;
     if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
-    else watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
+    else {
+      watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
+      // That window goes before every tab, so only tabs take part in Cogora's choice.
+      joinFace("web");
+      watchFace(({ theirs }) => { this.#elsewhere = theirs; this.#settle(); });
+    }
     watchSoftmaxApp((runs, yours) => {
       const changed = yours !== this.#yours;
       this.#appRuns = runs;
@@ -260,7 +266,12 @@ class Babybear extends HTMLElement {
   giveUp() { this.#wait(undefined); }
   /** Whether another bear is there instead, or undefined until that is known. When it
    *  changes, `cogent-turn` fires. */
-  get theirs() { return this.hasAttribute("always") ? false : this.#appRuns || this.#inWindow || (this.#appRuns === undefined || this.#inWindow === undefined ? undefined : false); }
+  get theirs() {
+    if (this.hasAttribute("always")) return false;
+    // What this browser knows about a higher face counts whatever Cogora says.
+    if (this.#appRuns || this.#inWindow || this.#elsewhere) return true;
+    return [this.#appRuns, this.#inWindow, this.#elsewhere].includes(undefined) ? undefined : false;
+  }
   /** Whether that one speaks for the Cogent of this page's session. */
   get yours() { return this.#yours && Boolean(this.theirs); }
   /** Another bear works with this page: it asks what the page shows, for the question that
@@ -714,7 +725,7 @@ class Babybear extends HTMLElement {
   /** Make the coglet run here exactly while it should, one request at a time. */
   async #settle() {
     this.#reveal();
-    if (this.theirs !== this.#turn) {
+    if (this.theirs !== undefined && this.theirs !== this.#turn) {
       this.#turn = this.theirs;
       this.dispatchEvent(new CustomEvent("cogent-turn"));
     }
@@ -801,10 +812,7 @@ class Babybear extends HTMLElement {
     if (url) await fetch(url, { method: "DELETE", credentials: "include" }).catch(() => {});
   }
 
-  #mayShow() {
-    if (this.hasAttribute("always")) return true;
-    return this.#appRuns !== undefined && !this.#appRuns && this.#inWindow === false;
-  }
+  #mayShow() { return this.theirs === false; }
 
   #reveal() {
     this.hidden = !(this.#coglet?.id || this.#waiting || this.#faulted || this.hasAttribute("early")) || !this.#mayShow();
