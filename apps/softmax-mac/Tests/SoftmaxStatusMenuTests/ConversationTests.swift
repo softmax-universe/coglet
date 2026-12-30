@@ -6,6 +6,18 @@ import Darwin
 @testable import Softmax
 
 @MainActor
+private final class HeldMediaDuration {
+    var started = false
+    var finished = false
+    private var continuation: CheckedContinuation<Double?, Never>?
+    func wait() async -> Double? {
+        started = true
+        return await withCheckedContinuation { continuation = $0 }
+    }
+    func release() { continuation?.resume(returning: 4); continuation = nil }
+}
+
+@MainActor
 private final class ConversationTestStore: HubStore {
     func loadKey() throws -> Data? { Data(repeating: 1, count: 32) }
     func saveKey(_ value: Data) throws { XCTFail("Unexpected identity write") }
