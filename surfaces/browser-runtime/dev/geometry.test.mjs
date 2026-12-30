@@ -7,6 +7,14 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const base = new URL('../', import.meta.url);
+// Independent reading of the drawn contact, not Geometry.goal's answer.
+const contact = async page => page.evaluate(() => {
+  const star = document.querySelector('[data-thing=star] svg');
+  const foot = new DOMPoint(50, 93.1).matrixTransform(star.getScreenCTM());
+  const record = document.querySelector('#player ellipse[cx="92"]');
+  const point = new DOMPoint(+record.getAttribute('cx'), +record.getAttribute('cy')).matrixTransform(record.getScreenCTM());
+  return { gap: foot.y - point.y, dx: foot.x - point.x };
+});
 const server = createServer(async (req, res) => {
   try {
     const path = req.url === '/' ? 'pages/playground.html' : req.url.replace(/^\/runtime\//, 'web/').slice(req.url.startsWith('/runtime/') ? 0 : 1);
@@ -51,8 +59,11 @@ try {
       return { missed, star, player, photos, safe, full, guide: w.guide(), invalid: await w.act(['inspect #own', 'place star on #player', 'place star on player extra', 'place star on window', 'place star beside window']), windowBox: w.snapshot().split('; ').find(s => s.startsWith('window ')) };
     });
     assert.deepEqual(result.missed, []);
-    assert.ok(Math.abs(result.star.bottom - result.player.top) < 2, JSON.stringify(result));
-    assert.ok(Math.abs((result.star.left + result.star.right - result.player.left - result.player.right) / 2) < 2);
+    const first = await contact(page);
+    assert.ok(Math.abs(first.gap) < 2 && Math.abs(first.dx) < 2, JSON.stringify(first));
+    if (process.env.SCREENSHOTS) {
+      await page.screenshot({ path: `${process.env.SCREENSHOTS}/record-${width}.png` });
+    }
     for (const p of result.photos) assert.ok(p.error < 2, JSON.stringify(p));
     for (let i = 1; i < result.photos.length; i++) assert.ok(result.photos[i - 1].rect.right < result.photos[i].rect.left, JSON.stringify(result.photos));
     assert.ok(!result.safe.includes('PRIVATE_SENTINEL'));
@@ -71,11 +82,14 @@ try {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     const restored = await page.evaluate(async () => {
       const w = window.room;
-      w.load(JSON.parse(window.savedRoom));
+      const old = JSON.parse(window.savedRoom);
+      old.things.star = [8, 45]; // Pre-fix coordinates above the horn; relation is unchanged.
+      w.load(old);
       const missed = await w.act(['go den']); // Re-showing the same room must preserve contact too.
       const star = document.querySelector('[data-thing=star]'), svg = star.querySelector('svg');
-      const player = document.getElementById('player');
-      const sample = () => ({ contact: star.getBoundingClientRect().bottom - player.getBoundingClientRect().top,
+      const record = document.querySelector('#player ellipse[cx="92"]');
+      const sample = () => ({ contact: new DOMPoint(50, 93.1).matrixTransform(svg.getScreenCTM()).y -
+        new DOMPoint(92, 108).matrixTransform(record.getScreenCTM()).y,
         svgTop: svg.getBoundingClientRect().top, animation: getComputedStyle(svg).animationName });
       const samples = [sample()];
       await new Promise(resolve => setTimeout(resolve, 300)); samples.push(sample());
@@ -94,7 +108,7 @@ try {
     for (const viewport of [{ width, height: 650 }, { width: width === 1440 ? 390 : 1440, height: 900 }]) {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(100); // ResizeObserver delivery, with normal motion still enabled.
-      const contact = () => page.evaluate(() => {
+      const layout = () => page.evaluate(() => {
         const s = document.querySelector('[data-thing=star]').getBoundingClientRect();
         const p = document.getElementById('player').getBoundingClientRect();
         const path = document.querySelector('#line path');
@@ -111,7 +125,7 @@ try {
       });
       for (const reload of [false, true]) {
         if (reload) await page.evaluate(() => room.load(JSON.parse(savedRoom)));
-        const c = await contact();
+        const c = { ...await layout(), ...await contact(page) };
         assert.equal(c.resting, true);
         for (const p of c.photos) assert.ok(p.error < 2, JSON.stringify({ viewport, reload, p }));
         for (let i = 1; i < c.photos.length; i++) assert.ok(c.photos[i - 1].right < c.photos[i].left);
@@ -188,6 +202,27 @@ try {
         assert.deepEqual(state.at, before.at, mutation);
       }
     }
+    // Every offered toy has a drawn foot and support, not empty SVG margins.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const supports = await page.evaluate(async () => {
+      const { TOYS } = await import('/runtime/js/playground/art.js');
+      const w = window.room, errors = [];
+      const anchor = (e, kind) => {
+        const mark = e.querySelector(`[data-${kind}]`), [x, y] = mark.dataset[kind].split(' ').map(Number);
+        return new DOMPoint(x, y).matrixTransform(mark.getScreenCTM());
+      };
+      for (const place of ['den', 'field']) {
+        for (const target of ['lamp', ...Object.keys(TOYS).filter(id => id !== 'star')]) {
+          w.load({ place });
+          const missed = await w.act([`place star on ${target}`]);
+          const e = document.querySelector('[data-thing=star]'), t = target === 'lamp' ? document.getElementById(target) : document.querySelector(`[data-thing=${target}]`);
+          const a = anchor(e, 'foot'), b = anchor(t, 'support');
+          errors.push({ place, target, missed, error: Math.hypot(a.x - b.x, a.y - b.y) });
+        }
+      }
+      return errors;
+    });
+    for (const s of supports) { assert.deepEqual(s.missed, [], JSON.stringify(s)); assert.ok(s.error < 2, JSON.stringify(s)); }
     await page.evaluate(() => room.load({ place: 'field' }));
     assert.ok(!await page.evaluate(() => room.snapshot().includes('window landmark')));
     assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true, unverified: true, cycle: true });
