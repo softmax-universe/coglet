@@ -260,7 +260,7 @@ import SoftmaxCore
             transcriptHold?.cancel()
             let operation = shell.ptt.operationID
             shell.liveTranscript.begin(operation)
-            if shell.preferredVoiceRoute != .text {
+            if shell.preferredVoiceRoute != .text, !shell.testing {
                 shell.recognizer.startStreaming { [weak shell] text in
                     guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
                     shell.liveTranscript.update(text, operation: operation)
