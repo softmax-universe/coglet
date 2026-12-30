@@ -178,10 +178,12 @@ impl Runtime {
             step_logs: Vec::new(),
         };
         if !runtime.reads.is_empty() {
-            std::sync::Arc::make_mut(&mut runtime.initial_setup)["initial_reads"] = json!(runtime.reads);
+            std::sync::Arc::make_mut(&mut runtime.initial_setup)["initial_reads"] =
+                json!(runtime.reads);
         }
         if let Some(revision) = db_revision {
-            std::sync::Arc::make_mut(&mut runtime.initial_setup)["initial_db_revision"] = json!(revision);
+            std::sync::Arc::make_mut(&mut runtime.initial_setup)["initial_db_revision"] =
+                json!(revision);
         }
         // Keep normalized setup bytes unchanged for legacy/default callers.
         if contract_profile != crate::ContractProfile::Surface01 {
