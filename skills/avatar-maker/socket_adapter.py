@@ -60,7 +60,7 @@ def execute(pipe, store, request):
         code = {'private draft quota reached': 'quota', 'selection quota reached': 'quota',
                 'stale selection': 'conflict'}.get(str(error), 'invalid')
         result = {'outcome': code}
-    except Exception:
+    except Exception:  # noqa: BLE001 - private fault details must not cross the wire
         result = {'outcome': 'unavailable'}
     try:
         raw = json.dumps(result, allow_nan=False, separators=(',', ':')).encode()
