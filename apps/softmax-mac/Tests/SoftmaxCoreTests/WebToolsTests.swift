@@ -279,6 +279,53 @@ final class WebToolsTests: XCTestCase {
     }
 }
 
+private actor PendingWebDNS {
+    private var pending: CheckedContinuation<[String], Error>?
+    private var cancelled = false
+    var active = 0
+    var released = 0
+
+    func resolve(_ started: XCTestExpectation) async throws -> [String] {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !cancelled else { continuation.resume(throwing: CancellationError()); return }
+                pending = continuation
+                active += 1
+                started.fulfill()
+            }
+        } onCancel: { Task { await self.cancel() } }
+    }
+
+    func cancel() {
+        cancelled = true
+        if let pending {
+            self.pending = nil
+            active -= 1
+            released += 1
+            pending.resume(throwing: CancellationError())
+        }
+        // Each instance can be reused after cleanup, as the production resolver can.
+        cancelled = false
+    }
+
+    func expire() {
+        let continuation = pending
+        pending = nil
+        active -= 1
+        continuation?.resume(returning: [])
+    }
+}
+
+private final class WebTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time: TimeInterval = 0
+    private var count = 0
+    var now: TimeInterval { lock.lock(); defer { lock.unlock() }; return time }
+    var resolutions: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func advance() { lock.lock(); time += 15; lock.unlock() }
+    func resolved() { lock.lock(); count += 1; lock.unlock() }
+}
+
 @MainActor private final class FakeWebReader: WebReading {
     var calls = 0
     func search(_ query: String, kind: String, limit: Int) async throws -> [[String: Any]] {
