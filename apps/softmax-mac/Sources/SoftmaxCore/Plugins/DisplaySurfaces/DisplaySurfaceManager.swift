@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidAudio
     case invalidMap
     case invalidScene
     case unreadableScene
@@ -21,18 +22,31 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+    func updateLog(_ log: DisplayLog) -> Bool
+    func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     func updateWidget(_ widget: DisplayWidget) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     func updateScene(_ scene: DisplayScene3D) -> Bool
     /// The named parts of the scene shown, or nil when there is none or its model could not be read.
     var sceneParts: [String]? { get }
+=======
+    /// Seeks an audio window; `span` pins the highlight to one transcript entry.
+    func seekAudio(seconds: Double, span: Int?) -> Bool
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
 }
 
 extension DisplaySurfaceWindow {
+    public func updateLog(_ log: DisplayLog) -> Bool { false }
+    public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
     public func updateMap(_ map: DisplayMap) -> Bool { false }
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     public func updateScene(_ scene: DisplayScene3D) -> Bool { false }
     public var sceneParts: [String]? { nil }
+=======
+    public func seekAudio(seconds: Double, span: Int?) -> Bool { false }
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -49,7 +63,11 @@ extension DisplaySurfaceWindow {
 
     @Published public internal(set) var surfaces: [DisplaySurfaceInfo] = []
     public private(set) var isEnabled: Bool
+    /// Set by the app; `display.annotate_screen` is unavailable without one.
+    public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
+
+    private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
     private let host: any DisplaySurfaceHost
     var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
@@ -63,7 +81,7 @@ extension DisplaySurfaceWindow {
     public func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
-        if !enabled { closeAll() }
+        if !enabled { closeAll(); annotationHost?.clear() }
     }
 
     /// Grants `file://` access to a folder or file the user picked in an open panel.
@@ -88,6 +106,13 @@ extension DisplaySurfaceWindow {
         while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
         windows[id] = window
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
+        if case .diff(let diff) = content, diff.review {
+            windows[id]?.configureDiffReview { [weak self] hunk, approved in
+                guard let self, self.isEnabled, self.windows[id] != nil,
+                      diff.hunks.indices.contains(hunk), self.decisions[id]?[hunk] == nil else { return }
+                self.decisions[id, default: [:]][hunk] = approved
+            }
+        }
         return id
     }
 
@@ -98,6 +123,8 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .code(let code): try code.validate()
+        case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
         case .shelf(let urls):
             guard (1...32).contains(urls.count) else { throw DisplaySurfaceError.invalidText }
@@ -106,15 +133,36 @@ extension DisplaySurfaceWindow {
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
         case .map(let map): try map.validate()
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         case .scene3d(let scene):
             try scene.validate()
             if let url = scene.modelURL, case .failure(let rejection) = policy.validate(url) {
                 throw DisplaySurfaceError.rejected(rejection)
             }
+=======
+        case .audio(let audio): try audio.validate()
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
         }
+    }
+
+    public func appendLog(_ id: SurfaceID, text: String) throws -> Bool {
+        guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
+        guard let index = surfaces.firstIndex(where: { $0.id == id }),
+              case .log(var log) = surfaces[index].content else { return false }
+        try log.append(text)
+        guard windows[id]?.updateLog(log) == true else { return false }
+        surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .log(log))
+        return true
+    }
+
+    /// Decisions remain queryable until close, bounded by the 100-hunk admission cap.
+    public func diffDecisions(_ id: SurfaceID) -> [Int: Bool]? {
+        guard isEnabled, let info = surfaces.first(where: { $0.id == id }),
+              case .diff(let diff) = info.content, diff.review else { return nil }
+        return decisions[id] ?? [:]
     }
 
     /// Updates only an existing map; validation precedes any visible change.
@@ -125,6 +173,15 @@ extension DisplaySurfaceWindow {
               windows[id]?.updateMap(map) == true else { return false }
         surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .map(map))
         return true
+    }
+
+    /// Only an open audio window, and only a transcript entry it has.
+    public func seekAudio(_ id: SurfaceID, seconds: Double, span: Int?) throws -> Bool {
+        guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
+        guard seconds.isFinite, (0...3600).contains(seconds),
+              let info = surfaces.first(where: { $0.id == id }), case .audio(let audio) = info.content,
+              span.map({ audio.transcript.indices.contains($0) }) ?? true else { return false }
+        return windows[id]?.seekAudio(seconds: seconds, span: span) == true
     }
 
     /// Convenience for typed-string callers (menu item, voice commands): picks image/movie/web by the
@@ -140,6 +197,7 @@ extension DisplaySurfaceWindow {
     @discardableResult
     public func close(_ id: SurfaceID) -> Bool {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return false }
+        decisions.removeValue(forKey: id)
         surfaces.remove(at: index)
         windows.removeValue(forKey: id)?.close()
         return true
@@ -153,6 +211,7 @@ extension DisplaySurfaceWindow {
 
     private func windowClosedByUser(_ id: SurfaceID) {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return }
+        decisions.removeValue(forKey: id)
         surfaces.remove(at: index)
         // The window is already closing; still release its resources (idempotent).
         windows.removeValue(forKey: id)?.close()
@@ -163,13 +222,21 @@ extension DisplaySurfaceWindow {
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         if case .scene3d = content { return "3D scene" }
+=======
+        if case .code = content { return "Code" }
+        if case .diff = content { return "Diff" }
+        if case .log = content { return "Terminal Output" }
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
 
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "tiff", "tif", "bmp", "webp", "svg"]
     static let movieExtensions: Set<String> = ["mp4", "m4v", "mov", "m3u8", "mp3", "m4a", "wav"]
+    /// Audio without an explicit kind gets the waveform window; `kind: "movie"` still plays it as before.
+    static let audioExtensions: Set<String> = ["mp3", "m4a", "wav", "aac", "aif", "aiff", "caf"]
 
     static func content(for url: URL, kind: String?) -> DisplayContent {
         switch kind?.lowercased() {
@@ -180,6 +247,7 @@ extension DisplaySurfaceWindow {
         }
         let ext = url.pathExtension.lowercased()
         if imageExtensions.contains(ext) { return .image(url) }
+        if audioExtensions.contains(ext) { return .audio(DisplayAudio(url: url)) }
         if movieExtensions.contains(ext) { return .movie(url) }
         return .web(url)
     }
@@ -187,9 +255,13 @@ extension DisplaySurfaceWindow {
 
 /// Built-in plugin wrapper: disabling closes every surface and refuses `open`.
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
-    public static let descriptor = PluginDescriptor(
+    public nonisolated static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         summary: "Show media, pages, text, tables, maps, 3D scenes, file shelves and live cards in native Softmax windows.", kinds: [.surface])
+=======
+        summary: "Show media, audio timelines, pages, text, tables, maps, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 

@@ -8,8 +8,13 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     private var sceneSession: Scene3DSession?
+=======
+    private(set) var audioSession: AudioSurfaceSession?
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
@@ -50,6 +55,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .code, .diff, .log:
+            let session = SourceSurfaceSession(content: content)
+            sourceSession = session
+            root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):
@@ -60,10 +69,17 @@ import SwiftUI
             let session = MapSurfaceSession(map: map)
             mapSession = session
             root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         case .scene3d(let scene):
             let session = Scene3DSession(scene: scene)
             sceneSession = session
             root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
+=======
+        case .audio(let audio):
+            let session = AudioSurfaceSession(audio: audio, policy: policy)
+            audioSession = session
+            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -110,25 +126,46 @@ import SwiftUI
         }
     }
 
+    func updateLog(_ log: DisplayLog) -> Bool {
+        guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
+        sourceSession.content = .log(log)
+        return true
+    }
+
+    func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {
+        sourceSession?.onDecision = handler
+    }
+
     func updateMap(_ map: DisplayMap) -> Bool {
         guard !closing, let mapSession else { return false }
         mapSession.update(map)
         return true
     }
 
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     var sceneParts: [String]? { sceneSession.flatMap { $0.failure == nil ? $0.parts : nil } }
 
     func updateScene(_ scene: DisplayScene3D) -> Bool {
         guard !closing, let sceneSession else { return false }
         return sceneSession.update(scene)
+=======
+    func seekAudio(seconds: Double, span: Int?) -> Bool {
+        guard !closing, let audioSession else { return false }
+        return audioSession.seek(to: seconds, span: span)
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
     }
 
     func close() {
         guard !closing else { return }
         closing = true
         stopObserving()
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         sceneSession?.release(); sceneSession = nil
+=======
+        audioSession?.stopAndRelease(); audioSession = nil
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -144,8 +181,13 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
         sceneSession?.release(); sceneSession = nil
+=======
+        audioSession?.stopAndRelease(); audioSession = nil
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
         player?.stopAndRelease()
         if let win = window {
             window = nil

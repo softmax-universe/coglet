@@ -215,7 +215,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
         case .mood(let id, let name, let intensity, let duration):
             guard admit(id, opening: true) else { return }
             // A mood is decoration: an unknown name shows a near face, and nothing about it ends the reply.
-            try? driver.setExpression(FaceExpression.nearest(name).rawValue, intensity: intensity, durationMS: duration)
+            try? driver.setExpression(name, intensity: intensity, durationMS: duration)
         case .turnDone(let id):
             guard id == turn else { return }
             if next == 0 || silent == true { speech.closeStream(id); retireCurrentTurn(); return }

@@ -47,6 +47,8 @@ pub const VERSION_V10: u32 = 10;
 pub const SUPPORTED_V10: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 // Within the eight-entry bound: a v3-only router negotiates text v1.
 pub const OFFER_V10: [u32; 8] = [1, 4, 5, 6, 7, 8, 9, 10];
+/// Mac offer preserves v3 while omitting v8-only site frames, which it does not show.
+pub const OFFER_MAC_MOODS: [u32; 8] = [1, 3, 4, 5, 6, 7, VERSION_V9, VERSION_V10];
 /// Server support is not constrained by the Hello array bound.
 pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 // Keep Hello within the eight-entry bound understood by older routers.

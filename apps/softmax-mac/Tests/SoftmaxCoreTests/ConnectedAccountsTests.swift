@@ -7,7 +7,9 @@ import XCTest
         private(set) var asked: [AccountAction] = []
         private(set) var opened: [URL] = []
         init(_ answers: [AccountAnswer]) { self.answers = answers }
-        func answer(_ action: AccountAction) -> AccountAnswer {
+        private(set) var named: [String?] = []
+        func answer(_ action: AccountAction, _ account: String?) -> AccountAnswer {
+            named.append(account)
             asked.append(action)
             return answers.count > 1 ? answers.removeFirst() : answers[0]
         }
@@ -16,7 +18,7 @@ import XCTest
     private let page = URL(string: "https://connect.composio.dev/link/lk_1")!
 
     private func make(_ hub: Hub) -> ConnectedAccounts {
-        ConnectedAccounts(ask: { _, action in hub.answer(action) }, open: { hub.open($0) }, pause: .milliseconds(1))
+        ConnectedAccounts(ask: { _, action, account in hub.answer(action, account) }, open: { hub.open($0) }, pause: .milliseconds(1))
     }
     private func wait(_ accounts: ConnectedAccounts, for state: ConnectedAccounts.State) async {
         for _ in 0..<2000 where accounts.state(.slack) != state { try? await Task.sleep(for: .milliseconds(1)) }
@@ -74,6 +76,53 @@ import XCTest
         XCTAssertEqual(answer(page.absoluteString, service: "github"), .failed)
         XCTAssertEqual(AccountAnswer(["kind": "account", "service": "slack", "error": "no_key"], for: .slack), .noKey)
         XCTAssertEqual(AccountAnswer([:], for: .slack), .failed)
+    }
+
+    private func listed(_ accounts: [(String, Bool)], state: String = "connected") -> AccountAnswer {
+        AccountAnswer(["kind": "account", "service": "gmail", "state": state, "accounts": accounts.map {
+            ["id": $0.0, "address": "\($0.0)@example.com", "expired": $0.1, "default": $0.0 == "ca_1"] as [String: Any]
+        }], for: .gmail)
+    }
+    private func settle(_ done: () -> Bool) async {
+        for _ in 0..<2000 where !done() { try? await Task.sleep(for: .milliseconds(1)) }
+        let met = done()
+        XCTAssertTrue(met)
+    }
+
+    func testAddingWaitsForASecondWorkingAccount() async {
+        let one = listed([("ca_1", false)])
+        let two = listed([("ca_1", false), ("ca_2", false)])
+        let hub = Hub([one, .signIn(page), one, two])
+        let accounts = make(hub)
+        accounts.look(.gmail)
+        await settle { accounts.state(.gmail) == .connected }
+        accounts.add(.gmail)
+        await settle { accounts.accounts(.gmail).count == 2 }
+        XCTAssertEqual(accounts.state(.gmail), .connected)
+        XCTAssertEqual(hub.asked, [.status, .add, .status, .status])
+        XCTAssertEqual(hub.opened, [page])
+        accounts.openAgain(.gmail)
+        XCTAssertEqual(hub.opened, [page, page])
+    }
+
+    func testEachButtonNamesOneAccountAndAFailureKeepsTheList() async {
+        let hub = Hub([listed([("ca_1", true), ("ca_2", false)]), .failed])
+        let accounts = make(hub)
+        accounts.look(.gmail)
+        await settle { accounts.accounts(.gmail).count == 2 }
+        XCTAssertTrue(accounts.accounts(.gmail)[0].expired)
+        XCTAssertEqual(accounts.state(.gmail), .connected)
+        accounts.disconnect(.gmail, account: "ca_2")
+        await settle { accounts.state(.gmail) == .failed }
+        XCTAssertEqual(accounts.accounts(.gmail).map(\.id), ["ca_1", "ca_2"])
+        XCTAssertEqual(hub.named, [nil, "ca_2"])
+    }
+
+    func testOnlyExpiredAccountsAreNotConnected() async {
+        let accounts = make(Hub([listed([("ca_1", true)], state: "not_connected")]))
+        accounts.look(.gmail)
+        await settle { accounts.state(.gmail) == .notConnected }
+        XCTAssertEqual(accounts.accounts(.gmail).count, 1)
     }
 
     func testAccountsAreOffUntilThePersonTurnsThemOn() async {

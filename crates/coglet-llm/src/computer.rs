@@ -25,10 +25,20 @@ pub const CAPABILITIES: &[&str] = &[
     "web.search_videos",
     "web.fetch",
     "display.show",
+    "display.show_code",
+    "display.show_diff",
+    "display.append_log",
+    "display.diff_decisions",
+    "display.show_map",
+    "display.update_map",
+    "display.stage_files",
+    "display.pin_widget",
+    "display.update_widget",
     "media.generate_image",
     "media.edit_image",
     "display.close",
     "display.list",
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
     "display.stage_files",
     "display.pin_widget",
     "display.update_widget",
@@ -36,6 +46,12 @@ pub const CAPABILITIES: &[&str] = &[
     "display.update_map",
     "display.show_3d",
     "display.update_3d",
+=======
+    "display.show_audio",
+    "display.seek_audio",
+    "display.annotate_screen",
+    "display.clear_annotations",
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9
     "apps.launch",
     "apps.quit",
     "screen_share.connect",
@@ -471,7 +487,7 @@ impl Planner {
             ""
         };
         let media = if names.values().any(|cap| cap.starts_with("media.")) {
-            " Make a video, speech or music clip only when the person asks for one: it takes a while and costs money. Then play its url with display_show, kind movie."
+            " Make a video, speech or music clip only when the person asks for one: it takes a while and costs money. Then play a video url with display_show, kind movie, and a speech or music url with display_show_audio."
         } else {
             ""
         };
@@ -746,7 +762,14 @@ impl Planner {
                     .as_str()
                     .ok_or_else(|| refused("invalid tool arguments"))?;
                 let long = matches!(cap, "browser.edit" | "browser.save_text");
-                let display = cap == "display.show";
+                let display = matches!(
+                    cap,
+                    "display.show"
+                        | "display.show_code"
+                        | "display.show_diff"
+                        | "display.append_log"
+                        | "display.show_audio"
+                );
                 let copies = cap == CLIPBOARD;
                 if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err(refused("tool arguments too large"));
@@ -771,7 +794,9 @@ impl Planner {
                         {
                             cut["function"]["arguments"] = json!("{}");
                         }
-                        let note = if display {
+                        let note = if cap == "display.show_audio" {
+                            "The audio call was cut off; no window was opened. Send the complete call again with more room now (at most 150 transcript entries and 8192 UTF-8 bytes of their text). If still too long, merge words into longer segments."
+                        } else if display {
                             "The display call was cut off; no window was opened or replaced. Send the complete call again with more room now (text at most 8192 UTF-8 bytes; table as TSV). If still too long, shorten it."
                         } else if copies {
                             "The copy call was cut off; the clipboard was not changed. Send the complete call again with more room now (text at most 8192 UTF-8 bytes). If still too long, shorten it."

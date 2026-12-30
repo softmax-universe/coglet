@@ -1,4 +1,6 @@
-# Map display adapter
+# Display surface adapters
+
+## Map
 
 `display.show_map` opens a native MapKit window owned by the display plugin.
 `display.update_map` replaces its complete map model in place, preserving the
@@ -43,6 +45,7 @@ transfer the supplied route as navigation directions. Selected markers show
 wrapping, scrollable callout text using Settings Text size and Appearance.
 Closing a window clears delegates, annotations, overlays and the view hierarchy.
 
+<<<<<<< 0f07043a19b15bf621e9294421d177b21653be36
 # 3D scene surface
 
 `display.show_3d` opens a SceneKit window. `display.update_3d` takes `id` and a
@@ -77,3 +80,60 @@ highlights.
 Drag orbits; Shift-, Option- or right-drag pans; scroll or pinch zooms. With the
 scene focused, arrow keys orbit, `+`/`-` zoom and `0` resets. Closing the window
 detaches the scene from its view and drops every node.
+=======
+## Audio
+
+`display.show_audio` opens a window with a scrubbable waveform, play/pause,
+ten-second skips, speeds from 0.75x to 2x and, when entries are supplied, a
+transcript that highlights the entry being played. It opens paused.
+
+```json
+{"url": "https://example.com/note.m4a",
+ "transcript": [{"start": 0, "end": 1.5, "text": "Hello"}]}
+```
+
+`display.seek_audio` takes that window's `id` and `seconds`; `span` (a zero-based
+transcript index) keeps one entry highlighted until the next seek or play.
+A transcript holds at most 150 entries and 8192 UTF-8 bytes of text, so that the
+planner can write the call: give segments, not words, for longer audio.
+Softmax does not transcribe or record: the caller supplies the words and times.
+The whole file is read first, with the same redirect check and 64 MiB limit as
+images, and may last at most one hour. A file opened from Settings, or without a
+`kind`, gets this window; `display.show` with kind `movie` is unchanged. Closing
+the window stops playback and drops the audio.
+
+# Screen annotations
+
+`display.annotate_screen` draws temporary marks (`highlight`, `circle`, `arrow`,
+numbered `callout`, pulsing `pointer`) over any window, and
+`display.clear_annotations` removes them. Each call replaces the earlier marks.
+
+```json
+{"marks": [{"kind": "callout", "frame": {"x": 40, "y": 80, "width": 120, "height": 32}, "label": "Save"}],
+ "targetFrame": {"x": 200, "y": 120, "width": 900, "height": 600}, "ttl": 10}
+```
+
+Frames are screen points with a top-left origin and y down, as in
+`screen.active_window` bounds (not screenshot pixels). `targetFrame` is a window's
+bounds at the time of the call: mark frames are relative to it and the window is
+not tracked.
+
+The panels are click-through, never key, and excluded from Softmax's screen
+capture. Marks go away after `ttl` seconds (default 10, 1-60), from **Dismiss
+Overlay** in the status menu, on Escape, when the displays change, or when Display
+surfaces is switched off. Escape pressed in another app is seen only where macOS
+already trusts Softmax for Accessibility; nothing prompts for it.
+
+# Code, diff and terminal output
+
+`display.show_code`, `display.show_diff` and `display.append_log` open read-only
+monospaced windows that follow Settings Text size and Appearance. Each call takes
+at most 8192 UTF-8 bytes. A log keeps its newest 64 KiB / 2000 lines; only ANSI
+foreground colours are kept (red, or the accent for any other colour), and other
+control sequences are dropped. Highlighting is a small keyword, string and comment
+pass, not a parser. Line numbers in a diff count lines of the diff text.
+
+A diff opened with `review: true` has Approve and Reject per hunk. The choice is
+final, is read with `display.diff_decisions` until the window closes, and applies
+no patch. Copy and Export take the whole text or the retained log tail.
+>>>>>>> e4f44e0e5edcb0e4a1cb07250fc908f60ce02ec9

@@ -143,7 +143,9 @@ extension ShellModel {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         replies.presenter.clear()
         switch routeLocalScroll(localScrollRequest ?? text, source: source) {
-        case .handled: return
+        case .handled:
+            guard let operation = localBrowserScroll, operation.action != nil else { return }
+            guard await finishLocalAction(operation) else { return }
         case .notApplicable: break
         }
         // Supersede a local operation even when the replacement is another local intent.

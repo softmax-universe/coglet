@@ -28,8 +28,11 @@ assess it before merge. It deliberately collects a bounded current name, origin,
 icon and focus state locally even when nobody listens. No URL, title or content is
 collected by this path. A separate explicitly requested look remains unchanged.
 
-The frame retains one latest record in memory, never a visit history. Only an
-account-owned Connect frame enables its collector. The Worker announces readiness
+The frame retains one latest record in memory, never a visit history. An account-owned Connect frame enables its collector. Own-origin top-level HTTP(S)
+pages that import the runtime also enable the same collector, readiness and private
+interval path; their site is their own `location.origin`. Extension pages remain
+excluded. Enabling is only readiness, not permission to disclose: the Worker and
+server still require an account-owned runtime and a live same-person listener. The Worker announces readiness
 only after that collector enables and the server advertises `page-listener-v1`.
 Only a live server-authorized interval permits a report across the worker's network
 connection. Stop, disconnect, sign-out and restart clear the interval and forget
@@ -90,9 +93,10 @@ The server must bound and rate-limit reports and retain them **only in memory**:
 logs, durable members, grants, receipts, audit or outbox (nor as hashes of sites). A server
 without this lifecycle must not advertise `page-listener-v1`.
 
-- `site` is an origin, never a URL. Only the runtime in Softmax Connect's frame reports: that
-  is how a site has a runtime. It does so only when an account is signed in there. A runtime that is a tab of its own, or in an extension, sends
-  nothing yet. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
+- `site` is an origin, never a URL. A runtime in Softmax Connect's frame reports the embedding site;
+  an own-origin top-level web runtime reports its own origin through that same
+  collector. Both disclose only when an account is signed in and its listener is
+  present. An extension runtime sends nothing. The frame takes the embedding origin from the browser (`MessageEvent.origin` of its
   parent), not from what the parent writes in a message. Cogora admits such a runtime only
   from its own pages (the `Origin` check), so a site cannot name another one.
 - `visible` is true only if the frame's own document is visible too, which the browser
