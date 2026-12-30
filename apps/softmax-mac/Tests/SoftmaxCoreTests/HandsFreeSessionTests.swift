@@ -8,7 +8,11 @@ import FoundationNetworking
 
 @MainActor private final class HandsFreeSocket: RealtimeSocket {
     var closed = false
-    func send(_ text: String) {}
+    var sent: [[String: Any]] = []
+    func send(_ text: String) {
+        if let data = text.data(using: .utf8),
+           let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { sent.append(event) }
+    }
     func close() { closed = true }
 }
 @MainActor private final class SessionSocketHarness {
