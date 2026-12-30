@@ -13,7 +13,8 @@ import SoftmaxCore
     private var size = CGSize(width: 280, height: 100)
     init(model: ShellModel, anchor: @escaping () -> CGRect?) {
         self.model = model; self.anchor = anchor
-        subscription = model.$liveTranscript.sink { [weak self] transcript in
+        // @Published sends before it stores: a view built on the same pass would read the old words.
+        subscription = model.$liveTranscript.receive(on: DispatchQueue.main).sink { [weak self] transcript in
             guard let self else { return }
             guard transcript.isVisible, anchor() != nil else { hide(); return }
             let panel = panel ?? makePanel()
@@ -40,6 +41,7 @@ import SoftmaxCore
         self.panel = panel
         return panel
     }
+    var isShown: Bool { panel?.isVisible == true }
     func hide() { panel?.orderOut(nil) }
     func position() {
         guard let panel, let anchor = anchor(),

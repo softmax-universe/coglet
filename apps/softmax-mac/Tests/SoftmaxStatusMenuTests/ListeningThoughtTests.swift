@@ -21,6 +21,21 @@ import SoftmaxCore
             }
         }
     }
+    func testPanelFollowsTheTurnWithoutTakingFocus() async throws {
+        let model = ShellModel(testing: true)
+        let bubble = ListeningThoughtBubble(model: model) { CGRect(x: 200, y: 200, width: 68, height: 68) }
+        func settle(_ shown: Bool) async throws {
+            for _ in 0..<100 where bubble.isShown != shown { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(bubble.isShown, shown)
+        }
+        let key = NSApp?.keyWindow
+        model.liveTranscript.begin(1); try await settle(true)
+        XCTAssertTrue(NSApp?.keyWindow === key)
+        model.liveTranscript.update("hello", operation: 1); model.liveTranscript.release(); try await settle(true)
+        model.liveTranscript.clear(); try await settle(false)
+        model.liveTranscript.begin(2); try await settle(true)
+        model.liveTranscript.release(); try await settle(false)
+    }
     func testThoughtPanelCannotAcquireFocus() {
         let panel = BabybearBubblePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                        backing: .buffered, defer: false)
