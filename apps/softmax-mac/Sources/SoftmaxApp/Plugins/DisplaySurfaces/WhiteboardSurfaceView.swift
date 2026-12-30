@@ -84,7 +84,7 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
 }
 
 @MainActor final class WhiteboardSaveController: NSObject, ObservableObject {
-    typealias Present = (NSSavePanel, NSWindow, @escaping @MainActor (NSApplication.ModalResponse) -> Void) -> Void
+    typealias Present = (NSSavePanel, NSWindow, @escaping @MainActor (URL?) -> Void) -> Void
     typealias Render = @Sendable (DisplayWhiteboard, Bool) async -> Data?
     typealias Write = @Sendable (Data, URL) async throws -> Void
     weak var window: NSWindow?
@@ -96,7 +96,9 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
     private let write: Write
 
     init(present: @escaping Present = { panel, window, completion in
-        panel.beginSheetModal(for: window, completionHandler: completion)
+        panel.beginSheetModal(for: window) { response in
+            completion(response == .OK ? panel.url : nil)
+        }
     }, render: @escaping Render = { board, png in
         await Task.detached(priority: .utility) {
             // Each export owns its bitmap and thread-local graphics context. No live view is drawn.
@@ -132,11 +134,11 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
         self.panel = panel
         panel.allowedContentTypes = [png ? .png : .svg]
         panel.nameFieldStringValue = png ? "Whiteboard.png" : "Whiteboard.svg"
-        present(panel, window) { [weak self, weak session, weak window, weak panel] response in
+        present(panel, window) { [weak self, weak session, weak window, weak panel] url in
             guard let self, self.generation == token, let session, !session.released,
                   let window, self.window === window, self.panel === panel else { return }
             self.panel = nil
-            guard response == .OK, let url = panel?.url else { self.busy = false; return }
+            guard let url else { self.busy = false; return }
             // Snapshot only after acceptance; cancellation does no export or file work.
             let board = session.board
             Task { [weak self, weak session, weak window] in
@@ -281,9 +283,11 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
     override func magnify(with event: NSEvent) { setZoom(zoom * (1 + event.magnification)); onZoom?(zoom) }
 }
 
-@MainActor enum WhiteboardPainter {
-    static let ink = NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1)
-    static let paper = NSColor(srgbRed: 1, green: 0.941, blue: 0.651, alpha: 1)
+// AppKit bitmap drawing uses a private, thread-local NSGraphicsContext.
+// These computed colors avoid sharing mutable AppKit objects across threads.
+enum WhiteboardPainter {
+    static var ink: NSColor { NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1) }
+    static var paper: NSColor { NSColor(srgbRed: 1, green: 0.941, blue: 0.651, alpha: 1) }
     static func draw(_ board: DisplayWhiteboard, context: CGContext) {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
