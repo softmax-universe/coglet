@@ -97,6 +97,10 @@ final class PluginSettingsTextTests: XCTestCase {
                         makeDefault: { XCTFail("Rendering changed default") },
                         signInAgain: { XCTFail("Rendering started sign-in") },
                         disconnect: { XCTFail("Rendering disconnected") }, frameChanged: { frames[$0] = $1 })
+                    // Inspect the actual row rendered below, not a duplicate fixture label.
+                    // Expiration adds a warning; it must never remove the account identity.
+                    XCTAssertEqual(card.identity.summary, account.address)
+                    XCTAssertEqual(card.identity.notes.map(\.text), expired ? ["Sign-in expired"] : [])
                     try hosted(card, scale: scale, scheme: scheme) { host in
                         var ids = ["identity", "disconnect", "disconnect-warning"]
                         if expired { ids.append("again") }
