@@ -33,9 +33,8 @@ struct SoftmaxCommand: Identifiable {
                  keywords: "summon babybear bear show hide cogent coglet companion expression conversation voice talk speech",
                  action: hideFace ?? summonCoglet),
             Self(id: "type-to-babybear", title: "Type to Babybear",
-                 keywords: "type typing babybear bear chat message draft text", action: typeToBabybear),
-            Self(id: "about", title: "About Softmax", keywords: "version licences licenses support source", action: about)
-        ].filter { $0.id != "about" } + ([
+                 keywords: "type typing babybear bear chat message draft text", action: typeToBabybear)
+        ] + ([
             nextBear.map { Self(id: "next-bear", title: "Next bear",
                                 keywords: "babybear bear switch change character avatar", action: $0) },
             nextBearColors.map { Self(id: "next-bear-colors", title: "Next bear colors",
