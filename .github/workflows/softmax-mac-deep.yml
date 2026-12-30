@@ -798,14 +798,14 @@ jobs:
       # Seed after every producer succeeded, before unrelated native tests:
       # a red UI/Swift test must not force the next run to rebuild identical Rust.
       - name: Save prebuilt Rust binaries
-        if: github.event_name != 'pull_request' && steps.rust-bins.outputs.cache-matched-key != steps.rust-bins.outputs.cache-primary-key
+        if: github.event_name != 'pull_request' && steps.ui-setup.outputs.rust-matched-key != steps.ui-setup.outputs.rust-primary-key
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ runner.temp }}/prebuilt-helpers
             target/debug/examples/app_surface_peer
             target/debug/examples/qualify_apple_guest
-          key: ${{ steps.rust-bins.outputs.cache-primary-key }}
+          key: ${{ steps.ui-setup.outputs.rust-primary-key }}
       - name: Build and test app (UI smoke)
         working-directory: apps/softmax-mac
         env:
@@ -882,17 +882,8 @@ jobs:
             apps/softmax-mac/build/Build
             apps/softmax-mac/build/ModuleCache.noindex
             apps/softmax-mac/.build-arm64
-<<<<<<< 5768e350384de74a3f61e2549dfa7b7d1212b818
           key: ${{ steps.ui-setup.outputs.gui-primary-key }}
-      - name: Save prebuilt Rust binaries
-        if: github.event_name != 'pull_request' && steps.ui-setup.outputs.rust-matched-key != steps.ui-setup.outputs.rust-primary-key
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ runner.temp }}/prebuilt-helpers
-            target/debug/examples/app_surface_peer
-            target/debug/examples/qualify_apple_guest
-          key: ${{ steps.ui-setup.outputs.rust-primary-key }}
+
 
   # Complement of macos-snapshots' explicit exclusions. Keep the whole-bundle
   # selector there so new XCTest classes cannot disappear between allowlists.
@@ -991,6 +982,3 @@ jobs:
           name: Softmax-ui-2-test-results
           path: apps/softmax-mac/TestResults.xcresult
           if-no-files-found: ignore
-=======
-          key: ${{ steps.gui-cache.outputs.cache-primary-key }}
->>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
