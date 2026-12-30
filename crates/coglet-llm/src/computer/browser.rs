@@ -10,9 +10,9 @@ use std::{
 };
 
 mod act;
-mod blocked;
 pub mod attach;
 mod attention;
+mod blocked;
 pub mod code;
 mod hints;
 mod matches;
@@ -751,7 +751,9 @@ fn error_code(code: &Value) -> &'static str {
         "not_found",
         "internal",
     ];
-    blocked::code(code).into_iter().chain(CODES)
+    blocked::code(code)
+        .into_iter()
+        .chain(CODES)
         .find(|known| code == known)
         .unwrap_or("failed")
 }
