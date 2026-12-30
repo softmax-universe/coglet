@@ -82,6 +82,7 @@ import FoundationNetworking
     private var admissionDeadline: Task<Void, Never>?
     private var settingUp = false
     public var isTurnActive: Bool { turn != nil }
+    public var hasReplyInFlight: Bool { responseActive || rendering }
     private var turn: UInt64?
     private var pending: Utterance?
     private var began = false

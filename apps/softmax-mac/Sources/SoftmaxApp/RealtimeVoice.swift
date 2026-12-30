@@ -217,7 +217,7 @@ import FaceMac
             capture.onBegin = { [weak self, weak shell] operation in
                 guard let self, let shell, self.handsFreeCapture?.isOpen == true else { return }
                 localTask?.cancel(); shell.cancelHubConversation()
-                if session.transcriptionOnly { session.cancelTurn() } else { session.interrupt() }
+                if session.hasReplyInFlight { session.interrupt() } else { session.cancelTurn() }
                 session.begin(operation: operation)
             }
             capture.onFrame = { [weak self] frame, operation in self?.session.liveFrame(frame, operation: operation) }
@@ -296,18 +296,6 @@ import FaceMac
         finishWarmTurn()
     }
     private func transcribed(_ text: String, operation: UInt64) {
-        if let capture = handsFreeCapture, capture.isOpen {
-            guard capture.operation == operation, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            localTask?.cancel()
-            localTask = Task { [weak self, weak capture] in
-                guard let self, capture?.isOpen == true, capture?.operation == operation else { return }
-                do { try await deliver(text) } catch {
-                    guard capture?.isOpen == true, capture?.operation == operation else { return }
-                    shell?.recordVoiceTurnFailed(VoiceNotices.router)
-                }
-            }
-            return
-        }
         localTask?.cancel()
         localTask = Task { @MainActor [weak self, weak shell] in
             guard !Task.isCancelled, let self, let shell, shell.ptt.operationID == operation,
