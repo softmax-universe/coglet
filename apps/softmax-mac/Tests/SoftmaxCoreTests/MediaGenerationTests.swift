@@ -162,7 +162,7 @@ import FoundationNetworking
 
     func testABrokerWithAHeldPipeIsBounded() async throws {
         let directory = try folder(), broker = directory.appendingPathComponent("broker")
-        try "#!/bin/sh\nexec sleep 2\n".write(to: broker, atomically: true, encoding: .utf8)
+        try "#!/bin/sh\nexec /bin/sleep 2\n".write(to: broker, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
         let start = Date()
         let key = await GeminiKeyBroker(executable: broker.path, environment: [:], timeout: 0.1).key()
