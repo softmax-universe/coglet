@@ -94,7 +94,8 @@ extension ShellModel {
                     request: browserTurnTools.recoveryRequest(for: turn),
                     eligible: { [weak self] in
                         guard let self else { return false }
-                        return self.faceHost.hubConversation.turn == turn
+                        return PermissionRecoveryEligibility.allows(refusedTurn: turn,
+                            currentTurn: self.faceHost.hubConversation.turn)
                             && self.hubConnection?.state == .connected
                             && self.hubConnection?.isLocalManaged == true
                             && self.runtime.state == .stopped
