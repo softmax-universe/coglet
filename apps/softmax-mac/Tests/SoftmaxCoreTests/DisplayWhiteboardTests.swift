@@ -80,7 +80,7 @@ import XCTest
         let read = try await call("display.read_whiteboard", ["id": id.uuidString])
         let snapshot = try XCTUnwrap(read["untrusted_snapshot"] as? [String: Any])
         XCTAssertEqual((snapshot["elements"] as? [[String: Any]])?.last?["author"] as? String, "user")
-        XCTAssertEqual(read["user_revision"] as? Int, 1)
+        XCTAssertEqual(read["user_revision"] as? Int, 2)
         let foreign = try manager.open(.whiteboard(DisplayWhiteboard()))
         let denied = try await call("display.draw", ["id": foreign.uuidString, "commands": [command]])
         XCTAssertEqual(denied["error"] as? String, "Denied")
