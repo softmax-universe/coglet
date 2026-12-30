@@ -127,7 +127,7 @@ async fn request(
         None => AppReply::Fallback,
     }
 }
-/// Returns false only when computer use must continue with this same question and turn.
+/// Continues only when computer use must handle this same question and turn.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer(
     backend: &AppPresenceBackend,
@@ -141,7 +141,7 @@ pub(super) async fn answer(
     cancelled: signal::Receiver<bool>,
     log: &TurnLog,
     quiet: &super::secret_talk::Quiet,
-) -> bool {
+) -> std::ops::ControlFlow<()> {
     let said = match request(
         backend,
         cogent,
@@ -153,10 +153,10 @@ pub(super) async fn answer(
     )
     .await
     {
-        AppReply::Fallback => return false,
+        AppReply::Fallback => return std::ops::ControlFlow::Continue(()),
         AppReply::Stopped => {
             let _ = handle.fail_turn(turn).await;
-            return true;
+            return std::ops::ControlFlow::Break(());
         }
         AppReply::Answer(said) => said,
     };
@@ -167,7 +167,7 @@ pub(super) async fn answer(
     if !(spoken && handle.finish_turn(turn).await.unwrap_or(false)) {
         let _ = handle.fail_turn(turn).await;
     }
-    true
+    std::ops::ControlFlow::Break(())
 }
 
 /// Keeps the backend's apps current while a face is present. Never returns otherwise.
