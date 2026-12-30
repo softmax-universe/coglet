@@ -7,7 +7,7 @@ import SoftmaxCore
 /// The voice and text reply choices, whether this Mac can be heard, and the reply being shown.
 @MainActor
 final class ReplyController: ObservableObject {
-    let presenter = ReplyPresenter()
+    let presenter: ReplyPresenter
     @Published private(set) var modes = ReplyModes()
     /// Called with the previous modes after every change.
     var onModes: ((ReplyModes) -> Void)?
