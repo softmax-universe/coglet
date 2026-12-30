@@ -40,7 +40,9 @@ def check(h, obj, need, vector, number, integer):
     fields(h['camera'], ['headroom', 'minw'])
     need(h['camera']['minw'] > 0, 'camera width')
     fields(h['look'], ['bgk', 'ambient', 'light'], optional=['rim', 'fill'])
-    fields(h['fur'], 'n len rad clump bend tone gain'.split())
+    fields(h['fur'], 'len rad bend tone gain'.split(), optional=['n', 'clump'])
+    integer(h['fur']['n'], 0, 200000)
+    integer(h['fur']['clump'], 0, 20000)
     need(isinstance(h['cheeks'], list) and len(h['cheeks']) <= 2, 'cheeks')
     for c in h['cheeks']:
         fields(c, triples=['at', 'n', 'rot'])
