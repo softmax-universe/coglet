@@ -246,7 +246,10 @@ mod tests {
             assert!(super::shared_question(&quiet, "it's blue horse").is_none());
             quiet.count();
         }
-        assert_eq!(super::shared_question(&quiet, "hello").as_deref(), Some("hello"));
+        assert_eq!(
+            super::shared_question(&quiet, "hello").as_deref(),
+            Some("hello")
+        );
         // A private tool read uses the same hold, without naming any secret.
         quiet.start();
         assert!(super::shared_question(&quiet, "and the next one?").is_none());
