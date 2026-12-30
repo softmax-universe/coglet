@@ -56,24 +56,16 @@ import XCTest
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
-                           ClipboardCore.descriptor, WindowArrangeCore.descriptor,
+                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor,
                            MediaGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor) {
-=======
-                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor] + AccountService.allCases.map(\.descriptor) {
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
                                         calendar: CalendarCore(reader: FakeCalendar()), volume: volume, batteryDisk: FakeBatteryDisk(),
                                         clipboard: clipboard,
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
-                                        appleScript: FakeAppleScripts(), windows: FakeWindows(),
-                                        media: MediaGenerationCore(key: { nil }, send: { _ in (500, Data()) }),
-=======
                                         files: FakeFileSearch(), appleScript: FakeAppleScripts(), windows: FakeWindows(),
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
+                                        media: MediaGenerationCore(key: { nil }, send: { _ in (500, Data()) }),
                                         computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
@@ -87,12 +79,8 @@ import XCTest
     /// Name, argument names and required ones, in the offered order.
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
-        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID,
-                   WindowArrangeCore.pluginID, MediaGenerationCore.pluginID] {
-=======
-        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID] {
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
+        for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID,
+                   MediaGenerationCore.pluginID] {
             rig.registry.setEnabled(true, id: id)
         }
         rig.registry.setAppQuittingEnabled(true)
@@ -109,13 +97,9 @@ import XCTest
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
-            "clipboard.write text;text", "window.arrange placement;placement",
+            "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement",
             "media.generate_video aspect_ratio,duration_seconds,image_url,prompt;prompt",
             "media.generate_audio kind,prompt,voice;kind,prompt"
-=======
-            "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement"
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
@@ -123,15 +107,9 @@ import XCTest
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
-                        ClipboardCore.pluginID, WindowArrangeCore.pluginID, MediaGenerationCore.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "window.arrange"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
-                       "volume, calendar, accounts, AppleScript, the clipboard, windows and media are off until the person turns them on")
-=======
-                        ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange"] + AppleScriptTools.toolNames),
-                       "volume, calendar, accounts, AppleScript, the clipboard, file search and windows are off until the person turns them on")
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
+                        ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID, MediaGenerationCore.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
+                       "volume, calendar, accounts, AppleScript, the clipboard, file search, windows and media are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))

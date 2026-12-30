@@ -26,11 +26,8 @@ public struct PluginPresentation: Equatable, Sendable {
         (ScreenSharingCore.pluginID, "Screen Sharing", "Connect to saved computers by voice.", "display"),
         (AppleScriptTools.pluginID, "Notes, Finder and Mail", "Notes, selected files, unread mail.", "doc.text"),
         (ClipboardCore.pluginID, "Clipboard", "Copy text when you ask.", "doc.on.clipboard"),
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
-        (MediaGenerationCore.pluginID, "Video and audio", "Short video, speech and music clips.", "film"),
-=======
         (FileFindCore.pluginID, "Find files", "Find files by name.", "doc.text.magnifyingglass"),
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
+        (MediaGenerationCore.pluginID, "Video and audio", "Short video, speech and music clips.", "film"),
         (DisplaySurfaceManager.pluginID, "Display surfaces", "Show pictures, pages and tables.", "macwindow"),
         (AccountService.gmail.pluginID, "Gmail", "Search your mail.", "envelope"),
         (AccountService.slack.pluginID, "Slack", "Search your messages.", "number"),

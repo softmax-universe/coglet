@@ -17,11 +17,8 @@ enum BuiltInPlugins {
         RemindersCore.descriptor,
         CalendarCore.descriptor,
         ClipboardCore.descriptor,
-<<<<<<< 54cf2e4492306a82bcb938c9ceccf68fa2b728ab
+        FileFindCore.descriptor,
         MediaGenerationCore.descriptor
-=======
-        FileFindCore.descriptor
->>>>>>> dbee3ad9add0aea0328bfd9c9267f184af9a7e0d
     ] + AccountService.allCases.map(\.descriptor)
 }
 
