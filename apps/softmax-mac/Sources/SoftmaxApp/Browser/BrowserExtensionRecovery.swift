@@ -22,6 +22,11 @@ public final class BrowserExtensionRecovery {
         guard pending == nil else { return }
         let token = generation
         pending = Task { [weak self] in
+            await adapter.observeExtensionSetupCancellation { [weak self] in
+                guard let self, token == generation else { return }
+                dismiss()
+            }
+            guard !Task.isCancelled else { return }
             let supported = (try? await adapter.extensionStatus()) == false
             guard let self, token == generation, !Task.isCancelled else { return }
             let notice: BlockedNotice = supported && request != nil ? .extensionEnable : .extensionOff
