@@ -63,6 +63,7 @@ import XCTest
         XCTAssertLessThan(darkest, 0.15, "PNG must contain the rendered label, not an empty bitmap")
     }
     func testWindowSessionIsSharedAndBothClosePathsReleaseIt() throws {
+        _ = NSApplication.shared
         for userClose in [false, true] {
             let host = AppKitDisplaySurfaceHost()
             let manager = DisplaySurfaceManager(host: host)
