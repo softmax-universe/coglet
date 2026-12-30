@@ -38,6 +38,50 @@ import XCTest
         session.release()
     }
 
+    func testPortraitViewportFramesInitiallyAndOnResetWithoutOverwritingGestures() throws {
+        let session = Scene3DSession(scene: DisplayScene3D(parts: [.init(id: "ball", shape: .sphere)],
+                                                           camera: .init(yaw: 0, pitch: 0)))
+        defer { session.release() }
+        session.reducesMotion = { true }
+        let view = OrbitSceneView(frame: NSRect(x: 0, y: 0, width: 320, height: 640), options: nil)
+        view.session = session
+        view.scene = session.graph
+        view.pointOfView = session.camera
+        let radius = try XCTUnwrap(session.bounds(of: "ball")).radius
+        XCTAssertEqual(session.orbit.distance,
+                       SceneOrbit.framingDistance(radius: radius, width: 320, height: 640), accuracy: 1e-6)
+        // Check the actual SceneKit lens too, not only the overlay's projection math.
+        func assertFits() {
+            for x in [-0.5, 0.5] {
+                for y in [-0.5, 0.5] {
+                    for z in [-0.5, 0.5] {
+                        let at = view.projectPoint(SCNVector3(x, y, z))
+                        XCTAssertTrue((0...view.bounds.width).contains(CGFloat(at.x)))
+                        XCTAssertTrue((0...view.bounds.height).contains(CGFloat(at.y)))
+                    }
+                }
+            }
+        }
+        assertFits()
+        session.steer { $0.orbit(dx: 30, dy: 10); $0.pan(dx: 20, dy: 10, viewHeight: 640); $0.zoom(0.5) }
+        let steered = session.orbit
+        view.setFrameSize(NSSize(width: 240, height: 720))
+        view.layout()
+        XCTAssertEqual(session.orbit, steered, "resizing must preserve manual orbit, pan and zoom")
+        session.reset()
+        XCTAssertEqual(session.orbit.distance,
+                       SceneOrbit.framingDistance(radius: radius, width: 240, height: 720), accuracy: 1e-6)
+        XCTAssertEqual(session.orbit.yaw, 0)
+        XCTAssertEqual(session.orbit.target, .zero)
+        assertFits()
+        XCTAssertTrue(session.update(DisplayScene3D(parts: [.init(id: "ball", shape: .sphere)],
+                                                   camera: .init(yaw: 0, pitch: 0, distance: 12))))
+        view.setFrameSize(NSSize(width: 200, height: 720)); view.layout()
+        session.reset()
+        XCTAssertEqual(session.orbit.distance, 12, "explicit camera distance wins over auto framing")
+        view.scene = nil
+    }
+
     func testLocalOBJDoesNotFollowMaterialReferences() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
