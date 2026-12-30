@@ -84,6 +84,10 @@ extension DisplayTools {
             let step: Int?
             let ids: [String]?
         }
+        if let values = raw["points"] {
+            guard let points = values as? [[String: Any]], points.allSatisfy({ Set($0.keys) == ["x", "y"] })
+            else { throw WhiteboardError.invalid }
+        }
         let wire = try JSONDecoder().decode(Wire.self, from: JSONSerialization.data(withJSONObject: raw))
         switch op {
         case "clear": return [.clear]
