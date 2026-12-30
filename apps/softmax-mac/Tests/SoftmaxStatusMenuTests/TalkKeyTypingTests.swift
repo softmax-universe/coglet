@@ -52,6 +52,7 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
             event.flags = CGEventFlags(rawValue: flags)
             event.timestamp = UInt64(time * 1_000_000_000)
             event.setIntegerValueField(.keyboardEventAutorepeat, value: repeated ? 1 : 0)
+            keys.time = time
             keys.key.receive(type, event)
         }
 
