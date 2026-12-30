@@ -97,6 +97,7 @@ struct ImageEditorView: View {
         .frame(width: viewport.size.width)
         }
         }
+        .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
         }
         .font(.system(size: 13 * textScale))
         .task(id: url) { session.open(url, policy: policy) }
