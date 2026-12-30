@@ -26,6 +26,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState?
     func pdfState() -> DisplayPDFState?
     func close()
+    func updatePresentation(_ presentation: DisplayPresentation) -> Bool
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     func updateWidget(_ widget: DisplayWidget) -> Bool
@@ -38,8 +39,12 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
     public func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? { nil }
     public func pdfState() -> DisplayPDFState? { nil }
+=======
+    public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
@@ -84,6 +89,7 @@ extension DisplaySurfaceHost {
     public private(set) var isEnabled: Bool
     /// Set by the app; `display.annotate_screen` is unavailable without one.
     public var annotationHost: (any ScreenAnnotationHosting)?
+    public let surfaceRegistry = DisplaySurfaceRegistry()
     public private(set) var policy: DisplayURLPolicy
 
     public private(set) var liveStreams: [String: LiveStreamRegistration] = [:]
@@ -165,7 +171,13 @@ extension DisplaySurfaceHost {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
         case .pdf(let url): _ = try DisplayPDFFile.read(url, policy: policy)
+=======
+        case .presentation(let value):
+            if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
+            try surfaceRegistry.definition(for: value.kind).validate(value)
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         case .liveStream(let stream):
             try stream.validate(policy: policy)
             guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
@@ -263,6 +275,7 @@ extension DisplaySurfaceHost {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .presentation(let value) = content { return value.kind }
         if case .liveStream(let stream) = content { return stream.title }
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }

@@ -2,7 +2,11 @@ import Foundation
 
 /// What a display surface shows. See docs/design/softmax-mac-plugins.md (Display surfaces).
 public enum DisplayContent: Equatable, Sendable {
+<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
     case pdf(URL)
+=======
+    case presentation(DisplayPresentation)
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
     case image(URL)
     case imageCollection(DisplayImageCollection)
     case movie(URL)
@@ -21,7 +25,12 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var url: URL? {
         switch self {
+<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
         case .pdf(let url), .image(let url), .movie(let url), .web(let url): return url
+=======
+        case .image(let url), .movie(let url), .web(let url): return url
+        case .presentation(let value): return value.url
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
         case .audio(let audio): return audio.url
@@ -31,7 +40,11 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var kindName: String {
         switch self {
+<<<<<<< 8e99ee4869ce9aa06fdb21367788dbc7ceae34a9
         case .pdf: return "pdf"
+=======
+        case .presentation(let value): return value.kind
+>>>>>>> c2d3e670ecb88ce067b064d6eddca2e14f0ecad2
         case .image, .imageCollection: return "image"
         case .movie: return "movie"
         case .web: return "web"

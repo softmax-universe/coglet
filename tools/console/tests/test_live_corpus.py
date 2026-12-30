@@ -78,7 +78,7 @@ def decide(text, now=NOW):
         with patch('live.time.time', return_value=now):
             try:
                 LiveExport(path).snapshot()
-            except (ValueError, TypeError, AttributeError, KeyError):
+            except (ValueError, TypeError, KeyError):
                 return 'reject'
     return 'accept'
 
