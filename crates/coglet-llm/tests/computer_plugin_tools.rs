@@ -816,7 +816,9 @@ fn a_turn_tells_the_kind_of_each_step() {
             Step::Thinking
         ]
     );
-=======
+    server.join().unwrap();
+}
+
 #[test]
 fn web_search_pairs_media_and_blocks_injected_actions() {
     let _ = rustls::crypto::ring::default_provider().install_default();
