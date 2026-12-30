@@ -107,7 +107,7 @@ extension DisplaySurfaceWindow {
         }
         switch content {
         case .presentation(let value):
-            try DisplayTextPolicy.validate(value.text)
+            if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
             try surfaceRegistry.definition(for: value.kind).validate(value)
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
