@@ -164,8 +164,11 @@ private final class HeldImageRender: @unchecked Sendable {
                 session.undo()
                 try await settle(session)
                 XCTAssertTrue(session.canExport)
-                try await Task.sleep(for: .milliseconds(50))
-                host.layoutSubtreeIfNeeded()
+                // The session settles before SwiftUI reports the new frames, so wait for them.
+                for _ in 0..<500 where frames["drag"] == nil {
+                    try await Task.sleep(for: .milliseconds(10))
+                    host.layoutSubtreeIfNeeded()
+                }
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
                 XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
                 for id in ["copy", "save", "drag"] {
