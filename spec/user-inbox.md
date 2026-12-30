@@ -58,7 +58,9 @@ may adopt this API independently, without changing any other leaf contract.
 Public Rust types are exported both by `coglet_kinds::inbox` and
 `coglet_kinds::contract`. `inbox::conformance::check` runs common request/answer
 checks through a supplied dispatcher against an isolated, initially empty
-inbox. Use the same checks for real implementations and test doubles. It is a
+inbox. `inbox::conformance::check_rules` additionally checks a live replacement
+and subsequent read using an owner-supplied valid, nondefault rule value.
+Use the same checks for real implementations and test doubles. It is a
 reusable SDK test helper, not evidence of a deployed inbox. The wire/default
 fixtures and helper regression tests are in
 [`sdk/coglet-kinds/tests/inbox_contract.rs`](../sdk/coglet-kinds/tests/inbox_contract.rs).
