@@ -10,7 +10,7 @@ public struct DisplayAudio: Equatable, Sendable {
             self.start = start; self.end = end; self.text = text
         }
     }
-    /// The planner refuses tool arguments over 16 KiB; a transcript at both limits still fits.
+    /// The planner refuses tool arguments over 16 KiB; plain text at both limits fits.
     public static let maxSpans = 150
     public static let maxTextBytes = 8192
     public let url: URL
