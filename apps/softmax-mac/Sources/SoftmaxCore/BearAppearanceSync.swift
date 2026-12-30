@@ -91,7 +91,7 @@ public struct BearAppearanceSync {
         if !conflict {
             s.dirtyBear = false
             s.dirtyColors = false
-            cache.acknowledgeLocalChoice()
+            cache.acknowledgeLocalChoice(appearance)
         }
         state = s
         if !conflict { _ = cache.receive(appearance) }
