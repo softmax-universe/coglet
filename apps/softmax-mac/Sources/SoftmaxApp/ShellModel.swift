@@ -300,6 +300,7 @@ final class ShellModel: ObservableObject {
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
     var localBrowserScroll: LocalBrowserScroll?
+    var unconfirmedPageAction: LocalPageAction?
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
