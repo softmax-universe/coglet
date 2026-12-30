@@ -85,6 +85,10 @@ fn read(accounts: &Accounts, asked: &Asked) -> Result<String, String> {
     Ok(body["connected_account_id"].as_str().unwrap().into())
 }
 
+fn reads(accounts: &Accounts, asked: &Asked, id: &str) {
+    assert_eq!(read(accounts, asked).unwrap(), id);
+}
+
 fn refused(accounts: &Accounts, asked: &Asked, reason: &str) {
     assert_eq!(read(accounts, asked).unwrap_err(), reason);
 }
@@ -110,7 +114,7 @@ fn two_accounts_are_listed_and_the_chosen_one_is_read() {
     );
     let listed = ask(&accounts, "default", Some("ca_new"));
     assert_eq!(listed["accounts"][1]["default"], true);
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    reads(&accounts, &asked, "ca_new");
 }
 
 #[test]
@@ -160,7 +164,7 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
     );
     assert_eq!(listed["accounts"][1]["id"], "ca_again");
     assert_eq!(listed["accounts"][1]["default"], true);
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
+    reads(&accounts, &asked, "ca_again");
 }
 
 #[test]
@@ -219,7 +223,7 @@ fn an_expired_default_beyond_the_first_page_is_never_replaced() {
         ask(&restarted, "default", Some("ca_new"))["state"],
         "connected"
     );
-    assert_eq!(read(&restarted, &asked).unwrap(), "ca_new");
+    reads(&restarted, &asked, "ca_new");
 }
 
 #[test]
@@ -266,14 +270,11 @@ fn an_older_active_duplicate_does_not_hide_a_replacement() {
             {"id":"ca_replacement","address":"Home@example.com","expired":false,"default":true},
         ])
     );
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_replacement");
+    reads(&accounts, &asked, "ca_replacement");
     let connections = world.lock().unwrap().clone();
     assert_eq!(connections.len(), 2, "both working sign-ins stay");
     let (restarted, asked, _) = keeping(connections);
-    assert_eq!(
-        read(&restarted.kept_at(file), &asked).unwrap(),
-        "ca_replacement"
-    );
+    reads(&restarted.kept_at(file), &asked, "ca_replacement");
 }
 
 #[test]
@@ -342,7 +343,7 @@ fn a_single_account_that_was_replaced_elsewhere_is_still_read() {
     let (accounts, asked, world) = keeping(vec![two().remove(1)]);
     ask(&accounts, "status", None);
     world.lock().unwrap()[0]["id"] = json!("ca_elsewhere");
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_elsewhere");
+    reads(&accounts, &asked, "ca_elsewhere");
 }
 
 #[test]
@@ -374,7 +375,7 @@ fn status_preserves_a_missing_default_until_an_explicit_choice() {
     refused(&accounts, &asked, "sign_in_again");
     let listed = ask(&accounts, "default", Some("ca_new"));
     assert_eq!(listed["accounts"][1]["default"], true);
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    reads(&accounts, &asked, "ca_new");
 }
 
 #[test]
@@ -423,11 +424,11 @@ fn held_status_cannot_restore_the_previous_default() {
         assert_eq!(listed["accounts"][0]["default"], true);
         assert_eq!(listed["accounts"][1]["default"], false);
     });
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    reads(&accounts, &asked, "ca_new");
     // Reconciliation must also preserve the explicit choice on disk.
     let connections = world.lock().unwrap().clone();
     let (restarted, asked, _) = keeping(connections);
-    assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+    reads(&restarted.kept_at(file), &asked, "ca_new");
 }
 
 #[test]
@@ -464,9 +465,9 @@ fn held_status_from_before_a_new_account_keeps_it_chosen() {
         assert_eq!(listed["accounts"][1]["default"], true);
         assert_eq!(listed["accounts"][0]["default"], false);
     });
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    reads(&accounts, &asked, "ca_new");
     let (restarted, asked, _) = keeping(two());
-    assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+    reads(&restarted.kept_at(file), &asked, "ca_new");
 }
 
 #[test]
@@ -512,10 +513,7 @@ fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
         // Restoring the saved bytes recovers the original choice on restart.
         std::fs::write(&file, &saved).unwrap();
         let (recovered, recovered_asked, _) = keeping(two());
-        assert_eq!(
-            read(&recovered.kept_at(file.clone()), &recovered_asked).unwrap(),
-            "ca_new"
-        );
+        reads(&recovered.kept_at(file.clone()), &recovered_asked, "ca_new");
         assert_eq!(
             ask(&restarted, "default", Some("ca_foreign"))["error"],
             "unknown_account"
@@ -523,9 +521,9 @@ fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
         refused(&restarted, &asked, "unavailable");
         let listed = ask(&restarted, "default", Some("ca_new"));
         assert_eq!(listed["accounts"][1]["default"], true);
-        assert_eq!(read(&restarted, &asked).unwrap(), "ca_new");
+        reads(&restarted, &asked, "ca_new");
         let (restarted, asked, _) = keeping(two());
-        assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+        reads(&restarted.kept_at(file), &asked, "ca_new");
     }
 }
 
@@ -548,25 +546,22 @@ fn a_failed_default_save_keeps_the_previous_choice() {
         ask(&accounts, "default", Some("ca_new"))["error"],
         "unavailable"
     );
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_old");
+    reads(&accounts, &asked, "ca_old");
     assert_eq!(accounts.gmail.lock().unwrap().revision, revision);
     assert_eq!(std::fs::read(&file).unwrap(), saved);
     let (restarted, restarted_asked, _) = keeping(two());
-    assert_eq!(
-        read(&restarted.kept_at(file.clone()), &restarted_asked).unwrap(),
-        "ca_old"
-    );
+    reads(&restarted.kept_at(file.clone()), &restarted_asked, "ca_old");
     std::fs::remove_dir(&pending).unwrap();
     let listed = ask(&accounts, "status", None);
     assert_eq!(listed["accounts"][0]["default"], true);
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_old");
+    reads(&accounts, &asked, "ca_old");
     assert_eq!(
         ask(&accounts, "default", Some("ca_new"))["state"],
         "connected"
     );
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    reads(&accounts, &asked, "ca_new");
     let (restarted, asked, _) = keeping(two());
-    assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+    reads(&restarted.kept_at(file), &asked, "ca_new");
 }
 
 #[test]
@@ -610,10 +605,10 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
         2,
         "both active mailboxes remain"
     );
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
+    reads(&accounts, &asked, "ca_again");
     let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
     let restarted = restarted.kept_at(file.clone());
-    assert_eq!(read(&restarted, &restarted_asked).unwrap(), "ca_again");
+    reads(&restarted, &restarted_asked, "ca_again");
     // The replacement expires before any final status save can recover. Its identity
     // must already be durable, or status would silently select the other mailbox.
     world.lock().unwrap()[1]["status"] = json!("EXPIRED");
@@ -677,5 +672,5 @@ fn the_choice_outlasts_the_hub() {
     assert_eq!(mode & 0o777, 0o600);
     let (accounts, asked, _) = keeping(two());
     let accounts = accounts.kept_at(file);
-    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+    reads(&accounts, &asked, "ca_new");
 }
