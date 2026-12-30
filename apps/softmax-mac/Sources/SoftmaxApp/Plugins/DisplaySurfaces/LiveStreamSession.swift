@@ -25,6 +25,12 @@ import SoftmaxCore
     private let permission: @MainActor () async -> Bool
     typealias Load = @MainActor (URL, DisplayURLPolicy) async throws -> Data
     private let load: Load
+    // Native tests use offline rendering and a synthetic input; production uses the device graph.
+    typealias StartAudio = @MainActor (AVAudioEngine) throws -> Void
+    typealias CaptureInput = @MainActor (AVAudioEngine) throws -> AVAudioNode
+    private let startAudio: StartAudio
+    private let captureInput: CaptureInput
+    private var captureNode: AVAudioNode?
 
     init(source: LiveStreamSurface, policy: DisplayURLPolicy, companion: (any LiveStreamCompanion)?,
          permission: @escaping @MainActor () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
