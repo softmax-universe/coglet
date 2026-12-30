@@ -75,6 +75,27 @@ import SwiftUI
         XCTAssertEqual(host.windows[1].closes, 1)
     }
 
+    func testCompanionToolsValidateOwnershipAndClosedArguments() async throws {
+        let surfaces = DisplaySurfaceManager(host: Host())
+        try surfaces.surfaceRegistry.register([kind("fixture.card")], owner: "fixture", enabled: { true })
+        let tools = DisplayTools(surfaces: surfaces)
+        func tool(_ name: String) -> PluginTool { tools.toolSet.tools.first { $0.name == name }! }
+        let value = try await tool("display.present").perform(["kind": "fixture.card", "text": "ok"])
+        let id = try XCTUnwrap(value["id"] as? String)
+        let changed = try await tool("display.update_presentation").perform(["id": id, "kind": "fixture.card", "text": "next"])
+        XCTAssertEqual(changed["updated"] as? Bool, true)
+        let foreign = try surfaces.open(.presentation(.init(kind: "fixture.card")))
+        let refused = try await tool("display.update_presentation").perform(["id": foreign.uuidString, "kind": "fixture.card"])
+        XCTAssertEqual(refused["error"] as? String, "Denied")
+        do {
+            _ = try await tool("display.present").perform(["kind": "fixture.card", "executable": "not allowed"])
+            XCTFail("Extra fields must be rejected")
+        } catch {}
+        let closed = try await tool("display.close").perform(["id": id])
+        XCTAssertEqual(closed["closed"] as? Int, 1)
+        XCTAssertEqual(surfaces.list().map(\.id), [foreign])
+    }
+
     func testSharedCapAndMasterDisable() throws {
         let host = Host()
         let surfaces = DisplaySurfaceManager(host: host)
