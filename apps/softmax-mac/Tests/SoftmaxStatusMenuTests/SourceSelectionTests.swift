@@ -54,7 +54,9 @@ import XCTest
         mounted.settle()
         assertSelection(text, NSRange(location: 4, length: 0), "")
 
-        let logFixture = Fixture(text: "abcdef", language: "log", runs: [DisplayLog.Run(text: "abcdef", color: nil)])
+        var log = DisplayLog()
+        try log.append("abcdef")
+        let logFixture = Fixture(text: log.text, language: "log", runs: log.runs)
         let logMounted = Mounted(logFixture)
         defer { logMounted.close() }
         let logView = try logMounted.textView()
