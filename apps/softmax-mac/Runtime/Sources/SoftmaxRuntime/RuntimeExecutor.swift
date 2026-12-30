@@ -806,6 +806,7 @@ actor RuntimeExecutor {
         if lockFD >= 0 { _ = flock(lockFD, LOCK_UN); _ = Darwin.close(lockFD); lockFD = -1 }
     }
     #if COGLET_RUNTIME_TEST_HOOKS
+    func captureModeForTesting() -> SurfaceCaptureMode { captureMode }
     /// Real process-fatal fault: SIGKILL the live helper child. Recovery is
     /// driven only by the exit monitor / socket EOF, never by this hook.
     func killHelper() -> pid_t? {
