@@ -45,11 +45,18 @@ extension ShellModel {
     }
 
     func receiveHubTurnEvent(_ event: HubConversationEvent) {
+        if case .placePresence(let places, let pending) = event {
+            // Keep unread handling identical; the v9 snapshot owns display metadata.
+            applyHubPresenceUpdate(activeApp: "computer", badge: nil, pendingUpdates: pending)
+            updateCompanionAccess { $0.routerReported(places: places) }
+            faceHost.updateFromShell()
+            return
+        }
         // No router owns this ID. Even forged/late terminal events must not retire it.
         if let local = localBrowserScroll {
             let id: String?
             switch event {
-            case .presenceUpdate: id = nil
+            case .presenceUpdate, .placePresence: id = nil
             case .speech(let turn, _, _, _), .caption(let turn, _, _),
                  .audio(let turn, _, _, _, _, _), .mood(let turn, _, _, _),
                  .turnDone(let turn), .failed(let turn): id = turn
