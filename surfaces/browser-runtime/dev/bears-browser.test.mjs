@@ -61,6 +61,7 @@ try {
     }
   }
   assert.ok(checksums.size > 60, `${checksums.size} distinct compact renders`);
+  assert.deepEqual(await clicks(), [], 'changing appearance does not emit page.click');
   await page.reload();
   assert.equal(await bear.locator('select[aria-label="Bear"]').inputValue(), '10');
   assert.equal(await bear.locator('select[aria-label="Palette"]').inputValue(), 'sunshine');
