@@ -332,7 +332,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: Vec::new() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -540,6 +540,10 @@ struct TurnRequest<'a> {
     places: Vec<Option<Value>>,
     /// Whether `history` can hold exchanges from the person's other faces.
     shared: bool,
+    /// Search queries that the host established to hold public facts only, never made
+    /// from what was said, a page or a model. The coglets search for no other. Nothing
+    /// supplies them yet, so their search is off.
+    public_search_queries: Vec<String>,
 }
 
 /// Facts that took longer describe a later moment than the one the person asked at.
@@ -594,11 +598,15 @@ async fn run_turn(
         context,
         places,
         shared,
+        public_search_queries,
     } = request;
     let context = context.clone();
     let mut completed = None;
     if target == "computer" {
-        let (catalog, coglets) = super::chrome::split(bridge.catalog()?);
+        let (catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        if let Some(offered) = &mut coglets {
+            super::chrome::offer_search(&catalog, offered, &public_search_queries);
+        }
         let domain_updates = backend
             .recent_and_held_domain_updates()
             .await
@@ -730,6 +738,7 @@ async fn run_turn(
                                 key: &key,
                                 task: args["task"].as_str().unwrap_or(&text),
                                 words: &text,
+                                public_search_queries: &public_search_queries,
                                 spoken: matches!(modality, TurnModality::Voice),
                                 facts: facts.clone(),
                                 language: coglet_language.as_deref(),

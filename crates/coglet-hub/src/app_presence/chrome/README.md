@@ -7,6 +7,15 @@ softmax-universe/chromelet.
 Only builds with the feature `chrome-coglets` include them. They work when the app offers
 `browser.task`; without it the planner uses its own Chrome tools.
 
+## Web search
+
+The coglets can check a fact with the app's `web.search`. They get it only if the app offers
+it and the host supplies a turn's `public_search_queries`: up to four queries that it
+established, apart from any model, page or private context, to hold public facts only. They
+also get the person's own words, and send only listed queries made of those words. Nothing
+supplies the list yet, so search is off. `../chrome.rs` translates between the coglets'
+request and answer and the app's.
+
 ## Copies from chromelet
 
 These two files, the skill pack, the shared tool wording in
