@@ -84,7 +84,6 @@
     const late = setTimeout(here, 2000, true);
     watchSoftmaxApp((runs) => { clearTimeout(late); here(Boolean(runs)); });
   });
-  let leaveFace;
   // The site around this frame learns its size and nothing else.
   const tell = (message) => { if (parent !== window) parent.postMessage(message, "*"); };
   new ResizeObserver(() => tell({ height: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
@@ -210,9 +209,7 @@
     wear(bear);
     // Only after the import: an element takes no property before it is defined.
     if (site) bear.page = (unasked) => unasked || bear.hasAttribute("words") ? undefined : look();
-    const runtime = await import("./js/coglet-runtime.js");
-    const { watch, reportPage, joinFace, watchFace } = runtime;
-    leaveFace = runtime.leaveFace;
+    const { watch, reportPage, joinFace, watchFace } = await import("./js/coglet-runtime.js");
     watchFace((face) => { elsewhere = face.theirs === true; only(); });
     joinFace("web");
     // Only an account's Cogent can be somebody's presence. Cogora's own page is not a site.
@@ -254,7 +251,6 @@
   $("leave").addEventListener("click", async () => {
     clearAvatar();
     says("");
-    leaveFace?.();
     const left = await call("POST", "/sign-out").catch(() => undefined);
     if (left?.ok) again();
     else says("Signing out did not work, so you may still be signed in. Please try again.");

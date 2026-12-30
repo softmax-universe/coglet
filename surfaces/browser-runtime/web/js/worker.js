@@ -45,13 +45,12 @@ function showFace(active, theirs, winner_kind = null) {
   if (faceShown === (faceShown = JSON.stringify(state))) return;
   post({ type: "face", state });
 }
-/** Whether it sent the join. */
 function joinFace() {
-  if (!runtime || !faceKind || !faceFeature || face !== undefined) return false;
+  if (!runtime || !faceKind || !faceFeature || face !== undefined) return;
   face = { request: 0, revision: 0 };
   face.timer = setTimeout(loseFace, REPLY);
   send({ type: "face_join", peer_key: BINDING, face_kind: faceKind });
-  return true;
+  showFace(false, undefined);
 }
 function endFace() {
   clearTimeout(face?.timer);
@@ -169,7 +168,7 @@ const fromCogora = {
     announcePage();
     faceFeature = features?.includes(FACE) === true;
     // Before "connected", so that no bear shows before it is known whose turn it is.
-    if (joinFace()) showFace(false, undefined);
+    joinFace();
     status("connected", { runtime, path, owner });
   },
   face_joined({ generation }) {

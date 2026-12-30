@@ -33,7 +33,9 @@ stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => 
   utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
   emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
-  watch = (tell) => { globalThis.runtime = tell; };`);
+  watch = (tell) => { globalThis.runtime = tell; },
+  joinFace = (kind) => { globalThis.joined?.push(kind); },
+  watchFace = (tell) => { globalThis.face = tell; };`);
 stand("softmax-app.js", "export const watchSoftmaxApp = () => {};");
 
 // The clock and the timers go on only when a check says so.
@@ -259,6 +261,45 @@ test("an old completion does not stop the speech of a newer answer", async () =>
   it.says("New.");
   it.looks("speaking");
   assert.equal(globalThis.stopped, undefined);
+});
+
+test("a tab's bear joins as web, shows while it wins, and goes while another face does", async () => {
+  globalThis.joined = [];
+  timers = [];
+  globalThis.cogora = { speaks: true, hears: true };
+  page = new EventTarget();
+  const element = new Babybear();
+  element.setAttribute("early", "");
+  let turns = 0;
+  element.addEventListener("cogent-turn", () => { turns += 1; });
+  element.connectedCallback();
+  assert.deepEqual(globalThis.joined, ["web"]);
+  globalThis.face({ active: false, theirs: undefined, winner_kind: null });
+  globalThis.runtime({ event: "connected", runtime: "r1", path: "/user/someone/runtimes/tab" });
+  await settle();
+  assert.equal(element.theirs, undefined);
+  assert.ok(element.hidden, "nothing shows before it is known");
+  for (const [state, theirs] of [
+    [{ active: true, theirs: false, winner_kind: "web" }, false],
+    [{ active: false, theirs: true, winner_kind: "extension" }, true],
+    // Signed out, refused and an older Cogora all say this.
+    [{ active: false, theirs: false, winner_kind: null }, false],
+  ]) {
+    const before = turns;
+    globalThis.face(state);
+    await settle();
+    assert.equal(element.theirs, theirs);
+    assert.equal(element.hidden, theirs);
+    assert.equal(turns, before + 1);
+  }
+  delete globalThis.joined;
+});
+
+test("a bear that is always there joins nothing", async () => {
+  globalThis.joined = [];
+  await bear();
+  assert.deepEqual(globalThis.joined, []);
+  delete globalThis.joined;
 });
 
 test("the coglet says what went wrong", async () => {
