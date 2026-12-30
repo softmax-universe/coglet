@@ -2,12 +2,10 @@
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-
 #[cfg(feature = "cogent")]
 const APP: &str = "/user/a/runtimes/w1";
 #[cfg(feature = "cogent")]
 const ASKER: &str = "/user/a/session";
-
 #[derive(Default)]
 struct Fake {
     files: BTreeMap<String, Vec<u8>>,
@@ -16,7 +14,6 @@ struct Fake {
     rows: u64,
     steps: u64,
 }
-
 impl Host for Fake {
     fn call(&mut self, operation: Operation, bytes: &[u8]) -> i32 {
         if let Operation::Emit = operation {
@@ -43,7 +40,6 @@ impl Host for Fake {
         Ok(())
     }
 }
-
 impl Fake {
     fn new() -> Self {
         let manifest = json!({"id": format!("coglet:{}", "1".repeat(64)),
@@ -84,7 +80,6 @@ impl Fake {
         self.step("runtime.inbox", json!({"index": index, "id": row}))
     }
 }
-
 #[cfg(feature = "cogent")]
 fn said(sent: &[(String, Value)]) -> (String, Value) {
     assert_eq!(sent.len(), 1);
@@ -92,7 +87,6 @@ fn said(sent: &[(String, Value)]) -> (String, Value) {
     let body = serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
     (args["target_path"].as_str().unwrap().to_owned(), body)
 }
-
 #[cfg(feature = "cogent")]
 fn ask(fake: &mut Fake, app_ask: Value) -> Vec<(String, Value)> {
     fake.hear(
@@ -101,7 +95,6 @@ fn ask(fake: &mut Fake, app_ask: Value) -> Vec<(String, Value)> {
         json!({"app_ask": app_ask, "number": 7}),
     )
 }
-
 #[cfg(feature = "cogent")]
 #[test]
 fn a_question_goes_to_the_app_and_only_its_answer_comes_back_once() {
@@ -113,7 +106,6 @@ fn a_question_goes_to_the_app_and_only_its_answer_comes_back_once() {
     assert_eq!(to, format!("{APP}/babybear"));
     let id = body["app_ask"]["id"].clone();
     assert_eq!(body["app_ask"]["text"], "What is open?");
-
     let answer = json!({"app_answer": {"id": id, "say": "A list."}});
     for from in [
         "/user/a/runtimes/w2/babybear",
@@ -127,7 +119,6 @@ fn a_question_goes_to_the_app_and_only_its_answer_comes_back_once() {
     }
     let other = json!({"app_answer": {"id": 99, "say": "Stale."}});
     assert!(fake.hear(&to, "app.answer", other).is_empty());
-
     let (to_face, body) = said(&fake.hear(&to, "app.answer", answer.clone()));
     assert_eq!(
         (to_face.as_str(), &body),
@@ -135,7 +126,6 @@ fn a_question_goes_to_the_app_and_only_its_answer_comes_back_once() {
     );
     assert!(fake.hear(&to, "app.answer", answer).is_empty(), "only once");
 }
-
 #[cfg(feature = "cogent")]
 #[test]
 fn a_probe_and_a_refusal_are_told_to_the_asker() {
@@ -146,13 +136,11 @@ fn a_probe_and_a_refusal_are_told_to_the_asker() {
     let answer = json!({"app_answer": {"id": body["app_ask"]["id"]}});
     let (_, body) = said(&fake.hear(&to, "app.answer", answer));
     assert_eq!(body, json!({"app": "ready", "number": 7}));
-
     let sent = ask(&mut fake, json!({"path": APP, "text": "Hi"}));
     let (to_face, body) = said(&fake.refuse(&sent[0].0));
     assert_eq!(to_face, ASKER);
     assert!(body["trouble"].is_string());
 }
-
 #[cfg(feature = "cogent")]
 #[test]
 fn only_a_runtime_of_a_person_is_asked_and_only_by_their_faces() {
@@ -170,7 +158,6 @@ fn only_a_runtime_of_a_person_is_asked_and_only_by_their_faces() {
     let body = json!({"app_ask": {"path": APP, "text": "Hi"}, "number": 1});
     assert!(fake.hear(ASKER, "vulcan.ask", body).is_empty());
 }
-
 #[cfg(feature = "babybear")]
 #[test]
 fn the_face_hands_the_question_to_its_page_and_answers_the_asker_once() {
@@ -182,7 +169,6 @@ fn the_face_hands_the_question_to_its_page_and_answers_the_asker_once() {
         shown,
         json!({"app_ask": {"id": 3, "from": "/user/a/cogent", "text": "Hi", "voice": true}})
     );
-
     let submit = |fake: &mut Fake, text: Value| {
         let payload = json!({"target": "babybear", "text": text.to_string()});
         fake.step("page.submit", payload)

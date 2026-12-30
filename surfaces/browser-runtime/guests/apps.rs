@@ -7,18 +7,15 @@ use crate::talk::cut;
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-
 const FILE: &str = "/data/apps.json";
 /// Questions that may wait at once. The oldest is given up.
 const MAX_OPEN: usize = 8;
 const UNREACHABLE: &str = "I could not reach that app.";
-
 #[derive(Default, Deserialize, Serialize)]
 struct Apps {
     asked: u64,
     open: Vec<Open>,
 }
-
 #[derive(Deserialize, Serialize)]
 pub struct Open {
     id: u64,
@@ -31,24 +28,20 @@ pub struct Open {
     /// Whether it asked something, and not only whether the app answers.
     pub asked: bool,
 }
-
 fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Apps, HostError> {
     let bytes = ctx.read_file(FILE)?.unwrap_or_default();
     Ok(serde_json::from_slice(&bytes).unwrap_or_default())
 }
-
 fn keep<H: Host>(ctx: &mut Context<'_, H>, apps: &Apps) -> Result<(), HostError> {
     let bytes = serde_json::to_vec(apps).map_err(|_| HostError::InvalidArgument)?;
     ctx.write_file(FILE, &bytes)
 }
-
 /// A runtime of a person. Whether this coglet may send there, Cogora decides.
 fn runtime(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     matches!(parts[..], ["", "user", who, "runtimes", name]
         if ![who, name].iter().any(|p| matches!(*p, "" | "." | "..")))
 }
-
 /// Sends the question on. False if it names no runtime.
 pub fn ask<H: Host>(
     ctx: &mut Context<'_, H>,
@@ -89,7 +82,6 @@ pub fn ask<H: Host>(
     keep(ctx, &apps)?;
     Ok(true)
 }
-
 /// The question that this answer is to, and what to tell its face. Nothing for a late
 /// answer, or one from anywhere else.
 pub fn answered<H: Host>(
@@ -115,12 +107,10 @@ pub fn answered<H: Host>(
     };
     Ok(Some((open, body)))
 }
-
 /// The sends whose outcome matters.
 pub fn waiting<H: Host>(ctx: &mut Context<'_, H>) -> Result<Vec<String>, HostError> {
     Ok(read(ctx)?.open.into_iter().map(|o| o.action).collect())
 }
-
 /// The question whose send was refused or never arrived, and what to tell its face.
 pub fn refused<H: Host>(
     ctx: &mut Context<'_, H>,

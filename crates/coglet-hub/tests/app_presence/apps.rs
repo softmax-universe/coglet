@@ -7,9 +7,7 @@ use coglet_hub::{
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
-
 const NOTES: &str = "com.example.Notes";
-
 fn app(runtime: &str, bundle: &str) -> apps::RuntimeApp {
     serde_json::from_value(
         json!({"runtime_id": runtime, "path": format!("/user/a/runtimes/{runtime}"),
@@ -18,7 +16,6 @@ fn app(runtime: &str, bundle: &str) -> apps::RuntimeApp {
     )
     .unwrap()
 }
-
 async fn backend(root: &std::path::Path) -> Arc<AppPresenceBackend> {
     let host = iroh::SecretKey::generate().public();
     let sample = clock::resume(root).unwrap();
@@ -34,7 +31,6 @@ async fn backend(root: &std::path::Path) -> Arc<AppPresenceBackend> {
         .unwrap();
     backend
 }
-
 fn shown(backend: &AppPresenceBackend) -> Vec<Value> {
     let places = backend.places().into_iter();
     places
@@ -45,7 +41,6 @@ fn shown(backend: &AppPresenceBackend) -> Vec<Value> {
         })
         .collect()
 }
-
 #[tokio::test]
 async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     let root = tempfile::tempdir().unwrap();
@@ -57,7 +52,6 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
         .unwrap();
     assert!(shown(&backend).is_empty(), "it has not answered yet");
     assert!(backend.runtime_app_at(None).is_none());
-
     backend.runtime_app_ready(&app("w1", NOTES)).await.unwrap();
     assert!(
         backend.runtime_app_at(Some(0)).is_none(),
@@ -69,7 +63,6 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
         [json!([format!("app:runtime:{NOTES}"), "Notes"])]
     );
     assert_eq!(backend.runtime_app_at(Some(1)).unwrap().runtime_id, "w1");
-
     backend
         .foreground(2, "com.apple.finder".into())
         .await
@@ -78,13 +71,11 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     assert!(backend.runtime_app_at(Some(2)).is_none());
     assert!(backend.runtime_app_at(None).is_none());
     assert!(backend.runtime_app_at(Some(1)).is_some(), "as it was asked");
-
     backend.foreground(3, NOTES.into()).await.unwrap();
     let two = vec![app("w1", NOTES), app("w2", NOTES)];
     backend.set_runtime_apps(two).await.unwrap();
     assert!(shown(&backend).is_empty(), "two windows are ambiguous");
     assert!(backend.runtime_app_at(None).is_none());
-
     backend.set_runtime_apps(vec![]).await.unwrap();
     backend
         .set_runtime_apps(vec![app("w1", NOTES)])
@@ -93,7 +84,6 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     assert!(shown(&backend).is_empty(), "gone, so it is asked again");
     assert!(backend.runtime_app_at(Some(1)).is_none());
 }
-
 #[tokio::test]
 async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     let root = tempfile::tempdir().unwrap();
@@ -159,7 +149,6 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     assert!(backend.runtime_app_at(Some(4)).is_none());
     assert!(backend.runtime_app_at(Some(5)).is_none());
 }
-
 #[test]
 fn the_computer_id_is_made_once() {
     let home = tempfile::tempdir().unwrap();
