@@ -33,29 +33,70 @@ fn old_waiting_messages_upgrade_once_in_both_orders_and_remain_writable() {
     drop(db);
     for _ in 0..2 {
         let store = Store::open(&path).unwrap();
-        assert_eq!(store.db.query_row("SELECT type FROM sqlite_master WHERE name='presence_holds'", [], |r| r.get::<_,String>(0)).unwrap(), "view");
-        assert_eq!(store.db.query_row("SELECT count(*) FROM domain_unread_updates", [], |r| r.get::<_,i64>(0)).unwrap(), 4);
-        assert_eq!(store.domain_pending_updates("c").unwrap(), [("app".into(), 3)]);
+        assert_eq!(
+            store
+                .db
+                .query_row(
+                    "SELECT type FROM sqlite_master WHERE name='presence_holds'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "view"
+        );
+        assert_eq!(
+            store
+                .db
+                .query_row("SELECT count(*) FROM domain_unread_updates", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            4
+        );
+        assert_eq!(
+            store.domain_pending_updates("c").unwrap(),
+            [("app".into(), 3)]
+        );
         let tx = store.db.unchecked_transaction().unwrap();
-        let held = load_holds(&tx,"c",&sender).unwrap();
-        assert_eq!(held.iter().map(|(_,_,v)| v["event"]["seq"].as_u64().unwrap()).collect::<Vec<_>>(), [2,1,3]);
+        let held = load_holds(&tx, "c", &sender).unwrap();
+        assert_eq!(
+            held.iter()
+                .map(|(_, _, v)| v["event"]["seq"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [2, 1, 3]
+        );
     }
     let mut store = Store::open(&path).unwrap();
     // Pre-upgrade SQL remains readable and writable. Reinitialization must
     // neither recopy old holds nor invent unread bubbles for hold-only rows.
-    let msg = delivery(&sender,5);
+    let msg = delivery(&sender, 5);
     store.db.execute("INSERT INTO presence_holds(cogent,coglet,cbor_bytes,delivery_json) VALUES('c',?1,?2,?3)",
         params![sender,encode(&msg).unwrap(),msg.to_string()]).unwrap();
-    store.domain_record_unread_update("c","app",&format!("{:032x}",5),"update 5").unwrap();
-    assert_eq!(store.db.query_row("SELECT count(*) FROM domain_unread_updates", [], |r| r.get::<_,i64>(0)).unwrap(),5);
-    let removed = store.domain_dismiss_unread_updates("c","app",&sender,&[format!("{:032x}",2)]).unwrap();
-    assert_eq!(removed,[(format!("{:032x}",2),"update 2".into())]);
+    store
+        .domain_record_unread_update("c", "app", &format!("{:032x}", 5), "update 5")
+        .unwrap();
+    assert_eq!(
+        store
+            .db
+            .query_row("SELECT count(*) FROM domain_unread_updates", [], |r| r
+                .get::<_, i64>(0))
+            .unwrap(),
+        5
+    );
+    let removed = store
+        .domain_dismiss_unread_updates("c", "app", &sender, &[format!("{:032x}", 2)])
+        .unwrap();
+    assert_eq!(removed, [(format!("{:032x}", 2), "update 2".into())]);
     // A dismissed delivery must not reappear via its held representation.
-    assert_eq!(store.presence_hold_counts("c",&sender).unwrap().0,3);
-    assert_eq!(store.domain_drain_unread_updates("c","app",&sender).unwrap(),["update 1","update 4","update 5"]);
-    assert_eq!(store.presence_hold_counts("c",&sender).unwrap(),(0,0));
+    assert_eq!(store.presence_hold_counts("c", &sender).unwrap().0, 3);
+    assert_eq!(
+        store
+            .domain_drain_unread_updates("c", "app", &sender)
+            .unwrap(),
+        ["update 1", "update 4", "update 5"]
+    );
+    assert_eq!(store.presence_hold_counts("c", &sender).unwrap(), (0, 0));
     drop(store);
     let store = Store::open(&path).unwrap();
     assert!(store.domain_pending_updates("c").unwrap().is_empty());
-    assert_eq!(store.presence_hold_counts("c",&sender).unwrap(),(0,0));
+    assert_eq!(store.presence_hold_counts("c", &sender).unwrap(), (0, 0));
 }
