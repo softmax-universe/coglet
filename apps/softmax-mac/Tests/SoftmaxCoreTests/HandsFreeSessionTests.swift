@@ -76,6 +76,67 @@ private struct HandsFreeTokens: RealtimeTokenSource {
         XCTAssertEqual(h.requests, 1)
         voice.close()
     }
+    func testGeminiBargeInUploadsBeforeAcknowledgementAndFencesOldOutput() async throws {
+        // Exercise both live capture and release-only input before the server can
+        // acknowledge interruption: Gemini's VAD cannot interrupt without audio.
+        for live in [true, false] {
+            let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+            voice.requiresSessionAdmission = true
+            voice.warm(); await settle(h)
+            h.receive?("{\"setupComplete\":{}}")
+            let id = String(repeating: "c", count: 32)
+            voice.openSpeechSession(id: id, route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
+            let speech = PCMFrame(samples: Array(repeating: 0.1, count: 2400), sampleRate: 24000, timestamp: 0)
+            let utterance = { (operation: UInt64) in
+                Utterance(operationID: operation, frames: [speech], startedAt: 0, endedAt: 0.1)
+            }
+            func audioMessages() -> Int {
+                h.socket.sent.filter { ($0["realtimeInput"] as? [String: Any])?["audio"] != nil }.count
+            }
+            func commits() -> Int {
+                h.socket.sent.filter { ($0["realtimeInput"] as? [String: Any])?["audioStreamEnd"] as? Bool == true }.count
+            }
+            voice.begin(operation: 1); voice.submit(utterance(1))
+            let incarnation = voice.incarnation
+            var audio = 0, replies = 0, finished = 0, events = 0
+            voice.onAudio = { _ in audio += 1 }
+            voice.onReplyText = { _, _ in replies += 1 }
+            voice.onTurnFinished = { finished += 1 }
+            voice.onEvent = { _ in events += 1 }
+            let oldOutput = try JSONSerialization.data(withJSONObject: ["serverContent": [
+                "modelTurn": ["parts": [["inlineData": ["data": Data(count: 4800).base64EncodedString()]]]],
+                "outputTranscription": ["text": "old reply"]]])
+            h.receive?(String(decoding: oldOutput, as: UTF8.self))
+            XCTAssertEqual(audio, 1)
+            voice.onStopAudio = { voice.playbackEnded(cancelled: true) }
+            voice.interrupt(); voice.begin(operation: 2)
+            let before = audioMessages(), eventCount = events
+            if live {
+                voice.liveFrame(speech, operation: 2)
+                XCTAssertGreaterThan(audioMessages(), before, "VAD must receive audio before interruption ack")
+            }
+            voice.submit(utterance(2))
+            XCTAssertGreaterThan(audioMessages(), before, "release-only audio must also reach VAD")
+            let uploaded = audioMessages()
+            XCTAssertEqual(commits(), 1, "new commit waits for old output to drain")
+            h.receive?(String(decoding: oldOutput, as: UTF8.self))
+            XCTAssertEqual(audio, 1); XCTAssertEqual(replies, 1)
+            XCTAssertEqual(events, eventCount); XCTAssertEqual(finished, 0)
+            // Only acknowledge after the assertions above prove audio was sent.
+            h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+            XCTAssertEqual(commits(), 2)
+            XCTAssertEqual(audioMessages(), uploaded, "ack must not replay the uploaded prefix")
+            XCTAssertEqual(finished, 0)
+            h.receive?(String(decoding: oldOutput, as: UTF8.self))
+            XCTAssertEqual(audio, 2); XCTAssertEqual(replies, 2)
+            h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+            XCTAssertEqual(finished, 1)
+            XCTAssertEqual(voice.incarnation, incarnation)
+            XCTAssertEqual(voice.admittedSession, id)
+            XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
+            voice.close()
+        }
+    }
     func testHandsFreeEndpointBargeInRetainsAdmittedSocketForBothRoutes() async {
         for route in [VoiceRoute.openaiRealtime, .geminiLive] {
             let h = SessionSocketHarness(), voice = session(h, route: route)
