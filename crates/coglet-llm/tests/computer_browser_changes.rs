@@ -46,7 +46,9 @@ fn only_ids_and_labels_in_their_form_are_shown() {
 
 #[test]
 fn a_long_list_is_not_cut_with_the_nodes() {
-    let all: Vec<Value> = (0..1000).map(|n| json!({"id":format!("{n:032x}")})).collect();
+    let all: Vec<Value> = (0..1000)
+        .map(|n| json!({"id":format!("{n:032x}")}))
+        .collect();
     let mut page = snapshot(Some(json!(all)));
     page["truncated"] = json!(true);
     let out = Session::new(SystemTime::now()).result("browser.snapshot", &page);
