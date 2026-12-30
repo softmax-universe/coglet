@@ -261,7 +261,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
             do {
                 try await run(on: writeQueue, ticket: ticket) {
                     guard !ended.isSet else { throw CancellationError() }
-                    try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd)
+                    do { try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd) }
+                    catch { ended.end(fd); throw error }
                 }
             } catch { return end(fd, ended) }
         }
