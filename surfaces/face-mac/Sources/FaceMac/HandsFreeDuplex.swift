@@ -48,6 +48,15 @@ extension FaceAudioKit: HandsFreePCMSource {}
     public func stopCapture() {
         timer?.cancel(); timer = nil; kit.observeCapture(nil)
         completions = []; kit.stopCapture(); kit.releaseParkedGraph()
+        ownsPlayback = false
+    }
+    private func fail() {
+        timer?.cancel(); timer = nil; kit.observeCapture(nil) // No more capture delivery or re-entry.
+        // The owner mutes and truncates, and any remaining playback is stopped, while this
+        // graph's clock is still selected. All synchronous; the graph is released last.
+        onFailure?()
+        onOutputChange?()
+        stopCapture() // Still closes the microphone if the owner did not.
     }
     private func poll() {
         guard kit.isRunning, !kit.captureFailed, kit.graphGeneration == graph else {
