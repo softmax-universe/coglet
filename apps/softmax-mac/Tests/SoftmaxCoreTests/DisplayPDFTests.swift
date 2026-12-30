@@ -19,7 +19,7 @@ import XCTest
     private final class Host: DisplaySurfaceHost {
         var windows: [Window] = []
         var rejected = false
-        func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+        func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) async throws -> any DisplayPreparedPDF {
             let window = Window()
             guard !rejected, window.updatePDF(update) != nil else { throw DisplaySurfaceError.invalidPDF }
             return window
@@ -101,7 +101,7 @@ import XCTest
         XCTAssertEqual((shown["state"] as? [String: Any])?["page"] as? Int, 2)
         let read = try await call("display.update_pdf", ["id": id])
         XCTAssertEqual((read["state"] as? [String: Any])?["selection"] as? String, "selected")
-        let foreign = try manager.open(.pdf(url))
+        let foreign = try await manager.openAsync(.pdf(url))
         let denied = try await call("display.update_pdf", ["id": foreign.uuidString])
         XCTAssertEqual(denied["error"] as? String, "Denied")
         for value: Any in [true, "2", 1.5, 0, 2001] {
