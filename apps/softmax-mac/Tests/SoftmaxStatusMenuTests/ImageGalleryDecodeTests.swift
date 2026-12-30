@@ -47,7 +47,7 @@ final class ImageGalleryDecodeTests: XCTestCase {
         // Tiny little-endian TIFF with valid scalar dimensions, but no allocated pixel payload.
         var data = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0, 2, 0])
         func append(_ value: UInt32) { var value = value.littleEndian; withUnsafeBytes(of: &value) { data.append(contentsOf: $0) } }
-        for tag: UInt16 in [256, 257] {
+        for tag in [UInt16(256), UInt16(257)] {
             data.append(contentsOf: [UInt8(tag & 255), UInt8(tag >> 8), 4, 0])
             append(1); append(100_000)
         }
@@ -66,8 +66,10 @@ final class ImageGalleryDecodeTests: XCTestCase {
             lock.lock(); entered = true; lock.unlock()
             guard release.wait(timeout: .now() + 5) == .success else { throw URLError(.timedOut) }
             // Deliberately ignores cancellation; the publication fence must still hold.
-            return try ImageGalleryRaster(image: XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
-                .flatImage(), originalWidth: 80, originalHeight: 40)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0,
+                [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
+            return ImageGalleryRaster(image: image, originalWidth: 80, originalHeight: 40)
         }
     }
 
@@ -105,8 +107,3 @@ final class ImageGalleryDecodeTests: XCTestCase {
     }
 }
 
-private extension CGImageSource {
-    func flatImage() throws -> CGImage {
-        try XCTUnwrap(CGImageSourceCreateImageAtIndex(self, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary))
-    }
-}
