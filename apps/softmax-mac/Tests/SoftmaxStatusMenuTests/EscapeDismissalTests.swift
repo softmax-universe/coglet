@@ -5,9 +5,6 @@ import XCTest
 
 final class EscapeDismissalTests: XCTestCase {
     @MainActor
-<<<<<<< b087957e415a58b68cae0e4e1fab6e519ba80133
-    func testRealBubbleClosesBeforeTurnStopsAndEscapeNeverHides() {
-=======
     func testEscapeMutesHandsFreeBeforeDismissingReplyLayer() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
@@ -16,7 +13,6 @@ final class EscapeDismissalTests: XCTestCase {
         var dismissals = 0
         face.onEscape = { dismissals += 1; return true }
         for global in [false, true] {
-            face.endEscapeSequence()
             dismissals = 0
             model.handsFree = true
             face.onEscape = {
@@ -31,12 +27,13 @@ final class EscapeDismissalTests: XCTestCase {
             XCTAssertTrue(model.faceHost.visible)
             face.handleGlobalEscape()
             XCTAssertEqual(dismissals, 1, "after mute, the next Escape dismisses the reply layer")
+            face.handleGlobalEscape()
+            XCTAssertTrue(model.faceHost.visible, "repeated Escape must never hide Babybear")
         }
     }
 
     @MainActor
-    func testRealBubbleClosesBeforeTurnStopsAndFaceHides() {
->>>>>>> 96d26b9702534da38f0d68c91c0e2f4533d633c3
+    func testRealBubbleClosesBeforeTurnStopsAndEscapeNeverHides() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         let overlay = OrbOverlay(model: model)
