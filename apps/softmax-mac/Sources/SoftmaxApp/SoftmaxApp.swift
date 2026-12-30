@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         replyBubble.shutdown(); updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {
-        model.overlayAdapter.dismissFromMenu()
+        model.screenAnnotations.clear(); model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         resumeOnboarding() // whatever `flag` says: Babybear's own panel may count as a visible window
@@ -415,12 +415,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let face = FacePanelController(shell: model)
         face.onOpenSettings = { [weak self] in self?.showSettings() }
         face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
+        model.keySource.onHide = { [weak face] in face?.hide() }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
         face.onOpenConversation = { [weak self] in self?.orbOverlay.toggleHalo() }
         orbOverlay.conversationAnchor = { [weak self] in self?.model.faceHost.visible == true ? self?.face.frame : nil }
         return face
     }
-
     func showFace() {
         face.show()
         talkHUD.update(model: model, faceVisible: true)

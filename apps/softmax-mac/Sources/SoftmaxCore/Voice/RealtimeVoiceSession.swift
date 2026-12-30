@@ -76,12 +76,15 @@ import FoundationNetworking
     private var responseActive = false
     private var injectionPlayback = false
     private var discardingResponse = false
+    /// Gemini follows `interrupted` with a `turnComplete` for the old turn.
+    private var staleTurnComplete = false
     private var injections: [(String, RealtimeInjectionMode)] = []
     private var injectionIDs: [String] = []
     private var openCompletion: ((Bool) -> Void)?
     private var admissionDeadline: Task<Void, Never>?
     private var settingUp = false
     public var isTurnActive: Bool { turn != nil }
+    public var hasReplyInFlight: Bool { responseActive || rendering }
     private var turn: UInt64?
     private var pending: Utterance?
     private var began = false
@@ -213,6 +216,15 @@ import FoundationNetworking
         pendingBarge = nil
         if ready { beginProviderTurn() } else { warm() }
     }
+    /// Newer speech replaces the current input. Self-segmenting capture can start an utterance while
+    /// the provider is still connecting: nothing to cancel there, and `cancelTurn` would close the setup.
+    public func replaceTurn(operation: UInt64) {
+        // An expiring socket is renewed by `begin`; cancelling on it first would report it lost.
+        if ready && !manager.tokenStillUsable(margin: 15) { close() }
+        else if hasReplyInFlight { interrupt() }
+        else if ready { cancelTurn() }
+        begin(operation: operation)
+    }
     public func submit(_ utterance: Utterance) {
         guard turn == utterance.operationID else { return }
         pending = utterance
@@ -229,8 +241,17 @@ import FoundationNetworking
         encoder = nil; liveOrigin = nil; liveRate = 0; liveSamples = 0; uploadedSamples = 0
         liveBuffer = []; liveStopped = false
     }
+    // Gemini cancels generation through server VAD on new audio, not a cancel
+    // command. Permit interruption input while draining old output, but do not
+    // begin/commit the replacement provider turn until the old terminal event:
+    // its tracker, text, tools and playback must not acquire the new attribution.
     private var mayUpload: Bool {
-        ready && !discardingResponse && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
+        // Gemini's server VAD needs new microphone audio to interrupt the old
+        // reply. Keep its output fenced, but let admitted input reach the socket.
+        // beginProviderTurn/sendPending still wait for the old reply's terminal
+        // frame so its completion cannot be attributed to the new turn.
+        ready && (!discardingResponse || (gemini != nil && !transcriptionOnly && nativeFactory == nil))
+            && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
     }
     /// A live PCM frame from the existing PushToTalk/FaceAudioKit capture while the
@@ -270,25 +291,23 @@ import FoundationNetworking
         }
     }
     private func sendPending() {
-        guard let pending, ready, !discardingResponse, !requiresSessionAdmission || admittedSession != nil else { return }
+        guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
         // Live frames and the authoritative capture must share one origin, or the
         // already-uploaded prefix is misaligned. Fail closed to the local path.
         if let origin = liveOrigin, uploadedSamples > 0,
            pending.frames.first.map({ abs($0.timestamp - origin) > 1.5 / max($0.sampleRate, 1) }) ?? true {
             failed(reason: "live_audio_misaligned"); return
         }
+        if discardingResponse {
+            // Release may beat the interruption acknowledgement. Upload the
+            // authoritative remainder too (without duplicating the live prefix),
+            // but defer commit and new response ownership until the drain ends.
+            if mayUpload { uploadPendingFrames(pending); liveBuffer = [] }
+            return
+        }
         if transcriptionOnly { committed = pending }
         self.pending = nil; submitted = true; responseActive = !transcriptionOnly; liveBuffer = []; beginProviderTurn()
-        // Release uploads only the not-yet-uploaded remainder: no duplicate audio.
-        var skip = uploadedSamples
-        for frame in pending.frames {
-            if skip >= frame.samples.count { skip -= frame.samples.count; continue }
-            let rest = skip == 0 ? frame
-                : PCMFrame(samples: Array(frame.samples.dropFirst(skip)), sampleRate: frame.sampleRate,
-                           timestamp: frame.timestamp + Double(skip) / frame.sampleRate)
-            skip = 0
-            upload(rest)
-        }
+        uploadPendingFrames(pending)
         openai?.commitTurn(); gemini?.commitTurn()
         nativeMedia?.enqueue(.commit)
         if transcriptionOnly {
@@ -301,13 +320,31 @@ import FoundationNetworking
             }
         }
     }
+    private func uploadPendingFrames(_ pending: Utterance) {
+        // Release uploads only the not-yet-uploaded remainder: no duplicate audio.
+        var skip = uploadedSamples
+        for frame in pending.frames {
+            if skip >= frame.samples.count { skip -= frame.samples.count; continue }
+            let rest = skip == 0 ? frame
+                : PCMFrame(samples: Array(frame.samples.dropFirst(skip)), sampleRate: frame.sampleRate,
+                           timestamp: frame.timestamp + Double(skip) / frame.sampleRate)
+            skip = 0
+            upload(rest)
+        }
+    }
     private func receive(_ text: String) {
+        if staleTurnComplete, let message = jsonObject(text) {
+            let content = message["serverContent"] as? [String: Any]
+            if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
+            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
+        }
         // Cancelled response fragments are drained before any item-overlap checks.
         if discardingResponse {
             let output = openai?.receive(text) ?? gemini?.receive(text) ?? ProviderOutput()
             if output.failed { failed(reason: "provider_error"); return }
             if output.outputFinished || output.providerInterrupted {
                 discardingResponse = false; responseActive = false
+                if !output.outputFinished, let gemini { staleTurnComplete = true; gemini.retireInterruptedTurn() }
                 beginProviderTurn(); flushLive(); sendPending(); flushInjections()
             }
             return
@@ -382,11 +419,13 @@ import FoundationNetworking
                            positionMs: ledger.streamPositionMs, state: state))
     }
     public func interrupt() {
-        // Caller samples/stops the renderer first; received bytes never count.
+        // Snapshot activity before synchronous renderer completion clears rendering.
+        let interruptedUtterance = responseActive || rendering ? utteranceID : nil
+        // Sample/stop before truncating; received bytes never count as played.
         stoppingForBarge = true
         mark(.bargeIn)
         onStopAudio?()
-        let interrupted = utteranceID.flatMap {
+        let interrupted = interruptedUtterance.flatMap {
             openai?.bargeIn(utterance: $0, stream: stream) ?? gemini?.bargeIn(utterance: $0, stream: stream)
         }
         // Keep live session custody; discard the cancelled response until its terminal frame.
@@ -480,7 +519,7 @@ import FoundationNetworking
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
         if let closed { onSessionClosed?(closed) }
         onFence?(generation)
-        responseActive = false; injectionPlayback = false; discardingResponse = false
+        responseActive = false; injectionPlayback = false; discardingResponse = false; staleTurnComplete = false
         injections = []; injectionIDs = []
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil
         ready = false; settingUp = false; turn = nil; pending = nil; began = false; calls.removeAll(); bridge = nil

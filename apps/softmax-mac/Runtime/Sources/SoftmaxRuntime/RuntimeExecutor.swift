@@ -485,7 +485,7 @@ actor RuntimeExecutor {
             func makeSession() throws -> SurfaceSession {
                 try SurfaceSession(identity: identity, boundCoglets: [id], operations: speechDefs, store: store,
                     backend: composite, contractProfile: provision.profile, trustedCatalog: provision.catalog,
-                    initialGrants: [grant], clock: clock)
+                    initialGrants: [grant], captureMode: captureMode, clock: clock)
             }
             var surface = try makeSession()
             if surface.isKilled {
@@ -754,6 +754,8 @@ actor RuntimeExecutor {
         try pump()
         return (true, drainFaceActions())
     }
+    private var captureMode: SurfaceCaptureMode = .pushToTalk
+    func selectCaptureMode(_ mode: SurfaceCaptureMode) { captureMode = mode }
     func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws -> Bool {
         guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return false }
         if installedBrowser != nil { cleanup(); return true }
@@ -804,6 +806,7 @@ actor RuntimeExecutor {
         if lockFD >= 0 { _ = flock(lockFD, LOCK_UN); _ = Darwin.close(lockFD); lockFD = -1 }
     }
     #if COGLET_RUNTIME_TEST_HOOKS
+    func captureModeForTesting() -> SurfaceCaptureMode { captureMode }
     /// Real process-fatal fault: SIGKILL the live helper child. Recovery is
     /// driven only by the exit monitor / socket EOF, never by this hook.
     func killHelper() -> pid_t? {

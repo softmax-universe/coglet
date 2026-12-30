@@ -1,0 +1,11 @@
+100644 ac03d189f3ad5fa396637b95e769feb9a35ab497 1	.github/workflows/softmax-mac-deep.yml
+100644 9d7c6f8a0b6a19f1f3c7476dd4188a2362152735 2	.github/workflows/softmax-mac-deep.yml
+100644 defe32444c809a742805881b4d251d137a59edd5 3	.github/workflows/softmax-mac-deep.yml
+100644 4d9983348a5ea6674a4c5964e7ef00f40aff0804 1	.repopt/notes/project.md
+100644 278a62c8a4c813584d2fbfe4d44d6bf6139cc4e1 2	.repopt/notes/project.md
+100644 910e6d53a959e5305803c13af6acfa28485b351d 3	.repopt/notes/project.md
+
+Auto-merging .github/workflows/softmax-mac-deep.yml
+CONFLICT (content): Merge conflict in .github/workflows/softmax-mac-deep.yml
+Auto-merging .repopt/notes/project.md
+CONFLICT (content): Merge conflict in .repopt/notes/project.md

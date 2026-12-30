@@ -24,6 +24,7 @@ final class FaceHost: ObservableObject {
     @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
         didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
     }
+    @Published var liveMicrophone = false
     @Published private(set) var voiceCues = VoiceCues()
     @Published var revision = 0
     @Published var compact = false
@@ -54,7 +55,7 @@ final class FaceHost: ObservableObject {
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver(),
          playbackDevice: (any FacePlaybackDevice)? = nil) {
         self.shell = shell; self.driver = driver; looks = shell.bears
-        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? EngineFacePlayback())
+        observedPlayback = ObservedFacePlayback(device: playbackDevice ?? shell.captureModePlayback)
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
@@ -249,7 +250,7 @@ final class FaceHost: ObservableObject {
         observedPlayback.sample(); speech.tick()
         if speech.active { voiceCues = speech.cues }
     }
-    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
+    func cancel() { shell?.handsFree = false; shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
 
 @MainActor
@@ -288,7 +289,9 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let button = OrbButton(frame: CGRect(x: 0, y: 0, width: 120, height: 120))
         button.title = ""; button.isBordered = false
         button.setAccessibilityLabel("Open conversation")
-        button.onClick = { [weak self] in self?.onOpenConversation?() }
+        button.onClick = { [weak self] in
+            self?.onOpenConversation?()
+        }
         button.onVoice = button.onClick
         button.contextMenu = { [weak self] in self?.contextMenu() }
         button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
@@ -331,33 +334,50 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             return
         }
         guard localEscape == nil else { return }
-        // Escape stops the current turn but never hides Babybear. Hiding is an explicit
-        // menu choice, so a stray Escape cannot make the app look closed.
-        localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53, let self else { return event }
+        let inputs: NSEvent.EventTypeMask = [.keyDown]
+        localEscape = NSEvent.addLocalMonitorForEvents(matching: inputs) { [weak self] event in
+            guard let self else { return event }
+            guard event.type == .keyDown, event.keyCode == 53 else {
+                return event
+            }
             return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
-        // Requires an existing keyboard-observation grant; never requests one.
-        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
+        // Uses only the existing monitor/grant; never requests keyboard permission.
+        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: inputs) { [weak self] event in
+            let escape = event.type == .keyDown && event.keyCode == 53
+            Task { @MainActor in
+                if escape { self?.handleGlobalEscape() }
+            }
         }
     }
-    func handleGlobalEscape() { stopCurrentTurn() }
+    func handleGlobalEscape() {
+        let mutingHandsFree = shell.handsFree
+        shell.stopHandsFree()
+        dismissOneLayer(mutingHandsFree: mutingHandsFree)
+    }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
+        let mutingHandsFree = shell.handsFree
+        shell.stopHandsFree()
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
-        if addressed, onEscape?() == true { return true }
-        // Meant for Babybear: stop everything, including a typed local turn that has not
-        // produced a reply yet and so shows no sign of being active.
-        if addressed { host.cancel() } else { stopCurrentTurn() }
+        if addressed { dismissOneLayer(mutingHandsFree: mutingHandsFree) }
+        else { stopCurrentTurn() }
         return addressed
     }
-    private func stopCurrentTurn() {
-        guard shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+    private func dismissOneLayer(mutingHandsFree: Bool) {
+        // Mute is synchronous, so route using the state from before capture stopped.
+        if mutingHandsFree { host.cancel(); return }
+        if onEscape?() == true { return }
+        stopCurrentTurn()
+    }
+    private var turnRunning: Bool {
+        shell.handsFree || shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
-            || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
-        host.cancel()
+            || [.listening, .thinking, .speaking].contains(shell.ptt.state)
+    }
+    private func stopCurrentTurn() {
+        if turnRunning { host.cancel() }
     }
     /// Babybear is on screen from launch. The orb already draws it, and onboarding comes first.
     static func showsAtLaunch(testing: Bool, headless: Bool, state: AppState, orbEnabled: Bool) -> Bool {

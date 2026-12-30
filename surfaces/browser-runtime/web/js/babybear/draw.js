@@ -99,7 +99,7 @@ function ear(g, p, side) {
     g.scale(earSize, earSize);
     g.translate(side * 78, -72 + p.earDrop * 14);
     g.rotate((side < 0 ? p.earL : p.earR) * PI / 180 + side * 0.15 + side * p.earDrop * 0.5);
-    dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, color(p, "ear", 0xc9935f)], [1, color(p, "main", 0x8f5d37)]), 0, -6, 38, 38);
+    dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, color(p, "ear", 0xc9935f)], [1, color(p, "ear", 0x8f5d37)]), 0, -6, 38, 38);
     dot(g, radial(g, [0, -2, 2], [0, -4, 24], [0, color(p, "inner", 0xffc9bb)], [1, color(p, "inner", 0xe59a8a)]), 0, -4, 21, 21);
   });
 }
@@ -265,9 +265,9 @@ function zip(g, p) {
 
 function paw(g, p) {
   g.translate(p.across(p.pawX), 112 - 30 * p.paw + p.pawY);
-  dot(g, radial(g, [-6, -8, 2], [0, 0, 32], [0, 0xcf9a66], [1, 0xa06a3f]), 0, 0, 30, 24);
-  dot(g, 0xf2c3a8, 0, 5, 11, 8);
-  for (const x of [-12, 0, 12]) dot(g, 0xf2c3a8, x, -10, 4.5, 4.5);
+  dot(g, radial(g, [-6, -8, 2], [0, 0, 32], [0, color(p, "arm", 0xcf9a66)], [1, color(p, "arm", 0xa06a3f)]), 0, 0, 30, 24);
+  dot(g, color(p, "pad", 0xf2c3a8), 0, 5, 11, 8);
+  for (const x of [-12, 0, 12]) dot(g, color(p, "pad", 0xf2c3a8), x, -10, 4.5, 4.5);
 }
 
 /** Effects that move with the head. (0, 0) is its middle. */

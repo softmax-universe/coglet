@@ -15,4 +15,4 @@ write("home", withBear('<script src="/runtime/js/connect.js" async></script>'));
 const license = /<!-- Fonts inside this page:[\s\S]*?-->/.exec(home)[0];
 const fonts = home.match(/@font-face\{[^}]*?url\("data:[^}]*\}/g).join("\n");
 const [, logo] = /<img src="(data:image\/png;base64,[^"]+)"/.exec(home);
-write("cogent", read("playground").replace("<!--FONTS-->", () => `${license}\n<style>${fonts}</style>`).replace('"LOGO"', () => `"${logo}"`));
+write("cogent", read("playground").replace("<!--FONTS-->", () => `${license}\n<style>${fonts}</style>`).replaceAll('"LOGO"', () => `"${logo}"`));

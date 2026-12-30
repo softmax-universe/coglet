@@ -40,6 +40,20 @@ class LiveTests(unittest.TestCase):
         for presence in [None,{'cogent':'hub:'+H,'attention':'coglet:'+'ff'*32,'present':[],'limit':4}]:
             v=fixture();v['presence']=presence;self.put(v)
             self.assertFalse(self.live.snapshot()['topology']['presence']['known'])
+    def test_malformed_target_records_raise_value_error_and_recover(self):
+        good=fixture()['targets'][0]
+        for bad in [None,1,1.5,True,'x',[],[good]]:
+            for targets in [[bad],[good,bad]]:
+                v=fixture();v['targets']=targets;self.put(v)
+                with self.subTest(targets=targets),self.assertRaisesRegex(ValueError,'target record'):self.live.snapshot()
+        self.put(fixture())
+        self.assertTrue(self.live.snapshot()['topology']['presence']['known'])
+    def test_malformed_presence_records_raise_value_error(self):
+        for change in [{'attention':[]},{'attention':{}},{'present':[{}]},{'present':[[]]},{'present':['coglet:'+'ff'*32,{}]},{'limit':None},{'limit':'4'}]:
+            v=fixture();v['presence'].update(change);self.put(v)
+            with self.subTest(change=change),self.assertRaises(ValueError):self.live.snapshot()
+        v=fixture();del v['presence']['limit'];self.put(v)
+        with self.assertRaisesRegex(ValueError,'presence record'):self.live.snapshot()
     def test_stale_future_missing_invalid_duplicate_and_size_fail_closed(self):
         for change in [{'published_at':int(time.time())-10},{'published_at':int(time.time())+10},{'hub':'invalid'},{'targets':[]},{'error':'unavailable'}]:
             v=fixture();v.update(change);self.put(v)

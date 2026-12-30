@@ -60,7 +60,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues route speech on-device mac openai realtime gemini live google text only"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation supervised drive finder window counts display surfaces mcp servers tools developer device identity restart signed browser work session cogent cogora share sharing conversation memory"
-        case .plugins: "plugins extensions adapters external signed voice app launching launcher screen sharing media music spotify web enable disable system volume applescript calendar reminders timer clipboard notes finder mail gmail google slack github find files spotlight windows window arrange"
+        // Plugin names come from the descriptors; the words here are only other ways to ask.
+        case .plugins: "plugins extensions adapters external signed launcher spotify enable disable volume timer notes finder mail google spotlight window arrange " + BuiltInPlugins.searchNames
         }
     }
 }
@@ -242,7 +243,7 @@ struct SettingsView: View {
             .sheet(isPresented: $model.keyboardShortcutsOpen) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Keyboard shortcuts").softmaxFont(SoftmaxDesignTokens.fontTitle)
-                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Clear search or stop Babybear talking\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
+                    Text("⌘K  Commands and settings\n/ or type  Filter settings\n↑ ↓  Select section\nReturn  Open first match\nEsc  Close bubble or stop turn (never hide)\nDouble-tap either Option  Hide Babybear\n⌘,  Settings\n\(model.hotkeyName)  Push-to-talk")
                     CogletButton("Done", id: "keyboard_shortcuts.done", registry: model.appControls,
                         window: "keyboard_shortcuts", route: "shortcuts", failure: model.appControlFailure) {
                             model.keyboardShortcutsOpen = false
@@ -358,6 +359,9 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
+            HandsFreeSettings(enabled: $model.handsFree,
+                available: model.preferredVoiceRoute == .openaiRealtime || model.preferredVoiceRoute == .geminiLive,
+                shortcut: model.hotkeyName)
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
@@ -376,8 +380,8 @@ struct SettingsView: View {
     private func voiceRouteDescription(_ value: String) -> String {
         switch value {
         case "local_mac": "Speech stays on this Mac."
-        case "openai_realtime": "Sends push-to-talk audio to OpenAI."
-        case "gemini_live": "Sends push-to-talk audio to Google."
+        case "openai_realtime": "Sends captured audio to OpenAI."
+        case "gemini_live": "Sends captured audio to Google."
         default: "Use chat without a voice provider."
         }
     }

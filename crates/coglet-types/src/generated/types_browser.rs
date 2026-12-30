@@ -3,6 +3,63 @@ pub type Browser = ciborium::Value;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserAdLocation {
+    pub x_milli: BrowserBrowserMilli,
+    pub y_milli: BrowserBrowserMilli,
+    pub width_milli: u64,
+    pub height_milli: u64,
+}
+impl BrowserAdLocation {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-ad-location", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-ad-location", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserAdReport1 {
+    pub step: u64,
+    pub count: ciborium::Value,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserAdReport1 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserAdReport2 {
+    pub step: u64,
+    pub count: u64,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserAdReport2 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BrowserAdReport {
+    Variant1(BrowserAdReport1),
+    Variant2(BrowserAdReport2),
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserBatch {
     pub tab_id: BrowserBrowserTabId,
     pub nav_seq: BrowserBrowserNavSeq,
@@ -31,6 +88,8 @@ pub struct BrowserBatchResult {
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_view: Option<Vec<BrowserBrowserRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ads: Option<Vec<BrowserBrowserAdReport>>,
 }
 impl BrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -84,6 +143,7 @@ impl BrowserBookmarksResult {
         crate::decode_typed("browser-bookmarks-result", raw)
     }
 }
+pub type BrowserChangeId = String;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
@@ -205,8 +265,11 @@ impl BrowserDownloadsResult {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 34>")]
     pub kind: String,
     pub look: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit1 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -220,8 +283,11 @@ impl BrowserEdit1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 12>")]
     pub kind: String,
     pub css: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit2 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -235,12 +301,15 @@ impl BrowserEdit2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 44>")]
     pub kind: String,
     pub css: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit3 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -254,8 +323,11 @@ impl BrowserEdit3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 47>")]
     pub kind: String,
     pub items: Vec<BrowserBrowserEditText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit4 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -269,10 +341,13 @@ impl BrowserEdit4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 39>")]
     pub kind: String,
     pub find: String,
     #[serde(rename = "with")]
     pub with_: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit5 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -286,12 +361,15 @@ impl BrowserEdit5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 28>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
     #[serde(rename = "where")]
     pub where_: String,
     pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit6 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -305,11 +383,14 @@ impl BrowserEdit6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 38>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit7 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -331,6 +412,8 @@ pub struct BrowserEdit8 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit8 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -344,6 +427,7 @@ impl BrowserEdit8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
@@ -360,12 +444,45 @@ impl BrowserEdit9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
+    pub kind: String,
+    pub change_id: BrowserBrowserChangeId,
+}
+impl BrowserEdit10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserEdit11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
+    pub kind: String,
+    pub label: BrowserBrowserEditLabel,
+}
+impl BrowserEdit11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserEdit12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 29>")]
     pub kind: String,
     #[serde(rename = "for")]
     pub for_: String,
     pub name: String,
 }
-impl BrowserEdit10 {
+impl BrowserEdit12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser-edit", self)
     }
@@ -386,6 +503,8 @@ pub enum BrowserEdit {
     Variant8(BrowserEdit8),
     Variant9(BrowserEdit9),
     Variant10(BrowserEdit10),
+    Variant11(BrowserEdit11),
+    Variant12(BrowserEdit12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -403,6 +522,7 @@ impl BrowserEditArgs {
         crate::decode_typed("browser-edit-args", raw)
     }
 }
+pub type BrowserEditLabel = String;
 pub type BrowserEditRefs = Vec<BrowserBrowserRef>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -664,6 +784,22 @@ impl BrowserOpenedTab {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserPageChange {
+    pub id: BrowserBrowserChangeId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
+}
+impl BrowserPageChange {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-page-change", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-page-change", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserQueryArgs {
     pub tab_id: BrowserBrowserTabId,
     pub xpath: BrowserBrowserXpath,
@@ -808,6 +944,8 @@ pub struct BrowserSnapshotResult {
     pub title: BrowserBrowserTitle,
     pub nodes: Vec<BrowserBrowserNode>,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<BrowserBrowserPageChange>>,
 }
 impl BrowserSnapshotResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -837,6 +975,7 @@ impl BrowserStep1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 49>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -854,6 +993,7 @@ impl BrowserStep2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 42>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -871,6 +1011,7 @@ impl BrowserStep3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 40>")]
     pub kind: String,
     pub dy_px: ciborium::Value,
     #[serde(rename = "ref")]
@@ -889,6 +1030,7 @@ impl BrowserStep4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 35>")]
     pub kind: String,
     pub key: String,
 }
@@ -904,6 +1046,7 @@ impl BrowserStep5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 52>")]
     pub kind: String,
     pub text: String,
     pub timeout_ms: u64,
@@ -920,6 +1063,7 @@ impl BrowserStep6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 15>")]
     pub kind: String,
 }
 impl BrowserStep7 {
@@ -934,6 +1078,7 @@ impl BrowserStep7 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep8 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 10>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -950,6 +1095,7 @@ impl BrowserStep8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 18>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -968,6 +1114,7 @@ impl BrowserStep9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
     pub kind: String,
     #[serde(rename = "ref")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -985,11 +1132,28 @@ impl BrowserStep10 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 41>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
 }
 impl BrowserStep11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserStep12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
+    pub kind: String,
+    pub report: bool,
+}
+impl BrowserStep12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser-step", self)
     }
@@ -1011,6 +1175,7 @@ pub enum BrowserStep {
     Variant9(BrowserStep9),
     Variant10(BrowserStep10),
     Variant11(BrowserStep11),
+    Variant12(BrowserStep12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1101,6 +1266,63 @@ pub type BrowserBrowser = ciborium::Value;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserBrowserAdLocation {
+    pub x_milli: BrowserBrowserMilli,
+    pub y_milli: BrowserBrowserMilli,
+    pub width_milli: u64,
+    pub height_milli: u64,
+}
+impl BrowserBrowserAdLocation {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-ad-location", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-ad-location", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserAdReport1 {
+    pub step: u64,
+    pub count: ciborium::Value,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserBrowserAdReport1 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserAdReport2 {
+    pub step: u64,
+    pub count: u64,
+    pub locations: Vec<BrowserBrowserAdLocation>,
+    pub truncated: bool,
+}
+impl BrowserBrowserAdReport2 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-ad-report", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-ad-report", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BrowserBrowserAdReport {
+    Variant1(BrowserBrowserAdReport1),
+    Variant2(BrowserBrowserAdReport2),
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserBrowserBatch {
     pub tab_id: BrowserBrowserTabId,
     pub nav_seq: BrowserBrowserNavSeq,
@@ -1129,6 +1351,8 @@ pub struct BrowserBrowserBatchResult {
     pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_view: Option<Vec<BrowserBrowserRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ads: Option<Vec<BrowserBrowserAdReport>>,
 }
 impl BrowserBrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1182,6 +1406,7 @@ impl BrowserBrowserBookmarksResult {
         crate::decode_typed("browser::browser-bookmarks-result", raw)
     }
 }
+pub type BrowserBrowserChangeId = String;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
@@ -1303,8 +1528,11 @@ impl BrowserBrowserDownloadsResult {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 34>")]
     pub kind: String,
     pub look: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit1 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1318,8 +1546,11 @@ impl BrowserBrowserEdit1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 12>")]
     pub kind: String,
     pub css: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit2 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1333,12 +1564,15 @@ impl BrowserBrowserEdit2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 44>")]
     pub kind: String,
     pub css: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit3 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1352,8 +1586,11 @@ impl BrowserBrowserEdit3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 47>")]
     pub kind: String,
     pub items: Vec<BrowserBrowserEditText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit4 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1367,10 +1604,13 @@ impl BrowserBrowserEdit4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 39>")]
     pub kind: String,
     pub find: String,
     #[serde(rename = "with")]
     pub with_: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit5 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1384,12 +1624,15 @@ impl BrowserBrowserEdit5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 28>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
     #[serde(rename = "where")]
     pub where_: String,
     pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit6 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1403,11 +1646,14 @@ impl BrowserBrowserEdit6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 38>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit7 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1429,6 +1675,8 @@ pub struct BrowserBrowserEdit8 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit8 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1442,6 +1690,7 @@ impl BrowserBrowserEdit8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
@@ -1458,12 +1707,45 @@ impl BrowserBrowserEdit9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
+    pub kind: String,
+    pub change_id: BrowserBrowserChangeId,
+}
+impl BrowserBrowserEdit10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserEdit11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
+    pub kind: String,
+    pub label: BrowserBrowserEditLabel,
+}
+impl BrowserBrowserEdit11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserEdit12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 29>")]
     pub kind: String,
     #[serde(rename = "for")]
     pub for_: String,
     pub name: String,
 }
-impl BrowserBrowserEdit10 {
+impl BrowserBrowserEdit12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser::browser-edit", self)
     }
@@ -1484,6 +1766,8 @@ pub enum BrowserBrowserEdit {
     Variant8(BrowserBrowserEdit8),
     Variant9(BrowserBrowserEdit9),
     Variant10(BrowserBrowserEdit10),
+    Variant11(BrowserBrowserEdit11),
+    Variant12(BrowserBrowserEdit12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1501,6 +1785,7 @@ impl BrowserBrowserEditArgs {
         crate::decode_typed("browser::browser-edit-args", raw)
     }
 }
+pub type BrowserBrowserEditLabel = String;
 pub type BrowserBrowserEditRefs = Vec<BrowserBrowserRef>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1762,6 +2047,22 @@ impl BrowserBrowserOpenedTab {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserBrowserPageChange {
+    pub id: BrowserBrowserChangeId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
+}
+impl BrowserBrowserPageChange {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-page-change", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-page-change", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserBrowserQueryArgs {
     pub tab_id: BrowserBrowserTabId,
     pub xpath: BrowserBrowserXpath,
@@ -1906,6 +2207,8 @@ pub struct BrowserBrowserSnapshotResult {
     pub title: BrowserBrowserTitle,
     pub nodes: Vec<BrowserBrowserNode>,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<BrowserBrowserPageChange>>,
 }
 impl BrowserBrowserSnapshotResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1935,6 +2238,7 @@ impl BrowserBrowserStep1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 49>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -1952,6 +2256,7 @@ impl BrowserBrowserStep2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 42>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -1969,6 +2274,7 @@ impl BrowserBrowserStep3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 40>")]
     pub kind: String,
     pub dy_px: ciborium::Value,
     #[serde(rename = "ref")]
@@ -1987,6 +2293,7 @@ impl BrowserBrowserStep4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 35>")]
     pub kind: String,
     pub key: String,
 }
@@ -2002,6 +2309,7 @@ impl BrowserBrowserStep5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 52>")]
     pub kind: String,
     pub text: String,
     pub timeout_ms: u64,
@@ -2018,6 +2326,7 @@ impl BrowserBrowserStep6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 15>")]
     pub kind: String,
 }
 impl BrowserBrowserStep7 {
@@ -2032,6 +2341,7 @@ impl BrowserBrowserStep7 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep8 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 10>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -2048,6 +2358,7 @@ impl BrowserBrowserStep8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 18>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -2066,6 +2377,7 @@ impl BrowserBrowserStep9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
     pub kind: String,
     #[serde(rename = "ref")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2083,11 +2395,28 @@ impl BrowserBrowserStep10 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 41>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
 }
 impl BrowserBrowserStep11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserStep12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
+    pub kind: String,
+    pub report: bool,
+}
+impl BrowserBrowserStep12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser::browser-step", self)
     }
@@ -2109,6 +2438,7 @@ pub enum BrowserBrowserStep {
     Variant9(BrowserBrowserStep9),
     Variant10(BrowserBrowserStep10),
     Variant11(BrowserBrowserStep11),
+    Variant12(BrowserBrowserStep12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -5,6 +5,23 @@ Bundle ID: `com.softmax.app`; display name: **Softmax**. The app is an
 `LSUIElement` agent (no Dock icon). Face uses the Companion vectors in `Design/Face`;
 some other shell surfaces remain placeholders pending design/polish integration.
 
+## Next permitted release
+
+- Double-tap either Option key to hide Babybear (not a show toggle). Use two clean
+  taps of the same key, each under 250 ms, with at most 350 ms between taps.
+  Typing, clicking, other modifiers and long holds cancel the gesture. It uses
+  the existing Input Monitoring grant; without it, menu **Hide Babybear** still works.
+  Shortcut recording ignores the gesture. Show Babybear and normal summon paths
+  bring him back. With the floating orb enabled, the conversation closes and the
+  orb remains a summon control; the saved orb setting is unchanged.
+- Escape closes the bubble or stops the current turn; it never hides Babybear.
+  Closing the bubble does not also stop the turn.
+- For the next permitted app release: Option double-tap replaces Escape-to-hide.
+  Normal talk-key capture still starts immediately, so the first tap can stop
+  playback and play one start sound. The recognised second tap starts no capture,
+  plays no second sound and sends no speech (hold or toggle mode).
+  No keyboard permission or launch behaviour changes are needed.
+
 ## Build and run
 
 On a Mac, install Xcode with a Swift 6 toolchain, select it with `xcode-select`,
@@ -568,6 +585,30 @@ Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 `swift test --package-path apps/softmax-mac --filter HubConversation`
 (on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
 tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.
+
+### Hands-Free (opt-in)
+
+Audio Settings offers a session-only **Hands-Free** switch on the existing
+OpenAI Realtime and Gemini Live routes. Push-to-talk remains the launch default.
+The microphone stays open through replies; local energy segmentation commits
+utterances using the existing provider protocol. VoiceProcessingIO must be
+available: unsupported routes/devices fail closed rather than capturing without
+AEC. Reply audio and the microphone share the same AEC graph.
+
+A persistent microphone badge on Babybear/the floating orb and a menu-bar dot
+identify live capture. Press the configured talk key or Escape, or choose **Stop
+Hands-Free** in the menu, to close the microphone immediately. Input Monitoring
+is required so the global stop key is available. Sleep, route changes, disconnects,
+errors and hiding the app stop the mode; they never silently resume it.
+
+Capture-mode transitions orderly-close/reopen the installed speech runtime,
+retiring its old work/grant epoch and sibling adapter custody before publishing
+exactly one ADR-0010 marker and new grants. This is not a history reset. The
+separately installed browser-work provider mode is not changed or supported by
+this switch. A router using transcription-only text turns (rather than delegating
+live voice to the Face runtime) currently refuses this opt-in: its stopped local
+runtime cannot publish the required capture marker. No new vendor routes, cloud
+fallback, entitlements or permissions are introduced.
 
 ### Rich face presentation (conversation v10)
 

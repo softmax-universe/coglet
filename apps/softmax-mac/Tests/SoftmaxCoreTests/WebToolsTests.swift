@@ -3,6 +3,90 @@ import XCTest
 @testable import SoftmaxCore
 
 final class WebToolsTests: XCTestCase {
+    func testPendingDNSCancellationReleasesEveryResolution() async {
+        let dns = PendingWebDNS()
+        for _ in 0..<20 {
+            let started = expectation(description: "DNS entered")
+            let settled = expectation(description: "cancelled request settled")
+            let network = WebHTTP.Network(resolve: { _ in try await dns.resolve(started) }, transfer: { _, _, _ in
+                XCTFail("curl started during pending DNS"); return Data()
+            })
+            let task = Task {
+                defer { settled.fulfill() }
+                do { _ = try await WebHTTP.get(URL(string: "https://example.org")!, network: network); XCTFail("accepted") }
+                catch is CancellationError {} catch { XCTFail("\(error)") }
+            }
+            await fulfillment(of: [started], timeout: 1)
+            task.cancel()
+            await fulfillment(of: [settled], timeout: 1)
+            let active = await dns.active
+            XCTAssertEqual(active, 0)
+        }
+        let released = await dns.released
+        XCTAssertEqual(released, 20)
+    }
+
+    func testPendingDNSDeadlineReleasesResolverWithoutCurl() async {
+        let dns = PendingWebDNS()
+        let started = expectation(description: "DNS entered")
+        let timer = PendingWebDNS()
+        let armed = expectation(description: "deadline armed")
+        let settled = expectation(description: "deadline settled")
+        let network = WebHTTP.Network(resolve: { _ in try await dns.resolve(started) }, sleep: { _ in
+            _ = try await timer.resolve(armed)
+        }, transfer: { _, _, _ in XCTFail("curl started"); return Data() })
+        let task = Task {
+            defer { settled.fulfill() }
+            do { _ = try await WebHTTP.get(URL(string: "https://example.org")!, network: network); XCTFail("accepted") }
+            catch WebToolFailure.unavailable {} catch { XCTFail("\(error)") }
+        }
+        await fulfillment(of: [started, armed], timeout: 1)
+        await timer.expire()
+        await fulfillment(of: [settled], timeout: 1)
+        task.cancel()
+        let active = await dns.active
+        XCTAssertEqual(active, 0)
+        let released = await dns.released
+        XCTAssertEqual(released, 1)
+    }
+
+    func testResolvedAddressesAreAllCheckedAndPinned() async throws {
+        for addresses in [["10.0.0.1"], ["93.184.216.34", "10.0.0.1"], []] {
+            let network = WebHTTP.Network(resolve: { _ in addresses }, transfer: { _, _, _ in
+                XCTFail("unsafe resolution launched curl"); return Data()
+            })
+            do { _ = try await WebHTTP.get(URL(string: "https://example.org")!, network: network); XCTFail("accepted") }
+            catch WebToolFailure.invalidURL {} catch { XCTFail("\(error)") }
+        }
+        let network = WebHTTP.Network(resolve: { host in
+            XCTAssertEqual(host, "example.org")
+            return ["93.184.216.34", "192.0.78.24"]
+        }, transfer: { url, address, budget in
+            XCTAssertEqual(url.host, "example.org")
+            XCTAssertEqual(address, "93.184.216.34")
+            XCTAssertGreaterThan(budget, 0)
+            XCTAssertLessThanOrEqual(budget, 15)
+            return Data("HTTP/1.1 200 OK\r\n\r\nok".utf8)
+        })
+        let response = try await WebHTTP.get(URL(string: "https://example.org")!, network: network)
+        XCTAssertEqual(response.data, Data("ok".utf8))
+    }
+
+    func testDeadlineExhaustedBeforeRedirectHop() async {
+        let clock = WebTestClock()
+        let network = WebHTTP.Network(resolve: { _ in
+            clock.resolved()
+            return ["93.184.216.34"]
+        }, now: { clock.now }, transfer: { _, _, budget in
+            XCTAssertEqual(budget, 15)
+            clock.advance()
+            return Data("HTTP/1.1 302 Found\r\nLocation: /next\r\n\r\n".utf8)
+        })
+        do { _ = try await WebHTTP.get(URL(string: "https://example.org")!, network: network); XCTFail("accepted") }
+        catch WebToolFailure.unavailable {} catch { XCTFail("\(error)") }
+        XCTAssertEqual(clock.resolutions, 1)
+    }
+
     func testPublicURLAdmissionAndAddressRanges() throws {
         XCTAssertEqual(try WebTools.publicURL("https://example.org/cat.jpg").host, "example.org")
         for raw in ["http://example.org", "https://localhost", "https://127.0.0.1", "https://10.0.0.1",
@@ -193,6 +277,53 @@ final class WebToolsTests: XCTestCase {
         let binary = WebSearchReader { url in WebHTTP.Response(url: url, mime: "image/png", data: Data()) }
         do { _ = try await binary.fetch(url); XCTFail() } catch WebToolFailure.unsupportedContent {} catch { XCTFail("\(error)") }
     }
+}
+
+private actor PendingWebDNS {
+    private var pending: CheckedContinuation<[String], Error>?
+    private var cancelled = false
+    var active = 0
+    var released = 0
+
+    func resolve(_ started: XCTestExpectation) async throws -> [String] {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !cancelled else { continuation.resume(throwing: CancellationError()); return }
+                pending = continuation
+                active += 1
+                started.fulfill()
+            }
+        } onCancel: { Task { await self.cancel() } }
+    }
+
+    func cancel() {
+        cancelled = true
+        if let pending {
+            self.pending = nil
+            active -= 1
+            released += 1
+            pending.resume(throwing: CancellationError())
+        }
+        // Each instance can be reused after cleanup, as the production resolver can.
+        cancelled = false
+    }
+
+    func expire() {
+        let continuation = pending
+        pending = nil
+        active -= 1
+        continuation?.resume(returning: [])
+    }
+}
+
+private final class WebTestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time: TimeInterval = 0
+    private var count = 0
+    var now: TimeInterval { lock.lock(); defer { lock.unlock() }; return time }
+    var resolutions: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func advance() { lock.lock(); time += 15; lock.unlock() }
+    func resolved() { lock.lock(); count += 1; lock.unlock() }
 }
 
 @MainActor private final class FakeWebReader: WebReading {

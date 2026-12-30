@@ -1,8 +1,11 @@
 import AppKit
+import AVFoundation
+import CoreGraphics
 import Network
 import OSLog
 import Speech
 import SoftmaxCore
+import FaceMac
 
 @MainActor private final class AppRealtimeTokens: RealtimeTokenSource {
     weak var shell: ShellModel?
@@ -17,10 +20,11 @@ import SoftmaxCore
 /// sockets cannot open capture. All background callbacks are generation fenced.
 @MainActor final class AppRealtimeVoice: WarmEarsMicrophone {
     private static let log = Logger(subsystem: "com.softmax.app", category: "voice")
-    private weak var shell: ShellModel?
+    weak var shell: ShellModel?
     /// The router turn the current timings belong to.
     private var timedTurn: String?
     let session: RealtimeVoiceSession
+    let stopHandsFreeCapture: () -> Void
     private(set) var browserWork: BrowserWorkSettingsOwner!
     private var timer: Timer?
     private var sleepObserver: NSObjectProtocol?
@@ -30,22 +34,32 @@ import SoftmaxCore
     private var localTask: Task<Void, Never>?
     private var transcriptHold: Task<Void, Never>?
     private var enabled = true
-    private var sleeping = false
+    var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
     private var replyTurn: String?
     private let transcribe: @MainActor (Utterance) async throws -> String
     private let deliver: @MainActor (String) async throws -> Void
-    var isOpen: Bool { shell?.ptt.state == .listening }
-    private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
+    var captureSwitch: Task<Void, Never>?
+    var captureSelection = UUID()
+    var handsInput = HandsFreeInput()
+    var handsOperation: UInt64 = 0
+    var handsTurnOpen = false
+    var isOpen: Bool {
+        (shell?.handsFree == true ? SpeechCaptureMode.handsFree : .pushToTalk)
+            .isOpen(pttListening: shell?.ptt.state == .listening, handsFreeRunning: shell?.handsFreeLive == true)
+    }
+    lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
         canReconnect: { [weak self] in
             guard let self else { return false }
             return canPrewarmCloudVoice && !session.isTurnActive
         },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
     init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
-         deliver: (@MainActor (String) async throws -> Void)? = nil) {
+         deliver: (@MainActor (String) async throws -> Void)? = nil,
+         session injectedSession: RealtimeVoiceSession? = nil, stopHandsFreeCapture: (() -> Void)? = nil) {
         self.shell = shell
+        self.stopHandsFreeCapture = stopHandsFreeCapture ?? { [weak shell] in shell?.captureModePlayback.duplex.stopCapture() }
         self.deliver = deliver ?? { [weak shell] text in
             guard let shell else { throw CancellationError() }
             try await shell.deliverConversation(text, source: .voice, generation: shell.runtime.generation)
@@ -56,11 +70,16 @@ import SoftmaxCore
         }
         let manager = RealtimeSessionManager(preferred: shell.preferredVoiceRoute, tokens: AppRealtimeTokens(shell: shell))
         manager.localSpeechAvailable = LocalSpeechInput.recognizer()?.supportsOnDeviceRecognition == true
-        session = RealtimeVoiceSession(manager: manager)
+        session = injectedSession ?? RealtimeVoiceSession(manager: manager)
         session.requiresSessionAdmission = true
         session.transcriptionOnly = false
         browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
-        session.onRoute = { [weak shell] route, reason in
+        session.onRoute = { [weak self, weak shell] route, reason in
+            if shell?.handsFreeLive == true, route != .openaiRealtime && route != .geminiLive {
+                self?.stopHandsFree()
+                shell?.handsFree = false
+            }
+            if route != .openaiRealtime && route != .geminiLive { shell?.handsFree = false }
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
         session.onReady = { [weak self] in self?.warm.connected() }
@@ -75,6 +94,11 @@ import SoftmaxCore
         shell.faceHost.hubConversation.onMilestone = { [weak self] turn, milestone in
             guard let self, turn == timedTurn else { return }
             session.mark(milestone)
+        }
+        shell.ptt.consumeKeyPress = { [weak shell] in
+            guard let shell, shell.handsFree else { return false }
+            shell.handsFree = false
+            return true
         }
         // Live upload rides the existing PTT/FaceAudioKit capture; no second engine.
         shell.ptt.onLiveFrame = { [weak self, weak shell] frame, operation in
@@ -95,27 +119,35 @@ import SoftmaxCore
         }
         session.onStopAudio = { [weak self, weak shell] in self?.silentReply = false; shell?.faceHost.stopRealtime() }
         session.onReplyText = { [weak self, weak shell] text, operation in
-            let turn = "realtime-\(operation)"
-            self?.replyTurn = turn
+            guard let self else { return }
+            // Capture operations restart at one for every Hands-Free lifetime and
+            // overlap PTT's counter. Mode changes close/fence the session, so its
+            // incarnation keeps a still-visible predecessor reply distinct.
+            let turn = "realtime-\(session.incarnation.uuidString)-\(operation)"
+            replyTurn = turn
             shell?.replies.presenter.append(text, turn: turn)
         }
-        session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
+        session.onSocketClosed = { [weak self] in
+            self?.shell?.handsFree = false
+            self?.warm.socketClosed()
+        }
         session.onPartialTranscript = { [weak shell] text, operation in
-            guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
+            guard let shell else { return }
+            if shell.handsFree { return }
+            guard shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
             shell.liveTranscript.update(text, operation: operation, fromProvider: true)
         }
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
+            if shell?.handsFreeLive == true { shell?.stopHandsFree() }
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
             transcriptHold?.cancel(); shell?.liveTranscript.clear()
             session.cancelTurn()
             finishWarmTurn()
         }
         session.onTurnFinished = { [weak self, weak shell] in
-            self?.finishWarmTurn()
-            if let turn = self?.replyTurn { shell?.replies.presenter.finish(turn) }
-            if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
+            self?.finishProviderTurn(continuousCaptureOpen: shell?.handsFreeLive == true)
         }
         session.onTurnLost = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.provider) }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }
@@ -130,7 +162,8 @@ import SoftmaxCore
             guard let session else { return }
             shell?.deliverRealtimeSessionClosed(id, incarnation: session.incarnation)
         }
-        session.onFence = { [weak shell] incarnation in
+        session.onFence = { [weak self, weak shell] incarnation in
+            if shell?.handsFreeLive == true { self?.stopHandsFree(); shell?.handsFree = false }
             shell?.faceHost.retireRealtime()
             shell?.fenceRealtimeGeneration(incarnation)
         }
@@ -138,6 +171,14 @@ import SoftmaxCore
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.enabled, self.shell != nil else { return }
+                if self.shell?.handsFreeLive == true {
+                    let permissions = self.shell?.ptt.permissionProvider?() ?? self.shell?.permissions
+                    if permissions?.canUseGlobalPushToTalk != true || self.shell?.runtime.state != .running
+                        || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
+                        || !CGPreflightListenEventAccess() || NSApp.isHidden {
+                        self.shell?.handsFree = false
+                    }
+                }
                 self.session.tick(); self.warm.tick()
             }
         }
@@ -146,7 +187,7 @@ import SoftmaxCore
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.sleeping = true; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
+                    self.sleeping = true; self.shell?.handsFree = false; self.shell?.ptt.cancel(); self.warm.systemWillSleep()
                 }
             }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
@@ -168,9 +209,10 @@ import SoftmaxCore
     /// Testable report seam; a working-path change never interrupts a live turn.
     func pathChanged(_ report: VoiceNetworkPath) {
         guard enabled else { return }
+        if !report.satisfied { shell?.handsFree = false }
         session.manager.networkReachable = report.satisfied
         let retired = session.pathChanged(report, microphoneOpen: isOpen)
-        if !report.satisfied { shell?.ptt.cancel(); warm.networkLost() }
+        if !report.satisfied { shell?.stopHandsFree(); shell?.ptt.cancel(); warm.networkLost() }
         else if retired { warm.close(); activity() }
     }
     private var canPrewarmCloudVoice: Bool {
@@ -197,13 +239,23 @@ import SoftmaxCore
             delegatesLiveVoiceToFace: shell?.hubConnection?.delegatesLiveVoiceToFace == true)
         let needsAdmission = !remote
         if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
+            shell?.handsFree = false
             shell?.ptt.cancel(); session.close(); warm.close()
             session.transcriptionOnly = remote
             session.requiresSessionAdmission = needsAdmission
         }
         refreshPreferredRoute()
     }
+    /// Reply presentation ends per turn; only microphone/session cleanup waits
+    /// for the end of a continuous capture lifetime.
+    func finishProviderTurn(continuousCaptureOpen: Bool) {
+        if let turn = replyTurn { shell?.replies.presenter.finish(turn) }
+        guard !continuousCaptureOpen else { return }
+        finishWarmTurn()
+        if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
+    }
     private func finishWarmTurn() {
+        guard shell?.handsFree != true else { return }
         guard warm.state == .inUse, shell?.ptt.state != .listening,
               !(session.transcriptionOnly && session.isTurnActive) else { return }
         if session.isReady { warm.turnEnded() } else { warm.close() }
@@ -253,6 +305,7 @@ import SoftmaxCore
     func activity() { guard enabled else { return }; if canPrewarmCloudVoice { warm.userActive() } }
     func stateChanged() {
         guard let shell, enabled else { return }
+        if shell.handsFree { return }
         let state = shell.ptt.state
         defer { previous = state }
         if state == .listening && previous != .listening {
@@ -305,6 +358,7 @@ import SoftmaxCore
     }
     func submit(_ utterance: Utterance) { session.submit(utterance) }
     func interrupt() {
+        if shell?.handsFreeLive == true { session.interrupt(); return }
         localTask?.cancel(); shell?.recognizer.cancel()
         if session.transcriptionOnly { session.cancelTurn(); finishWarmTurn() }
         else if session.isTurnActive { session.interrupt() }
@@ -316,17 +370,20 @@ import SoftmaxCore
         refreshPreferredRoute()
     }
     func hubDisconnected() {
+        shell?.handsFree = false
         guard session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive else { return }
         shell?.ptt.cancel(); session.close(); warm.networkLost()
         shell?.activeVoiceRoute = session.manager.localSpeechAvailable ? .localMac : .text
         shell?.voiceRouteReason = "hub_disconnected"
     }
     func routeChanged() {
+        shell?.handsFree = false
         shell?.ptt.cancel(); session.close(); warm.close()
         if let shell { session.manager.preferred = shell.preferredVoiceRoute }
         refreshPreferredRoute()
     }
     func close() {
+        captureSelection = UUID(); captureSwitch?.cancel(); stopHandsFree()
         enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
         transcriptHold?.cancel(); shell?.liveTranscript.clear()
         shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil

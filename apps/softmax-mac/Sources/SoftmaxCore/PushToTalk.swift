@@ -9,10 +9,15 @@ public enum PushToTalkKeyEvent: Sendable {
 @MainActor public protocol PushToTalkKeySource: AnyObject {
     var onEvent: ((PushToTalkKeyEvent) -> Void)? { get set }
     var eventTimestamp: TimeInterval? { get }
+    /// A possible hide gesture must not stream provisional audio to a provider.
+    var allowsLiveFrames: Bool { get }
     func start() -> Bool
     func stop()
 }
-public extension PushToTalkKeySource { var eventTimestamp: TimeInterval? { nil } }
+public extension PushToTalkKeySource {
+    var eventTimestamp: TimeInterval? { nil }
+    var allowsLiveFrames: Bool { true }
+}
 public enum TalkMode: String, Sendable { case hold, toggle }
 public enum SpeechInput: Sendable, Equatable {
     case utterance(Utterance)
@@ -23,6 +28,9 @@ public struct Utterance: Sendable, Equatable {
     public let frames: [PCMFrame]
     public let startedAt: TimeInterval
     public let endedAt: TimeInterval
+    public init(operationID: UInt64, frames: [PCMFrame], startedAt: TimeInterval, endedAt: TimeInterval) {
+        self.operationID = operationID; self.frames = frames; self.startedAt = startedAt; self.endedAt = endedAt
+    }
 }
 
 /// Hardware-independent, main-actor serialized controller. All times are monotonic.
@@ -45,8 +53,11 @@ public struct Utterance: Sendable, Equatable {
     public private(set) var operationID: UInt64 = 0
     public private(set) var elapsed: TimeInterval = 0
     public var inputLevel: Float { state == .listening ? audio.inputLevel : 0 }
+    /// Native hands-free owner can reserve the talk key as an immediate mute.
     public var onChange: (() -> Void)?
     /// A user/system cancel of an active listening/thinking/speaking turn (never fired by setState transitions).
+    /// Local hands-free owner consumes the existing talk shortcut as instant mute.
+    public var consumeKeyPress: (() -> Bool)?
     public var onCancel: (() -> Void)?
     public var routeToPermissions: (() -> Void)?
     public var permissionProvider: (() -> PermissionSnapshot)?
@@ -100,14 +111,26 @@ public struct Utterance: Sendable, Equatable {
                 // The bounded stream may still hold frames from an earlier capture,
                 // and the final drain at release is authoritative: forward only
                 // frames produced by this held press.
-                guard startedAt != nil, state == .listening, frame.timestamp >= captureOpenedAt,
-                      frame.timestamp - captureOpenedAt < 0.5 || liveForwarded else { continue }
+                guard startedAt != nil, pendingToggleFinish == nil, state == .listening,
+                      frame.timestamp >= captureOpenedAt else { continue }
+                if !keys.allowsLiveFrames {
+                    // Gesture recognition intentionally withholds these frames.
+                    // Let the first eligible frame start forwarding even after
+                    // the startup deadline; never replay provisional audio.
+                    liveStartDeferred = true
+                    continue
+                }
+                guard liveStartDeferred || frame.timestamp - captureOpenedAt < 0.5 || liveForwarded else { continue }
+                liveStartDeferred = false
                 liveForwarded = true
                 onLiveFrame?(frame, operationID)
             }
         }
     }
+    /// Preserve the stop press's timestamp, but do not submit while it could hide.
+    private var pendingToggleFinish: TimeInterval?
     private var liveForwarded = false
+    private var liveStartDeferred = false
     private var settingState = false
     /// Runtime/Face sets speaking before playback starts. Leaving listening cancels capture.
     public func setState(_ state: AppState) {
@@ -127,6 +150,7 @@ public struct Utterance: Sendable, Equatable {
         return true
     }
     public func handle(_ event: PushToTalkKeyEvent, at timestamp: TimeInterval? = nil) {
+        if case .press = event, consumeKeyPress?() == true { return }
         if case .press = event, let permissionProvider { permissions = permissionProvider() }
         switch event {
         case .permissionDenied:
@@ -142,7 +166,11 @@ public struct Utterance: Sendable, Equatable {
         case .press:
             guard enabled, !keyDown else { return }
             keyDown = true
-            if mode == .toggle && startedAt != nil { finish(at: timestamp); return }
+            if mode == .toggle && startedAt != nil {
+                if keys.allowsLiveFrames { finish(at: timestamp) }
+                else { pendingToggleFinish = timestamp ?? now() }
+                return
+            }
             guard startedAt == nil else { return }
             guard permissions.canUseGlobalPushToTalk else { routeToPermissions?(); return }
             guard state != .onboarding else { routeToPermissions?(); return }
@@ -153,6 +181,7 @@ public struct Utterance: Sendable, Equatable {
     /// Toggle capture from on-screen UI (Talk button). Needs only the microphone grant, never
     /// Input Monitoring, so it works when the global push-to-talk key is unavailable.
     public func toggleUICapture(at timestamp: TimeInterval? = nil) {
+        if consumeKeyPress?() == true { return }
         if let permissionProvider { permissions = permissionProvider() }
         if startedAt != nil { finish(at: timestamp); return }
         guard permissions.microphone == .granted, state != .onboarding else { routeToPermissions?(); return }
@@ -172,6 +201,7 @@ public struct Utterance: Sendable, Equatable {
         }
         willStartCapture?()
         captureOpenedAt = now(); liveForwarded = false
+        liveStartDeferred = !keys.allowsLiveFrames
         do { try audio.start() }
         catch {
             _ = audio.stop(); state = .error; onChange?(); return
@@ -192,6 +222,12 @@ public struct Utterance: Sendable, Equatable {
         if let permissionProvider { permissions = permissionProvider() }
         guard let startedAt else { return }
         if audio.captureFailed { cancel(); state = .error; onChange?(); return }
+        if let stopTime = pendingToggleFinish {
+            // A second Option press cancels instead. A lone stop tap (or an
+            // interrupted/long press) commits only after recognition has ended.
+            if keys.allowsLiveFrames { finish(at: stopTime) }
+            return
+        }
         elapsed = min(120, max(0, now() - startedAt))
         if elapsed >= 120 { finish() } else { onChange?() }
     }
@@ -202,13 +238,15 @@ public struct Utterance: Sendable, Equatable {
         if startedAt != nil { _ = audio.stop() }
         let wasActive = state == .listening || state == .thinking || wasSpeaking
         if wasActive { state = .idle }
-        startedAt = nil; elapsed = 0; keyDown = false; pressOwnsCapture = false; uiCaptureActive = false; onChange?()
+        startedAt = nil; pendingToggleFinish = nil; elapsed = 0
+        keyDown = false; pressOwnsCapture = false; uiCaptureActive = false; onChange?()
         if wasActive && !settingState { onCancel?() }
         if wasSpeaking { stopPlayback?() }
     }
     private func finish(at timestamp: TimeInterval? = nil) {
         guard let start = startedAt else { return }
-        timer?.cancel(); timer = nil; startedAt = nil; pressOwnsCapture = false; uiCaptureActive = false
+        timer?.cancel(); timer = nil; startedAt = nil; pendingToggleFinish = nil
+        pressOwnsCapture = false; uiCaptureActive = false
         let end = min(timestamp ?? now(), start + 120)
         onMilestone?(.keyUp)
         let captured = audio.stop()

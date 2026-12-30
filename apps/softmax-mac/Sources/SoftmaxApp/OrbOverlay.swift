@@ -78,13 +78,14 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         guard visible else {
             // Retire the presentation before native hide; queued requests must
             // not acquire the same NSPanel's next presentation.
+            model.stopHandsFree()
             retireControls()
             listeningThought.hide()
             orb?.orderOut(nil)
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.cancelHubConversation(); model.ptt.cancel()
+            model.handsFree = false; model.cancelHubConversation(); model.ptt.cancel()
             onGeometryChange?()
             onChange?()
             return
@@ -187,7 +188,9 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 
     @discardableResult func dismissVisibleBubble() -> Bool {
         guard chat?.isVisible == true else { return false }
-        dismissChat()
+        // Escape closes only the presentation; a second Escape stops the turn.
+        hideChat()
+        bubble.presentation = nil
         return true
     }
 
