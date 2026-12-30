@@ -12,6 +12,16 @@ from wire import decode, encode  # noqa: E402
 
 
 class InboxWireTests(unittest.TestCase):
+    def test_goldens_do_not_add_an_unclassified_codegen_family(self):
+        # Validate the real tree, not just a synthetic registry. Handwritten kind
+        # goldens must not break generated SDK discovery in any target language.
+        sys.path.insert(0, str(CONF.parent / 'codegen'))
+        from contracts import entries, fixture_paths
+        self.assertTrue(entries(CONF.parent))
+        golden = CONF.parent / 'spec/user-inbox/wire.json'
+        self.assertTrue(golden.is_file())
+        self.assertNotIn(golden, fixture_paths(CONF.parent))
+
     def test_goldens_and_suite_coverage(self):
         fixtures = json.loads((CONF.parent / 'spec/user-inbox/wire.json').read_text())
         for fixture in fixtures:
