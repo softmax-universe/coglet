@@ -488,7 +488,7 @@ pub struct RuntimeService {
     state: ServiceState,
     store: DurableStore,
     #[cfg(feature = "native-engine")]
-    configured_setup: Value,
+    configured_setup: std::sync::Arc<Value>,
     #[cfg(feature = "native-engine")]
     native: Option<(native_engine::NativeSchedule, native_engine::NativeEngine)>,
     #[cfg(feature = "native-engine")]
