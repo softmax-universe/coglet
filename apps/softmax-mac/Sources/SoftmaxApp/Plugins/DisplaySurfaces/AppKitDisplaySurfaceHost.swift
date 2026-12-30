@@ -154,9 +154,13 @@ import SwiftUI
 
     /// Oldest first. A closed surface has no window and is dropped on the next open.
     private var opened: [AppKitDisplaySurfaceWindow] = []
+    private var reflowing = false
 
     /// All windows on a screen share cell geometry; resizing one must reposition its neighbors too.
     func reflowCompactWindows() {
+        guard !reflowing else { return }
+        reflowing = true
+        defer { reflowing = false }
         let compact = opened.filter { $0.window?.level == .floating }
             .sorted { $0.edgeIndex < $1.edgeIndex }
         let groups = Dictionary(grouping: compact) { surface in

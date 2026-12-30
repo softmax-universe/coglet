@@ -26,6 +26,56 @@ import XCTest
         }
     }
 
+    func testMixedSizeSurvivorsShareSlotsAfterResizeAndScreenChange() {
+        let sizes = [NSSize(width: 700, height: 382), NSSize(width: 340, height: 500)]
+            + Array(repeating: NSSize(width: 340, height: 382), count: 6)
+        for visible in [NSRect(x: 0, y: 0, width: 1440, height: 850),
+                        NSRect(x: -1280, y: 24, width: 1280, height: 700)] {
+            let frames = sizes.enumerated().map { index, size in
+                WorkspaceSurfaceLayout.frame(size: size, visible: visible, index: index,
+                                             slotSize: NSSize(width: 700, height: 500))
+            }
+            for (index, frame) in frames.enumerated() {
+                XCTAssertTrue(visible.contains(frame))
+                let title = NSRect(x: frame.minX, y: frame.maxY - 28, width: frame.width, height: 28)
+                for later in frames.dropFirst(index + 1) {
+                    XCTAssertNotEqual(frame, later)
+                    XCTAssertFalse(later.intersects(title))
+                }
+            }
+        }
+    }
+
+    func testHostReflowsSurvivorsOnResizeAndWhenOpeningAnotherWindow() throws {
+        let host = AppKitDisplaySurfaceHost()
+        var surfaces: [AppKitDisplaySurfaceWindow] = []
+        defer { surfaces.forEach { $0.close() } }
+        func open() throws {
+            let surface = host.makeWindow(id: UUID(), content: .widget(DisplayWidget(title: "CI")),
+                                          title: "Workspace", onClosed: { _ in })
+            surfaces.append(try XCTUnwrap(surface as? AppKitDisplaySurfaceWindow))
+        }
+        for _ in 0..<3 { try open() }
+        let first = try XCTUnwrap(surfaces[0].window)
+        first.setFrame(NSRect(origin: first.frame.origin, size: NSSize(width: 700, height: 382)), display: false)
+        surfaces[0].windowDidEndLiveResize(Notification(name: NSWindow.didEndLiveResizeNotification, object: first))
+        func assertSharedPlacement(file: StaticString = #filePath, line: UInt = #line) throws {
+            let screen = try XCTUnwrap(first.screen ?? NSScreen.main)
+            let windows = try surfaces.map { try XCTUnwrap($0.window) }
+            let cell = NSSize(width: windows.map { $0.frame.width }.max()!,
+                              height: windows.map { $0.frame.height }.max()!)
+            for (surface, window) in zip(surfaces, windows) {
+                XCTAssertEqual(window.frame, WorkspaceSurfaceLayout.frame(size: window.frame.size,
+                    visible: screen.visibleFrame, index: surface.edgeIndex, slotSize: cell), file: file, line: line)
+            }
+        }
+        try assertSharedPlacement()
+        try open()
+        try assertSharedPlacement()
+        surfaces[1].windowDidChangeScreen(Notification(name: NSWindow.didChangeScreenNotification))
+        try assertSharedPlacement()
+    }
+
     func testReplacementTakesTheFreedSlotInsteadOfCoveringASurvivor() throws {
         let host = AppKitDisplaySurfaceHost()
         var surfaces: [any DisplaySurfaceWindow] = []
