@@ -19,7 +19,7 @@ export function avatarConversation(host, { conversation, call }) {
   refresh.addEventListener('click', () => request('avatar_current', {}));
   const cards = document.createElement('div');
   const view = avatarOptions(cards, {}); // No independently authenticated person ingress exists here.
-  form.append(brief, base, submit); host.append(form, status, cards);
+  form.append(brief, base, submit); host.append(form, refresh, status, cards);
   function reset() {
     view.clear(); base.replaceChildren(new Option('New alternatives', '')); brief.value = '';
   }
