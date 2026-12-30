@@ -32,22 +32,50 @@ public struct GeminiKeyBroker: Sendable {
     }
 
     private func fetch() -> String? {
-        let process = Process(), output = Pipe()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = ["exec", "--scope", Self.scope, "--reason", "Softmax media generation", "--",
-                             "/bin/sh", "-c", "printf %s \"$GEMINI_API_KEY\""]
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        let output = Pipe()
         defer {
             try? output.fileHandleForReading.close()
             try? output.fileHandleForWriting.close()
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
-        do { try process.run() } catch { return nil }
-        try? output.fileHandleForWriting.close()
+        // Establish the group atomically at spawn, before the broker can fork. A
+        // post-launch setpgid races exec; killing only the leader leaks held children.
+        var actions: posix_spawn_file_actions_t?
+        var attributes: posix_spawnattr_t?
+        guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        guard posix_spawnattr_init(&attributes) == 0 else { return nil }
+        defer { posix_spawnattr_destroy(&attributes) }
         let fd = output.fileHandleForReading.fileDescriptor
+        guard posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP)) == 0,
+              posix_spawnattr_setpgroup(&attributes, 0) == 0,
+              posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) == 0,
+              posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0,
+              posix_spawn_file_actions_adddup2(&actions, output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO) == 0,
+              posix_spawn_file_actions_addclose(&actions, fd) == 0,
+              posix_spawn_file_actions_addclose(&actions, output.fileHandleForWriting.fileDescriptor) == 0 else { return nil }
+        let arguments = [executable, "exec", "--scope", Self.scope, "--reason", "Softmax media generation", "--",
+                         "/bin/sh", "-c", "printf %s \"$GEMINI_API_KEY\""]
+        let argv = arguments.map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { for pointer in argv + envp { free(pointer) } }
+        var pid: pid_t = 0
+        let spawned = argv.withUnsafeBufferPointer { argv in
+            envp.withUnsafeBufferPointer { envp in
+                posix_spawn(&pid, executable, &actions, &attributes, argv.baseAddress!, envp.baseAddress!)
+            }
+        }
+        guard spawned == 0 else { return nil }
+        var reaped = false
+        defer {
+            // Always kill the group, even if its leader exited but a child holds
+            // stdout. Keep the leader unreaped until cleanup to reserve its PID.
+            kill(-pid, SIGKILL)
+            if !reaped {
+                var status: Int32 = 0
+                while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
+            }
+        }
+        try? output.fileHandleForWriting.close()
         guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { return nil }
         let deadline = ProcessInfo.processInfo.systemUptime + min(10, max(0.01, timeout))
         var data = Data(), eof = false
