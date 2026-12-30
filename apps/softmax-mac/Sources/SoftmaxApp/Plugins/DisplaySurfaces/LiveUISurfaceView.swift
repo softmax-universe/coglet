@@ -216,10 +216,13 @@ import SoftmaxCore
 struct LiveUISurfaceView: NSViewRepresentable {
     let session: LiveUISession
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.sizeCategory) private var sizeCategory
+    @Environment(\.softmaxTextScale) private var textScale
     func makeNSView(context: Context) -> WKWebView { session.makeWebView() }
     func updateNSView(_ view: WKWebView, context: Context) {
         view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        view.pageZoom = sizeCategory.isAccessibilityCategory ? 1.5 : (sizeCategory > .large ? 1.2 : 1)
+        // Zoom the existing document (including caller-sized text and controls),
+        // not its state or srcdoc. The 13px sandbox base is the 1× size; applying
+        // the setting here once also keeps fixed-pixel caller UI in proportion.
+        if view.pageZoom != textScale { view.pageZoom = textScale }
     }
 }

@@ -1,10 +1,127 @@
 import AppKit
 import WebKit
+import SwiftUI
 import XCTest
 import SoftmaxCore
 @testable import Softmax
 
 @MainActor final class LiveUILayoutTests: XCTestCase {
+    func testSettingsTextSizeScalesOpenProductionSurfaceWithoutReload() async throws {
+        _ = NSApplication.shared
+        let suite = "LiveUILayoutTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(1.0, forKey: "textScale")
+        defaults.set("Light", forKey: "appearance")
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <style>button,input{font:inherit;max-width:100%}button{padding:8px}</style>
+            <p id="copy">Interactive text</p>
+            <input id="draft" aria-label="Draft" value="initial">
+            <div style="height:260px"></div>
+            <button id="go">Send</button>
+            <script>
+            const marker = Math.random().toString(36);
+            document.querySelector('#draft').value = 'unsent edit';
+            let clicks = 0;
+            document.querySelector('#go').onclick = () => clicks++;
+            const luminance = color => {
+              const rgb = color.match(/[\\d.]+/g).slice(0,3).map(Number).map(v => {
+                v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+              });
+              return rgb[0]*.2126 + rgb[1]*.7152 + rgb[2]*.0722;
+            };
+            setInterval(() => {
+              if (softmax.state.count !== 7) return;
+              const draft = document.querySelector('#draft');
+              draft.scrollIntoView({block:'center'});
+              const d = draft.getBoundingClientRect();
+              const draftReachable = d.left >= 0 && d.right <= innerWidth && d.top >= 0 && d.bottom <= innerHeight
+                && document.elementFromPoint(d.left+d.width/2,d.top+d.height/2) === draft;
+              const button = document.querySelector('#go');
+              button.scrollIntoView({block:'end'});
+              const b = button.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(document.querySelector('#copy'));
+              const t = range.getBoundingClientRect();
+              const style = getComputedStyle(document.body);
+              const foreground = luminance(style.color), background = luminance(style.backgroundColor);
+              const reachable = b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight
+                && document.elementFromPoint(b.left+b.width/2,b.top+b.height/2) === button;
+              if (clicks === 0 && reachable) button.click();
+              softmax.emit('layout', {marker, count:softmax.state.count,
+                draft:document.querySelector('#draft').value, clicks, reachable, draftReachable,
+                textHeight:t.height, buttonWidth:b.width, buttonHeight:b.height,
+                horizontalOverflow:document.documentElement.scrollWidth > innerWidth,
+                contrast:(Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05),
+                background});
+            }, 200);
+            </script>
+            """, state: try DisplayUIState(["count": 7])))
+        var report: [String: Any] = [:]
+        var reports = 0
+        session.configure { event in
+            XCTAssertEqual(event.name, "layout")
+            report = event.payload.object
+            reports += 1
+        }
+        let host = SoftmaxHostingView(rootView: SoftmaxWindowRoot {
+            LiveUISurfaceView(session: session)
+        }.defaultAppStorage(defaults))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                              styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        defer { session.release(); window.contentView = nil; window.close() }
+        var web: WKWebView?
+        for _ in 0..<100 {
+            if let existing = session.webView, reports > 0 { web = existing; break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let view = try XCTUnwrap(web)
+        let marker = try XCTUnwrap(report["marker"] as? String)
+        // Also retain a parent-document marker: neither document may be replaced.
+        _ = try await view.evaluateJavaScript("window.layoutMarker = 'same-document'")
+        for appearance in ["Light", "Dark"] {
+            defaults.set(appearance, forKey: "appearance")
+            var previousText = 0.0, previousWidth = 0.0, previousHeight = 0.0
+            for scale in [1.0, 1.3, 1.6] {
+                defaults.set(scale, forKey: "textScale")
+                let priorReports = reports
+                var settled = false
+                for _ in 0..<100 {
+                    let dark = (report["background"] as? Double ?? 1) < 0.5
+                    if abs(view.pageZoom - scale) < 0.001 && reports >= priorReports + 2
+                        && dark == (appearance == "Dark") { settled = true; break }
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+                XCTAssertTrue(settled, "Settings must update the existing representable")
+                XCTAssertTrue(session.webView === view)
+                XCTAssertEqual(report["marker"] as? String, marker)
+                XCTAssertEqual(report["count"] as? Int, 7)
+                XCTAssertEqual(report["draft"] as? String, "unsent edit")
+                XCTAssertEqual(report["clicks"] as? Int, 1)
+                XCTAssertEqual(report["reachable"] as? Bool, true)
+                XCTAssertEqual(report["draftReachable"] as? Bool, true)
+                XCTAssertEqual(report["horizontalOverflow"] as? Bool, false)
+                let parentMarker = try await view.evaluateJavaScript("window.layoutMarker")
+                XCTAssertEqual(parentMarker as? String, "same-document")
+                // DOM rects are CSS pixels; pageZoom maps them to rendered AppKit
+                // points. Check both glyph bounds and control bounds, not just zoom.
+                let text = try XCTUnwrap(report["textHeight"] as? Double) * view.pageZoom
+                let width = try XCTUnwrap(report["buttonWidth"] as? Double) * view.pageZoom
+                let height = try XCTUnwrap(report["buttonHeight"] as? Double) * view.pageZoom
+                XCTAssertGreaterThan(text, previousText)
+                XCTAssertGreaterThan(width, previousWidth)
+                XCTAssertGreaterThan(height, previousHeight)
+                if scale == 1 {
+                    XCTAssertGreaterThanOrEqual(try XCTUnwrap(report["contrast"] as? Double), 4.5)
+                }
+                previousText = text; previousWidth = width; previousHeight = height
+            }
+        }
+    }
+
     func testCallerFramesCannotAddressNativeHandler() async throws {
         _ = NSApplication.shared
         let session = LiveUISession(ui: DisplayLiveUI(html: """
