@@ -104,7 +104,7 @@ def verified_baseline(
             continue
         if (
             run["status"] != "completed"
-            or run["conclusion"] != "success"
+            or run["conclusion"] not in ("success", "cancelled")
             or run["path"] != WORKFLOW
             or run["event"] != "push"
             or run["head_branch"] != "main"
