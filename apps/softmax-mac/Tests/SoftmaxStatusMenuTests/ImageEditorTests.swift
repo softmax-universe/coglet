@@ -72,6 +72,16 @@ import XCTest
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
                 XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
                 XCTAssertGreaterThan(host.bounds.height, 0)
+                XCTAssertLessThanOrEqual(host.bounds.width, 320.5, "Editor must not widen the actual viewport")
+                // Resizing an already-mounted editor must not retain the tools
+                // row's wide ideal size when returning to the minimum window.
+                window.setContentSize(NSSize(width: 800, height: 600))
+                host.layoutSubtreeIfNeeded()
+                window.setContentSize(NSSize(width: 320, height: 240))
+                host.layoutSubtreeIfNeeded()
+                XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
+                XCTAssertLessThanOrEqual(host.bounds.width, 320.5)
+                XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
                 window.contentView = nil; window.close(); session.release()
             }
         }
