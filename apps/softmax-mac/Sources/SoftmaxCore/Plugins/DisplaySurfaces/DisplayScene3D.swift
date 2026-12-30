@@ -259,11 +259,8 @@ extension DisplayTools {
                 }
                 if !text.isEmpty { title = text }
             }
-            id = try surfaces.open(content, title: Self.titlePrefix + title)
-            guard surfaces.sceneParts(id) != nil else {
-                surfaces.close(id)
-                return ["error": "Unsupported"]
-            }
+            do { id = try surfaces.open(content, title: Self.titlePrefix + title) }
+            catch DisplaySurfaceError.unreadableScene { return ["error": "Unsupported"] }
             prune(); opened.append(id)
         }
         return ["id": id.uuidString, "kind": "scene3d", "parts": surfaces.sceneParts(id) ?? []]
