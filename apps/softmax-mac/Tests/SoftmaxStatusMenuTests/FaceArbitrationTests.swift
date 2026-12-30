@@ -41,6 +41,51 @@ final class FaceArbitrationTests: XCTestCase {
         host.stopRealtime()
     }
 
+    func testRealtimeReplyStaysSilentAfterLeaseRecoveryUntilAudioEnd() throws {
+        let model = ShellModel(testing: true)
+        let device = ArbitrationPlayback()
+        model.replies.voice = true
+        model.replies.outputMuted = false
+        model.faceHost = FaceHost(shell: model, playbackDevice: device)
+        let voice = AppRealtimeVoice(shell: model)
+        model.realtimeVoice = voice
+        defer { voice.close() }
+        let frame = PCMFrame(samples: [0.1, 0.2], sampleRate: 24000, timestamp: 0)
+        try voice.session.onAudio?([frame])
+        XCTAssertTrue(model.faceHost.speech.active)
+        let scheduled = device.scheduled
+        XCTAssertGreaterThan(scheduled, 0)
+
+        model.faceHost.setElsewhere(true)
+        XCTAssertFalse(model.faceHost.speech.active)
+        // No audio callback occurs between lease loss and recovery.
+        model.faceHost.setElsewhere(false)
+        try voice.session.onAudio?([frame])
+        XCTAssertFalse(model.faceHost.speech.active, "the original reply stays text")
+        XCTAssertEqual(device.scheduled, scheduled)
+
+        voice.session.onAudioEnd?()
+        try voice.session.onAudio?([frame])
+        XCTAssertTrue(model.faceHost.speech.active, "a new reply may speak after recovery")
+        XCTAssertGreaterThan(device.scheduled, scheduled)
+        voice.session.onStopAudio?()
+    }
+
+    func testIdleLeaseLossDoesNotSilenceTheNextRealtimeReply() throws {
+        let model = ShellModel(testing: true)
+        model.replies.voice = true
+        model.replies.outputMuted = false
+        model.faceHost = FaceHost(shell: model, playbackDevice: ArbitrationPlayback())
+        let voice = AppRealtimeVoice(shell: model)
+        model.realtimeVoice = voice
+        defer { voice.close() }
+        model.faceHost.setElsewhere(true)
+        model.faceHost.setElsewhere(false)
+        try voice.session.onAudio?([PCMFrame(samples: [0.1], sampleRate: 24000, timestamp: 0)])
+        XCTAssertTrue(model.faceHost.speech.active)
+        voice.session.onStopAudio?()
+    }
+
     func testTheBundledHubReportsTheFaceBeforeAndAfterItsPairing() async throws {
         let directory = URL(fileURLWithPath: "/tmp/hub-\(UUID().uuidString.prefix(8))")
         let executable = directory.appendingPathComponent("fake-hub")
