@@ -180,6 +180,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.update_pdf",
         "display.annotate_screen",
         "display.clear_annotations",
+        "display.edit_image",
+        "display.annotate_image",
         "apps.launch",
         "apps.quit",
         "screen_share.connect",
@@ -213,6 +215,11 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     assert_eq!(aliases.len(), CAPABILITIES.len());
     // A 3D model is never opened or changed on the authority of page or private words.
     for name in ["display.show_3d", "display.update_3d"] {
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+    }
+    // Page or private words must not edit or annotate an image.
+    for name in ["display.edit_image", "display.annotate_image"] {
         assert!(!browser::allowed_after_page(name));
         assert!(!private::allowed_after(name));
     }
