@@ -541,11 +541,11 @@ tests exercise real QUIC/helper pipes, including version/pin refusal and no repl
 
 ### Rich face presentation (conversation v10)
 
-The Mac helper offers `[1,2,3,4,5,6,7,10]` (still within the eight-version
-Hello bound). Version 9 is reserved for unified display records; v10 advertises
-rich moods on the Mac's v7 conversation path. A router must select v10 before
-sending rich names. Older routers negotiate their existing version and send the
-six legacy names. v10 does not advertise page/display observation by the Mac.
+Version 10 is version 9 (`place_presence` included) plus rich face names. The Mac
+helper offers `[1,3,4,5,6,7,9,10]`, within the eight-version Hello bound: v8 only
+adds `site_presence`, which the app does not show, so a v8 router selects v7. A
+router must select v10 before sending rich names. Older routers negotiate their
+existing version and send the six legacy names.
 
 `face_mood.name` is nonempty text of at most 64 UTF-8 bytes. It is presentation
 only: unknown names use `BearBehaviour.resolve` and never terminate a reply.
