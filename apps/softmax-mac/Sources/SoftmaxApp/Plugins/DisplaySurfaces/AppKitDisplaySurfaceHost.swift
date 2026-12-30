@@ -54,12 +54,10 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
-<<<<<<< 38059f04409b2987ee82acfe93c36d5f992e0c05
         case .pdf(let url):
             let session = PDFSurfaceSession(url: url, policy: policy)
             pdfSession = session
             root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
-=======
         case .liveStream(let stream):
             let session = LiveStreamSession(source: stream, policy: policy,
                 companion: liveRegistration?.surface == stream ? liveRegistration?.makeCompanion() : nil)
@@ -73,7 +71,6 @@ import SwiftUI
                     pictureInPicture: { box.toggleFloating() },
                     fullscreen: { box.window?.toggleFullScreen(nil) })
             }); player = nil
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
         case .code, .diff, .log:
             let session = SourceSurfaceSession(content: content)
             sourceSession = session

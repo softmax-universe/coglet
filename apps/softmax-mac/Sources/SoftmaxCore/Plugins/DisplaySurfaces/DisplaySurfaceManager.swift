@@ -9,11 +9,8 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
-<<<<<<< 38059f04409b2987ee82acfe93c36d5f992e0c05
     case invalidPDF
-=======
     case invalidImage
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
     case invalidAudio
     case invalidMap
     case invalidText
@@ -128,14 +125,11 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
-<<<<<<< 38059f04409b2987ee82acfe93c36d5f992e0c05
         case .pdf(let url): _ = try DisplayPDFFile.read(url, policy: policy)
-=======
         case .liveStream(let stream):
             try stream.validate(policy: policy)
             guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
         case .imageCollection(let collection): try collection.validate(policy: policy)
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
