@@ -208,7 +208,7 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
                 let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byCharWrapping
                 let text = WhiteboardExport.lines(element.text).joined(separator: "\n") as NSString
                 text.draw(in: rect.insetBy(dx: 12, dy: 10), withAttributes: [
-                    .font: NSFont.monospacedSystemFont(ofSize: 16 * textScale, weight: .regular),
+                    .font: NSFont.monospacedSystemFont(ofSize: 16, weight: .regular),
                     .foregroundColor: ink, .paragraphStyle: paragraph])
             }
         }
