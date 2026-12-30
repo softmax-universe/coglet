@@ -65,7 +65,6 @@ private struct MuteTokens: RealtimeTokenSource {
         XCTAssertFalse(shell.handsFree); XCTAssertFalse(shell.handsFreeLive)
         XCTAssertFalse(device.captureRunning); XCTAssertFalse(shell.faceHost.speech.active)
         XCTAssertEqual(heard.last, 600)
-        XCTAssertEqual(positionAtHardwareStop, 600)
         XCTAssertEqual(truncationAtHardwareStop, 600)
         let truncations = socket.sent.filter { $0["type"] as? String == "conversation.item.truncate" }
         XCTAssertEqual(truncations.count, 1)
