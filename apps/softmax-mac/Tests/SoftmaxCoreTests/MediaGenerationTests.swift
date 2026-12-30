@@ -253,6 +253,19 @@ import FoundationNetworking
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: surfaces.appendingPathComponent("media").path).isEmpty)
     }
 
+    func testPrivateFixtureAllowsSavingButWritableAncestorsAreStillRefused() throws {
+        let surfaces = try folder()
+        let store = MediaStore(surfaces: surfaces)
+        let url = try store.stage(mp4, suffix: "mp4")
+        XCTAssertEqual(try Data(contentsOf: url), mp4)
+        try FileManager.default.setAttributes([.posixPermissions: 0o770], ofItemAtPath: surfaces.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: surfaces.path) }
+        XCTAssertThrowsError(try store.stage(mp4, suffix: "mp4")) { error in
+            guard case MediaStore.Failure.folder = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(try Data(contentsOf: url), mp4)
+    }
+
     func testSymlinksCannotRedirectSavingOrReferencePictures() throws {
         let surfaces = try folder(), outside = try folder()
         try FileManager.default.createSymbolicLink(at: surfaces.appendingPathComponent("media"), withDestinationURL: outside)
