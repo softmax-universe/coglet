@@ -10,6 +10,11 @@ extension AgentToolArguments {
 
     static func show(_ args: [String: Any]) throws -> Show {
         guard let kind = args["kind"] as? String, kinds.contains(kind) else { throw Failure.invalid }
+        if let collection = try imageCollection(args) {
+            let rest = args.filter { $0.key != "images" && $0.key != "info" }
+            let v = try strings(rest, required: ["kind": 16], optional: ["title": maxTitleBytes, "replace_id": maxIDBytes])
+            return Show(kind: kind, url: nil, text: nil, title: v["title"], replaceID: v["replace_id"], collection: collection)
+        }
         let inline = kind == "text" || kind == "table"
         let field = inline ? "text" : "url"
         let v = try strings(args, required: ["kind": 16, field: inline ? DisplayTextPolicy.maxBytes : maxURLBytes],
