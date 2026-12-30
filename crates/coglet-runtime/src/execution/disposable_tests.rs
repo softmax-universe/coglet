@@ -13,6 +13,27 @@ fn bytes(s: &RuntimeService) -> Vec<u8> {
 }
 
 #[test]
+fn cloned_setup_preserves_wire_bytes_and_is_copy_on_write() {
+    let setup = fixture();
+    let runtime = Runtime::from_fixture(&setup).unwrap();
+    let mut cloned = runtime.clone();
+    assert!(Arc::ptr_eq(&runtime.initial_setup, &cloned.initial_setup));
+    let before = serde_json::to_value(&runtime).unwrap();
+    assert_eq!(before["initial_setup"], *runtime.initial_setup);
+    Arc::make_mut(&mut cloned.initial_setup)["initial_files"]["/data/cow"] = json!("ab");
+    assert!(runtime.initial_setup["initial_files"].get("/data/cow").is_none());
+    assert_eq!(serde_json::to_value(&runtime).unwrap(), before);
+    #[cfg(feature = "native-engine")]
+    {
+        let service = open_memory(None, &setup);
+        assert!(Arc::ptr_eq(
+            &service.configured_setup,
+            &service.state.runtime.initial_setup,
+        ));
+    }
+}
+
+#[test]
 fn disposable_busy_history_exact_adoption_checkpoint_and_rewind() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wal");
