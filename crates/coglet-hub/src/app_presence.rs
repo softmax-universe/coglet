@@ -49,8 +49,8 @@ pub struct Settings {
     /// Shares the conversation with the person's cogent on Cogora. Absent unless they chose it.
     #[serde(default)]
     pub cogent: Option<cogent::Settings>,
-    /// Lets presence see which of the person's web pages is on this Mac (ADR-0079). It
-    /// shares no conversation, and does not depend on `cogent`.
+    /// Enables app-lifetime face arbitration and foreground web-page presence (ADR-0079).
+    /// Shares no conversation and does not depend on `cogent`.
     #[serde(default)]
     pub web_presence: Option<cogent::Settings>,
 }
