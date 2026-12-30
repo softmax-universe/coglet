@@ -85,8 +85,10 @@ private final class HeldImageRender: @unchecked Sendable {
         session.replace(.init(outputWidth: 300)); session.release()
         held.gate.signal()
         await fulfillment(of: [held.returned], timeout: 5)
-        // Drain main-actor completion after the serial executor returns.
-        try await Task.sleep(for: .milliseconds(30))
+        // Wait for the main-actor completion, not an arbitrary sleep after the worker returns.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while session.working && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(session.working)
         XCTAssertNil(session.preview); XCTAssertNil(session.original)
         XCTAssertFalse(session.busy); XCTAssertFalse(session.failed); XCTAssertFalse(session.canExport)
         XCTAssertEqual(held.calls, [nil, 200])
