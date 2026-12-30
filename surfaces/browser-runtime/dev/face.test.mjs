@@ -801,6 +801,7 @@ test("removing the last tab element leaves and unwatches; reattachment retains o
   a.isConnected = false; a.disconnectedCallback();
   assert.equal(globalThis.left, 0, "the other element still draws");
   b.isConnected = false; b.disconnectedCallback();
+  await settle();
   assert.equal(globalThis.left, 1);
   assert.equal(globalThis.faceWatchers.size, 0, "no detached face watcher remains");
   a.isConnected = true; a.connectedCallback();
