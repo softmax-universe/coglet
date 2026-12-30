@@ -41,22 +41,14 @@ struct BabybearPresentation {
         case .speaking(let output):
             mode = .reply; level = FloatingBearStyle.level(output); mouth = FloatingBearStyle.level(output)
         }
-<<<<<<< ac1e16a9cdffa523d572b4c3b21ea9e6ebd4830d
-        animationSequence = driver.animationSequence
-        intensity = driver.behaviour == "neutral" ? 1 : driver.intensity
-=======
         switch driver.state {
         case .idle: activity = self.expression
         case .thinking: activity = "thinking"
         case .listening: activity = "listening"
         case .speaking: activity = "speaking"
         }
-        // Preserve the existing contract's continuous happy/concerned intensity.
-        switch driver.expression {
-        case .happy, .concerned: intensity = driver.intensity
-        default: intensity = 1
-        }
->>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
+        animationSequence = driver.animationSequence
+        intensity = driver.behaviour == "neutral" ? 1 : driver.intensity
     }
 }
 
@@ -81,17 +73,9 @@ struct BabybearPresence: View {
 
     var body: some View {
         let state = BabybearPresentation(driver: host.driver, routerInjured: host.routerInjured)
-<<<<<<< ac1e16a9cdffa523d572b4c3b21ea9e6ebd4830d
         let bear = state.floatingBear(freezeMotion: freezeMotion, reduceMotion: reduceMotion)
-        return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
-=======
-        var bear = FloatingBear(expression: state.expression, mouth: state.mouth,
-            mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
-            still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
-        bear.intensity = state.intensity
         let cues = host.voiceCues
         return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
->>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
             .environment(\.bearVoicePose, BearVoicePose(
