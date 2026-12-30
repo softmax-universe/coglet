@@ -62,11 +62,9 @@ final class ComputerBridgeUIEventTests: XCTestCase {
         let started = ContinuousClock.now
         bridge.sendUIEvent(surface: UUID(),
             event: try DisplayUIEvent(name: "click", payload: DisplayUIState(["value": true])))
-        var backpressured = false
-        for _ in 0..<100 {
-            if full.wait(timeout: .now()) == .success { backpressured = true; break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        let backpressured = await Task.detached {
+            full.wait(timeout: .now() + 1) == .success
+        }.value
         XCTAssertTrue(backpressured, "fixture must reach real socket backpressure")
         held.release() // Tool result is now ready behind the observation.
         // Do not drain the original peer: a blocking writer must not get help
