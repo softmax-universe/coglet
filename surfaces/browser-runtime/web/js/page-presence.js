@@ -1,5 +1,7 @@
-// Only this Cogora-origin frame knows the private reporting interval. Nothing
-// here sends to the embedding page, including during start, stop or reconnect.
+import { localPage } from "./page-local.js";
+
+// Only this runtime page knows the private reporting interval. Nothing here
+// sends to an embedding page, including during start, stop or reconnect.
 export function pagePresence(send, ownDocument = document) {
   let enabled = false, session, latest;
   const report = () => {
