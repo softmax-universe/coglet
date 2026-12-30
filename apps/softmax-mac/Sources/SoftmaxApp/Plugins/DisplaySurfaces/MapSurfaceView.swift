@@ -74,8 +74,9 @@ struct MapSurfaceView: View {
 struct MapSurfaceCallout: View {
     let text: String
     var body: some View {
-        ScrollView(.vertical) {
-            Text(verbatim: text)
+        GeometryReader { geometry in
+            ScrollView(.vertical) {
+                Text(verbatim: text)
                 .softmaxFont(SoftmaxDesignTokens.fontBody)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
