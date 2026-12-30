@@ -1,12 +1,12 @@
 // The 3D bears behind the compact stage's interface: select(choice), show(name),
 // draw(clock, still, level). WebGL draws off screen and each frame is copied to the
-// given 2D canvas, so the compact bear takes over on the same canvas, with no blank
+// given 2D canvas, so the compact Stage takes over on the same canvas, with no blank
 // frame, while a model loads and when WebGL2, loading or the context fails.
+// Nothing is fetched before the first draw.
 import { readProps, loadBear, loadLibrary } from "./bear-file.js";
 import { BearRenderer } from "./bear-renderer.js";
 import { BearPlayer, behaviors as bearBehaviors } from "./bear-player.js";
-import { draw } from "./draw.js";
-import { poseOf } from "./pose.js";
+import { Stage } from "./stage.js";
 import { appearance } from "./selection.js";
 import { behaviors } from "./catalog.js";
 
@@ -29,35 +29,31 @@ export function settled(lib, header, name) {
   return player;
 }
 
-function compact(g, look, name, elapsed, clock) {
-  draw(g, { ...poseOf(behaviors[name] ?? behaviors.idle, elapsed, clock), appearance: look });
-}
-
 export class Stage3D {
-  #renderer; #model; #assets; #player; #wanted; #last; #still; #failed = false;
+  #compact; #renderer; #model; #assets; #player; #loading; #last; #still; #failed = false;
   name = "idle"; since = 0;
   /** `ready` is called when a model has arrived, for a caller that is not animating. */
   constructor(canvas, ready = () => {}) {
-    this.canvas = canvas; this.ready = ready;
+    this.canvas = canvas; this.ready = ready; this.#compact = new Stage(canvas);
     this.select({ bear: 1, scheme: "original" });
   }
   get solid() { return Boolean(this.#model) && !this.#failed; }
   select(choice) {
-    this.look = appearance(choice); this.#still = undefined;
-    const id = this.look.id;
-    if (this.#wanted === id && !this.#failed) return this.loading;
-    this.#wanted = id; this.#model = this.#player = undefined; this.#failed = false;
-    return this.loading = this.#load(id);
+    const id = this.look?.id;
+    this.look = appearance(choice); this.#compact.select(choice); this.#still = undefined;
+    if (this.look.id !== id || this.#failed) { this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
   }
+  /** Fetches the chosen bear, once. draw() does this by itself. */
+  load() { return this.#loading ??= this.#load(this.look.id); }
   async #load(id) {
     try {
       const assets = await shared(), model = await loadBear(id);
-      if (this.#wanted !== id) return;
+      if (this.look?.id !== id) return;
       if (!this.#renderer || this.#renderer.lost) this.#open(assets);
       this.#renderer.use(model); this.#assets = assets; this.#model = model;
       this.ready();
     } catch (e) {
-      if (this.#wanted === id) this.#fail(e);
+      if (this.look?.id === id) this.#fail(e);
     }
   }
   #open(assets) {
@@ -80,11 +76,10 @@ export class Stage3D {
   /** `level` is the loudness of the voice being played, 0...1, or null. */
   draw(clock, still = false, level = null) {
     if (document.hidden) { this.#last = undefined; return; }
-    let elapsed = clock - this.since;
-    if (!LOOPS.includes(this.name) && elapsed >= (behaviors[this.name] ?? behaviors.idle).dur) {
-      this.name = "idle"; this.since = clock; elapsed = 0;
+    this.load();
+    if (!LOOPS.includes(this.name) && clock - this.since >= (behaviors[this.name] ?? behaviors.idle).dur) {
+      this.name = "idle"; this.since = clock; this.#still = undefined;
     }
-    const g = this.canvas.getContext("2d"), size = this.canvas.width;
     if (this.#model && this.#renderer && !this.#renderer.lost) {
       try {
         const { lib, schemes } = this.#assets, scheme = schemes.find(s => s.name === this.look.scheme);
@@ -101,23 +96,27 @@ export class Stage3D {
           player = this.#player; player.level = level;
           player.advance(this.#last === undefined ? 0 : clock - this.#last);
         }
+        const size = this.canvas.width, g = this.canvas.getContext("2d");
         this.#renderer.draw(size, lib, scheme, player);
         if (!this.#renderer.lost) {
-          this.#last = clock;
+          this.#last = clock; this.canvas.dataset.renderer = "3d";
           g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, size, size); g.drawImage(this.#renderer.canvas, 0, 0);
           return;
         }
       } catch (e) { this.#fail(e); }
     }
-    compact(g, this.look, this.name, still ? 0.5 : elapsed, still ? 0.5 : clock);
+    this.canvas.dataset.renderer = "compact";
+    this.#compact.name = this.name; this.#compact.since = this.since;
+    this.#compact.draw(clock, still);
   }
-  dispose() { this.#wanted = undefined; this.#model = this.#player = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
+  dispose() { this.look = this.#model = this.#player = this.#loading = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
 }
 
 /**
  * Ten still pictures in one scheme, from one WebGL context that is freed afterwards.
- * `picture(id, canvas)` is called for each in turn; a bear that cannot be drawn in 3D
- * gets the compact one. This fetches every model, so call it only on demand.
+ * `picture(id, canvas, solid)` is called for each in turn, and returns false to stop;
+ * a bear that cannot be drawn in 3D gets the compact one. This fetches every model,
+ * so call it only when the pictures are on screen.
  */
 export async function pictures(scheme, size, picture) {
   let renderer, assets;
@@ -127,17 +126,19 @@ export async function pictures(scheme, size, picture) {
   } catch { /* Compact pictures. */ }
   for (let id = 1; id <= 10; id++) {
     const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
-    const g = canvas.getContext("2d");
+    let solid = false;
     try {
+      if (!renderer) throw Error("No 3D");
       const model = await loadBear(id);
       renderer.use(model);
       renderer.draw(size, assets.lib, assets.schemes.find(s => s.name === scheme), settled(assets.lib, model.h, "idle"));
       if (renderer.lost) throw Error("WebGL context lost");
-      g.drawImage(renderer.canvas, 0, 0);
+      canvas.getContext("2d").drawImage(renderer.canvas, 0, 0); solid = true;
     } catch {
-      compact(g, appearance({ bear: id, scheme }), "idle", 0.5, 0.5);
+      const compact = new Stage(canvas); compact.select({ bear: id, scheme }); compact.draw(0.5, true);
     }
-    picture(id, canvas);
+    if (picture(id, canvas, solid) === false) break;
+    await new Promise(resolve => setTimeout(resolve)); // Let the page answer between bears.
   }
   renderer?.dispose();
 }
