@@ -229,6 +229,9 @@ impl Cogent {
                     .json(&body);
                 (request, number)
             };
+            // Setup can block on sign-in, discovery or another request. Fence the send
+            // after all of it, including each refused-token retry.
+            if !current() { return Err("stopped"); }
             let response = request.send().map_err(|_| "unreachable")?;
             match response.status().as_u16() {
                 200 => return answered(response, number),
