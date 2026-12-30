@@ -183,5 +183,5 @@ async fn shutdown_is_bounded_even_if_worker_is_stuck() {
     };
     let at = Instant::now();
     participation.shutdown().await;
-    assert_eq!(at.elapsed(), Duration::from_secs(2));
+    assert_eq!(at.elapsed(), Duration::from_millis(2500));
 }
