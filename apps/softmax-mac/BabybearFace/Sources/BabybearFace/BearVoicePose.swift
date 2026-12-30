@@ -27,6 +27,7 @@ public struct BearVoicePose: Equatable {
                 }
             }
         }
+        if listening > 0 { p.mo = 0; p.talk = 0 }
         guard !calm else { return p }
         let accent = FloatingBearStyle.level(emphasis)
         p.hy += accent * 2.5

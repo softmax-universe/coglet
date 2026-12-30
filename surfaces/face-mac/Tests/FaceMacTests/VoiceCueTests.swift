@@ -13,7 +13,16 @@ final class VoiceCueTests: XCTestCase {
         XCTAssertGreaterThan(vowel.level, 0)
         let open = analyzer.analyze(tone(1300)[...], sampleRate: 24000)
         XCTAssertEqual(open.shape, .open)
-        let hiss = analyzer.analyze(tone(6000)[...], sampleRate: 24000)
+        // Deterministic high-pass noise, not a recorded voice.
+        var seed: UInt32 = 7
+        var previous: Float = 0
+        let noise: [Float] = (0..<480).map { _ in
+            seed = seed &* 1664525 &+ 1013904223
+            let value = Float(seed >> 16) / 65535 * 0.2 - 0.1
+            defer { previous = value }
+            return value - previous
+        }
+        let hiss = analyzer.analyze(noise[...], sampleRate: 24000)
         XCTAssertEqual(hiss.shape, .wide)
         XCTAssertEqual(analyzer.analyze(Array(repeating: Float(0), count: 480)[...], sampleRate: 24000).shape, .closed)
     }
@@ -41,6 +50,13 @@ final class VoiceCueTests: XCTestCase {
         device.renderedFrames = 1; sink.tick(); XCTAssertEqual(sink.cues.shape, .round)
         device.renderedFrames = 480; sink.tick(); XCTAssertEqual(sink.cues.shape, .closed)
         sink.stop(); XCTAssertEqual(sink.cues, VoiceCues())
+    }
+    func testSustainedVowelDoesNotKeepNodding() {
+        var analyzer = VoiceCueAnalyzer()
+        let samples = tone(220)
+        var last = 0.0
+        for _ in 0..<100 { last = analyzer.analyze(samples[...], sampleRate: 24000).emphasis }
+        XCTAssertLessThan(last, 0.001)
     }
     func testFrameCost() {
         let samples = tone(220)
