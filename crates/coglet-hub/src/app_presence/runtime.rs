@@ -60,7 +60,6 @@ fn browser_wait(asks: bool, left: Duration) -> Option<Duration> {
     (usable >= shortest).then(|| usable.min(longest))
 }
 
-/// An exchange of the app's own conversation, as long as the person stays with this face.
 struct Remembered {
     said: (String, String),
     /// Where the person was.
