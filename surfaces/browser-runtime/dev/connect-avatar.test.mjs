@@ -1,0 +1,87 @@
+// Execute the actual Connect module with browser/runtime fixture adapters. No service calls.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+import { test } from 'node:test';
+
+async function fixture() {
+  const html = await readFile(new URL('../web/connect.html', import.meta.url), 'utf8');
+  let source = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+  source = source.replace(/^\s*import .*;$/gm, '').replace(/import\(/g, 'load(');
+  const nodes = new Map();
+  const element = () => ({ hidden: true, style: {}, classList: { toggle() {} },
+    addEventListener() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
+    getBoundingClientRect: () => ({ height: 100 }) });
+  const bear = element();
+  const sessions = [], listeners = {};
+  let watch, resolveAbout, hold = false;
+  let account = { state: 'account', cogent: 'fixture', avatar_conversation: true };
+  const globals = {
+    document: { getElementById: id => {
+      if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id);
+    }, querySelector: () => bear, body: element() },
+    parent: {}, top: {}, window: {}, location: { hash: '', reload() {} },
+    sessionStorage: { getItem() {}, removeItem() {} },
+    ResizeObserver: class { observe() {} }, URLSearchParams,
+    setTimeout, clearTimeout, AbortController, console,
+    crypto: { randomUUID: () => `conversation-${sessions.length}` },
+    watchSoftmaxApp: cb => cb(false),
+    addEventListener: (name, cb) => { listeners[name] = cb; },
+    fetch: async (url, options) => {
+      if (options.method !== 'GET') return { ok: true };
+      if (hold) return new Promise(resolve => { resolveAbout = resolve; });
+      return { ok: true, json: async () => account };
+    },
+    load: async path => {
+      if (path.includes('avatar-conversation')) return { avatarConversation() {
+        const session = { closed: false, close() { this.closed = true; } };
+        sessions.push(session); return session;
+      } };
+      if (path.includes('looks')) return { wear() {} };
+      if (path.includes('coglet-runtime')) return {
+        watch: cb => { watch = cb; }, joinFace() {}, watchFace() {},
+      };
+      return {};
+    },
+  };
+  await runInNewContext(`(async () => { ${source} })()`, globals);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return { bear, nodes, sessions, listeners, settle,
+    event: event => watch({ event }),
+    account: value => { account = value; },
+    hold: () => { hold = true; },
+    release: async () => { hold = false; resolveAbout({ ok: true, json: async () => account }); await settle(); },
+  };
+}
+
+test('reconnect revalidates capability and replaces the closed private session', async () => {
+  const f = await fixture();
+  assert.equal(f.sessions.length, 1);
+  const old = f.bear.avatarSession;
+  f.event('disconnected');
+  assert.equal(old.closed, true);
+  assert.equal(f.bear.avatarSession, undefined);
+  assert.equal(f.nodes.get('avatar').hidden, true);
+  f.event('connected'); await f.settle();
+  assert.equal(f.sessions.length, 2);
+  assert.notEqual(f.bear.avatarSession, old);
+  assert.equal(f.nodes.get('avatar').hidden, false);
+  f.event('disconnected');
+  f.account({ state: 'account', cogent: 'fixture', avatar_conversation: false });
+  f.event('connected'); await f.settle();
+  assert.equal(f.bear.avatarSession, undefined);
+  assert.equal(f.sessions.length, 2);
+});
+
+test('disconnect or page teardown during revalidation cannot resurrect a session', async () => {
+  for (const teardown of ['disconnected', 'pagehide']) {
+    const f = await fixture();
+    f.event('disconnected'); f.hold(); f.event('connected');
+    await f.settle();
+    if (teardown === 'pagehide') f.listeners.pagehide(); else f.event(teardown);
+    await f.release();
+    assert.equal(f.bear.avatarSession, undefined);
+    assert.equal(f.sessions.length, 1);
+    assert.equal(f.nodes.get('avatar').hidden, true);
+  }
+});
