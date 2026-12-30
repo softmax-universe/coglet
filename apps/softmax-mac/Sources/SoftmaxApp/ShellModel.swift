@@ -311,9 +311,14 @@ final class ShellModel: ObservableObject {
         return manager
     }()
     private lazy var displaySurfacesPlugin: DisplaySurfacesPlugin = DisplaySurfacesPlugin(manager: displaySurfaces)
+    lazy var screenAnnotations = ScreenAnnotationOverlay()
+    /// Offers Dismiss Overlay in the status menu while marks are up.
+    @Published var annotationsVisible = false
     /// Registers the built-in display-surfaces plugin; it activates only while enabled.
     func configureDisplaySurfaces() {
         plugins.register(displaySurfacesPlugin)
+        screenAnnotations.onVisibilityChanged = { [weak self] in self?.annotationsVisible = $0 }
+        displaySurfaces.annotationHost = screenAnnotations
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }
     private var pluginsSubscription: AnyCancellable?

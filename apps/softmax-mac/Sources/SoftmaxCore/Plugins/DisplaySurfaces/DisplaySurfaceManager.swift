@@ -42,6 +42,8 @@ extension DisplaySurfaceWindow {
 
     @Published public internal(set) var surfaces: [DisplaySurfaceInfo] = []
     public private(set) var isEnabled: Bool
+    /// Set by the app; `display.annotate_screen` is unavailable without one.
+    public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
 
     private let host: any DisplaySurfaceHost
@@ -56,7 +58,7 @@ extension DisplaySurfaceWindow {
     public func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
-        if !enabled { closeAll() }
+        if !enabled { closeAll(); annotationHost?.clear() }
     }
 
     /// Grants `file://` access to a folder or file the user picked in an open panel.
