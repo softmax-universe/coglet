@@ -10,7 +10,7 @@ import FaceMac
         guard let shell else { return }
         shell.captureModePlayback.duplex.onFrame = nil
         let wasLive = shell.handsFreeLive
-        shell.handsFreeLive = false; shell.faceHost.liveMicrophone = false
+        showHandsFreeLive(false)
         // Stop/sample the renderer and truncate at the heard position while the
         // duplex graph still owns its clock. stopCapture releases that graph and
         // switches CaptureModePlayback to the unrelated PTT clock. All of this is
