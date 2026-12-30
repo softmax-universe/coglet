@@ -29,6 +29,7 @@ try {
         body: `<meta name="application-name" content="Shop"><p>Private page content</p>
           <script src="https://cogora.test/runtime/js/connect.js" data-presence-only data-look></script>` });
       if (url.pathname === "/v1/connect") return route.fulfill({ json: { state } });
+      if (url.pathname === "/v1/runtimes") return route.fulfill({ json: { runtimes: [{ runtime_id: "r1" }] } });
       if (url.pathname.endsWith("/core.wasm")) return route.fulfill({ contentType: "application/wasm", body: Buffer.from([0,97,115,109,1,0,0,0]) });
       if (url.pathname.endsWith("/core.js")) return route.fulfill({ contentType: "text/javascript", body: "export const loadCore=async()=>({command:()=>({})});" });
       const relative = url.pathname.replace(/^\/runtime\//, "");
