@@ -37,16 +37,18 @@ const POLL = 4000, REPLY = 5000, LEASE = 15_000;
 let faceKind; // "web" or "extension", while the page wants to take part
 let faceFeature = false;
 let face; // This connection's one participation: undefined before it, null after it.
-let faceShown = JSON.stringify({ active: false, theirs: false, winner_kind: null });
+let faceShown; // what the page was last told
 
-/** `theirs` is false wherever Cogora does not arbitrate, and undefined until it first says. */
+/** `theirs` is false wherever Cogora does not arbitrate, and undefined while it has no winner. */
 function showFace(active, theirs, winner_kind = null) {
   const state = { active, theirs, winner_kind };
   if (faceShown === (faceShown = JSON.stringify(state))) return;
   post({ type: "face", state });
 }
 function joinFace() {
-  if (!runtime || !faceKind || !faceFeature || face !== undefined) return;
+  if (!runtime || !faceKind) return;
+  if (!faceFeature || face === null) return showFace(false, false);
+  if (face) return;
   face = { request: 0, revision: 0 };
   face.timer = setTimeout(loseFace, REPLY);
   send({ type: "face_join", peer_key: BINDING, face_kind: faceKind });
@@ -192,7 +194,7 @@ const fromCogora = {
     // The lease counts from when the poll was sent, not from when this arrived.
     const left = mine ? LEASE - since(polled) : 0;
     if (left > 0) face.expiry = setTimeout(showFace, left, false, true);
-    showFace(left > 0, !(left > 0), winner_kind);
+    showFace(left > 0, left > 0 ? false : winner_kind === null ? undefined : true, winner_kind);
     face.timer = setTimeout(pollFace, Math.max(0, POLL - since(polled)));
   },
   page_reporting({ session }) {
@@ -217,6 +219,7 @@ const fromCogora = {
 const fromPage = {
   "face-join"({ kind }) {
     faceKind = kind;
+    faceShown = undefined; // The page waits to be told.
     joinFace();
   },
   "face-leave"() {

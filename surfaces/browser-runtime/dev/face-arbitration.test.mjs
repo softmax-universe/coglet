@@ -88,7 +88,7 @@ for (const kind of ["web", "extension"]) {
     assert.deepEqual(it.state(), [false, true, "mac_app"]);
     pass(4000);
     it.answer(null, null);
-    assert.deepEqual(it.state(), [false, true, null], "nobody wins while an old lease runs out");
+    assert.deepEqual(it.state(), [false, undefined, null], "nobody wins while an old lease runs out");
     it.say({ type: "face-leave" });
     assert.deepEqual(it.faces().at(-1), { type: "face_leave", generation: ME });
     assert.deepEqual(it.state(), [false, false, null]);
@@ -149,8 +149,7 @@ for (const [name, features, then] of [
   test(`after ${name} the page goes by what it knows itself`, async () => {
     const it = await worker("web", features ?? null);
     then();
-    assert.notEqual(it.state()[1], true);
-    assert.notEqual(it.state().length === 3 && it.state()[1] === undefined, true, "it is settled");
+    assert.deepEqual(it.state(), [false, false, null]);
     const count = it.faces().length;
     pass(4000);
     assert.equal(it.faces().length, count);

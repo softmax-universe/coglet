@@ -28,8 +28,10 @@ let worker, overrun, connected; // the event, while it is true
 let retry, wait = 1000; // Until a Worker that did not load is started again.
 let presence, loading; // page-presence.js, once this page reports
 const NO_FACE = { active: false, theirs: false, winner_kind: null };
+const UNKNOWN_FACE = { active: false, theirs: undefined, winner_kind: null };
+const FACE_PATIENCE = 5000; // Without an answer by then the page goes by what it knows itself.
 const faces = new Set();
-let faceKind, face = NO_FACE;
+let faceKind, face = NO_FACE, facePatience;
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
@@ -93,6 +95,7 @@ function render({ target, text }) {
 // Private intervals never cross the parent boundary.
 function pageReporting(session) { presence?.interval(session); }
 function tellFace(state) {
+  clearTimeout(facePatience);
   face = state;
   for (const listener of [...faces]) listener(state);
 }
@@ -122,6 +125,7 @@ const handlers = {
   },
   face: ({ state }) => tellFace(state),
   status(data) {
+    if (faceKind && ["disconnected", "signed-out", "failed"].includes(data.event)) tellFace(NO_FACE);
     if (["disconnected", "signed-out", "terminated"].includes(data.event)) presence?.reset();
     if (data.event === "connected") presence?.ready();
     notify(data);
@@ -182,6 +186,8 @@ export function reportPage() {
 export function joinFace(kind) {
   if (kind !== "web" && kind !== "extension") throw new Error(`unknown face kind ${kind}`);
   faceKind = kind;
+  tellFace(UNKNOWN_FACE);
+  facePatience = setTimeout(tellFace, FACE_PATIENCE, NO_FACE);
   worker.postMessage({ type: "face-join", kind });
 }
 export function leaveFace() {
@@ -191,9 +197,9 @@ export function leaveFace() {
   tellFace(NO_FACE);
 }
 /** Watch `{active, theirs, winner_kind}`: whether this page holds the lease, whether another
- *  face does (undefined until Cogora first says), and of which kind the winner is. Without
- *  arbitration both are false, and the page goes by what it knows itself. Returns a
- *  function that stops watching. */
+ *  face does (undefined while that is not known, so nothing should be drawn), and of which
+ *  kind the winner is. Without arbitration both are false, and the page goes by what it
+ *  knows itself. Returns a function that stops watching. */
 export function watchFace(listener) {
   faces.add(listener);
   queueMicrotask(() => faces.has(listener) && listener(face));
