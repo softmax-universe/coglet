@@ -140,7 +140,7 @@ import XCTest
         }
     }
 
-    func testAggregateOBJIndexBudgetPreservesSurfacesAtCapacity() async throws {
+    func testAggregateOBJIndexBudgetPreservesSurfacesAtCapacity() throws {
         final class Host: DisplaySurfaceHost {
             var windows: [AppKitDisplaySurfaceWindow] = []
             let policy: DisplayURLPolicy
