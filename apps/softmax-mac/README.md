@@ -395,6 +395,17 @@ app and into `Contents/Helpers/SoftmaxBrowserHost`, the native messaging helper 
 (`NativeBrowserConsentPresenter`), the manifest installer and the Connected Apps section in Settings › Connections & Advanced.
 The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 
+Native setup may probe `extension.status` and, only from a local-only person-click
+control with native confirmation, use `enableExtensionFromPersonClick()` (proposed
+ADR-0082). Neither is a model tool. The enable changes only the extension's own
+switch, never browser pairing, task ownership, Stop or site/data permissions.
+No UI is wired to it here. Until a qualified extension advertises `can_enable: true`,
+setup UI must offer manual toolbar/update steps, not one-click enable. Fixed
+disabled error reasons require `context.disabled_reasons: true`; old responses
+remain valid. Run portable envelope/value tests on Linux with
+`python3 apps/softmax-mac/scripts/test_extension_control_portable.py` in the Linux
+Swift builder; the consent/transport tests still need native XCTest.
+
 - Transport: 0600 Unix socket plus 0600 per-session token in the 0700
   `~/Library/Application Support/Softmax/run/`. No TCP. The app listens only while a browser is paired.
   The helper verifies the app's code signature (same Team ID, identifier `com.softmax.app`) before sending
