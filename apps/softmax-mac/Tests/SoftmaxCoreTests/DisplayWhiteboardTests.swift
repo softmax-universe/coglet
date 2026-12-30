@@ -75,6 +75,48 @@ import XCTest
         XCTAssertEqual(session.board.elements.map(\.text), ["A", "edge0", ""])
         try session.board.validate()
     }
+    func testDiagramReplacementIsAtomicAndUndoable() throws {
+        let session = WhiteboardSession(DisplayWhiteboard())
+        let original = try WhiteboardNotation.mermaid("graph TD\nA --> B", origin: .init(0, 0), prefix: "d", step: 0)
+        let replacement = try WhiteboardNotation.mermaid("graph TD\nA", origin: .init(0, 0), prefix: "d", step: 0)
+        let unrelated = DisplayWhiteboard.Element(id: "d.node.unrelated", kind: .label, points: [.init(0, 0)])
+        try session.apply([.put(unrelated), .replaceDiagram(id: "d", elements: original), .highlight(["d.node.B"])])
+        let before = session.board
+        try session.apply([.replaceDiagram(id: "d", elements: replacement)])
+        XCTAssertEqual(session.board.elements.map(\.id), [unrelated.id, "d.node.A"])
+        XCTAssertTrue(session.board.highlighted.isEmpty)
+        try session.apply([.undo])
+        XCTAssertEqual(session.board, before)
+        let revision = session.revision
+        XCTAssertThrowsError(try session.apply([.replaceDiagram(id: "d", elements: replacement), .step(-1)]))
+        XCTAssertEqual(session.board, before)
+        XCTAssertEqual(session.revision, revision)
+        // Membership survives snapshots, and clear/undo restores it along with the drawing.
+        let restored = try JSONDecoder().decode(DisplayWhiteboard.self, from: JSONEncoder().encode(before))
+        let resumed = WhiteboardSession(restored)
+        try resumed.apply([.clear, .undo, .replaceDiagram(id: "d", elements: replacement)])
+        XCTAssertEqual(resumed.board.elements.map(\.id), [unrelated.id, "d.node.A"])
+    }
+    func testSameIDDiagramToolUpdateRemovesObsoleteMembers() async throws {
+        let manager = DisplaySurfaceManager(host: Host())
+        let tools = DisplayTools(surfaces: manager).toolSet.tools
+        let draw = try XCTUnwrap(tools.first { $0.name == "display.draw" })
+        let diagram: [String: Any] = ["op": "mermaid", "id": "d", "points": [["x": 0, "y": 0]], "text": "graph TD\nA --> B"]
+        let result = try await draw.perform(["commands": [diagram]])
+        let id = try XCTUnwrap((result["id"] as? String).flatMap(UUID.init(uuidString:)))
+        let session = try XCTUnwrap(manager.whiteboard(id))
+        let before = session.board
+        var replacement = diagram
+        replacement["text"] = "graph TD\nA"
+        _ = try await draw.perform(["id": id.uuidString, "commands": [replacement]])
+        XCTAssertEqual(session.board.elements.map(\.id), ["d.node.A"])
+        let read = try XCTUnwrap(tools.first { $0.name == "display.read_whiteboard" })
+        let snapshot = try await read.perform(["id": id.uuidString])
+        let board = try XCTUnwrap(snapshot["untrusted_snapshot"] as? [String: Any])
+        XCTAssertEqual((board["elements"] as? [[String: Any]])?.count, 1)
+        _ = try await draw.perform(["id": id.uuidString, "commands": [["op": "undo"]]])
+        XCTAssertEqual(session.board, before)
+    }
     func testMathMatchesWholeControlWords() throws {
         let symbols = [("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("theta", "θ"),
                        ("pi", "π"), ("sum", "∑"), ("infty", "∞"), ("times", "×"),
