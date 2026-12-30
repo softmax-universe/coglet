@@ -1,6 +1,7 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
+import dnssd
 #else
 import Glibc
 #endif
