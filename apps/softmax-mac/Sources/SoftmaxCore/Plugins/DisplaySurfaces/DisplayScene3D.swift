@@ -193,7 +193,7 @@ extension DisplaySurfaceManager {
     }
 
     /// The named parts of an open scene, or nil when its model could not be read.
-    func sceneParts(_ id: SurfaceID) -> [String]? { windows[id].flatMap(\.sceneParts) }
+    func sceneParts(_ id: SurfaceID) -> [String]? { windows[id]?.sceneParts }
 }
 
 extension DisplayTools {
