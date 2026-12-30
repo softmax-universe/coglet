@@ -104,7 +104,12 @@ final class ShellModel: ObservableObject {
         },
         blocked: { [unowned self] notice, turn in
             guard !testing else { return }
-            blockedNotices.show(notice, turn: turn)
+            if notice.id == BlockedNotice.extensionOff.id {
+                extensionRecovery.show(adapter: browserService.adapter, turn: turn,
+                                       request: browserTurnTools.recoveryRequest(for: turn)) { [weak self] request in
+                    self?.continueAfterExtensionEnable(request)
+                }
+            } else { blockedNotices.show(notice, turn: turn) }
         }
     )
     let blockedNotices = BlockedNoticePresenter()
