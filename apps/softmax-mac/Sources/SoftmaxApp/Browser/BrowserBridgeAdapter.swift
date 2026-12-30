@@ -282,9 +282,11 @@ public actor BrowserBridgeAdapter {
         if emitEvent {
             emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
         }
-        if let cancelSetup { await cancelSetup() }
+        if !enableTimedOut, let cancelSetup { await cancelSetup(false) }
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
+        // A person Stop or disconnect during cleanup wins over the timeout outcome.
+        if enableTimedOut, stopped == killGeneration, let cancelSetup { await cancelSetup(true) }
     }
 
     // Independent of the replaceable observation relay: native toolbar Stop
