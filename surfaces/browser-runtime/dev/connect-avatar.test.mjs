@@ -21,7 +21,7 @@ async function fixture() {
       if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id);
     }, querySelector: () => bear, body: element() },
     parent: {}, top: {}, window: {}, location: { hash: '', reload() {} },
-    sessionStorage: { getItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, removeItem() {} },
     ResizeObserver: class { observe() {} }, URLSearchParams,
     setTimeout, clearTimeout, AbortController, console,
     crypto: { randomUUID: () => `conversation-${sessions.length}` },
