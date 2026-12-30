@@ -292,6 +292,14 @@ impl Accounts {
             memory.save()?;
         }
         let mut answer = self.gmail_list(service)?;
+        // With no account left, a sign-in page that is still open must not make one later.
+        if answer["accounts"].as_array().is_some_and(Vec::is_empty) {
+            for account in self.accounts(&config, false)? {
+                if matches!(text(&account["status"]), "INITIALIZING" | "INITIATED") {
+                    self.end(&account)?;
+                }
+            }
+        }
         if !ended {
             answer["state"] = json!("forgotten");
         }
