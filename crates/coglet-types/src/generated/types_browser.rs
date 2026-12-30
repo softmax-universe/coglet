@@ -206,6 +206,7 @@ impl BrowserDownloadsResult {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 34>")]
     pub kind: String,
     pub look: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -223,6 +224,7 @@ impl BrowserEdit1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 12>")]
     pub kind: String,
     pub css: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -240,6 +242,7 @@ impl BrowserEdit2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 44>")]
     pub kind: String,
     pub css: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -261,6 +264,7 @@ impl BrowserEdit3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 47>")]
     pub kind: String,
     pub items: Vec<BrowserBrowserEditText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -278,6 +282,7 @@ impl BrowserEdit4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 39>")]
     pub kind: String,
     pub find: String,
     #[serde(rename = "with")]
@@ -297,6 +302,7 @@ impl BrowserEdit5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 28>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -318,6 +324,7 @@ impl BrowserEdit6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 38>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs: Option<BrowserBrowserEditRefs>,
@@ -361,6 +368,7 @@ impl BrowserEdit8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
@@ -377,6 +385,7 @@ impl BrowserEdit9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     pub change_id: BrowserBrowserChangeId,
 }
@@ -392,6 +401,7 @@ impl BrowserEdit10 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     pub label: BrowserBrowserEditLabel,
 }
@@ -407,6 +417,7 @@ impl BrowserEdit11 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserEdit12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 29>")]
     pub kind: String,
     #[serde(rename = "for")]
     pub for_: String,
@@ -905,6 +916,7 @@ impl BrowserStep1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 49>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -922,6 +934,7 @@ impl BrowserStep2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 42>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -939,6 +952,7 @@ impl BrowserStep3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 40>")]
     pub kind: String,
     pub dy_px: ciborium::Value,
     #[serde(rename = "ref")]
@@ -957,6 +971,7 @@ impl BrowserStep4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 35>")]
     pub kind: String,
     pub key: String,
 }
@@ -972,6 +987,7 @@ impl BrowserStep5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 52>")]
     pub kind: String,
     pub text: String,
     pub timeout_ms: u64,
@@ -988,6 +1004,7 @@ impl BrowserStep6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 15>")]
     pub kind: String,
 }
 impl BrowserStep7 {
@@ -1002,6 +1019,7 @@ impl BrowserStep7 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep8 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 10>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -1018,6 +1036,7 @@ impl BrowserStep8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 18>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -1036,6 +1055,7 @@ impl BrowserStep9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
     pub kind: String,
     #[serde(rename = "ref")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1053,6 +1073,7 @@ impl BrowserStep10 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserStep11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 41>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -1372,6 +1393,7 @@ impl BrowserBrowserDownloadsResult {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 34>")]
     pub kind: String,
     pub look: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1389,6 +1411,7 @@ impl BrowserBrowserEdit1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 12>")]
     pub kind: String,
     pub css: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1406,6 +1429,7 @@ impl BrowserBrowserEdit2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 44>")]
     pub kind: String,
     pub css: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1427,6 +1451,7 @@ impl BrowserBrowserEdit3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 47>")]
     pub kind: String,
     pub items: Vec<BrowserBrowserEditText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1444,6 +1469,7 @@ impl BrowserBrowserEdit4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 39>")]
     pub kind: String,
     pub find: String,
     #[serde(rename = "with")]
@@ -1463,6 +1489,7 @@ impl BrowserBrowserEdit5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 28>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -1484,6 +1511,7 @@ impl BrowserBrowserEdit6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 38>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refs: Option<BrowserBrowserEditRefs>,
@@ -1527,6 +1555,7 @@ impl BrowserBrowserEdit8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
@@ -1543,6 +1572,7 @@ impl BrowserBrowserEdit9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     pub change_id: BrowserBrowserChangeId,
 }
@@ -1558,6 +1588,7 @@ impl BrowserBrowserEdit10 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 50>")]
     pub kind: String,
     pub label: BrowserBrowserEditLabel,
 }
@@ -1573,6 +1604,7 @@ impl BrowserBrowserEdit11 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit12 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 29>")]
     pub kind: String,
     #[serde(rename = "for")]
     pub for_: String,
@@ -2071,6 +2103,7 @@ impl BrowserBrowserStep1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 49>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -2088,6 +2121,7 @@ impl BrowserBrowserStep2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 42>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
@@ -2105,6 +2139,7 @@ impl BrowserBrowserStep3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 40>")]
     pub kind: String,
     pub dy_px: ciborium::Value,
     #[serde(rename = "ref")]
@@ -2123,6 +2158,7 @@ impl BrowserBrowserStep4 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep5 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 35>")]
     pub kind: String,
     pub key: String,
 }
@@ -2138,6 +2174,7 @@ impl BrowserBrowserStep5 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep6 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 52>")]
     pub kind: String,
     pub text: String,
     pub timeout_ms: u64,
@@ -2154,6 +2191,7 @@ impl BrowserBrowserStep6 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep7 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 15>")]
     pub kind: String,
 }
 impl BrowserBrowserStep7 {
@@ -2168,6 +2206,7 @@ impl BrowserBrowserStep7 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep8 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 10>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -2184,6 +2223,7 @@ impl BrowserBrowserStep8 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep9 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 18>")]
     pub kind: String,
     pub x_milli: BrowserBrowserMilli,
     pub y_milli: BrowserBrowserMilli,
@@ -2202,6 +2242,7 @@ impl BrowserBrowserStep9 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep10 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 27>")]
     pub kind: String,
     #[serde(rename = "ref")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2219,6 +2260,7 @@ impl BrowserBrowserStep10 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep11 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 41>")]
     pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,

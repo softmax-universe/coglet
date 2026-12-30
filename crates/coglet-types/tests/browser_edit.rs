@@ -41,7 +41,10 @@ fn removal_legacy_undo_and_id_undo_remain_distinct() {
         (json!({"kind": "remove", "label": "Grey"}), 7),
         (json!({"kind": "undo"}), 9),
         (json!({"kind": "undo", "steps": 2}), 9),
-        (json!({"kind": "undo", "change_id": "0123456789abcdef0123456789abcdef"}), 10),
+        (
+            json!({"kind": "undo", "change_id": "0123456789abcdef0123456789abcdef"}),
+            10,
+        ),
     ] {
         let raw = wire(&value);
         let edit = BrowserEdit::from_cbor(&raw).unwrap();
