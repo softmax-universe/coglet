@@ -3,6 +3,7 @@ import SwiftUI
 import XCTest
 import FaceMac
 import Metal
+import BabybearFace
 import SoftmaxAppSurface
 import SoftmaxCore
 @testable import BearKit
@@ -210,6 +211,45 @@ final class BearLooksTests: XCTestCase {
             XCTAssertEqual(presentation.activity, expected)
             XCTAssertEqual(presentation.expression, "happy", "today's Babybear keeps its mood")
         }
+    }
+
+    func testSpeakingDriverPoseKeepsAnOpenMouthWithoutPlaybackCues() {
+        let driver = LocalFaceDriver()
+        driver.setState(.speaking(level: 0.4))
+        let state = BabybearPresentation(driver: driver)
+        for calm in [false, true] {
+            let pose = state.voicePose(cues: nil, calm: calm).apply(to: BearPose())
+            XCTAssertGreaterThan(pose.mo, 0, "still and live speaking poses must articulate")
+            XCTAssertEqual(pose.mo, calm ? 0.22 : 0.4, accuracy: 0.0001)
+        }
+    }
+
+    func testPlaybackCuesOverrideDriverLevelIncludingSilentGaps() throws {
+        let model = ShellModel(testing: true)
+        let device = BearTestDevice()
+        let host = FaceHost(shell: model, playbackDevice: device)
+        let token = host.speech.begin()
+        let samples = Array(repeating: Float(0.1), count: 480)
+            + Array(repeating: Float(0), count: 480)
+        try host.speech.enqueue(PCMFrame(samples: samples, sampleRate: 24000, timestamp: 0), token: token)
+        defer { host.speech.stop() }
+        // Exercise the actual playback clock/cursor/onChange path, without waiting for a timer.
+        device.renderedFrames = 1
+        host.stepSpeechClock()
+        var state = BabybearPresentation(driver: host.driver)
+        XCTAssertGreaterThan(state.mouth, 0)
+        for calm in [false, true] {
+            XCTAssertGreaterThan(state.voicePose(cues: host.voiceCues, calm: calm).apply(to: BearPose()).mo, 0)
+        }
+        device.renderedFrames = 481
+        host.stepSpeechClock()
+        state = BabybearPresentation(driver: host.driver)
+        XCTAssertEqual(state.voicePose(cues: host.voiceCues, calm: false).apply(to: BearPose()).mo, 0)
+        // An explicit closed acoustic shape stays authoritative, even if the
+        // driver still has a nonzero RMS level (for example at the noise floor).
+        host.driver.setState(.speaking(level: 0.4))
+        state = BabybearPresentation(driver: host.driver)
+        XCTAssertEqual(state.voicePose(cues: VoiceCues(), calm: true).apply(to: BearPose()).mo, 0)
     }
 
     func testSwitchingFromTheMenuWhileSpeakingDoesNotStopTheReply() throws {

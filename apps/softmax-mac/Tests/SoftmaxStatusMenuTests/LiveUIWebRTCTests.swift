@@ -45,9 +45,18 @@ import SoftmaxCore
               document.body.append(frame);
               // No navigation: access the fresh initial about:blank realm immediately.
               const realm = frame.contentWindow;
-              let available = false, attempted = false;
+              let available = false, attempted = false, checked = 0, denied = 0;
               for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
-                const Peer = realm[name];
+                // Inherited sandbox flags can give the nested blank document a
+                // different opaque origin. That denial must not abort the report.
+                checked++;
+                let Peer;
+                try { Peer = realm[name]; }
+                catch (error) {
+                  if (error.name !== 'SecurityError') throw error;
+                  denied++;
+                  continue;
+                }
                 if (typeof Peer !== 'function') continue;
                 available = true;
                 try {
@@ -58,7 +67,7 @@ import SoftmaxCore
                   await pc.setLocalDescription(await pc.createOffer());
                 } catch (_) {}
               }
-              softmax.emit('rtc_probe', {available, attempted, fresh:realm !== window});
+              softmax.emit('rtc_probe', {available, attempted, checked, denied, fresh:realm !== window});
             })();
             </script>
             """, state: try DisplayUIState([:])))
@@ -66,6 +75,8 @@ import SoftmaxCore
         let probe = expectation(description: "fresh realm WebRTC probe completed")
         session.configure { event in
             XCTAssertEqual(event.name, "rtc_probe")
+            XCTAssertEqual(event.payload.object["checked"] as? Int, 2)
+            XCTAssertNotNil(event.payload.object["denied"] as? Int)
             XCTAssertEqual(event.payload.object["fresh"] as? Bool, true)
             XCTAssertEqual(event.payload.object["available"] as? Bool, false)
             XCTAssertEqual(event.payload.object["attempted"] as? Bool, false)
