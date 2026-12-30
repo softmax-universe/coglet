@@ -42,7 +42,7 @@ import SoftmaxCore
         webView = view
         // Install before loading; on failure show nothing, never fall back to an unfiltered page.
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "softmax-live-ui-deny-network",
-            encodedContentRuleList: #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}}]"#) { [weak self, weak view] rules, _ in
+            encodedContentRuleList: #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^data:image/","resource-type":["image"]},"action":{"type":"ignore-previous-rules"}}]"#) { [weak self, weak view] rules, _ in
             Task { @MainActor in
                 guard let self, let view, let rules, !self.closed else { return }
                 view.configuration.userContentController.add(rules)
