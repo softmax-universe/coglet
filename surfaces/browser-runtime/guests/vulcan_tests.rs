@@ -136,14 +136,14 @@ fn vulcan_request_excludes_owner_history_and_primer_context() {
     f.owner_asks(1, "An owner turn");
     let (_, owner) = f.model();
     for private in ["Owner private answer", "App private file", "Chrome private result",
-        "Private Primer note", "PrivateName", crate::cogent::ELSEWHERE] {
+        "Private Primer note", "PrivateName", "Some earlier answers are from the Softmax app"] {
         assert!(owner.contains(private), "owner fixture missing {private}");
     }
     f.hears(SITE, "vulcan.ask", json!({"ask": {"text": "Site question", "page": "Site page"}, "number": 2}));
     let (_, request) = f.model();
     assert!(request.contains("Site question") && request.contains("Site page"));
     for private in ["Owner private", "App private", "Chrome private", "An owner turn",
-        "Private Primer note", "PrivateName", crate::cogent::ELSEWHERE] {
+        "Private Primer note", "PrivateName", "Some earlier answers are from the Softmax app"] {
         assert!(!request.contains(private), "site request contained {private}");
     }
 }
