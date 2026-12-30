@@ -231,6 +231,9 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        #if DEBUG || SOFTMAX_TEST_HOST
+        highlightedID = nil
+        #endif
         for mount in mounts {
             do { try model.appControls.unmount(mount) }
             catch { model.appControlFailure(.invalidRegistration) }
@@ -239,8 +242,18 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         model.menuBarOpen = false
     }
 
-    #if SOFTMAX_TEST_HOST
-    var highlightedID: String? { menu.highlightedItem?.identifier?.rawValue }
+    // DEBUG: SoftmaxStatusMenuTests load the Debug shipping app, not the proof
+    // host. Release compiles none of this.
+    #if DEBUG || SOFTMAX_TEST_HOST
+    // Observe AppKit's tracking notification rather than polling highlightedItem:
+    // pointer tracking can report a highlight through the delegate while that
+    // property is nil. Never infer a highlight from the pointer or registry.
+    private(set) var highlightedID: String?
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard menu === self.menu else { return }
+        highlightedID = item?.identifier?.rawValue
+    }
     #endif
 
     // Native unit tests inspect the same menu used for production tracking.
