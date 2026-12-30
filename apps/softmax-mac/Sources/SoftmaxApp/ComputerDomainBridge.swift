@@ -239,6 +239,16 @@ final class ComputerDomainBridge: @unchecked Sendable {
     @MainActor
     private func dispatch(_ call: Payload, ticket: UInt64, ended: Ended) async -> Payload? {
         guard current(ticket), !Task.isCancelled, !ended.isSet else { return nil }
+        if let name = call.value["capability"] as? String, MediaGenerationCore.toolNames.contains(name) {
+            let deadline = (call.value["expires_at"] as? Double).flatMap {
+                $0.isFinite ? Date(timeIntervalSince1970: $0) : nil
+            }
+            return await MediaTurnCall.run(turn: call.value["turn_id"] as? String, deadline: deadline,
+                currentTurn: { [self] in
+                    current(ticket) && !ended.isSet ? currentTurn() : nil
+                }, operation: { [handler] in await handler(call) })
+                ?? Payload(value: ["error": "cancelled"])
+        }
         return await handler(call)
     }
     enum WireError: Error { case invalid }
