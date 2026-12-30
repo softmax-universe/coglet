@@ -38,6 +38,12 @@ export async function readBear(bytes) {
   }
   return { h, vertices, indices, morphs, texture };
 }
+export async function readProps(bytes) {
+  const { h, blob, fail } = await container(bytes);
+  const vertices = blob('vertices'), indices = blob('indices');
+  if (vertices.length !== h.verts*36 || indices.length % 12) fail();
+  return { h, vertices, indices };
+}
 const names = ['biscuit','mochi','purl','pebble','pop','nimbus','bramble','cocoa','fig','luna'];
 const cache = new Map();
 export function loadBear(id) {
