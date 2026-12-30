@@ -281,11 +281,16 @@ impl Accounts {
             let found = page["items"].as_array().ok_or("invalid_answer")?;
             // Asked for above, and checked on every page: another sign-in may
             // belong to someone else or have wider permissions.
-            accounts.extend(found.iter().filter(|a| {
-                a["auth_config"]["id"] == config
-                    && a["user_id"] == user
-                    && (!active || a["status"] == "ACTIVE")
-            }).cloned());
+            accounts.extend(
+                found
+                    .iter()
+                    .filter(|a| {
+                        a["auth_config"]["id"] == config
+                            && a["user_id"] == user
+                            && (!active || a["status"] == "ACTIVE")
+                    })
+                    .cloned(),
+            );
             let cursor = match page.get("next_cursor") {
                 None | Some(Value::Null) => return Ok(accounts),
                 Some(Value::String(cursor)) if cursor.is_empty() => return Ok(accounts),

@@ -45,7 +45,9 @@ fn keeping_with_hook(
                 .iter()
                 .filter(|c| !active || c["status"] == "ACTIVE")
                 .collect();
-            let offset = asked.split("cursor=").nth(1)
+            let offset = asked
+                .split("cursor=")
+                .nth(1)
                 .and_then(|s| s.split('&').next().unwrap().parse::<usize>().ok())
                 .unwrap_or(0);
             let next = (offset + 50 < items.len()).then(|| (offset + 50).to_string());
@@ -160,15 +162,18 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
 #[test]
 fn incomplete_account_pages_fail_closed() {
     for cursor in [json!("repeated"), json!(42)] {
-        let (accounts, asked) = composio(move |_, _| {
-            (200, json!({"items":two(),"next_cursor":cursor}))
-        });
-        assert_eq!(accounts.accounts("ac_1", false).unwrap_err(), "invalid_answer");
+        let (accounts, asked) =
+            composio(move |_, _| (200, json!({"items":two(),"next_cursor":cursor})));
+        assert_eq!(
+            accounts.accounts("ac_1", false).unwrap_err(),
+            "invalid_answer"
+        );
         assert!(asked.try_iter().count() <= 2);
     }
     let (accounts, asked) = composio(|path, _| {
-        let next = path.split("cursor=").nth(1)
-            .map_or(1, |s| s.split('&').next().unwrap().parse::<usize>().unwrap() + 1);
+        let next = path.split("cursor=").nth(1).map_or(1, |s| {
+            s.split('&').next().unwrap().parse::<usize>().unwrap() + 1
+        });
         (200, json!({"items":two(),"next_cursor":next.to_string()}))
     });
     assert_eq!(accounts.accounts("ac_1", false).unwrap_err(), "unavailable");
@@ -181,12 +186,18 @@ fn an_expired_default_beyond_the_first_page_is_never_replaced() {
     let file = dir.path().join("gmail-accounts.json");
     let (accounts, asked, world) = keeping(two());
     let accounts = accounts.kept_at(file.clone());
-    assert_eq!(ask(&accounts, "default", Some("ca_old"))["state"], "connected");
+    assert_eq!(
+        ask(&accounts, "default", Some("ca_old"))["state"],
+        "connected"
+    );
     {
         let mut connections = world.lock().unwrap();
         connections[1]["status"] = json!("EXPIRED");
         for index in 0..50 {
-            connections.insert(1, connection(&format!("ca_pending_{index}"), "INITIATED", "2026-03", ""));
+            connections.insert(
+                1,
+                connection(&format!("ca_pending_{index}"), "INITIATED", "2026-03", ""),
+            );
         }
     }
     assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
@@ -200,7 +211,10 @@ fn an_expired_default_beyond_the_first_page_is_never_replaced() {
     let (restarted, asked, _) = keeping(world.lock().unwrap().clone());
     let restarted = restarted.kept_at(file);
     assert_eq!(read(&restarted, &asked).unwrap_err(), "sign_in_again");
-    assert_eq!(ask(&restarted, "default", Some("ca_new"))["state"], "connected");
+    assert_eq!(
+        ask(&restarted, "default", Some("ca_new"))["state"],
+        "connected"
+    );
     assert_eq!(read(&restarted, &asked).unwrap(), "ca_new");
 }
 
