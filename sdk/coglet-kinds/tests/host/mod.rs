@@ -186,6 +186,7 @@ impl Host {
             outside: Vec::new(),
             faults: Vec::new(),
             restarts: false,
+            check_wal: false,
             steps: 0,
         }
     }
