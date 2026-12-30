@@ -19,8 +19,6 @@ pub fn request<'a>(text: &str, stores: &'a [Store]) -> Option<&'a str> {
         .strip_prefix("search the attached ")
         .or_else(|| lower.strip_prefix("search attached "))?;
     let (name, rest) = rest.split_once(" store for ")?;
-    let rest = rest.strip_suffix(" Answer only YES, NO or UNAVAILABLE.")
-        .unwrap_or(rest);
     // Matching is case-insensitive, including the optional response instruction.
     let rest = rest.strip_suffix(" answer only yes, no or unavailable.").unwrap_or(rest);
     let (file, question) = match rest.split_once(". does it mention ") {
