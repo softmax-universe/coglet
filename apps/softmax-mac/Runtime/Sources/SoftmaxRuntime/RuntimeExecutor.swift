@@ -372,7 +372,7 @@ actor RuntimeExecutor {
         }
         throw HostFailure("Work router did not become ready")
     }
-    func start(localReset: Bool, generation: UInt64, appMailbox: AppSurfaceMailbox? = nil,
+    func start(localReset: Bool, generation: UInt64, handsFree: Bool = false, appMailbox: AppSurfaceMailbox? = nil,
                appCapture: AppSurfaceCapture? = nil, browserMailbox: BrowserSurfaceMailbox? = nil,
                requireFreshTaskStream: Bool = false,
                screenHandler: (any ExtensionSurfaceHandler)? = nil,
@@ -503,6 +503,7 @@ actor RuntimeExecutor {
             #endif
             // Bootstrap sends ONLY hello, then consumes its selection. Caps and
             // grants stay in the SDK until all native/token custody is installed.
+            try surface.selectCaptureMode(handsFree: handsFree)
             try surface.start()
             guard let link, let hello = surface.drain().first, try link.send(hello), let selection = try link.receive(within: 10) else {
                 throw HostFailure("Helper surface negotiation unavailable")

@@ -116,8 +116,6 @@ struct CogentState {
     hold_cap: usize,
     max_held_bytes: usize,
     outbox_capacity: usize,
-    non_empty_cadence_ms: u64,
-    empty_cadence_ms: u64,
 }
 
 impl CogentState {
@@ -228,12 +226,13 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             delivery_id TEXT NOT NULL,
             text TEXT NOT NULL,
             UNIQUE(cogent, delivery_id)
-        );
-        CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain
-            ON domain_unread_updates(cogent, domain, id);",
+        );",
     )?;
+    waiting::initialize(db)?;
     Ok(())
 }
+
+mod waiting;
 
 fn valid(rule: &str, value: &Value) -> bool {
     encode(value).is_ok_and(|bytes| {
@@ -351,8 +350,6 @@ fn load_state(tx: &Transaction<'_>, cogent: &str) -> Result<CogentState> {
         hold_cap: usize::try_from(row.4).map_err(|_| Error::Invalid)?,
         max_held_bytes: usize::try_from(row.5).map_err(|_| Error::Invalid)?,
         outbox_capacity: usize::try_from(row.6).map_err(|_| Error::Invalid)?,
-        non_empty_cadence_ms: parse_u64(&row.7)?,
-        empty_cadence_ms: parse_u64(&row.8)?,
     })
 }
 
@@ -748,3 +745,8 @@ mod updates;
 
 #[cfg(test)]
 mod overflow_tests;
+#[cfg(test)]
+#[path = "presence/waiting_order_tests.rs"]
+mod waiting_order_tests;
+#[cfg(test)]
+mod waiting_tests;

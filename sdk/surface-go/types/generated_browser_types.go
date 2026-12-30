@@ -11,6 +11,219 @@ func asBrowser(x any) (Browser, error) {
 	return codec.AsAny(x)
 }
 
+// BrowserAdLocation is CDDL rule 'browser-ad-location'. Optional fields are pointers; nil means absent.
+type BrowserAdLocation struct {
+	XMilli      BrowserBrowserMilli
+	YMilli      BrowserBrowserMilli
+	WidthMilli  uint64
+	HeightMilli uint64
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserAdLocation) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["x_milli"] = v.XMilli
+	m["y_milli"] = v.YMilli
+	m["width_milli"] = v.WidthMilli
+	m["height_milli"] = v.HeightMilli
+	return m
+}
+
+func asBrowserAdLocation(x any) (BrowserAdLocation, error) {
+	var out BrowserAdLocation
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.XMilli, err = asBrowserBrowserMilli(m["x_milli"]); err != nil {
+		return out, err
+	}
+	if out.YMilli, err = asBrowserBrowserMilli(m["y_milli"]); err != nil {
+		return out, err
+	}
+	if out.WidthMilli, err = codec.AsUint64(m["width_milli"]); err != nil {
+		return out, err
+	}
+	if out.HeightMilli, err = codec.AsUint64(m["height_milli"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserAdLocation) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-ad-location", v)
+}
+
+// DecodeBrowserAdLocation strictly decodes and validates a browser-ad-location item.
+func DecodeBrowserAdLocation(raw []byte) (BrowserAdLocation, error) {
+	var zero BrowserAdLocation
+	v, err := schema.Decode("browser-ad-location", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserAdLocation(v)
+}
+
+// BrowserAdReport is one of the record branches of CDDL rule 'browser-ad-report'.
+type BrowserAdReport interface {
+	codec.Valuer
+	ToCBOR() ([]byte, error)
+	isBrowserAdReport()
+}
+
+// BrowserAdReport1 is branch 1 of CDDL rule 'browser-ad-report'. Optional fields are pointers; nil means absent.
+type BrowserAdReport1 struct {
+	Step      uint64
+	Count     uint64
+	Locations []BrowserBrowserAdLocation
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserAdReport1) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["step"] = v.Step
+	m["count"] = v.Count
+	m["locations"] = v.Locations
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserAdReport1(x any) (BrowserAdReport1, error) {
+	var out BrowserAdReport1
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Step, err = codec.AsUint64(m["step"]); err != nil {
+		return out, err
+	}
+	if out.Count, err = codec.AsUint64(m["count"]); err != nil {
+		return out, err
+	}
+	if out.Locations, err = (func(x any) ([]BrowserBrowserAdLocation, error) {
+		return codec.AsList(x, asBrowserBrowserAdLocation)
+	})(m["locations"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserAdReport1) isBrowserAdReport() {}
+
+// ToCBOR encodes the record as branch 1 of browser-ad-report.
+func (v BrowserAdReport1) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-ad-report", 0, v)
+}
+
+// DecodeBrowserAdReport1 decodes an item that matches branch 1 of browser-ad-report.
+func DecodeBrowserAdReport1(raw []byte) (BrowserAdReport1, error) {
+	var zero BrowserAdReport1
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-ad-report", 0, v); err != nil {
+		return zero, err
+	}
+	return asBrowserAdReport1(v)
+}
+
+// BrowserAdReport2 is branch 2 of CDDL rule 'browser-ad-report'. Optional fields are pointers; nil means absent.
+type BrowserAdReport2 struct {
+	Step      uint64
+	Count     uint64
+	Locations []BrowserBrowserAdLocation
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserAdReport2) ToValue() map[string]any {
+	m := make(map[string]any, 4)
+	m["step"] = v.Step
+	m["count"] = v.Count
+	m["locations"] = v.Locations
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserAdReport2(x any) (BrowserAdReport2, error) {
+	var out BrowserAdReport2
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Step, err = codec.AsUint64(m["step"]); err != nil {
+		return out, err
+	}
+	if out.Count, err = codec.AsUint64(m["count"]); err != nil {
+		return out, err
+	}
+	if out.Locations, err = (func(x any) ([]BrowserBrowserAdLocation, error) {
+		return codec.AsList(x, asBrowserBrowserAdLocation)
+	})(m["locations"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserAdReport2) isBrowserAdReport() {}
+
+// ToCBOR encodes the record as branch 2 of browser-ad-report.
+func (v BrowserAdReport2) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-ad-report", 1, v)
+}
+
+// DecodeBrowserAdReport2 decodes an item that matches branch 2 of browser-ad-report.
+func DecodeBrowserAdReport2(raw []byte) (BrowserAdReport2, error) {
+	var zero BrowserAdReport2
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-ad-report", 1, v); err != nil {
+		return zero, err
+	}
+	return asBrowserAdReport2(v)
+}
+
+func asBrowserAdReport(x any) (BrowserAdReport, error) {
+	if schema.ValidateVariant("browser-ad-report", 0, x) == nil {
+		v, err := asBrowserAdReport1(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-ad-report", 1, x) == nil {
+		v, err := asBrowserAdReport2(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	return nil, codec.ErrShape
+}
+
+// DecodeBrowserAdReport strictly decodes and validates a browser-ad-report item into its branch.
+func DecodeBrowserAdReport(raw []byte) (BrowserAdReport, error) {
+	v, err := schema.Decode("browser-ad-report", raw)
+	if err != nil {
+		return nil, err
+	}
+	return asBrowserAdReport(v)
+}
+
 // BrowserBatch is CDDL rule 'browser-batch'. Optional fields are pointers; nil means absent.
 type BrowserBatch struct {
 	TabId  BrowserBrowserTabId
@@ -73,11 +286,12 @@ type BrowserBatchResult struct {
 	Snapshot  BrowserBrowserSnapshotResult
 	Opened    *[]BrowserBrowserOpenedTab
 	InView    *[]BrowserBrowserRef
+	Ads       *[]BrowserBrowserAdReport
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserBatchResult) ToValue() map[string]any {
-	m := make(map[string]any, 8)
+	m := make(map[string]any, 9)
 	m["tab_id"] = v.TabId
 	m["nav_seq"] = v.NavSeq
 	m["completed"] = v.Completed
@@ -91,6 +305,9 @@ func (v BrowserBatchResult) ToValue() map[string]any {
 	}
 	if v.InView != nil {
 		m["in_view"] = *v.InView
+	}
+	if v.Ads != nil {
+		m["ads"] = *v.Ads
 	}
 	return m
 }
@@ -141,6 +358,15 @@ func asBrowserBatchResult(x any) (BrowserBatchResult, error) {
 			return out, err
 		}
 		out.InView = &t
+	}
+	if raw, ok := m["ads"]; ok {
+		t, err := (func(x any) ([]BrowserBrowserAdReport, error) {
+			return codec.AsList(x, asBrowserBrowserAdReport)
+		})(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Ads = &t
 	}
 	return out, nil
 }
@@ -3420,6 +3646,56 @@ func DecodeBrowserStep11(raw []byte) (BrowserStep11, error) {
 	return asBrowserStep11(v)
 }
 
+// BrowserStep12 is branch 12 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep12 struct {
+	Kind   string
+	Report bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep12) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["report"] = v.Report
+	return m
+}
+
+func asBrowserStep12(x any) (BrowserStep12, error) {
+	var out BrowserStep12
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Report, err = codec.AsBool(m["report"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep12) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 12 of browser-step.
+func (v BrowserStep12) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 11, v)
+}
+
+// DecodeBrowserStep12 decodes an item that matches branch 12 of browser-step.
+func DecodeBrowserStep12(raw []byte) (BrowserStep12, error) {
+	var zero BrowserStep12
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 11, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep12(v)
+}
+
 func asBrowserStep(x any) (BrowserStep, error) {
 	if schema.ValidateVariant("browser-step", 0, x) == nil {
 		v, err := asBrowserStep1(x)
@@ -3493,6 +3769,13 @@ func asBrowserStep(x any) (BrowserStep, error) {
 	}
 	if schema.ValidateVariant("browser-step", 10, x) == nil {
 		v, err := asBrowserStep11(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 11, x) == nil {
+		v, err := asBrowserStep12(x)
 		if err != nil {
 			return nil, err
 		}
@@ -3803,6 +4086,20 @@ type BrowserBrowser = Browser
 
 func asBrowserBrowser(x any) (BrowserBrowser, error) {
 	return asBrowser(x)
+}
+
+// BrowserBrowserAdLocation is CDDL rule 'browser::browser-ad-location'; constraints are enforced by Encode/Decode.
+type BrowserBrowserAdLocation = BrowserAdLocation
+
+func asBrowserBrowserAdLocation(x any) (BrowserBrowserAdLocation, error) {
+	return asBrowserAdLocation(x)
+}
+
+// BrowserBrowserAdReport is CDDL rule 'browser::browser-ad-report'; constraints are enforced by Encode/Decode.
+type BrowserBrowserAdReport = BrowserAdReport
+
+func asBrowserBrowserAdReport(x any) (BrowserBrowserAdReport, error) {
+	return asBrowserAdReport(x)
 }
 
 // BrowserBrowserBatch is CDDL rule 'browser::browser-batch'; constraints are enforced by Encode/Decode.
