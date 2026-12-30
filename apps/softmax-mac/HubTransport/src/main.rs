@@ -191,6 +191,12 @@ async fn run() -> Result<()> {
                         emit(serde_json::to_value(&event)?).await?;
                         continue;
                     }
+                    // v10 progress is advisory. The Mac currently renders its own
+                    // busy state; consume it without opening/retiring a turn or
+                    // forwarding an unsupported presentation event to the app.
+                    if matches!(&event, Message::TurnProgress { .. }) {
+                        continue;
+                    }
                     let id = match &event {
                         Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id }
                         | Message::SpeechAudio { turn_id, .. } | Message::SpeechCaption { turn_id, .. } | Message::TurnDone { turn_id } => turn_id,
