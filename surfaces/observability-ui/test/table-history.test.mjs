@@ -29,7 +29,7 @@ class Element {
   removeEventListener() {}
   querySelectorAll(selector) {
     return this.children.flatMap(c => [
-      ...(selector.startsWith('.') ? c.className.split(' ').includes(selector.slice(1)) : c.tag === selector) ? [c] : [],
+      ...(selector.startsWith('.') ? selector.slice(1).split('.').every(name => c.className.split(' ').includes(name)) : c.tag === selector) ? [c] : [],
       ...c.querySelectorAll(selector),
     ]);
   }
