@@ -416,18 +416,18 @@ pub struct MemoryQuery {
 #### Function
 `Router` (`implements Actor<In = RouterIn, Out = RouterOut>`, hosted inside `ManagedCell<Router>` so routing policies are live-patchable from a deterministic rule table up to a `DecideAdapter`-assisted content router) connects Coglets within a composite and across peered hubs/domains:
 1. **Authenticated Address Routing (Zero Guest Patch Authority)**: Resolves `cog://<hub>/<domain>/<member>` envelopes locally or across peered hub routers using runtime-stamped `Event.sender` (`AuthenticatedSender`), and delivers `EventPayload::MessageUndelivered` when a target does not exist. Guest `RouterIn` **never** carries `Coglet::patch()` envelopes (manage-port patching belongs strictly to parent supervisor manage ports, preventing arbitrary guest `/code` injection).
-2. **`Presence` Gate (`Present` vs. `Absent` Check-Ins)**: Tracks whether the human operator is actively watching a coglet/scope (`PresenceMode::Present { observer }`, accepted **only** from `OperatorAdapter` / `RoleTag::Operator`) or letting it run autonomously (`PresenceMode::Absent`). While `Present`, progress thoughts and replies stream live; while `Absent`, routine progress buffers silently into a bounded **`CheckIn`** digest for David's next visit, while **`stuck == true` alarms and 4-schema `AskRequest`s bypass buffering immediately**.
+2. **Operator observation gate (`Present` vs. `Absent` Check-Ins)**: Tracks whether the human operator is actively watching a coglet/scope (`ObservationMode::Present { observer }`, accepted **only** from `OperatorAdapter` / `RoleTag::Operator`) or letting it run autonomously (`ObservationMode::Absent`). While `Present`, progress thoughts and replies stream live; while `Absent`, routine progress buffers silently into a bounded **`CheckIn`** digest for David's next visit, while **`stuck == true` alarms and 4-schema `AskRequest`s bypass buffering immediately**.
 3. **Loop-Safe Cross-Scope `CellMail`**: Routes typed cross-domain/cross-lane handoffs (`CellMail { mail_id, to, root_lineage_id, hop_count, contract_refs, brief }`) directly into a peer scope's intake — **never** editing a sibling repo's working tree directly, **never** opening Git PRs just to deliver mail, and enforcing **`hop_count <= MAX_CELL_MAIL_HOPS (2)` + `root_lineage_id` cycle detection + per-pair rate limits** (escalating `hop_count > 2` to an Offer Brief so two lanes can never ping-pong infinitely).
 
 #### Interfaces & Subcomponent → Output Map
 | `Router` Subcomponent | Inputs Consumed | Outputs Produced |
 |---|---|---|
 | **`1. route_envelope()`** (Authenticated Address / Content Carrier) | `RouterIn::Deliver(RoutedMsg)` + runtime-stamped `Event.sender` | `RouterOut::LocalDeliver`, `RouterOut::PeerForward`, **or** `EventPayload::MessageUndelivered` |
-| **`2. presence_gate()`** (`Present` vs. `Absent` Buffer) | `OperatorAdapter` `SetPresence` + `RouterIn::ReportProgress { stuck, summary }` | Live `RouterOut::LiveStream` (when `Present` or `stuck`), buffered `CheckIn` (when `Absent`), `RouterOut::CheckInDigest` on return |
+| **`2. observation_gate()`** (`Present` vs. `Absent` Buffer) | `OperatorAdapter` `SetPresence` + `RouterIn::ReportProgress { stuck, summary }` | Live `RouterOut::LiveStream` (when `Present` or `stuck`), buffered `CheckIn` (when `Absent`), `RouterOut::CheckInDigest` on return |
 | **`3. cell_mail_bridge()`** (Hop-Capped Cross-Scope Courier) | `RouterIn::SendCellMail(CellMail)` + runtime-stamped `Event.sender` | `RouterOut::DeliverCellMail(VerifiedCellMail)` (`hop_count <= 2`, cycle-checked) **or** `RouterOut::EscalateMailLoop` |
 
 ```rust
-pub enum PresenceMode {
+pub enum ObservationMode {
     Present { observer_session: SessionId, since_ms: u64 },
     Absent  { last_seen_ms: u64 },
 }
