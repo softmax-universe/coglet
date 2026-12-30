@@ -166,7 +166,8 @@ import SoftmaxCore
 
     func control(_ id: String) {
         guard !ended, source.controls.contains(where: { $0.id == id }) else { return }
-        do { try companion?.control(id) } catch { failure = "Room control unavailable" }
+        guard let companion else { failure = "Room control unavailable"; return }
+        do { try companion.control(id) } catch { failure = "Room control unavailable" }
     }
 
     func end() {
