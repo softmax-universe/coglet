@@ -294,21 +294,22 @@ impl Accounts {
             let new = new.map(|a| a.id.clone());
             match new {
                 Some(new) if !old.works() => {
-                    let path = format!("/connected_accounts/{}", old.id);
-                    if self.call("DELETE", &path, &[], None).is_ok() {
-                        // Saved at once: a list read again no longer has the old
-                        // sign-in to tell which one took its place.
+                    {
+                        // Save the association before deleting its only remote evidence.
+                        // A failed save leaves the old connection available for retry.
                         let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+                        if memory.revision != revision {
+                            return Ok(None);
+                        }
                         if memory.kept.chosen.as_deref() == Some(old.id.as_str()) {
-                            // Its own change is no reason to read the list again.
-                            let unchanged = memory.revision == revision;
                             let mut kept = memory.kept.clone();
                             kept.chosen = Some(new);
                             memory.commit(kept)?;
-                            if unchanged {
-                                revision = memory.revision;
-                            }
+                            revision = memory.revision;
                         }
+                    }
+                    let path = format!("/connected_accounts/{}", old.id);
+                    if self.call("DELETE", &path, &[], None).is_ok() {
                         listed.remove(index);
                         continue;
                     }
