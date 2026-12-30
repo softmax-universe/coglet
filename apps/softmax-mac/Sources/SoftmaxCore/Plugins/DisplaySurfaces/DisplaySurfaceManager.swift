@@ -181,7 +181,7 @@ extension DisplaySurfaceWindow {
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
     public static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
-        summary: "Show media, pages, text, tables, maps, file shelves and live cards in native Softmax windows.", kinds: [.surface])
+        summary: "Show media, pages, text, tables, maps, 3D scenes, file shelves and live cards in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 
