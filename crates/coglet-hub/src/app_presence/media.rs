@@ -34,14 +34,18 @@ impl Media {
     pub fn new(key: SecretResolver) -> Self {
         Self {
             key,
-            folder: std::env::home_dir().map(|h| h.join("Library/Application Support/Softmax/surfaces/generated")),
+            folder: std::env::home_dir()
+                .map(|h| h.join("Library/Application Support/Softmax/surfaces/generated")),
             gate: Mutex::new(()),
             calls: Mutex::new(Vec::new()),
         }
     }
-    pub fn available(&self) -> bool { (self.key)("gemini").is_ok() }
+    pub fn available(&self) -> bool {
+        (self.key)("gemini").is_ok()
+    }
     pub fn run(&self, tool: &str, args: &Value, active: impl Fn() -> bool) -> Value {
-        self.generate(tool, args, active).unwrap_or_else(|error| json!({"error": error}))
+        self.generate(tool, args, active)
+            .unwrap_or_else(|error| json!({"error": error}))
     }
     fn generate(&self, tool: &str, args: &Value, active: impl Fn() -> bool) -> Outcome<Value> {
         let _gate = self.gate.try_lock().map_err(|_| "busy")?;
@@ -55,47 +59,83 @@ impl Media {
             body["contents"][0]["parts"].as_array_mut().ok_or("invalid_argument")?.push(
                 json!({"inlineData": {"mimeType": "image/png", "data": STANDARD.encode(bytes)}}));
         }
-        if !active() { return Err("cancelled"); }
+        if !active() {
+            return Err("cancelled");
+        }
         let key = (self.key)("gemini").map_err(|_| "no_key")?;
         let client = coglet_common::http::direct_client_builder()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(5)).timeout(REQUEST)
-            .build().map_err(|_| "unavailable")?;
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(REQUEST)
+            .build()
+            .map_err(|_| "unavailable")?;
         // Count attempts, including provider failures: at most two per minute and twenty per hour.
-        admit(&mut self.calls.lock().map_err(|_| "unavailable")?, Instant::now())?;
-        if !active() { return Err("cancelled"); }
-        let reply = client.post(ENDPOINT).header("x-goog-api-key", key).json(&body)
-            .send().map_err(|_| "unavailable")?;
+        admit(
+            &mut self.calls.lock().map_err(|_| "unavailable")?,
+            Instant::now(),
+        )?;
+        if !active() {
+            return Err("cancelled");
+        }
+        let reply = client
+            .post(ENDPOINT)
+            .header("x-goog-api-key", key)
+            .json(&body)
+            .send()
+            .map_err(|_| "unavailable")?;
         match reply.status().as_u16() {
-            200 => {}, 401 | 403 => return Err("no_key"),
-            429 => return Err("rate_limited"), _ => return Err("unavailable"),
+            200 => {}
+            401 | 403 => return Err("no_key"),
+            429 => return Err("rate_limited"),
+            _ => return Err("unavailable"),
         }
         let mut bytes = Vec::new();
-        reply.take(MAX_REPLY + 1).read_to_end(&mut bytes).map_err(|_| "unavailable")?;
-        if bytes.len() as u64 > MAX_REPLY { return Err("invalid_answer"); }
+        reply
+            .take(MAX_REPLY + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| "unavailable")?;
+        if bytes.len() as u64 > MAX_REPLY {
+            return Err("invalid_answer");
+        }
         let answer: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid_answer")?;
         let image = image_of(&answer)?;
         let (width, height) = dimensions(&image)?;
-        if !active() { return Err("cancelled"); }
+        if !active() {
+            return Err("cancelled");
+        }
         let path = save(folder, &image)?;
         let url = reqwest::Url::from_file_path(&path).map_err(|_| "unavailable")?;
         Ok(json!({"url": url.as_str(), "path": path, "width": width, "height": height}))
     }
 }
 fn request(tool: &str, args: &Value) -> Outcome<Value> {
-    if !handles(tool) { return Err("unknown_tool"); }
+    if !handles(tool) {
+        return Err("unknown_tool");
+    }
     let fields = args.as_object().ok_or("invalid_argument")?;
     let edit = tool == "media.edit_image";
-    if fields.keys().any(|k| !matches!(k.as_str(), "prompt" | "aspect_ratio" | "size") && !(edit && k == "path")) {
+    if fields.keys().any(|k| {
+        !matches!(k.as_str(), "prompt" | "aspect_ratio" | "size") && !(edit && k == "path")
+    }) {
         return Err("invalid_argument");
     }
-    let prompt = args["prompt"].as_str().map(str::trim)
-        .filter(|s| !s.is_empty() && s.len() <= 8000).ok_or("invalid_argument")?;
+    let prompt = args["prompt"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 8000)
+        .ok_or("invalid_argument")?;
     // Nano Banana's standard model produces roughly 1K images; do not silently bill a larger model.
-    if args.get("size").is_some_and(|s| s != "1K") { return Err("invalid_argument"); }
+    if args.get("size").is_some_and(|s| s != "1K") {
+        return Err("invalid_argument");
+    }
     let mut config = json!({"responseModalities": ["IMAGE"]});
     if let Some(ratio) = args.get("aspect_ratio") {
-        if !ratio.as_str().is_some_and(|s| ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"].contains(&s)) {
+        if !ratio.as_str().is_some_and(|s| {
+            [
+                "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
+            ]
+            .contains(&s)
+        }) {
             return Err("invalid_argument");
         }
         config["imageConfig"] = json!({"aspectRatio": ratio});
@@ -104,44 +144,84 @@ fn request(tool: &str, args: &Value) -> Outcome<Value> {
 }
 fn admit(calls: &mut Vec<Instant>, now: Instant) -> Outcome<()> {
     calls.retain(|t| now.saturating_duration_since(*t) < Duration::from_secs(3600));
-    if calls.len() >= 20 || calls.iter().filter(|t| now.saturating_duration_since(**t) < Duration::from_secs(60)).count() >= 2 {
+    if calls.len() >= 20
+        || calls
+            .iter()
+            .filter(|t| now.saturating_duration_since(**t) < Duration::from_secs(60))
+            .count()
+            >= 2
+    {
         return Err("rate_limited");
     }
     calls.push(now);
     Ok(())
 }
 fn source_bytes(root: &Path, source: &Path) -> Outcome<Vec<u8>> {
-    if !source.is_absolute() { return Err("invalid_source"); }
+    if !source.is_absolute() {
+        return Err("invalid_source");
+    }
     let root = root.canonicalize().map_err(|_| "invalid_source")?;
     let source = source.canonicalize().map_err(|_| "invalid_source")?;
-    if !source.starts_with(&root) { return Err("invalid_source"); }
+    if !source.starts_with(&root) {
+        return Err("invalid_source");
+    }
     // No final-component symlink substitution between canonicalization and open.
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(source).map_err(|_| "invalid_source")?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(source)
+        .map_err(|_| "invalid_source")?;
     let meta = file.metadata().map_err(|_| "invalid_source")?;
-    if !meta.is_file() || meta.len() > MAX_IMAGE { return Err("invalid_source"); }
+    if !meta.is_file() || meta.len() > MAX_IMAGE {
+        return Err("invalid_source");
+    }
     let mut bytes = Vec::new();
-    file.take(MAX_IMAGE + 1).read_to_end(&mut bytes).map_err(|_| "invalid_source")?;
-    if bytes.len() as u64 > MAX_IMAGE { return Err("invalid_source"); }
+    file.take(MAX_IMAGE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "invalid_source")?;
+    if bytes.len() as u64 > MAX_IMAGE {
+        return Err("invalid_source");
+    }
     Ok(bytes)
 }
 fn image_of(answer: &Value) -> Outcome<Vec<u8>> {
-    let parts = answer["candidates"][0]["content"]["parts"].as_array().ok_or("no_image")?;
-    let image = parts.iter().find_map(|p| p.get("inlineData")).ok_or("no_image")?;
-    if image["mimeType"] != "image/png" { return Err("invalid_answer"); }
-    let data = image["data"].as_str().filter(|s| s.len() as u64 <= MAX_REPLY).ok_or("invalid_answer")?;
+    let parts = answer["candidates"][0]["content"]["parts"]
+        .as_array()
+        .ok_or("no_image")?;
+    let image = parts
+        .iter()
+        .find_map(|p| p.get("inlineData"))
+        .ok_or("no_image")?;
+    if image["mimeType"] != "image/png" {
+        return Err("invalid_answer");
+    }
+    let data = image["data"]
+        .as_str()
+        .filter(|s| s.len() as u64 <= MAX_REPLY)
+        .ok_or("invalid_answer")?;
     let bytes = STANDARD.decode(data).map_err(|_| "invalid_answer")?;
-    if bytes.len() as u64 > MAX_IMAGE { return Err("invalid_answer"); }
+    if bytes.len() as u64 > MAX_IMAGE {
+        return Err("invalid_answer");
+    }
     Ok(bytes)
 }
 /// Inspect the PNG header without decoding untrusted pixels or allocating by their dimensions.
 fn dimensions(bytes: &[u8]) -> Outcome<(u32, u32)> {
-    if bytes.len() < 33 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || bytes[8..12] != [0, 0, 0, 13] || &bytes[12..16] != b"IHDR" {
+    if bytes.len() < 33
+        || &bytes[..8] != b"\x89PNG\r\n\x1a\n"
+        || bytes[8..12] != [0, 0, 0, 13]
+        || &bytes[12..16] != b"IHDR"
+    {
         return Err("invalid_image");
     }
     let width = u32::from_be_bytes(bytes[16..20].try_into().map_err(|_| "invalid_image")?);
     let height = u32::from_be_bytes(bytes[20..24].try_into().map_err(|_| "invalid_image")?);
-    if width == 0 || height == 0 || width > 4096 || height > 4096 || u64::from(width) * u64::from(height) > 8_000_000 {
+    if width == 0
+        || height == 0
+        || width > 4096
+        || height > 4096
+        || u64::from(width) * u64::from(height) > 8_000_000
+    {
         return Err("invalid_image");
     }
     Ok((width, height))
@@ -149,11 +229,21 @@ fn dimensions(bytes: &[u8]) -> Outcome<(u32, u32)> {
 fn save(folder: &Path, bytes: &[u8]) -> Outcome<PathBuf> {
     fs::create_dir_all(folder).map_err(|_| "unavailable")?;
     let meta = fs::symlink_metadata(folder).map_err(|_| "unavailable")?;
-    if !meta.is_dir() || meta.file_type().is_symlink() { return Err("unavailable"); }
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        return Err("unavailable");
+    }
     fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).map_err(|_| "unavailable")?;
     cleanup(folder, SystemTime::now())?;
-    let path = folder.join(format!("image-{}.png", hex::encode(crate::face_presence::random16())));
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(|_| "unavailable")?;
+    let path = folder.join(format!(
+        "image-{}.png",
+        hex::encode(crate::face_presence::random16())
+    ));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|_| "unavailable")?;
     if file.write_all(bytes).is_err() {
         let _ = fs::remove_file(&path);
         return Err("unavailable");
@@ -167,14 +257,22 @@ fn cleanup(folder: &Path, now: SystemTime) -> Outcome<()> {
         let entry = entry.map_err(|_| "unavailable")?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let id = name.strip_prefix("image-").and_then(|s| s.strip_suffix(".png"));
-        if !id.is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())) { continue; }
+        let id = name
+            .strip_prefix("image-")
+            .and_then(|s| s.strip_suffix(".png"));
+        if !id.is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())) {
+            continue;
+        }
         let meta = fs::symlink_metadata(entry.path()).map_err(|_| "unavailable")?;
-        if !meta.is_file() { continue; }
+        if !meta.is_file() {
+            continue;
+        }
         let modified = meta.modified().map_err(|_| "unavailable")?;
         if now.duration_since(modified).unwrap_or_default() >= RETENTION {
             fs::remove_file(entry.path()).map_err(|_| "unavailable")?;
-        } else { files.push((modified, entry.path())); }
+        } else {
+            files.push((modified, entry.path()));
+        }
     }
     files.sort();
     let remove = files.len().saturating_sub(MAX_FILES - 1);

@@ -60,7 +60,10 @@ impl Bridge {
         Arc::new(Self {
             backend,
             accounts,
-            media: super::media::Media::new(super::secrets::gemini().unwrap_or_else(|_| Arc::new(|_| Err("unavailable".into())))),
+            media: super::media::Media::new(
+                super::secrets::gemini()
+                    .unwrap_or_else(|_| Arc::new(|_| Err("unavailable".into()))),
+            ),
             peers: Mutex::new(BTreeMap::new()),
             lifecycle: tokio::sync::Mutex::new(()),
             next: std::sync::atomic::AtomicU64::new(1),
@@ -71,7 +74,16 @@ impl Bridge {
             .lock()
             .unwrap()
             .get("computer")
-            .map(|p| p.catalog.iter().filter(|e| !e["name"].as_str().is_some_and(super::media::handles) || self.media.available()).cloned().collect())
+            .map(|p| {
+                p.catalog
+                    .iter()
+                    .filter(|e| {
+                        !e["name"].as_str().is_some_and(super::media::handles)
+                            || self.media.available()
+                    })
+                    .cloned()
+                    .collect()
+            })
             .ok_or_else(|| "Computer disconnected".into())
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
@@ -89,7 +101,9 @@ impl Bridge {
     }
     /// Host interception retains the same catalog enablement gate as account reads.
     pub fn make_image(&self, tool: &str, args: &Value, active: impl Fn() -> bool) -> Value {
-        if !self.offers(tool) { return json!({"error": "switched_off"}); }
+        if !self.offers(tool) {
+            return json!({"error": "switched_off"});
+        }
         self.media.run(tool, args, active)
     }
     /// Whether the app offers Chrome control on its `computer` registration.

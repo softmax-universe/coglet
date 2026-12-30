@@ -118,7 +118,11 @@ fn resolver_with_executable(
 
 /// Gemini image credentials stay in this host-only resolver and its bounded cache.
 pub(super) fn gemini() -> coglet_llm::Result<SecretResolver> {
-    account("gemini", coglet_llm::broker_secrets::GEMINI_SCOPE, "GEMINI_API_KEY")
+    account(
+        "gemini",
+        coglet_llm::broker_secrets::GEMINI_SCOPE,
+        "GEMINI_API_KEY",
+    )
 }
 
 /// The key of the person's Composio project, which holds their sign-ins to other services.

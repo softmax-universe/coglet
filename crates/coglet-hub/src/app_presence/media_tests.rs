@@ -6,14 +6,29 @@ fn png() -> Vec<u8> {
 }
 #[test]
 fn validates_arguments_before_credentials_or_effects() {
-    for args in [json!({}), json!({"prompt":""}), json!({"prompt":"x","size":"4K"}),
-        json!({"prompt":"x","aspect_ratio":"invalid"}), json!({"prompt":"x","url":"https://invalid"}),
-        json!({"prompt":"x".repeat(8001)})] {
+    for args in [
+        json!({}),
+        json!({"prompt":""}),
+        json!({"prompt":"x","size":"4K"}),
+        json!({"prompt":"x","aspect_ratio":"invalid"}),
+        json!({"prompt":"x","url":"https://invalid"}),
+        json!({"prompt":"x".repeat(8001)}),
+    ] {
         assert!(request("media.generate_image", &args).is_err());
     }
-    let body = request("media.generate_image", &json!({"prompt":" an original landscape ","aspect_ratio":"16:9","size":"1K"})).unwrap();
-    assert_eq!(body["contents"][0]["parts"][0]["text"], "an original landscape");
-    assert_eq!(body["generationConfig"]["imageConfig"]["aspectRatio"], "16:9");
+    let body = request(
+        "media.generate_image",
+        &json!({"prompt":" an original landscape ","aspect_ratio":"16:9","size":"1K"}),
+    )
+    .unwrap();
+    assert_eq!(
+        body["contents"][0]["parts"][0]["text"],
+        "an original landscape"
+    );
+    assert_eq!(
+        body["generationConfig"]["imageConfig"]["aspectRatio"],
+        "16:9"
+    );
     assert!(request("other", &json!({"prompt":"x"})).is_err());
 }
 #[test]
@@ -24,15 +39,20 @@ fn bounded_rate_counts_failed_attempts_and_expires() {
     assert!(admit(&mut calls, now).is_ok());
     assert_eq!(admit(&mut calls, now), Err("rate_limited"));
     for minute in 1..10 {
-        for _ in 0..2 { admit(&mut calls, now + Duration::from_secs(minute * 60)).unwrap(); }
+        for _ in 0..2 {
+            admit(&mut calls, now + Duration::from_secs(minute * 60)).unwrap();
+        }
     }
-    assert_eq!(admit(&mut calls, now + Duration::from_secs(601)), Err("rate_limited"));
+    assert_eq!(
+        admit(&mut calls, now + Duration::from_secs(601)),
+        Err("rate_limited")
+    );
     assert!(admit(&mut calls, now + Duration::from_secs(3600)).is_ok());
 }
 #[test]
 fn png_response_and_dimensions_are_bounded() {
     let bytes = png();
-    assert_eq!(dimensions(&bytes), Ok((1,1)));
+    assert_eq!(dimensions(&bytes), Ok((1, 1)));
     let reply = json!({"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":STANDARD.encode(&bytes)}}]}}]});
     assert_eq!(image_of(&reply).unwrap(), bytes);
     assert!(image_of(&json!({"error":{"message":"secret provider detail"}})).is_err());
@@ -64,7 +84,9 @@ fn source_containment_rejects_siblings_symlinks_and_nonfiles() {
 fn retention_only_removes_owned_files_and_output_is_private() {
     let tmp = tempfile::tempdir().unwrap();
     let folder = tmp.path().join("generated");
-    for _ in 0..40 { save(&folder, &png()).unwrap(); }
+    for _ in 0..40 {
+        save(&folder, &png()).unwrap();
+    }
     assert_eq!(fs::read_dir(&folder).unwrap().count(), MAX_FILES);
     let kept = folder.join("keep.png");
     fs::write(&kept, png()).unwrap();
@@ -72,8 +94,14 @@ fn retention_only_removes_owned_files_and_output_is_private() {
     assert!(kept.exists());
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
     let path = save(&folder, &png()).unwrap();
-    assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(fs::metadata(folder).unwrap().permissions().mode() & 0o777, 0o700);
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(folder).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
 }
 #[test]
 fn unavailable_and_cancelled_calls_do_not_write_and_errors_are_redacted() {
@@ -81,7 +109,13 @@ fn unavailable_and_cancelled_calls_do_not_write_and_errors_are_redacted() {
     let mut media = Media::new(Arc::new(|_| Err("private provider error".into())));
     media.folder = Some(tmp.path().join("generated"));
     let args = json!({"prompt":"original landscape"});
-    assert_eq!(media.run("media.generate_image", &args, || true), json!({"error":"no_key"}));
-    assert_eq!(media.run("media.generate_image", &args, || false), json!({"error":"cancelled"}));
+    assert_eq!(
+        media.run("media.generate_image", &args, || true),
+        json!({"error":"no_key"})
+    );
+    assert_eq!(
+        media.run("media.generate_image", &args, || false),
+        json!({"error":"cancelled"})
+    );
     assert!(!media.folder.as_ref().unwrap().exists());
 }
