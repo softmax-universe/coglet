@@ -19,26 +19,40 @@ pub(super) struct Participation {
 impl Participation {
     pub fn start(settings: Settings) -> Self {
         let (stop, stopping) = oneshot::channel();
-        Self { stop: Some(stop), task: tokio::spawn(watch(settings, stopping)) }
+        Self {
+            stop: Some(stop),
+            task: tokio::spawn(watch(settings, stopping)),
+        }
     }
     pub async fn shutdown(mut self) {
-        if let Some(stop) = self.stop.take() { let _ = stop.send(()); }
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
         // Includes an in-flight POST, then leave. Never hold app shutdown on the network.
-        if tokio::time::timeout(Duration::from_secs(2), &mut self.task).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(2), &mut self.task)
+            .await
+            .is_err()
+        {
             self.task.abort();
             let _ = (&mut self.task).await;
         }
     }
 }
 impl Drop for Participation {
-    fn drop(&mut self) { self.task.abort(); }
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 async fn watch(settings: Settings, mut stop: oneshot::Receiver<()>) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(3)).build() else { return };
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+    else {
+        return;
+    };
     let cogent = Arc::new(Cogent::new(settings.clone()));
     loop {
         // Refresh through the existing cloudflared token reader. Missing sign-in is not
@@ -49,9 +63,12 @@ async fn watch(settings: Settings, mut stop: oneshot::Receiver<()>) {
             token = tokio::task::spawn_blocking(move || reader.token()) => token,
         };
         if let Ok(Ok(token)) = token {
-            let open = client.post(format!("{}/v1/runtimes/stream", settings.url))
+            let open = client
+                .post(format!("{}/v1/runtimes/stream", settings.url))
                 .header("cf-access-token", &token)
-                .header("content-type", "application/json").body(REGISTER).send();
+                .header("content-type", "application/json")
+                .body(REGISTER)
+                .send();
             let response = tokio::select! {
                 _ = &mut stop => return,
                 response = tokio::time::timeout(REPLY, open) => response,
@@ -59,8 +76,14 @@ async fn watch(settings: Settings, mut stop: oneshot::Receiver<()>) {
             if let Ok(Ok(response)) = response
                 && response.status().is_success()
             {
-                let mut stream = Events { response, buffer: Vec::new() };
-                if session(&client, &settings.url, &token, &mut stream, &mut stop).await.is_ok() {
+                let mut stream = Events {
+                    response,
+                    buffer: Vec::new(),
+                };
+                if session(&client, &settings.url, &token, &mut stream, &mut stop)
+                    .await
+                    .is_ok()
+                {
                     return;
                 }
             }
@@ -72,42 +95,70 @@ async fn watch(settings: Settings, mut stop: oneshot::Receiver<()>) {
     }
 }
 
-struct Events { response: reqwest::Response, buffer: Vec<u8> }
+struct Events {
+    response: reqwest::Response,
+    buffer: Vec<u8>,
+}
 impl Events {
     // Cancellation safe: partial lines remain in self, not in a cancelled future.
     async fn next(&mut self) -> Result<Value, ()> {
         loop {
             while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
-                if end > MAX_LINE { return Err(()); }
+                if end > MAX_LINE {
+                    return Err(());
+                }
                 let line: Vec<_> = self.buffer.drain(..=end).collect();
                 if let Some(data) = line.strip_prefix(b"data:") {
                     return serde_json::from_slice(data).map_err(|_| ());
                 }
             }
-            if self.buffer.len() > MAX_LINE { return Err(()); }
+            if self.buffer.len() > MAX_LINE {
+                return Err(());
+            }
             let chunk = self.response.chunk().await.map_err(|_| ())?.ok_or(())?;
-            if self.buffer.len() + chunk.len() > MAX_LINE * 2 { return Err(()); }
+            if self.buffer.len() + chunk.len() > MAX_LINE * 2 {
+                return Err(());
+            }
             self.buffer.extend_from_slice(&chunk);
         }
     }
 }
 
-struct Post<'a> { client: &'a reqwest::Client, url: String, token: &'a str }
+struct Post<'a> {
+    client: &'a reqwest::Client,
+    url: String,
+    token: &'a str,
+}
 impl Post<'_> {
     async fn send(&self, frames: Value) -> Result<(), ()> {
-        let response = self.client.post(&self.url).header("cf-access-token", self.token)
-            .json(&frames).timeout(Duration::from_secs(1)).send().await.map_err(|_| ())?;
+        let response = self
+            .client
+            .post(&self.url)
+            .header("cf-access-token", self.token)
+            .json(&frames)
+            .timeout(Duration::from_secs(1))
+            .send()
+            .await
+            .map_err(|_| ())?;
         response.status().is_success().then_some(()).ok_or(())
     }
     async fn leave(&self, generation: &str) {
-        let _ = self.send(json!([{"type":"face_leave","generation":generation}])).await;
+        let _ = self
+            .send(json!([{"type":"face_leave","generation":generation}]))
+            .await;
     }
 }
 fn hex32(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+    v.as_str().filter(|s| {
+        s.len() == 32
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 fn supported(v: &Value) -> bool {
-    v["features"].as_array().is_some_and(|a| a.iter().any(|v| v == "face-arbitration-v1"))
+    v["features"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|v| v == "face-arbitration-v1"))
 }
 
 #[derive(Default)]
@@ -119,7 +170,9 @@ struct Lease {
 }
 impl Lease {
     fn poll(&mut self, now: Instant, generation: &str) -> Result<Value, ()> {
-        if self.pending.is_some() || self.request == MAX_INTEGER { return Err(()); }
+        if self.pending.is_some() || self.request == MAX_INTEGER {
+            return Err(());
+        }
         self.request += 1;
         self.pending = Some(now);
         Ok(json!([{"type":"face_poll","generation":generation,"request":self.request}]))
@@ -128,33 +181,61 @@ impl Lease {
         if v["generation"] != generation || v["request"].as_u64() != Some(self.request) {
             return Ok(());
         }
-        let Some(sent) = self.pending else { return Ok(()) };
-        let revision = v["revision"].as_u64().filter(|n| (1..=MAX_INTEGER).contains(n)).ok_or(())?;
-        if revision < self.revision { return Ok(()); }
+        let Some(sent) = self.pending else {
+            return Ok(());
+        };
+        let revision = v["revision"]
+            .as_u64()
+            .filter(|n| (1..=MAX_INTEGER).contains(n))
+            .ok_or(())?;
+        if revision < self.revision {
+            return Ok(());
+        }
         let winner = &v["winner_generation"];
         let kind = &v["winner_kind"];
-        if !(winner.is_null() && kind.is_null() || hex32(winner).is_some() && matches!(kind.as_str(), Some("mac_app" | "extension" | "web"))) { return Err(()); }
+        if !(winner.is_null() && kind.is_null()
+            || hex32(winner).is_some()
+                && matches!(kind.as_str(), Some("mac_app" | "extension" | "web")))
+        {
+            return Err(());
+        }
         let ms = v["lease_ms"].as_u64().ok_or(())?;
-        if ms != 0 && !(ms == 15000 && winner == generation && kind == "mac_app") { return Err(()); }
+        if ms != 0 && !(ms == 15000 && winner == generation && kind == "mac_app") {
+            return Err(());
+        }
         self.pending = None;
         self.revision = revision;
         self.until = (ms == 15000 && now < sent + LEASE).then_some(sent + LEASE);
         Ok(())
     }
     fn expire(&mut self, now: Instant) {
-        if self.until.is_some_and(|until| now >= until) { self.until = None; }
+        if self.until.is_some_and(|until| now >= until) {
+            self.until = None;
+        }
     }
 }
 
 // Ok means shutdown; Err means reconnect, always with a fresh generation.
-async fn session(client: &reqwest::Client, base: &str, token: &str, events: &mut Events, stop: &mut oneshot::Receiver<()>) -> Result<(), ()> {
+async fn session(
+    client: &reqwest::Client,
+    base: &str,
+    token: &str,
+    events: &mut Events,
+    stop: &mut oneshot::Receiver<()>,
+) -> Result<(), ()> {
     let registered = tokio::select! {
         _ = &mut *stop => return Ok(()),
         v = tokio::time::timeout(REPLY, events.next()) => v.map_err(|_| ())??,
     };
-    if registered["type"] != "registered" { return Err(()); }
+    if registered["type"] != "registered" {
+        return Err(());
+    }
     let id = hex32(&registered["runtime_id"]).ok_or(())?;
-    let post = Post { client, url: format!("{base}/v1/runtimes/{id}/frames"), token };
+    let post = Post {
+        client,
+        url: format!("{base}/v1/runtimes/{id}/frames"),
+        token,
+    };
     let mut joining = supported(&registered);
     if joining {
         post.send(json!([{"type":"face_join","peer_key":"00000000000000000000000000000000","face_kind":"mac_app"}])).await?;
@@ -169,7 +250,10 @@ async fn session(client: &reqwest::Client, base: &str, token: &str, events: &mut
         lease.expire(now);
         if lease.pending.is_some_and(|sent| now >= sent + REPLY)
             || joined_by.is_some_and(|by| now >= by)
-            || now >= heard + Duration::from_secs(45) { break Err(()); }
+            || now >= heard + Duration::from_secs(45)
+        {
+            break Err(());
+        }
         tokio::select! {
             biased;
             _ = &mut *stop => break Ok(()),
@@ -204,7 +288,9 @@ async fn session(client: &reqwest::Client, base: &str, token: &str, events: &mut
     // Quiesce/discard the lease before retiring. Network failures use the same cleanup,
     // but a failed leave never keeps a dead connection alive.
     lease.until = None;
-    if let Some(g) = generation { post.leave(&g).await; }
+    if let Some(g) = generation {
+        post.leave(&g).await;
+    }
     result
 }
 
