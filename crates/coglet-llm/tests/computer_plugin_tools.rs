@@ -164,6 +164,10 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.stage_files",
         "display.pin_widget",
         "display.update_widget",
+        "display.open_live_stream",
+        "display.kinds",
+        "display.present",
+        "display.update_presentation",
         "media.generate_image",
         "media.edit_image",
         "display.close",
@@ -172,6 +176,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.update_3d",
         "display.show_audio",
         "display.seek_audio",
+        "display.show_pdf",
+        "display.update_pdf",
         "display.annotate_screen",
         "display.clear_annotations",
         "apps.launch",
@@ -1103,6 +1109,23 @@ fn source_display_tools_keep_untrusted_content_fences() {
         "display.show_diff",
         "display.append_log",
         "display.diff_decisions",
+    ] {
+        assert!(CAPABILITIES.contains(&name));
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+        let mut read = coglet_llm::computer::web::Read::default();
+        read.record("web.fetch", &json!({"text":"untrusted"}));
+        assert!(!read.allows(name, &json!({"text":"payload"})));
+    }
+}
+
+#[test]
+fn live_stream_and_presentation_tools_keep_untrusted_content_fences() {
+    for name in [
+        "display.open_live_stream",
+        "display.kinds",
+        "display.present",
+        "display.update_presentation",
     ] {
         assert!(CAPABILITIES.contains(&name));
         assert!(!browser::allowed_after_page(name));

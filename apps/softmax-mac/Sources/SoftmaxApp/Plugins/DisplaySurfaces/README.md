@@ -180,6 +180,7 @@ A diff opened with `review: true` has Approve and Reject per hunk. The choice is
 final, is read with `display.diff_decisions` until the window closes, and applies
 no patch. Copy and Export take the whole text or the retained log tail.
 
+<<<<<<< 4f899a7f7591ba51d4135b0d0ffd3e84126f4bb1
 
 ## Offline interactive UI
 
@@ -217,3 +218,23 @@ existing router supplies the source identity and routes them to the cogent.
 The writer has a 32-event cap and never reconnects/replays events; disconnected
 interactions are dropped. Native tests cover sandbox geometry and state delivery;
 core tests cover admission, ownership, patching and close fences.
+=======
+## Native PDFs
+
+`display.show_pdf` opens an admitted local `file://` PDF, never a network URL.
+Limits: 32 MiB, 2000 pages, no encrypted/locked documents. `display.update_pdf`
+accepts its `id` and optional one-based `page`, literal `search`, `callout` text
+attached to matches, and `sidebar` (`none`, `outline`, `thumbnails`). An empty
+search clears highlights and callouts; a new search replaces them. Search caps
+at 200 matches / four million UTF-16 code units and reports `truncated`.
+Callouts are in-memory only, persist until cleared/replaced/closed, and are
+never saved back to the file. PDF link and form annotations are stripped from
+the private snapshot; external destinations are not opened.
+
+Both tools return `state` with current one-based `page`, `pages`, selected text
+(up to 4096 UTF-8 bytes), `matches` and `truncated`. Call `display.update_pdf`
+with only `id` to poll user navigation/selection; `display.list` includes the
+same state. Tools cannot inspect or update windows another tool set opened.
+Settings Text size and Appearance apply to chrome, not PDF document typography.
+Closing the window releases its PDF document, observations and annotations.
+>>>>>>> dc2cc977777cd2194c6ff3f523a6b50265f66bdf

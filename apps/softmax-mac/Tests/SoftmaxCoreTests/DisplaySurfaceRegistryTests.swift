@@ -62,6 +62,21 @@ import SwiftUI
         XCTAssertThrowsError(try registry.definition(for: "fixture.card"))
     }
 
+    func testPDFIsDiscoverableAndPluginCollisionIsAtomic() throws {
+        let registry = DisplaySurfaceRegistry()
+        XCTAssertTrue(DisplaySurfaceRegistry.builtInKinds.contains("pdf"))
+        XCTAssertEqual(registry.kinds.filter { $0 == "pdf" }, ["pdf"])
+        for definitions in [[kind("pdf")], [kind("fixture.card"), kind("pdf")]] {
+            XCTAssertThrowsError(try registry.register(definitions, owner: "fixture", enabled: { true })) { error in
+                XCTAssertEqual(error as? DisplaySurfaceRegistrationError, .duplicateKind("pdf"))
+            }
+            XCTAssertNil(registry.owner(of: "pdf"))
+            XCTAssertNil(registry.owner(of: "fixture.card"))
+            XCTAssertThrowsError(try registry.definition(for: "fixture.card"))
+        }
+        XCTAssertEqual(registry.kinds.filter { $0 == "pdf" }, ["pdf"])
+    }
+
     func testAdmissionUpdateDisableAndUserClose() throws {
         let host = Host()
         let surfaces = DisplaySurfaceManager(host: host)

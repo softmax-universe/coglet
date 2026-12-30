@@ -31,12 +31,7 @@ extension DisplayTools {
                       JSONSerialization.isValidJSONObject(args),
                       try JSONSerialization.data(withJSONObject: args).count <= 16_384
                 else { throw AgentToolArguments.Failure.invalid }
-                var title = "Whiteboard"
-                if let raw = args["title"] {
-                    guard let text = raw as? String, text.utf8.count <= AgentToolArguments.maxTitleBytes
-                    else { throw AgentToolArguments.Failure.invalid }
-                    if !text.isEmpty { title = text }
-                }
+                let title = try AgentToolArguments.optionalTitle(args["title"], fallback: "Whiteboard")
                 let parsed = try commands.flatMap(Self.drawingCommand)
                 guard parsed.count <= 64 else { throw WhiteboardError.invalid }
                 guard self.surfaces.isEnabled else { return ["error": "Unavailable"] }

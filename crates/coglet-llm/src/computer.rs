@@ -36,6 +36,10 @@ pub const CAPABILITIES: &[&str] = &[
     "display.update_widget",
     "display.draw",
     "display.read_whiteboard",
+    "display.open_live_stream",
+    "display.kinds",
+    "display.present",
+    "display.update_presentation",
     "media.generate_image",
     "media.edit_image",
     "display.close",
@@ -44,6 +48,8 @@ pub const CAPABILITIES: &[&str] = &[
     "display.update_3d",
     "display.show_audio",
     "display.seek_audio",
+    "display.show_pdf",
+    "display.update_pdf",
     "display.annotate_screen",
     "display.clear_annotations",
     "apps.launch",
@@ -118,14 +124,12 @@ const LONG_REPLY: u32 = 6144;
 /// Retained dialogue is deliberately small and never includes tool messages.
 pub const HISTORY_TURNS: usize = 8;
 pub const HISTORY_ENTRY_BYTES: usize = 4096;
-
 /// Host-provided input modality for the current turn, not inferred from its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnModality {
     Voice,
     Text,
 }
-
 pub fn bounded_history_text(text: &str) -> String {
     let mut end = text.len().min(HISTORY_ENTRY_BYTES);
     while !text.is_char_boundary(end) {

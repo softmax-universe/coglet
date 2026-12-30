@@ -92,6 +92,24 @@ import FoundationNetworking
         XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
         voice.close()
     }
+    func testGeminiBargeInSwallowsBareOldCompletionAfterLateTranscription() async {
+        let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+        voice.requiresSessionAdmission = true
+        voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
+        voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
+        voice.begin(operation: 1); voice.submit(utterance())
+        var finished = 0
+        voice.onTurnFinished = { finished += 1 }
+        voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
+        h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+        // Transcriptions are unordered: one alone does not prove the new reply began.
+        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"late\"}}}")
+        h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+        XCTAssertEqual(finished, 0, "the old completion cannot finish the replacement")
+        h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+        XCTAssertEqual(finished, 1)
+        voice.close()
+    }
     func testConversationModeRequiresExplicitDelegation() {
         XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
         XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))

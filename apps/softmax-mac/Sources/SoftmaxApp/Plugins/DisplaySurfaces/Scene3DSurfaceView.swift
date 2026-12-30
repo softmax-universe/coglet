@@ -368,28 +368,58 @@ struct Scene3DSurfaceView: View {
 struct Scene3DPins: View {
     let orbit: SceneOrbit
     let callouts: [Scene3DSession.Callout]
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size, width = max(0, min(200, size.width - 16))
+            let size = proxy.size
             ForEach(callouts.indices, id: \.self) { index in
                 if let at = orbit.project(callouts[index].point, width: size.width, height: size.height),
                    (0...size.width).contains(at.x), (0...size.height).contains(at.y) {
                     Circle().fill(Color.accentColor).frame(width: 8, height: 8).position(x: at.x, y: at.y)
-                    Text(verbatim: callouts[index].label)
-                        .softmaxFont(SoftmaxDesignTokens.fontCaption)
-                        .lineLimit(2)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface,
-                                    in: RoundedRectangle(cornerRadius: 6))
-                        .frame(width: width)
-                        // Kept inside the view, above the dot when there is room.
-                        .position(x: min(max(at.x, width / 2 + 8), size.width - width / 2 - 8),
-                                  y: at.y > 56 ? at.y - 30 : at.y + 30)
+                    Scene3DCalloutLayout(point: at) {
+                        Scene3DCalloutLabel(text: callouts[index].label)
+                    }
                 }
             }
         }
+    }
+}
+
+/// Measure the padded label in the available viewport, not a guessed caption height.
+/// Layout performs measurement and placement together, including after Text size changes.
+struct Scene3DCalloutLayout: Layout {
+    let point: CGPoint
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let label = subviews.first else { return }
+        let inset = min(8, bounds.width / 2, bounds.height / 2)
+        let available = bounds.insetBy(dx: inset, dy: inset)
+        let labelProposal = ProposedViewSize(width: min(200, available.width), height: available.height)
+        let size = label.sizeThatFits(labelProposal)
+        let x = min(max(bounds.minX + point.x - size.width / 2, available.minX), available.maxX - size.width)
+        let above = bounds.minY + point.y - 8 - size.height
+        let preferredY = above >= available.minY ? above : bounds.minY + point.y + 8
+        let y = min(max(preferredY, available.minY), available.maxY - size.height)
+        label.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: labelProposal)
+    }
+}
+
+struct Scene3DCalloutLabel: View {
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Text(verbatim: text)
+            .softmaxFont(SoftmaxDesignTokens.fontCaption)
+            .lineLimit(2)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            // Background follows the measured text and padding, not a separate fixed-width frame.
+            .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface,
+                        in: RoundedRectangle(cornerRadius: 6))
     }
 }
 

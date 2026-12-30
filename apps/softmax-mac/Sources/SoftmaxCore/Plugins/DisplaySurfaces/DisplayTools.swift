@@ -35,7 +35,11 @@ extension AgentToolArguments {
     nonisolated static let showTool = "display.show"
     nonisolated static let closeTool = "display.close"
     nonisolated static let listTool = "display.list"
+<<<<<<< 4f899a7f7591ba51d4135b0d0ffd3e84126f4bb1
     nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + sceneToolNames + mapToolNames + audioToolNames + annotationToolNames + sourceToolNames + whiteboardToolNames + liveToolNames + presentationToolNames + imageToolNames + uiToolNames
+=======
+    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + sceneToolNames + mapToolNames + audioToolNames + pdfToolNames + annotationToolNames + sourceToolNames + whiteboardToolNames + liveToolNames + presentationToolNames + imageToolNames
+>>>>>>> dc2cc977777cd2194c6ff3f523a6b50265f66bdf
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     static let titlePrefix = "Shown by Babybear \u{2014} "
 
@@ -48,7 +52,7 @@ extension AgentToolArguments {
         PluginToolSet(pluginID: DisplaySurfaceManager.pluginID, tools: [
             PluginTool(
                 name: Self.showTool,
-                description: "Show data in a Softmax window: use text for a long answer or plan, table for comparisons or results (TSV with header, 2-200 rows including header, 1-20 columns). Supply text, at most 8192 UTF-8 bytes; literal, no links followed. For image/movie/web supply url (https or http loopback). For an image gallery, supply images instead of url: 1-32 objects with url and optional title/caption/source (2048 UTF-8 bytes each); optional info boolean shows metadata. Arrow keys browse, C compares adjacent images, I toggles metadata, +/- zoom, 0 fits. Optional title and replace_id.",
+                description: "Show data in a Softmax window. text: long answer or plan. table: comparisons or results, TSV with header, 2-200 rows including it, 1-20 columns. Supply text, at most 8192 UTF-8 bytes; literal, no links followed. image/movie/web: supply url (https or http loopback). Image gallery: kind image with images instead of url, 1-32 objects with url and optional title/caption/source (2048 bytes each); info true shows metadata. Keys: arrows browse, C compares, I metadata, +/- zoom, 0 fits. Optional title, replace_id.",
                 properties: ["kind": ["type": "string", "enum": ["image", "movie", "web", "text", "table"]] as [String: Any],
                              "images": AgentToolArguments.imageProperties,
                              "info": ["type": "boolean"],
@@ -70,7 +74,11 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
+<<<<<<< 4f899a7f7591ba51d4135b0d0ffd3e84126f4bb1
         ] + workspaceTools + sceneTools + mapTools + audioTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools + uiTools)
+=======
+        ] + workspaceTools + sceneTools + mapTools + audioTools + pdfTools + annotationTools + sourceTools + whiteboardTools + liveTools + presentationTools + imageTools)
+>>>>>>> dc2cc977777cd2194c6ff3f523a6b50265f66bdf
     }
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
@@ -123,6 +131,7 @@ extension AgentToolArguments {
         return opened.compactMap { byID[$0] }.map {
             var row: [String: Any] = ["id": $0.id.uuidString, "kind": $0.content.kindName, "title": $0.title]
             if let url = $0.content.url { row["url"] = url.absoluteString }
+            if let state = surfaces.windows[$0.id]?.pdfState() { row["state"] = state.dictionary }
             return row
         }
     }

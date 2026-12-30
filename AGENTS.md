@@ -149,7 +149,7 @@ weaken security, required tests, independent review, or merge-queue gates.
 - **Required invariant — latest-main CI without cross-event cancellation.**
   Softmax Mac deep finishes one active `main` push and keeps only the latest
   pending push. Check the full diff since the last successful main run so
-  replacing a pending push cannot drop a native change. Run all four Mac jobs
+  replacing a pending push cannot drop a native change. Run all five Mac jobs
   for relevant or uncertain changes. A skipped build produces no native evidence.
   WAMR platforms also finishes its active run and keeps only the latest pending
   matching push. Swift may cancel an active run for a newer one. Preserve

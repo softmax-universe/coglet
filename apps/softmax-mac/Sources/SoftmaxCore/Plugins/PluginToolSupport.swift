@@ -27,6 +27,13 @@ public enum AgentToolArguments {
         return out
     }
 
+    /// Only absent or empty titles use the caller's fallback; whitespace is preserved.
+    static func optionalTitle(_ raw: Any?, fallback: String) throws -> String {
+        guard let raw else { return fallback }
+        guard let text = raw as? String, text.utf8.count <= maxTitleBytes else { throw Failure.invalid }
+        return text.isEmpty ? fallback : text
+    }
+
     /// JSON numbers only: `true` and `"5"` are not integers.
     static func integer(_ raw: Any, in range: ClosedRange<Int>) throws -> Int {
         guard !(raw is String), let number = raw as? NSNumber, String(cString: number.objCType) != "c",

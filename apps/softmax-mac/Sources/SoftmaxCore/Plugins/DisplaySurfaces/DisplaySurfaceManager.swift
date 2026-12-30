@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidPDF
     case invalidImageEdit
     case invalidImage
     case invalidAudio
@@ -23,6 +24,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 /// One open surface window. The AppKit implementation lives in the app target; tests inject a fake.
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
+    func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState?
+    func pdfState() -> DisplayPDFState?
     func close()
     func updateUI(_ state: DisplayUIState) -> Bool
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void)
@@ -41,8 +44,13 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+<<<<<<< 4f899a7f7591ba51d4135b0d0ffd3e84126f4bb1
     public func updateUI(_ state: DisplayUIState) -> Bool { false }
     public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
+=======
+    public func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? { nil }
+    public func pdfState() -> DisplayPDFState? { nil }
+>>>>>>> dc2cc977777cd2194c6ff3f523a6b50265f66bdf
     public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
@@ -55,10 +63,29 @@ extension DisplaySurfaceWindow {
     public func seekAudio(seconds: Double, span: Int?) -> Bool { false }
 }
 
+/// Prepared, unpresented PDF snapshot. Admission and the initial update precede eviction.
+@MainActor public protocol DisplayPreparedPDF: AnyObject {
+    func snapshot() -> DisplayPDFState?
+    func release()
+}
+
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
 @MainActor public protocol DisplaySurfaceHost: AnyObject {
+    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF
+    func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                       onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow
+}
+
+extension DisplaySurfaceHost {
+    public func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+        throw DisplaySurfaceError.invalidPDF
+    }
+    public func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                              onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        makeWindow(id: id, content: content, title: title, onClosed: onClosed)
+    }
 }
 
 /// Owns the display-surface windows. At most `maxSurfaces` are open; the oldest is closed first.
@@ -114,13 +141,20 @@ extension DisplaySurfaceWindow {
 
     /// Validates `content`, opens a window and returns its id. Evicts the oldest surface beyond the cap.
     @discardableResult
-    public func open(_ content: DisplayContent, title: String? = nil) throws -> SurfaceID {
+    public func open(_ content: DisplayContent, title: String? = nil, pdfUpdate: DisplayPDFUpdate = .init()) throws -> SurfaceID {
         guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
         try validate(content)
         let id = SurfaceID()
         let resolved = Self.title(title, for: content)
-        let window = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
-            self?.windowClosedByUser(closed)
+        let onClosed: @MainActor (SurfaceID) -> Void = { [weak self] closed in self?.windowClosedByUser(closed) }
+        let window: any DisplaySurfaceWindow
+        if case .pdf(let url) = content {
+            try pdfUpdate.validate()
+            let prepared = try host.preparePDF(url: url, policy: policy, update: pdfUpdate)
+            guard prepared.snapshot() != nil else { prepared.release(); throw DisplaySurfaceError.invalidPDF }
+            window = host.makePDFWindow(id: id, content: content, title: resolved, prepared: prepared, onClosed: onClosed)
+        } else {
+            window = host.makeWindow(id: id, content: content, title: resolved, onClosed: onClosed)
         }
         // Scene decoding can fail even after URL admission. Commit capacity eviction only once
         // the replacement is ready; failure must leave every existing surface untouched.
@@ -157,6 +191,7 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .pdf(let url): _ = try DisplayPDFFile.read(url, policy: policy)
         case .presentation(let value):
             if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
             try surfaceRegistry.definition(for: value.kind).validate(value)
@@ -292,12 +327,14 @@ extension DisplaySurfaceWindow {
 
     static func content(for url: URL, kind: String?) -> DisplayContent {
         switch kind?.lowercased() {
+        case "pdf": return .pdf(url)
         case "image": return .image(url)
         case "movie": return .movie(url)
         case "web": return .web(url)
         default: break
         }
         let ext = url.pathExtension.lowercased()
+        if ext == "pdf" { return .pdf(url) }
         if imageExtensions.contains(ext) { return .image(url) }
         if audioExtensions.contains(ext) { return .audio(DisplayAudio(url: url)) }
         if movieExtensions.contains(ext) { return .movie(url) }

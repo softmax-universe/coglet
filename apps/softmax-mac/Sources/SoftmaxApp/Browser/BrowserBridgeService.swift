@@ -177,7 +177,20 @@ public enum BrowserSetupLink {
 @MainActor
 public final class BrowserBridgeService: ObservableObject {
     @Published public private(set) var enabled: Set<BrowserKind>
-    @Published public private(set) var connectedBrowser: BrowserKind?
+    @Published public private(set) var connectedBrowser: BrowserKind? {
+        didSet { monitorExtensionUsability() }
+    }
+    /// Display-only readiness. Never used to grant browser operations.
+    @Published public private(set) var usableBundleID: String?
+    private let usabilityMonitor = BrowserUsabilityMonitor()
+
+    private func monitorExtensionUsability() {
+        let bundleID = connectedBrowser.flatMap { trust.entry(for: $0)?.bundleID }
+        let adapter = adapter
+        usabilityMonitor.start(bundleID: bundleID, status: { try await adapter.extensionStatus() }) { [weak self] in
+            self?.usableBundleID = $0
+        }
+    }
     @Published public private(set) var message: String?
     /// The bridge server could not start or stopped listening, so no extension can connect. Cleared
     /// once it starts or the last browser is switched off. Why is in `message`, which the Console never shows.
@@ -309,7 +322,7 @@ public final class BrowserBridgeService: ObservableObject {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         if let entry = trust.entry(for: kind) { installer.remove(entry) }
         enabled.remove(kind); store.enabledBrowsers = enabled
-        if connectedBrowser == kind { revokeRuntimeLeases(); current?.close() }
+        if connectedBrowser == kind { usabilityMonitor.stop(); usableBundleID = nil; revokeRuntimeLeases(); current?.close() }
         stopServerIfIdle()
         message = nil
     }
@@ -340,6 +353,7 @@ public final class BrowserBridgeService: ObservableObject {
     }
 
     public func shutdown() {
+        usabilityMonitor.stop(); usableBundleID = nil
         revokeRuntimeLeases()
         let adapter = self.adapter
         Task { await adapter.shutdown() }
