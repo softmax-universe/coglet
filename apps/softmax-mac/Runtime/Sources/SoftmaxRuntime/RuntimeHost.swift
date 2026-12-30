@@ -536,8 +536,11 @@ private final class HelperExitRelay: @unchecked Sendable {
     public func selectCaptureMode(_ mode: SurfaceCaptureMode) async -> Bool {
         // Record even a refused switch (for example mute during boot). The next
         // explicit start must not inherit the previous hands-free marker.
+        let canReplace = !busy && !isTerminating && !installedBrowserMode && state == .running
+        let selectedGeneration = generation
         await executor.selectCaptureMode(mode)
-        guard !busy, !isTerminating, !installedBrowserMode, state == .running else { return false }
+        guard canReplace, !busy, !isTerminating, state == .running,
+              generation == selectedGeneration else { return false }
         let expected = generation &+ 1
         await stop()
         // A selection is not recovery authority. Never clear a fault, or race a
