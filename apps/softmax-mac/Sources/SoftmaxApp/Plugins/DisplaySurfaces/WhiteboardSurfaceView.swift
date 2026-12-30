@@ -180,6 +180,9 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
     static let ink = NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1)
     static let paper = NSColor(srgbRed: 1, green: 0.941, blue: 0.651, alpha: 1)
     static func draw(_ board: DisplayWhiteboard, context: CGContext) {
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        defer { NSGraphicsContext.restoreGraphicsState() }
         context.setLineWidth(2); context.setStrokeColor(ink.cgColor)
         for element in board.elements where element.step <= board.step {
             let rect = WhiteboardExport.bounds(element)
