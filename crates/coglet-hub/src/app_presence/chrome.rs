@@ -270,12 +270,16 @@ mod graph {
 
     /// Whether a step may have happened: it did, or the app can't tell.
     fn unsure(operation: &str, result: &Result<Value, String>) -> bool {
-        const NOT_DONE: [&str; 8] = [
+        const NOT_DONE: [&str; 12] = [
             "declined",
             "not_sent",
             "turned_off",
             "extension_off",
             "press_off",
+            "bookmarks_off",
+            "history_off",
+            "cookies_off",
+            "scripts_off",
             "unsupported",
             "invalid_argument",
             "extension_outdated",

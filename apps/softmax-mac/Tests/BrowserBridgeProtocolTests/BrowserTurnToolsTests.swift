@@ -530,7 +530,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         chrome.refused.mutate { $0 = ["browser.prepare_read": "history is turned off in the extension", "browser.commit": "native consent required"] }
         turn = "a"
         let history = await tools.perform("browser.history", [:], turn: "a")
-        XCTAssertEqual(code(history), "turned_off")
+        XCTAssertEqual(code(history), "history_off")
         let cards = await person.cards
         XCTAssertTrue(cards.isEmpty)
         let moved = await tools.perform("browser.start_download", receipt, turn: "a")
@@ -764,7 +764,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         turn = "b"
         tools.turnChanged()
         let history = await tools.perform("browser.history", [:], turn: "b")
-        XCTAssertEqual(code(history), "turned_off")
+        XCTAssertEqual(code(history), "history_off")
         XCTAssertEqual(told.count, 1)
     }
 
@@ -815,7 +815,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(cards.count, 3)
         chrome.refused.mutate { $0 = ["browser.prepare_commit": "adding scripts is turned off in the extension"] }
         let off = await tools.perform("browser.add_script", script, turn: "a")
-        XCTAssertEqual(self.code(off), "turned_off")
+        XCTAssertEqual(self.code(off), "scripts_off")
         cards = await person.cards
         XCTAssertEqual(cards.count, 3)
     }

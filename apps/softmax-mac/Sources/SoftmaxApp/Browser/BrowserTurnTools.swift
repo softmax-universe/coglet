@@ -396,6 +396,8 @@ public final class BrowserTurnTools {
         if reason.hasPrefix("the person declined") { return "declined" }
         // The whole-extension switch is not one of its optional permissions.
         if reason == "Softmax is turned off in the extension" { return "extension_off" }
+        let disabled = ["bookmarks": "bookmarks_off", "history": "history_off", "cookies": "cookies_off", "adding scripts": "scripts_off"]
+        for (name, code) in disabled where reason == "\(name) is turned off in the extension" { return code }
         if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
         if reason.hasSuffix("permitted in the extension") { return "not_permitted_in_chrome" }
         if reason == "origin is blocked" { return "site_blocked" }
