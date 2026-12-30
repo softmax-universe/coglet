@@ -34,9 +34,15 @@ import SoftmaxCore
 
     init(source: LiveStreamSurface, policy: DisplayURLPolicy, companion: (any LiveStreamCompanion)?,
          permission: @escaping @MainActor () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
-         load: Load? = nil) {
+         load: Load? = nil, startAudio: StartAudio? = nil, captureInput: CaptureInput? = nil) {
         self.source = source; self.policy = policy; self.companion = companion; self.permission = permission
         self.load = load ?? { try await LiveFrameLoader.load($0, policy: $1) }
+        self.startAudio = startAudio ?? { try $0.start() }
+        self.captureInput = captureInput ?? { engine in
+            let input = engine.inputNode
+            try input.setVoiceProcessingEnabled(true)
+            return input
+        }
     }
 
     var canTalk: Bool { source.twoWayAudio && companion != nil && !ended }
