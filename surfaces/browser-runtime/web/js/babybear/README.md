@@ -34,3 +34,20 @@ Verification:
 The browser fixture checks all 80 choices, persistence, distinct rendered images,
 CPU task duration, hidden pause and reduced motion with headless Chromium.
 These fixture measurements do not qualify every physical device or native GPU.
+
+## 3D bears
+
+`bear-stage.js` draws BearKit's ten models with WebGL2, without a 3D library. No page uses it yet.
+
+- `Stage3D(canvas, ready)`: `select({bear: 1..10, scheme})`, `show(behavior)`,
+  `draw(clockSeconds, still, level)`, `dispose()`. The canvas is an ordinary 2D one; the compact
+  bear is drawn on it while a model loads and when WebGL2, loading or the context fails.
+  `still` is the pose for Reduce Motion. Nothing is drawn while the document is hidden.
+- `pictures(scheme, size, (id, canvas) => ...)`: ten still pictures from one short-lived context.
+  It fetches every model.
+- `build.sh` wraps `apps/softmax-mac/BearKit/Assets` as modules (`dev/bear-models.mjs`); they
+  are fetched one bear at a time. The page service sends them uncompressed unless a proxy compresses.
+- `bear-file.js`, `bear-player.js`, `bear-rig.js`, `bear-palette.js`, `bear-renderer.js` and the
+  shaders port BearKit. After changing BearKit's player, rig or behaviors, port the change, run
+  `dev/bears-swift/make.sh` (swiftc, Linux is enough) and `node --test dev/bears-3d.test.mjs`.
+  `dev/bears-3d-browser.test.mjs` draws them in Chromium.
