@@ -42,3 +42,25 @@ first pin, or region center when there are no pins, in Apple Maps. It does not
 transfer the supplied route as navigation directions. Selected markers show
 wrapping, scrollable callout text using Settings Text size and Appearance.
 Closing a window clears delegates, annotations, overlays and the view hierarchy.
+
+# Screen annotations
+
+`display.annotate_screen` draws temporary marks (`highlight`, `circle`, `arrow`,
+numbered `callout`, pulsing `pointer`) over any window, and
+`display.clear_annotations` removes them. Each call replaces the earlier marks.
+
+```json
+{"marks": [{"kind": "callout", "frame": {"x": 40, "y": 80, "width": 120, "height": 32}, "label": "Save"}],
+ "targetFrame": {"x": 200, "y": 120, "width": 900, "height": 600}, "ttl": 10}
+```
+
+Frames are screen points with a top-left origin and y down, as in
+`screen.active_window` bounds (not screenshot pixels). `targetFrame` is a window's
+bounds at the time of the call: mark frames are relative to it and the window is
+not tracked.
+
+The panels are click-through, never key, and excluded from Softmax's screen
+capture. Marks go away after `ttl` seconds (default 10, 1-60), from **Dismiss
+Overlay** in the status menu, on Escape, when the displays change, or when Display
+surfaces is switched off. Escape pressed in another app is seen only where macOS
+already trusts Softmax for Accessibility; nothing prompts for it.
