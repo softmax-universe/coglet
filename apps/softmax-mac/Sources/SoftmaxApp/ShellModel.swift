@@ -104,14 +104,32 @@ final class ShellModel: ObservableObject {
         },
         blocked: { [unowned self] notice, turn in
             guard !testing else { return }
-            blockedNotices.show(notice, turn: turn)
+            if notice.id == BlockedNotice.extensionOff.id {
+                extensionRecovery.show(adapter: browserService.adapter, turn: turn,
+                                       request: browserTurnTools.recoveryRequest(for: turn)) { [weak self] request in
+                    self?.continueAfterExtensionEnable(request)
+                }
+            } else { blockedNotices.show(notice, turn: turn) }
         }
     )
     let blockedNotices = BlockedNoticePresenter()
+    lazy var extensionRecovery = BrowserExtensionRecovery(notices: blockedNotices)
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
     var realtimeVoice: AppRealtimeVoice?
+    // Session-only opt-in: launch, sleep and faults always return to PTT.
+    @Published var handsFree = false {
+        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
+    }
+    @Published var handsFreeMicLive = false
+    @Published var handsFreeTransitioning = false
+    lazy var handsFreeAudio = HandsFreeAudio()
+    lazy var pttPlayback = EngineFacePlayback()
+    func stopHandsFree() {
+        handsFree = false
+        realtimeVoice?.stopHandsFreeCapture()
+    }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
     let cogentConnection = CogentConnection()
@@ -309,8 +327,12 @@ final class ShellModel: ObservableObject {
         let host = displaySurfaceHost
         let manager = DisplaySurfaceManager(host: host)
         host.policyProvider = { [unowned manager] in manager.policy }
+<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         host.surfaceRegistry = manager.surfaceRegistry
         plugins.attachDisplaySurfaces(manager)
+=======
+        host.liveRegistrationProvider = { [unowned manager] in manager.liveStreams[$0] }
+>>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         return manager
     }()
     private lazy var displaySurfacesPlugin: DisplaySurfacesPlugin = DisplaySurfacesPlugin(manager: displaySurfaces)
@@ -458,7 +480,7 @@ final class ShellModel: ObservableObject {
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
     var updateAudioIsActive: Bool {
-        (ptt.state == .listening && !microphoneCapture.captureFailed)
+        handsFreeMicLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }
@@ -718,6 +740,7 @@ final class ShellModel: ObservableObject {
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.objectWillChange.send()
             self?.updateCompanionBrowser(bundleID: $0)
+            self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
         }
         // Switching a browser on or off changes the status without a connection change.

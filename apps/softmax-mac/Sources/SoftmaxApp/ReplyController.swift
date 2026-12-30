@@ -7,7 +7,7 @@ import SoftmaxCore
 /// The voice and text reply choices, whether this Mac can be heard, and the reply being shown.
 @MainActor
 final class ReplyController: ObservableObject {
-    let presenter = ReplyPresenter()
+    let presenter: ReplyPresenter
     @Published private(set) var modes = ReplyModes()
     /// Called with the previous modes after every change.
     var onModes: ((ReplyModes) -> Void)?
@@ -15,7 +15,8 @@ final class ReplyController: ObservableObject {
     private var mute: OutputMuteObserver?
 
     /// Without `defaults` nothing is read or saved.
-    init(defaults: UserDefaults?, observesOutput: Bool) {
+    init(defaults: UserDefaults?, observesOutput: Bool, presenter: ReplyPresenter? = nil) {
+        self.presenter = presenter ?? ReplyPresenter()
         self.defaults = defaults
         modes.voice = defaults?.object(forKey: "voiceReplies") as? Bool ?? false
         modes.text = defaults?.object(forKey: "textReplies") as? Bool ?? true
@@ -26,7 +27,7 @@ final class ReplyController: ObservableObject {
             mute = observer
             modes.outputMuted = observer.muted
         }
-        presenter.modes = modes
+        self.presenter.modes = modes
     }
 
     var voice: Bool {

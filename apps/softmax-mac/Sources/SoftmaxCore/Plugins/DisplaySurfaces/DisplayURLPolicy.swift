@@ -4,6 +4,7 @@ import Foundation
 public enum DisplayContent: Equatable, Sendable {
     case presentation(DisplayPresentation)
     case image(URL)
+    case imageCollection(DisplayImageCollection)
     case movie(URL)
     case web(URL)
     case text(String)
@@ -11,6 +12,8 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
+    case scene3d(DisplayScene3D)
+    case liveStream(LiveStreamSurface)
     case audio(DisplayAudio)
     case code(DisplayCode)
     case diff(DisplayDiff)
@@ -19,16 +22,25 @@ public enum DisplayContent: Equatable, Sendable {
     public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
+<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         case .presentation(let value): return value.url
+=======
+        case .liveStream: return nil // Companion admission, not generic media URL admission.
+        case .imageCollection(let collection): return collection.images.first?.url
+>>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         case .audio(let audio): return audio.url
-        case .text, .table, .shelf, .widget, .map, .code, .diff, .log: return nil
+        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log: return nil
         }
     }
 
     public var kindName: String {
         switch self {
+<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         case .presentation(let value): return value.kind
         case .image: return "image"
+=======
+        case .image, .imageCollection: return "image"
+>>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"
@@ -36,6 +48,8 @@ public enum DisplayContent: Equatable, Sendable {
         case .shelf: return "shelf"
         case .widget: return "widget"
         case .map: return "map"
+        case .scene3d: return "scene3d"
+        case .liveStream: return "live_stream"
         case .audio: return "audio"
         case .code: return "code"
         case .diff: return "diff"

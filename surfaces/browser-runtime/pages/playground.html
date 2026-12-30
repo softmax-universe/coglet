@@ -114,7 +114,7 @@
   #switch[aria-checked=true] { background: #6b4d10; } #switch[aria-checked=true]::before { transform: translateX(20px); background: #ffd86b; }
 
   /* Sections below */
-  main > section:not(#world) { max-width: 1200px; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) var(--edge); }
+  main > :where(#talk-content) > section:not(#world) { max-width: 1200px; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) var(--edge); }
   .lead { margin-top: .8rem; color: var(--muted); max-width: 34rem; }
   #reading > div { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 2.5rem; margin-top: 2rem; }
   #titles { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.4rem; }
@@ -225,6 +225,52 @@
     #title { top: 14px; } #title h1 { font-size: 1.4rem; } #title p { margin-top: .3rem; font-size: .85rem; line-height: 1.4; }
   }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+  #cogent-tabs { display: flex; gap: .5rem; padding: .7rem var(--edge); border-bottom: 1px solid var(--line); }
+  #cogent-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; min-height: 44px; padding: .5rem 1rem; }
+  #cogent-tabs [aria-selected=true] { border-color: var(--accent); color: var(--accent); }
+  #customize { max-width: 1120px; margin: auto; padding: 2rem var(--edge) 0; }
+  #customize h1 { font-size: clamp(1.8rem, 4vw, 3rem); }
+  .looks-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; margin: 1.5rem 0; min-height: 100svh; }
+  .look-stage { position: sticky; top: 1rem; align-self: start; min-width: 0; }
+  #look-preview { display: block; width: 100%; max-width: max(240px, 100svh - 330px); margin: auto; aspect-ratio: 1; border-radius: 28px; }
+  #look-name { margin: 1rem 0 .2rem; font-size: 1.6rem; }
+  #look-about, #look-scheme, .look-later { color: var(--muted); }
+  #look-behaviors { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1rem; }
+  #customize button { min-height: 44px; font: inherit; cursor: pointer; }
+  #look-behaviors button { border: 1px solid var(--line); border-radius: 99px; background: var(--card); padding: .5rem .85rem; }
+  #look-avatar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; padding: 5px; }
+  #look-avatar button { min-width: 0; border: 2px solid transparent; border-radius: 16px; padding: .25rem .2rem .65rem; background: var(--card); font-size: .8rem; }
+  #look-avatar canvas { display: block; width: 100%; aspect-ratio: 1; }
+  #look-colors { display: grid; grid-template-columns: repeat(4, 44px); gap: 12px; padding: 6px; }
+  #look-colors button { width: 44px; height: 44px; border: 1px solid #8a8c91; box-shadow: inset 0 0 0 3px var(--ground); border-radius: 50%; font-size: 0; }
+  #look-colors [data-value=original]::after { content: 'O'; display: grid; place-items: center; margin: auto; width: 19px; height: 19px; border-radius: 50%; background: var(--paper); color: var(--ink); font: 12px var(--mono); }
+  #customize [aria-checked=true] { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #customize button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  #customize button:disabled { opacity: .45; cursor: default; }
+  .look-later { display: flex; flex-wrap: wrap; gap: 1rem 2rem; border-top: 1px solid var(--line); padding: 1.2rem 0 2rem; margin-top: 1rem; }
+  .look-later small { font: .8rem var(--mono); margin-left: .4rem; }
+  .look-actions { position: sticky; bottom: 0; display: flex; align-items: center; gap: .7rem; padding: 1rem 0; background: var(--ground); border-top: 1px solid var(--line); z-index: 2; }
+  #look-status { flex: 1; font-size: .85rem; }
+  #look-save { background: #0b4f4a; color: #96f7e4; }
+  .customizing #box, .customizing #hat { display: none !important; } /* They would cover Save. */
+  /* The corner bear keeps clear of Save. A click on it goes back to Talk, where its field is. */
+  .customizing coglet-babybear::part(bubble), .customizing coglet-babybear::part(voice), .customizing coglet-babybear::part(form) { display: none; }
+  .customizing .look-actions { padding-right: calc(var(--bear) + 30px); }
+  @media (max-width: 650px) {
+    .looks-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    .look-stage { position: static; }
+    #customize { padding-top: 1rem; }
+    body.customizing { --bear: 72px; }
+    #look-preview { max-width: 100%; }
+    #look-behaviors { flex-wrap: nowrap; overflow-x: auto; padding: .25rem; }
+    #look-behaviors button { flex-shrink: 0; }
+    #look-avatar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #customize { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+    .customizing .look-actions { position: fixed; left: 0; right: 0; bottom: 0; gap: .5rem; padding: .75rem var(--edge) calc(.75rem + env(safe-area-inset-bottom)); }
+    .customizing coglet-babybear { bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
+    #look-status { min-width: 0; overflow-wrap: anywhere; }
+    #look-save:disabled, #look-undo:disabled { background: var(--card); color: var(--muted); border-color: var(--line); opacity: .55; }
+  }
 </style>
 </head>
 <body>
@@ -232,7 +278,29 @@
   <a href="https://softmax.com/"><img src="LOGO" alt="">softmax</a>
   <button class="quiet stranger shared" id="have" type="button">I have a Cogent</button>
 </header>
+<nav aria-label="Your Cogent" role="tablist" id="cogent-tabs">
+  <button id="tab-talk" type="button" role="tab" aria-controls="talk-content" aria-selected="true">Talk</button>
+  <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
+</nav>
 <main>
+  <section id="customize" role="tabpanel" aria-labelledby="tab-customize" hidden>
+    <h1>Make it yours</h1>
+    <div class="looks-layout">
+      <div class="look-stage">
+        <canvas id="look-preview" width="640" height="640" role="img" aria-label="Preview of your Cogent's looks"></canvas>
+        <h2 id="look-name"></h2><p id="look-about"></p>
+        <div id="look-behaviors" role="group" aria-label="Try behaviors"></div>
+      </div>
+      <div class="look-fields">
+        <h2 id="bear-heading">Bear</h2><div id="look-avatar" role="radiogroup" aria-labelledby="bear-heading"></div>
+        <h2 id="colors-heading">Colors <small id="look-scheme"></small></h2>
+        <div id="look-colors" role="radiogroup" aria-label="Colors"></div>
+        <div class="look-later"><span>Outfits <small>Later</small></span><span>Make a new one <small>Later</small></span></div>
+      </div>
+    </div>
+    <div class="look-actions"><p id="look-status" role="status"></p><button id="look-undo" type="button" class="quiet" disabled>Undo</button><button id="look-save" type="button" class="quiet" disabled>Save</button></div>
+  </section>
+<div id="talk-content" role="tabpanel" aria-labelledby="tab-talk">
   <section id="world" aria-label="A small world to play in">
     <div id="sky"></div>
     <div id="land"></div>
@@ -323,6 +391,7 @@
       <li><b>Your computer</b><p>With the Softmax app for Mac it will get a face on your desktop.</p><span>Coming soon</span></li>
     </ol>
   </section>
+</div>
 </main>
 <footer><span>A trial for people at Softmax.</span><button class="quiet" type="button" data-over>Start over as a new visitor</button><span id="stayed" role="status"></span></footer>
 <div id="box" class="ours"><button id="tag" type="button">Adopt me</button><div id="hat"></div></div>

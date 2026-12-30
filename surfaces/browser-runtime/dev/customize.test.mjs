@@ -1,0 +1,276 @@
+// Real markup, World, corner bear and preview; only session API/Worker are fixtures.
+// NODE_PATH=/tmp/customize/node_modules node surfaces/browser-runtime/dev/customize.test.mjs [SCREENSHOTS]
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const root = new URL("../", import.meta.url);
+let saved = { avatar: "classic", colors: "original", outfit: null }, refuse = false;
+const server = createServer(async (req, res) => {
+  if (req.url === "/v1/connect/appearance") {
+    if (req.method === "PUT") {
+      if (refuse) return res.writeHead(503).end();
+      let body = ""; for await (const part of req) body += part;
+      saved = JSON.parse(body);
+    }
+    return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(saved));
+  }
+  let text, type = "text/javascript";
+  if (req.url === "/") {
+    type = "text/html";
+    text = (await readFile(new URL("pages/playground.html", root), "utf8")).replace('src="LOGO"', 'src="data:,"');
+  } else if (req.url === "/runtime/js/playground.js") {
+    text = `import './babybear.js';
+      import { customize } from './customize.js';
+      import { wear } from './babybear/looks.js';
+      import { World } from './playground/world.js';
+      const bear = document.querySelector('coglet-babybear');
+      globalThis.bear = bear;
+      bear.setAttribute('always', ''); bear.hidden = false;
+      globalThis.world = new World({ head: () => ({ left:0, right:0, top:0, bottom:0 }), feel() {} });
+      world.home = true; world.load({ place: 'den' }); world.guest(true, true);
+      globalThis.initialWear = wear(bear);
+      customize({ bear, meet: async () => true });`;
+  } else if (req.url === "/runtime/js/softmax-app.js") text = 'export const watchSoftmaxApp=()=>{};';
+  else if (req.url === "/runtime/js/babybear/expressions.js") {
+    text = `export default ${await readFile(new URL("../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", root), "utf8")};`;
+  } else if (req.url.startsWith("/runtime/js/") && !req.url.includes("..")) {
+    text = await readFile(new URL(`web/${req.url.slice("/runtime/".length)}`, root)).catch(() => undefined);
+  }
+  if (!text) return res.writeHead(404).end();
+  res.writeHead(200, { "content-type": type }).end(text);
+});
+server.listen(0, "127.0.0.1"); await once(server, "listening");
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+const url = `http://127.0.0.1:${server.address().port}`;
+const avatars = ['biscuit','mochi','purl','pebble','pop','nimbus','bramble','cocoa','fig','luna'];
+const schemes = ['original','tuxedo','panda','cocoa','blossom','mint','midnight','sunshine'];
+try {
+  for (const width of [1280, 390]) {
+    saved = { avatar: "classic", colors: "original", outfit: null };
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    const errors = []; page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      localStorage.setItem('babybear-appearance-v1', JSON.stringify({ bear: 10, scheme: 'midnight' }));
+      window.Worker = class { postMessage() {} terminate() {} };
+    });
+    await page.goto(url);
+    await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
+    assert.deepEqual(await page.evaluate(() => world.act(['place star on player'])), []);
+    const placement = await page.evaluate(() => structuredClone(world.state.placements));
+    assert.ok(placement.star);
+    const corner = () => page.locator('coglet-babybear').locator('canvas').first().evaluate(c => c.toDataURL());
+    const firstCorner = await corner();
+    await page.getByRole('tab', { name: 'Talk', exact: true }).focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+    await page.waitForTimeout(100); // real ResizeObserver delivers the hidden world
+    assert.deepEqual(await page.evaluate(() => world.state.placements), placement);
+    assert.equal(await page.locator('#tag').isVisible(), false);
+    assert.equal(await page.locator('#look-save').isDisabled(), true);
+    assert.equal(await page.locator('#look-undo').isDisabled(), true);
+    assert.equal(await page.getByRole('radiogroup', { name: 'Bear', exact: true }).getByRole('radio').count(), 10);
+    assert.equal(await page.getByRole('radiogroup', { name: 'Colors', exact: true }).getByRole('radio').count(), 8);
+    const canvas = page.locator('#look-preview');
+    const pixels = () => canvas.evaluate(c => c.toDataURL());
+    const first = await pixels();
+    const renders = new Set();
+    for (const id of avatars) {
+      await page.locator(`#look-avatar [data-value="${id}"]`).click();
+      for (const scheme of schemes) {
+        await page.locator(`#look-colors [data-value="${scheme}"]`).click();
+        renders.add(await pixels());
+        assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), id);
+      }
+    }
+    assert.ok(renders.size > 60, `${renders.size} distinct renders`);
+    await page.locator('#look-undo').click();
+    assert.equal(await pixels(), first);
+    await page.locator('#look-avatar [data-value="mochi"]').focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), 'purl');
+    await page.locator('#look-colors [data-value="original"]').focus();
+    await page.keyboard.press('End');
+    assert.equal(await page.locator('#look-colors [aria-checked=true]').getAttribute('data-value'), 'sunshine');
+    refuse = true; await page.locator('#look-save').click();
+    await page.getByText('Not saved. Your changes are still here; try Save again.').waitFor();
+    assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), 'purl');
+    refuse = false; await page.locator('#look-save').click();
+    await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
+    assert.deepEqual(saved, { avatar: 'purl', colors: 'sunshine', outfit: null });
+    // The corner bear is smaller in Customize: compare it at its Talk size.
+    await page.getByRole('tab', { name: 'Talk', exact: true }).click(); await page.waitForTimeout(600);
+    assert.notEqual(await corner(), firstCorner, 'saved bear AND scheme reach the real corner');
+    const savedCorner = await corner();
+    await page.reload(); await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
+    assert.equal(await corner(), savedCorner, 'account beats per-origin storage on reload');
+    await page.getByRole('tab', { name: 'Customize', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+    assert.equal(await page.locator('#look-colors [aria-checked=true]').getAttribute('data-value'), 'sunshine');
+    await page.evaluate(async () => {
+      const { Stage } = await import('/runtime/js/babybear/stage.js');
+      const { draw } = await import('/runtime/js/babybear/draw.js');
+      const { poseOf } = await import('/runtime/js/babybear/pose.js');
+      const { appearance } = await import('/runtime/js/babybear/selection.js');
+      const context = document.createElement('canvas').getContext('2d'), stops = [];
+      const radial = context.createRadialGradient.bind(context);
+      context.createRadialGradient = (...args) => {
+        const gradient = radial(...args), add = gradient.addColorStop.bind(gradient);
+        gradient.addColorStop = (at, color) => { stops.push(color); add(at, color); }; return gradient;
+      };
+      draw(context, { ...poseOf({}, .5, .5), paw: 1, appearance: appearance({ bear: 2, scheme: 'tuxedo' }) });
+      if (stops.includes('rgba(248,185,198,1)') || stops.includes('rgba(207,154,102,1)')) throw Error('ear or paw retained old fur');
+      if (!stops.includes('rgba(41,41,45,1)')) throw Error('Tuxedo fur absent');
+      const original = Stage.prototype.draw;
+      window.draws = 0;
+      Stage.prototype.draw = function(...args) { window.draws++; return original.apply(this, args); };
+      const stage = new Stage(document.createElement('canvas'));
+      stage.show('hello'); stage.draw(stage.since + 4); if (stage.name !== 'idle') throw Error('one-shot did not finish');
+      for (const name of ['idle', 'thinking', 'speaking']) {
+        stage.show(name); stage.draw(stage.since + 40); if (stage.name !== name) throw Error('loop expired');
+      }
+    });
+    await page.getByRole('button', { name: 'Wave', exact: true }).click();
+    const still = await pixels(); await page.waitForTimeout(150);
+    assert.equal(await pixels(), still, 'Reduce Motion stays still');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(() => { bear.dispatchEvent(new CustomEvent('cogent-turn', { detail: { yours: false } })); });
+    const moving = await pixels(); await page.waitForTimeout(150);
+    assert.notEqual(await pixels(), moving, 'preview moves beside another active face');
+    const tile = await page.locator('#look-avatar canvas').first().evaluate(c => c.toDataURL());
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('#look-avatar canvas').first().evaluate(c => c.toDataURL()), tile, 'tiles do not animate');
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    const hiddenDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.draws), hiddenDraws, 'hidden document stops drawing');
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.getByRole('button', { name: 'Resting', exact: true }).click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.evaluate(() => scrollTo(0, 0));
+    assert.equal(await page.evaluate(() => ['look-undo', 'look-save'].every(id => {
+      const button = document.getElementById(id), r = button.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+    })), true, 'the corner bear leaves Undo and Save free');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#customize button, #cogent-tabs button')]
+      .every(b => b.getBoundingClientRect().height >= 44)), true, '44 px targets');
+    const layout = await page.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect(), row = document.querySelector('#look-behaviors');
+      return { stage: box('.look-stage'), fields: box('.look-fields'), scrolls: row.scrollWidth > row.clientWidth,
+        rows: new Set([...row.children].map(b => b.offsetTop)).size,
+        columns: new Set([...document.querySelectorAll('#look-avatar button')].map(b => b.offsetLeft)).size,
+        clipped: [...document.querySelectorAll('#look-avatar button')].filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent) };
+    });
+    assert.equal(layout.columns, width === 390 ? 4 : 5); assert.deepEqual(layout.clipped, []);
+    const swatches = await page.locator('#look-colors button').evaluateAll(buttons => buttons.map(b => {
+      const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    }));
+    for (const [i, a] of swatches.entries()) {
+      assert.ok(a.width >= 44 && a.height >= 44 && a.x >= 4 && a.right <= width - 4);
+      for (const b of swatches.slice(i + 1)) assert.ok(a.right + 8 <= b.x || b.right + 8 <= a.x || a.bottom + 8 <= b.y || b.bottom + 8 <= a.y, 'selection rings never overlap');
+    }
+    assert.equal(await page.locator('#look-colors [data-value=original]').evaluate(b => getComputedStyle(b, '::after').content), '"O"');
+    assert.equal(await page.locator('.look-later').count(), 1);
+    assert.equal(await page.locator('.look-later button, .look-later a').count(), 0);
+    assert.equal(await page.locator('.look-actions').evaluate(e => getComputedStyle(e).backgroundColor),
+      'rgb(10, 10, 10)', 'persistent actions have an opaque ground');
+    assert.ok(await page.locator('#look-colors button').first().evaluate(e =>
+      getComputedStyle(e).boxShadow.includes('rgb(10, 10, 10)')), 'swatch inset uses the ground token');
+    if (width === 390) {
+      // Put real controls behind the fixed bar, not just at their initial geometry.
+      await page.evaluate(() => {
+        const tile = document.querySelector('#look-avatar button');
+        const bar = document.querySelector('.look-actions').getBoundingClientRect();
+        scrollBy(0, tile.getBoundingClientRect().top - bar.top - 12);
+      });
+      assert.ok(await page.locator('#look-avatar button').first().evaluate(e => {
+        const tile = e.getBoundingClientRect(), bar = document.querySelector('.look-actions').getBoundingClientRect();
+        return tile.top < bar.bottom && tile.bottom > bar.top;
+      }), 'controls scroll underneath the fixed actions');
+      assert.equal(await page.locator('.look-actions').evaluate(e => getComputedStyle(e).backgroundColor), 'rgb(10, 10, 10)');
+      if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-390-scrolled.png` });
+      const bar = await page.locator('.look-actions').evaluate(e => ({ position: getComputedStyle(e).position, bottom: e.getBoundingClientRect().bottom }));
+      assert.equal(bar.position, 'fixed'); assert.equal(bar.bottom, 900);
+      const disabled = await page.locator('#look-save').evaluate(e => getComputedStyle(e).backgroundColor);
+      await page.locator('#look-avatar [data-value=mochi]').click();
+      assert.notEqual(await page.locator('#look-save').evaluate(e => getComputedStyle(e).backgroundColor), disabled);
+      await page.locator('#look-undo').click();
+      await page.evaluate(() => scrollTo(0, 0));
+      assert.ok(layout.stage.bottom <= layout.fields.top, 'the stage comes first');
+      assert.deepEqual([layout.rows, layout.scrolls], [1, true], 'behaviors are one row that scrolls');
+    } else {
+      assert.ok(layout.stage.right <= layout.fields.left, 'two columns');
+      await page.setViewportSize({ width, height: 700 }); await page.evaluate(() => scrollTo(0, 250));
+      const top = await page.locator('.look-stage').evaluate(e => Math.round(e.getBoundingClientRect().top));
+      assert.ok(top >= 0, `the stage stays on screen while the page scrolls (${top})`);
+      await page.setViewportSize({ width, height: 900 }); await page.evaluate(() => scrollTo(0, 0));
+    }
+    if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
+    await page.getByRole('tab', { name: 'Talk', exact: true }).click();
+    const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => window.draws), talkDraws, 'Talk stops preview drawing');
+    await page.evaluate(() => world.act(['place star on player']));
+    const kept = await page.evaluate(() => structuredClone(world.state.placements));
+    await page.getByRole('tab', { name: 'Customize', exact: true }).click(); await page.waitForTimeout(100);
+    assert.deepEqual(await page.evaluate(() => world.state.placements), kept);
+    await page.getByRole('tab', { name: 'Customize', exact: true }).focus(); await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(100);
+    assert.deepEqual(await page.evaluate(() => world.state.placements), kept);
+    assert.deepEqual(errors, []); await page.close();
+  }
+  saved = { avatar: "classic", colors: "original", outfit: null };
+  const fresh = await browser.newPage();
+  await fresh.addInitScript(() => {
+    localStorage.setItem('babybear-appearance-v1', JSON.stringify({ bear: 10, scheme: 'midnight' }));
+    window.Worker = class { postMessage() {} terminate() {} };
+  });
+  await fresh.goto(url); await fresh.waitForFunction(() => globalThis.world); await fresh.evaluate(() => initialWear);
+  assert.equal(await fresh.evaluate(() => bear.shadowRoot.querySelector('details').hidden), true, 'saved classic overrides this origin');
+  await fresh.evaluate(() => { world.home = false; document.body.classList.remove('home'); document.body.dataset.bear = 'ours'; });
+  assert.equal(await fresh.locator('#tag').isVisible(), true);
+  await fresh.getByRole('tab', { name: 'Customize', exact: true }).click();
+  assert.equal(await fresh.locator('#box').isVisible(), false, "a visitor's box does not cover Save");
+  await fresh.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+  await fresh.locator('coglet-babybear').locator('#bear').click();
+  assert.equal(await fresh.locator('#customize').isVisible(), false, 'the corner bear leads back to Talk');
+  await fresh.close();
+  // The real startup does not await wear(). A held old GET must not undo Save.
+  saved = { avatar: 'classic', colors: 'original', outfit: null };
+  const race = await browser.newPage({ reducedMotion: 'reduce' });
+  await race.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+  let release, captured;
+  const held = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { captured = resolve; });
+  let initial = true;
+  await race.route('**/v1/connect/appearance', async route => {
+    if (initial && route.request().method() === 'GET') {
+      initial = false; const old = JSON.stringify(saved); captured(); await held;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: old });
+    } else await route.continue();
+  });
+  await race.goto(url); await started;
+  await race.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await race.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+  await race.locator('#look-avatar [data-value=mochi]').click();
+  await race.locator('#look-colors [data-value=mint]').click();
+  await race.locator('#look-save').click();
+  await race.getByText('Saved. Your Cogent keeps these looks.').waitFor();
+  const corner = () => race.locator('coglet-babybear').locator('canvas').first().evaluate(c => c.toDataURL());
+  const newCorner = await corner();
+  release(); await race.evaluate(() => initialWear);
+  assert.equal(await corner(), newCorner, 'late startup GET cannot replace the saved corner');
+  assert.deepEqual(saved, { avatar: 'mochi', colors: 'mint', outfit: null });
+  await race.close();
+  saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf' };
+  const page = await browser.newPage();
+  await page.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+  await page.goto(url); await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
+  await page.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await page.getByText('future-colors (unavailable)').waitFor();
+  await page.locator('#look-colors [data-value="panda"]').click();
+  await page.locator('#look-save').click(); await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
+  assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf' });
+  console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
+} finally { await browser.close(); server.closeAllConnections(); server.close(); }

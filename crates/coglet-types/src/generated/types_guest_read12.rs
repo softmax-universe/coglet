@@ -80,6 +80,7 @@ impl GuestRead12Read12Error {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct GuestRead12Read12HostCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub op: String,
     pub result: ciborium::Value,
 }
@@ -95,6 +96,7 @@ impl GuestRead12Read12HostCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct GuestRead12Read12HostCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub op: String,
     pub argument_hex: AbiHex,
     pub result: ciborium::Value,
@@ -288,6 +290,7 @@ impl GuestRead12Read12SourcePin {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct GuestRead12Read12StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -315,6 +318,7 @@ pub struct GuestRead12Read12StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl GuestRead12Read12StepRecord1 {
@@ -329,6 +333,7 @@ impl GuestRead12Read12StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct GuestRead12Read12StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -356,6 +361,7 @@ pub struct GuestRead12Read12StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
@@ -542,6 +548,7 @@ impl GuestRead12S02Read12SourcePin {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct GuestRead12S02Read12StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -569,6 +576,7 @@ pub struct GuestRead12S02Read12StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl GuestRead12S02Read12StepRecord1 {
@@ -583,6 +591,7 @@ impl GuestRead12S02Read12StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct GuestRead12S02Read12StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -610,6 +619,7 @@ pub struct GuestRead12S02Read12StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
@@ -740,6 +750,7 @@ impl Read12Error {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Read12HostCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub op: String,
     pub result: ciborium::Value,
 }
@@ -755,6 +766,7 @@ impl Read12HostCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Read12HostCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub op: String,
     pub argument_hex: AbiHex,
     pub result: ciborium::Value,
@@ -948,6 +960,7 @@ impl Read12SourcePin {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Read12StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -975,6 +988,7 @@ pub struct Read12StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl Read12StepRecord1 {
@@ -989,6 +1003,7 @@ impl Read12StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Read12StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1016,6 +1031,7 @@ pub struct Read12StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
@@ -1202,6 +1218,7 @@ impl S02Read12SourcePin {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02Read12StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1229,6 +1246,7 @@ pub struct S02Read12StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl S02Read12StepRecord1 {
@@ -1243,6 +1261,7 @@ impl S02Read12StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02Read12StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 2>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1270,6 +1289,7 @@ pub struct S02Read12StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
