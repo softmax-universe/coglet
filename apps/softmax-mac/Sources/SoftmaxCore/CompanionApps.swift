@@ -152,15 +152,21 @@ public enum CompanionApps {
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
                                app: app, pending: update, isForeground: isForeground, place: place))
         }
-        if let place = context.places.first(where: \.inFront) {
+        // The router lists local registrations until they disconnect, and a page only while it
+        // is connected, so a record in front is itself the live connection.
+        if let place = context.places.first(where: \.inFront), !place.isComputerUse {
             let id = place.id.hasPrefix("app:") ? String(place.id.dropFirst(4)) : place.id
             icons.append(.init(id: id, label: place.displayName, symbol: symbol(place.name),
                                app: context.foreground, pending: unread.first { $0.domain == id },
-                               isForeground: true, place: place))
+                               isForeground: true, place: place, isConnected: true))
         }
         if icons.isEmpty, let foreground = context.foreground {
             if isConnected(foreground) {
                 add(foreground, isForeground: true)
+            } else if context.hasPlaceSnapshot {
+                // An ordinary app keeps its own icon.
+                icons.append(.init(id: foreground.bundleID, label: foreground.name, symbol: symbol(foreground.name),
+                                   app: foreground, pending: computerUpdate, isForeground: true))
             } else {
                 icons.append(.init(id: computerID, label: "Computer use: \(foreground.name)", symbol: "",
                                    app: foreground, pending: nil, isForeground: true))
