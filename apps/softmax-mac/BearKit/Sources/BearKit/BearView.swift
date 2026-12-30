@@ -49,6 +49,8 @@ import SwiftUI
     @available(*, unavailable) required init(coder: NSCoder) { fatalError("use init(_:)") }
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
     #if os(macOS)
+    /// Drawing only: clicks and drags go to the control that holds the bear.
+    public override func hitTest(_ point: NSPoint) -> NSView? { nil }
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
