@@ -29,8 +29,7 @@ async fn b(root: &std::path::Path) -> Arc<AppPresenceBackend> {
     b
 }
 fn shown(b: &AppPresenceBackend) -> Vec<Value> {
-    let places = b.places().into_iter();
-    places
+    b.places().into_iter()
         .filter(|p| p.id.starts_with("app:runtime:"))
         .map(|p| {
             assert!(p.valid() && p.in_front && p.coglets.is_empty());
