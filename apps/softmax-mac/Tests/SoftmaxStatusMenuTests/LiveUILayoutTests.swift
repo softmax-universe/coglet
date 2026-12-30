@@ -49,7 +49,7 @@ import SoftmaxCore
                 && document.elementFromPoint(b.left+b.width/2,b.top+b.height/2) === button;
               if (clicks === 0 && reachable) button.click();
               softmax.emit('layout', {marker, count:softmax.state.count,
-                draft:document.querySelector('#draft').value, clicks, reachable,
+                draft:document.querySelector('#draft').value, clicks, reachable, draftReachable,
                 textHeight:t.height, buttonWidth:b.width, buttonHeight:b.height,
                 horizontalOverflow:document.documentElement.scrollWidth > innerWidth,
                 contrast:(Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05),
