@@ -19,6 +19,14 @@ final class LiveTranscriptTests: XCTestCase {
         transcript.clear()
         XCTAssertFalse(transcript.isVisible)
     }
+    func testLaggingProviderDoesNotHoldBackLocalWords() {
+        var transcript = LiveTranscript(); transcript.begin(1)
+        transcript.update("hello", operation: 1, fromProvider: true)
+        transcript.update("hello bear", operation: 1)
+        XCTAssertEqual(transcript.text, "hello bear")
+        transcript.update("hello bear, please", operation: 1, fromProvider: true)
+        XCTAssertEqual(transcript.text, "hello bear, please")
+    }
     func testNoSpeechCancelAndReplacementFence() {
         var transcript = LiveTranscript()
         transcript.begin(1); transcript.release()

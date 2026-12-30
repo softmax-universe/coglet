@@ -97,12 +97,13 @@ import SoftmaxCore
         session.onReplyText = { [weak self, weak shell] text, operation in
             let turn = "realtime-\(operation)"
             self?.replyTurn = turn
+            shell?.liveTranscript.clear()
             shell?.replies.presenter.append(text, turn: turn)
         }
         session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
         session.onPartialTranscript = { [weak shell] text, operation in
             guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
-            shell.liveTranscript.update(text, operation: operation)
+            shell.liveTranscript.update(text, operation: operation, fromProvider: true)
         }
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
@@ -260,9 +261,11 @@ import SoftmaxCore
             transcriptHold?.cancel()
             let operation = shell.ptt.operationID
             shell.liveTranscript.begin(operation)
-            shell.recognizer.startStreaming { [weak shell] text in
-                guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
-                shell.liveTranscript.update(text, operation: operation)
+            if shell.preferredVoiceRoute != .text {
+                shell.recognizer.startStreaming { [weak shell] text in
+                    guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
+                    shell.liveTranscript.update(text, operation: operation)
+                }
             }
             warm.turnBegan(); session.begin(operation: operation)
         }
@@ -273,7 +276,7 @@ import SoftmaxCore
                 do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
                 shell?.liveTranscript.clear()
             }
-        } else if state != .listening && state != .thinking {
+        } else if state != previous && state != .listening && state != .thinking {
             transcriptHold?.cancel(); shell.liveTranscript.clear(); shell.recognizer.cancel()
         }
         if previous == .listening && (state == .idle || state == .error) {

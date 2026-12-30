@@ -16,8 +16,9 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     var chatFrame: CGRect? { chat?.isVisible == true ? chat?.frame : nil }
     var orbFrame: CGRect? { orb?.isVisible == true ? orb?.frame : nil }
     private lazy var listeningThought = ListeningThoughtBubble(model: model) { [weak self] in
-        guard let self else { return nil }
-        return conversationAnchor?() ?? orbFrame
+        guard let self, let anchor = conversationAnchor?() ?? orbFrame else { return nil }
+        // Stack above whatever already sits over the bear.
+        return [chatFrame, overheadObstructionFrame?()].compactMap { $0 }.reduce(anchor) { $0.union($1) }
     }
     private var orb: NSPanel?
     private var chat: NSPanel?
@@ -171,7 +172,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
 
     func positionChat() {
-        listeningThought.position()
+        defer { listeningThought.position() }
         guard let chat, var anchor = conversationAnchor?() ?? orb?.frame else { return }
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
