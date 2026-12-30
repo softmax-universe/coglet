@@ -902,6 +902,31 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testStopAfterExtensionEnableContinuationBeforeFirstBrowserOperation() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+
+        model.continueAfterExtensionEnable("find a lamp")
+        let turn = try XCTUnwrap(model.faceHost.hubConversation.turn)
+        XCTAssertEqual(link.turns, 1)
+        XCTAssertEqual(link.texts, [ShellModel.restartText("find a lamp")])
+        // No browser operation has run: Stop must cancel the pending router turn itself.
+        model.browserToolbarClicked(.stop)
+        XCTAssertEqual(link.cancelledTurns, [turn])
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        XCTAssertEqual(model.browserTurnTools.stoppedRequest, "find a lamp")
+        let late = await model.browserTurnTools.perform("browser.open", ["url": "https://example.com"], turn: turn)
+        XCTAssertEqual(late["error"] as? String, "cancelled")
+        XCTAssertEqual(link.turns, 1, "Stop must not submit another request")
+    }
+
+    @MainActor
     func testASecondToolbarClickRestartsTheStoppedChromeRequest() async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
