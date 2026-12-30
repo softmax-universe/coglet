@@ -608,13 +608,24 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
     );
     assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
     let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
-    let restarted = restarted.kept_at(file);
+    let restarted = restarted.kept_at(file.clone());
     assert_eq!(read(&restarted, &restarted_asked).unwrap(), "ca_again");
+    // The replacement expires before any final status save can recover. Its identity
+    // must already be durable, or status would silently select the other mailbox.
+    world.lock().unwrap()[1]["status"] = json!("EXPIRED");
+    let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
+    let restarted = restarted.kept_at(file.clone());
+    assert_eq!(read(&restarted, &restarted_asked).unwrap_err(), "sign_in_again");
     std::fs::remove_dir(&pending).unwrap();
     let listed = ask(&restarted, "status", None);
     assert_eq!(listed["accounts"][1]["id"], "ca_again");
     assert_eq!(listed["accounts"][1]["default"], true);
-    assert_eq!(read(&restarted, &restarted_asked).unwrap(), "ca_again");
+    assert_eq!(listed["accounts"][1]["expired"], true);
+    assert_eq!(listed["accounts"][1]["address"], "home@example.com");
+    assert_eq!(read(&restarted, &restarted_asked).unwrap_err(), "sign_in_again");
+    let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
+    let restarted = restarted.kept_at(file);
+    assert_eq!(read(&restarted, &restarted_asked).unwrap_err(), "sign_in_again");
 }
 
 #[test]
