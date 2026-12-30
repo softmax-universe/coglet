@@ -148,7 +148,10 @@ fn single_operation_planner_reads_every_part_before_targeted_edit() {
 fn pagination_is_utf8_safe_reports_source_limit_and_restarts_changed_text() {
     use coglet_llm::computer::browser::Session;
     let (_, _, schema) = coglet_llm::computer::browser::tool("browser.edit").unwrap();
-    assert_eq!(schema["properties"]["scope"]["enum"], json!(["whole_page", "targeted"]));
+    assert_eq!(
+        schema["properties"]["scope"]["enum"],
+        json!(["whole_page", "targeted"])
+    );
     let mut session = Session::new(std::time::SystemTime::now());
     session.result("browser.use_open_tab", &page(7, 3, "Article"));
     session.begin_reply();

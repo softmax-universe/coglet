@@ -498,7 +498,9 @@ impl Session {
             "browser.extract" => {
                 self.read_page = true;
                 if let Some(out) = self.reading.result(raw) {
-                    if let (Some(tab), Some(nav)) = (raw["tab_id"].as_u64(), raw["nav_seq"].as_u64()) {
+                    if let (Some(tab), Some(nav)) =
+                        (raw["tab_id"].as_u64(), raw["nav_seq"].as_u64())
+                    {
                         self.tabs.insert(tab, nav);
                     }
                     return out;
