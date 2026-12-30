@@ -1,0 +1,70 @@
+import Foundation
+import SoftmaxCore
+import CogletSurface
+import FaceMac
+
+@MainActor extension AppRealtimeVoice {
+    /// Stop hardware synchronously. Never wait for WebSocket or SDK cleanup to mute.
+    func stopHandsFree() {
+        guard let shell else { return }
+        shell.captureModePlayback.duplex.onFrame = nil
+        shell.captureModePlayback.duplex.stopCapture()
+        shell.handsFreeLive = false; shell.faceHost.liveMicrophone = false
+        handsInput.reset(); handsTurnOpen = false
+    }
+    func captureModeChanged() {
+        guard let shell else { return }
+        stopHandsFree()
+        shell.ptt.cancel(); shell.faceHost.cancelRealtimeCaptureOutput()
+        session.cancelTurn(); session.close()
+        let selection = UUID(); captureSelection = selection
+        let previous = captureSwitch
+        let requested = shell.handsFree
+        captureSwitch = Task { [weak self, weak shell] in
+            await previous?.value
+            guard let self, let shell, self.captureSelection == selection else { return }
+            // Closing the old SDK session drains its work, advances the durable
+            // grant/work epochs, then advertises the new marker before new capture.
+            let ready = await shell.runtime.selectCaptureMode(requested ? .handsFree : .pushToTalk)
+            guard self.captureSelection == selection else { return }
+            guard requested else { self.activity(); return }
+            guard ready, shell.permissions.microphone == .granted,
+                  shell.permissions.canUseGlobalPushToTalk,
+                  shell.hasWorkingRouter, !self.session.transcriptionOnly,
+                  shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive else {
+                shell.handsFree = false
+                shell.voiceRouteReason = "hands_free_unavailable"
+                return
+            }
+            let duplex = shell.captureModePlayback.duplex
+            duplex.onFailure = { [weak shell] in shell?.handsFree = false }
+            duplex.onFrame = { [weak self, weak shell] frame in
+                guard let self, let shell, shell.handsFreeLive else { return }
+                guard shell.permissions.microphone == .granted else { shell.handsFree = false; return }
+                let result = self.handsInput.accept(frame, operation: self.handsOperation)
+                if result.started {
+                    // Same non-destructive cancellation/drain path as PTT barge-in.
+                    self.session.interrupt()
+                    self.handsOperation &+= 1
+                    self.handsTurnOpen = true
+                    self.session.begin(operation: self.handsOperation)
+                }
+                if self.handsTurnOpen { self.session.liveFrame(frame, operation: self.handsOperation) }
+                if let utterance = result.utterance {
+                    self.session.submit(Utterance(operationID: self.handsOperation, frames: utterance.frames,
+                        startedAt: utterance.startedAt, endedAt: utterance.endedAt))
+                    self.handsTurnOpen = false
+                }
+            }
+            do {
+                try duplex.startCapture()
+                shell.handsFreeLive = true; shell.faceHost.liveMicrophone = true
+                shell.onTalkWillStart?()
+                self.session.warm()
+            } catch {
+                self.stopHandsFree(); shell.handsFree = false
+                shell.voiceRouteReason = "hands_free_aec_unavailable"
+            }
+        }
+    }
+}
