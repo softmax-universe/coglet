@@ -324,7 +324,7 @@ impl RuntimeService {
                 );
             }
             Self::validate_gateway_origin(&original, std::iter::empty(), gateway_origin.as_ref())?;
-            let mut expected_root = configured.initial_setup.clone();
+            let mut expected_root = configured.initial_setup.as_ref().clone();
             let original_root = original
                 .completed_segments
                 .first()
