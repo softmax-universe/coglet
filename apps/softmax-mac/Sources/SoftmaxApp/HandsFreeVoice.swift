@@ -15,7 +15,7 @@ import FaceMac
     func captureModeChanged() {
         guard let shell else { return }
         stopHandsFree()
-        shell.ptt.cancel(); shell.faceHost.cancelRealtimeCaptureOutput()
+        shell.ptt.cancel(); shell.faceHost.stopRealtime()
         session.cancelTurn(); session.close()
         let selection = UUID(); captureSelection = selection
         let previous = captureSwitch

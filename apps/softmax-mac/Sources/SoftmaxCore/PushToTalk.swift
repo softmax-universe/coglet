@@ -23,6 +23,9 @@ public struct Utterance: Sendable, Equatable {
     public let frames: [PCMFrame]
     public let startedAt: TimeInterval
     public let endedAt: TimeInterval
+    public init(operationID: UInt64, frames: [PCMFrame], startedAt: TimeInterval, endedAt: TimeInterval) {
+        self.operationID = operationID; self.frames = frames; self.startedAt = startedAt; self.endedAt = endedAt
+    }
 }
 
 /// Hardware-independent, main-actor serialized controller. All times are monotonic.
