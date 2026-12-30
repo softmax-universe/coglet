@@ -91,12 +91,12 @@ import XCTest
             return "\(entry["name"] as? String ?? "") \(properties.joined(separator: ","));\(required.joined(separator: ","))"
         }
         XCTAssertEqual(offered, [
-            "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
+            "display.show images,info,kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "display.stage_files urls;urls",
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
-            "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_3d scene,title;scene", "display.update_3d id,scene;id,scene",
+            "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_audio title,transcript,url;url", "display.seek_audio id,seconds,span;id,seconds",
             "display.annotate_screen marks,targetFrame,ttl;marks", "display.clear_annotations ;",
             "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
