@@ -13,7 +13,7 @@ struct BabybearPresentation {
     let mouth: Double
     let intensity: Double
 
-    func floatingBear(freezeMotion: Bool = false, reduceMotion: Bool = false) -> FloatingBear {
+    @MainActor func floatingBear(freezeMotion: Bool = false, reduceMotion: Bool = false) -> FloatingBear {
         var bear = FloatingBear(expression: expression, mouth: mouth,
             mode: mode, level: level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
