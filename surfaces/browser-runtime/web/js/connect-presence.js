@@ -28,6 +28,6 @@ if (parent !== window && parent === top) {
     if (source === parent && /^https?:\/\//.test(origin) && data?.cogent === "page") check();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
-  addEventListener("pagehide", () => { stopped = true; });
+  addEventListener("pagehide", () => { stopped = true; runtime?.close(); });
   await check();
 }
