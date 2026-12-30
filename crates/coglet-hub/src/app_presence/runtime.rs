@@ -82,7 +82,6 @@ fn bind_media_call(call: &mut Value, turn: &str, wait: Option<Duration>) {
         );
     }
 }
-
 /// An exchange of the app's own conversation, as long as the person stays with this face.
 struct Remembered {
     said: (String, String),
