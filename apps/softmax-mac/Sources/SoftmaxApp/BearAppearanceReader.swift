@@ -1,7 +1,7 @@
 import Foundation
 import SoftmaxCore
 
-/// Optional read-only compatibility with the existing member appearance route.
+/// Optional authenticated appearance sync; reads before conditional partial saves.
 /// Never logs in, follows a redirect, keeps a token on disk, or tries a browser route.
 @MainActor final class BearAppearanceReader {
     private var task: Task<Void, Never>?
