@@ -26,7 +26,7 @@ import SwiftUI
             #else
             view?.setNeedsDisplay()
             #endif
-        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = !(isVisible && view?.isOnScreen == true) }
+        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = !(isVisible && (view as? BearMetalView)?.isOnScreen == true) }
     }
 }
 
