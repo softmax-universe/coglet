@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// JSON objects remain encoded across actor boundaries; no executable strings enter the update RPC.
 public struct DisplayUIState: Equatable, Sendable {
