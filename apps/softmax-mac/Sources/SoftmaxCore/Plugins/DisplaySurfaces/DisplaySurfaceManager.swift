@@ -25,8 +25,6 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     func close()
     func updateUI(_ state: DisplayUIState) -> Bool
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void)
-    }
-
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
@@ -42,8 +40,6 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 extension DisplaySurfaceWindow {
     public func updateUI(_ state: DisplayUIState) -> Bool { false }
     public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
-    }
-
     public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
