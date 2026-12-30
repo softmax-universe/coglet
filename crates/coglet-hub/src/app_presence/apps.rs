@@ -1,3 +1,4 @@
+//! Runtime apps answer through the person's Cogent; presence grants no rights (ADR-0072).
 use super::{AppPresenceBackend, cogent::Cogent, turn_log::TurnLog, web};
 use crate::face_presence::FaceHandle;
 use serde::Deserialize;
