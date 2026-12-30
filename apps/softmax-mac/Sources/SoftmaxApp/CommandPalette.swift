@@ -23,11 +23,8 @@ struct SoftmaxCommand: Identifiable {
     static func catalog(settings: @escaping (SettingsTab) -> Void, summonCoglet: @escaping () -> Void,
                         about: @escaping () -> Void, openConsole: @escaping () -> Void = {},
                         hideFace: (() -> Void)? = nil, typeToBabybear: @escaping () -> Void = {},
-                        bears: BearLooks? = nil) -> [Self] {
-        let next = bears?.offered == true ? bears : nil
-        let nextBear: (() -> Void)? = next.map { looks in { looks.nextBear() } }
-        let nextBearColors: (() -> Void)? = next.flatMap { looks in looks.schemeApplies ? { looks.nextScheme() } : nil }
-        return SettingsTab.allCases.map { tab in
+                        nextBear: (() -> Void)? = nil, nextBearColors: (() -> Void)? = nil) -> [Self] {
+        SettingsTab.allCases.map { tab in
             // Route tokens keep punctuation in display titles out of control IDs.
             Self(id: "settings-\(tab.route.capitalized)", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
         } + [

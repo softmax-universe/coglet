@@ -58,6 +58,9 @@ struct BearAvatarInput: Equatable {
 
     func nextBear() { bear = Self.following(bear, in: bearChoices) }
     func nextScheme() { scheme = Self.following(scheme, in: schemeChoices) }
+    /// The command list's actions; nil hides the command.
+    var nextBearCommand: (() -> Void)? { offered ? { self.nextBear() } : nil }
+    var nextColorsCommand: (() -> Void)? { offered && schemeApplies ? { self.nextScheme() } : nil }
     private static func following(_ id: String, in choices: [BearChoice]) -> String {
         let index = choices.firstIndex { $0.id == id } ?? -1
         return choices.isEmpty ? id : choices[(index + 1) % choices.count].id
