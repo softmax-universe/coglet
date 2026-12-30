@@ -78,7 +78,9 @@ extension AgentToolArguments {
     private func show(_ request: AgentToolArguments.Show) throws -> [String: Any] {
         // All admission checks precede replacement (including plugin enablement and TSV bounds).
         let content: DisplayContent
-        if let text = request.text {
+        if let collection = request.collection {
+            content = .imageCollection(collection)
+        } else if let text = request.text {
             content = request.kind == "table" ? .table(text) : .text(text)
         } else if let raw = request.url, case .success(let url) = surfaces.policy.validate(raw) {
             content = DisplaySurfaceManager.content(for: url, kind: request.kind)
