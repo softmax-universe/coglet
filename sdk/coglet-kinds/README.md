@@ -63,8 +63,11 @@ impl Split for Desk {
 - The state file also holds what is on its way out, such as messages that wait to be sent
   again. Its size follows those and the index, not the files.
 - Code that uses `run` cannot read a split state: every wake of it fails and changes
-  nothing. Roll out code with `splits` off first. From split, such code writes the state
-  whole again. Go no further back than that.
+  nothing. Code built before `Split` existed does the same, unless `State` is an
+  `Option`: then it starts empty.
+- So roll out code that calls `run_split` with `splits` off first, and only then turn
+  `splits` on. To go back, turn it off again: that code reads a split state and saves it
+  whole on its next wake. Go no further back until every coglet has had that wake.
 
 ## Show how it is doing
 
