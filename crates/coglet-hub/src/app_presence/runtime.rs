@@ -283,6 +283,7 @@ impl Runtime {
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
+                                let original_words = text.clone();
                                 let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
                                 // The planner reads raw speech itself. Asking a second model first took
                                 // up to 1.5 s of every request.
@@ -332,7 +333,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: Vec::new() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -528,6 +529,8 @@ struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
     text: &'a str,
+    /// The person's original text or transcript, before any cleanup.
+    original_words: &'a str,
     image: Option<coglet_proto::conversation::ConversationImage>,
     modality: TurnModality,
     language: Option<String>,
@@ -543,7 +546,7 @@ struct TurnRequest<'a> {
     /// Search queries that the host established to hold public facts only, never made
     /// from what was said, a page or a model. The coglets search for no other. Nothing
     /// supplies them yet, so their search is off.
-    public_search_queries: Vec<String>,
+    public_search_queries: super::chrome::PublicSearchQueries,
 }
 
 /// Facts that took longer describe a later moment than the one the person asked at.
@@ -589,6 +592,7 @@ async fn run_turn(
         target,
         turn,
         text,
+        original_words,
         modality,
         image,
         language,
@@ -618,6 +622,10 @@ async fn run_turn(
             llm_endpoint.to_owned(),
             text.to_owned(),
         );
+        #[cfg(feature = "chrome-coglets")]
+        let original_words = original_words.to_owned();
+        #[cfg(not(feature = "chrome-coglets"))]
+        let _ = original_words;
         let runtime = tokio::runtime::Handle::current();
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let app_turn = turn.to_owned();
@@ -737,7 +745,7 @@ async fn run_turn(
                                 endpoint: &coglet_endpoint,
                                 key: &key,
                                 task: args["task"].as_str().unwrap_or(&text),
-                                words: &text,
+                                words: &original_words,
                                 public_search_queries: &public_search_queries,
                                 spoken: matches!(modality, TurnModality::Voice),
                                 facts: facts.clone(),

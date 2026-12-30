@@ -36,10 +36,35 @@ pub fn split(catalog: Vec<Value>) -> (Vec<Value>, Option<Vec<String>>) {
     (rest, Some(offered))
 }
 
+/// A host-owned list, absent by default. This bound is not a privacy classifier:
+/// the host must establish public-only provenance before constructing it.
+#[derive(Default, serde::Deserialize)]
+#[serde(try_from = "Vec<String>")]
+pub struct PublicSearchQueries(Vec<String>);
+
+impl TryFrom<Vec<String>> for PublicSearchQueries {
+    type Error = &'static str;
+
+    fn try_from(queries: Vec<String>) -> Result<Self, Self::Error> {
+        if queries.len() > 4
+            || queries.iter().any(|q| q.trim().is_empty() || q.len() > 160)
+        {
+            return Err("at most four nonempty public queries, each at most 160 UTF-8 bytes");
+        }
+        Ok(Self(queries))
+    }
+}
+
+impl PublicSearchQueries {
+    pub fn as_slice(&self) -> &[String] {
+        &self.0
+    }
+}
+
 /// Lets the coglets search only if the app offers it and the host says which queries
 /// hold public facts only. Without such a list they have no search.
-pub fn offer_search(catalog: &[Value], offered: &mut Vec<String>, public_queries: &[String]) {
-    if !public_queries.is_empty() && catalog.iter().any(|entry| entry["name"] == SEARCH) {
+pub fn offer_search(catalog: &[Value], offered: &mut Vec<String>, public_queries: &PublicSearchQueries) {
+    if !public_queries.as_slice().is_empty() && catalog.iter().any(|entry| entry["name"] == SEARCH) {
         offered.push(SEARCH.to_owned());
     }
 }
@@ -89,7 +114,7 @@ mod graph {
         pub words: &'a str,
         /// Queries that the host established to hold public facts only. The coglets
         /// send no other. Empty: no search.
-        pub public_search_queries: &'a [String],
+        pub public_search_queries: &'a PublicSearchQueries,
         /// The words are a transcript of speech, as it was heard.
         pub spoken: bool,
         /// What the person was looking at, if the app says so.
@@ -175,10 +200,10 @@ mod graph {
             let until = until.unwrap_or_default() + self.left;
             let mut ask = json!({"text": text, "offered": self.offered,
                 "until_us": until.as_micros() as u64, "first": self.first});
-            if !self.public_search_queries.is_empty() {
+            if !self.public_search_queries.as_slice().is_empty() {
                 // The words alone, without anything added to `text` above.
                 ask["search_words"] = json!(self.words);
-                let queries = self.public_search_queries.iter().take(4);
+                let queries = self.public_search_queries.as_slice().iter();
                 ask["public_search_queries"] = json!(queries.collect::<Vec<_>>());
             }
             graph.send("/front", "ask", ask)?;
@@ -338,7 +363,10 @@ mod graph {
     fn search_call(request: &Value) -> Option<Value> {
         let limit: u8 = request["limit"].as_str()?.parse().ok()?;
         let query = request["query"].as_str()?;
-        Some(json!({"query": query, "limit": limit.clamp(1, 5)}))
+        if !(1..=5).contains(&limit) {
+            return None;
+        }
+        Some(json!({"query": query, "limit": limit}))
     }
 
     /// The app's answer as the coglets read it. Its error codes are capitalized,
@@ -436,7 +464,7 @@ mod graph {
                 key: "fixture",
                 task: "Send it on https://a.example/",
                 words: "send it",
-                public_search_queries: &[],
+                public_search_queries: &PublicSearchQueries(Vec::new()),
                 spoken: false,
                 facts: Some(json!({"app_in_front": "Chrome"})),
                 language: Some("en-US"),
@@ -604,8 +632,13 @@ mod graph {
                 SEARCH.into(),
             ];
             let mut task = task(&endpoint, &offered);
-            (task.task, task.words, task.facts) = (CLAIM, CLAIM, None);
-            task.public_search_queries = queries;
+            (task.task, task.words, task.facts) = (
+                "Check the Nova lamp; also serial QX71",
+                CLAIM,
+                Some(json!({"untrusted_text": "serial QX71"})),
+            );
+            let queries = PublicSearchQueries::try_from(queries.to_vec()).unwrap();
+            task.public_search_queries = &queries;
             let (mut tabs, mut searches) = (0, Vec::new());
             let mut app = |operation: &str, args: Value| match operation {
                 SEARCH => {
@@ -643,6 +676,8 @@ mod graph {
                     uses("open", json!({"url": "https://shop.example/lamp"})),
                     uses("web_search", json!({"query": "Nova lamp 5 watts"})),
                     uses("web_search", json!({"query": "serial QX71"})),
+                    // These words are the person's, but this query was not listed.
+                    uses("web_search", json!({"query": "nova lamp"})),
                     uses("read_pages", json!({"urls": read})),
                     says("It is 5 watts."),
                     says("{\"ok\":true}"),
@@ -739,6 +774,23 @@ mod tests {
     }
 
     #[test]
+    fn public_queries_are_bounded_and_missing_means_none() {
+        #[derive(serde::Deserialize)]
+        struct Turn {
+            #[serde(default)]
+            public_search_queries: PublicSearchQueries,
+        }
+        let turn: Turn = serde_json::from_value(json!({})).unwrap();
+        assert!(turn.public_search_queries.as_slice().is_empty());
+        for queries in [json!([" "]), json!(vec!["x"; 5]), json!(["é".repeat(81)])] {
+            assert!(serde_json::from_value::<PublicSearchQueries>(queries).is_err());
+        }
+        let queries: PublicSearchQueries =
+            serde_json::from_value(json!(vec!["é".repeat(80); 4])).unwrap();
+        assert_eq!(queries.as_slice().len(), 4);
+    }
+
+    #[test]
     fn search_needs_the_apps_offer_and_a_list_of_public_queries() {
         let search = [json!({"name": SEARCH})];
         let queries = ["nova lamp".to_owned()];
@@ -748,7 +800,8 @@ mod tests {
             (&[][..], &queries[..], &[][..]),
         ] {
             let mut offered = Vec::new();
-            offer_search(catalog, &mut offered, queries);
+            let queries = PublicSearchQueries::try_from(queries.to_vec()).unwrap();
+            offer_search(catalog, &mut offered, &queries);
             assert_eq!(offered, expected);
         }
     }
