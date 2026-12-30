@@ -40,7 +40,7 @@ public enum WebHTTP {
             var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(entry.pointee.ai_addr, entry.pointee.ai_addrlen, &buffer,
                               socklen_t(buffer.count), nil, 0, NI_NUMERICHOST) == 0 else { throw WebToolFailure.invalidURL }
-            let address = String(cString: buffer)
+            let address = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             guard isPublicIPv4(address) else { throw WebToolFailure.invalidURL }
             addresses.append(address)
             cursor = entry.pointee.ai_next
@@ -68,7 +68,7 @@ public enum WebHTTP {
             child.environment = ["PATH": "/usr/bin:/bin", "LANG": "C"]
             child.arguments = ["--disable", "--silent", "--globoff", "--noproxy", "*", "--proto", "=https",
                                "--max-time", "15", "--connect-timeout", "5", "--max-filesize", String(maxBytes),
-                               "--resolve", "\(host):443:\(address)", "--include", "--request", "GET",
+                               "--resolve", "\(host):443:\(address)", "--include", "--user-agent", "SoftmaxApp/1.0 (public web reader)", "--request", "GET",
                                "--header", "Accept: text/html,text/plain,application/json,text/markdown", "--url", url.absoluteString]
             child.standardOutput = pipe
             child.standardError = FileHandle.nullDevice

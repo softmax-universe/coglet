@@ -17,7 +17,7 @@ import FoundationXML
         }
         guard let source = String(data: response.data, encoding: .utf8) else { throw WebToolFailure.unsupportedContent }
         return ["url": response.url.absoluteString, "untrusted_text": WebText.extract(source, html: response.mime.contains("html")),
-                "truncated": response.data.count > 12_000]
+                "truncated": response.data.count > 8_000]
     }
 
     public func search(_ query: String, kind: String, limit: Int) async throws -> [[String: Any]] {
@@ -26,6 +26,7 @@ import FoundationXML
         if kind == "web.search" {
             let url = endpoint("https://www.bing.com/search", ["q": query, "format": "rss", "count": String(limit)])
             let response = try await load(url)
+            guard !String(decoding: response.data, as: UTF8.self).uppercased().contains("<!DOCTYPE") else { throw WebToolFailure.unsupportedContent }
             let delegate = SearchRSS()
             let parser = XMLParser(data: response.data)
             parser.shouldResolveExternalEntities = false

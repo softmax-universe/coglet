@@ -60,7 +60,7 @@ public enum WebTools {
 
 /// Bounded text extraction, not a renderer. No script execution or subresource requests.
 public enum WebText {
-    public static func extract(_ source: String, html: Bool, limit: Int = 12_000) -> String {
+    public static func extract(_ source: String, html: Bool, limit: Int = 8_000) -> String {
         var text = source
         if html {
             for pattern in ["(?is)<!--.*?-->", "(?is)<(script|style|noscript|template)\\b[^>]*>.*?</\\1\\s*>", "(?s)<[^>]*>"] {
