@@ -235,6 +235,15 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Nor point at things on the person's screen.
     assert!(!browser::allowed_after_page("display.annotate_screen"));
     assert!(!private::allowed_after("display.annotate_screen"));
+    // Nor open a room or a window of a companion's choosing.
+    for name in [
+        "display.open_live_stream",
+        "display.present",
+        "display.update_presentation",
+    ] {
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+    }
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));
