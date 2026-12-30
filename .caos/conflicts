@@ -1,9 +1,0 @@
-100644 d1578203ca24955c9daadcf14c224a9fb87c9672 1	apps/softmax-mac/README.md
-100644 5fb0a795ebfdf80d575f2121e57371e004e60390 2	apps/softmax-mac/README.md
-100644 e8106e1c27649567c7f766c8c2fd07b5e9763b1e 3	apps/softmax-mac/README.md
-
-Auto-merging apps/softmax-mac/README.md
-CONFLICT (content): Merge conflict in apps/softmax-mac/README.md
-Auto-merging crates/coglet-hub/src/app_presence/runtime.rs
-Auto-merging crates/coglet-llm/src/computer.rs
-Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs
