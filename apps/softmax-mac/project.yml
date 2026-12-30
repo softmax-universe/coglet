@@ -292,6 +292,8 @@ targets:
     platform: macOS
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
+      - package: SoftmaxCore
+        product: BearKit
       - target: SoftmaxApp
       - package: FaceMac
       - package: SoftmaxCore
