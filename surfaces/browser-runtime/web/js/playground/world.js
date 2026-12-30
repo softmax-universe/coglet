@@ -234,10 +234,18 @@ export class World extends EventTarget {
     }
   }
 
+  // Keep drawn supports still while something rests on them (including the horn's
+  // musical sway). This is derived UI state, never another saved placement format.
+  #supports() {
+    const targets = new Set(Object.values(this.state.placements).filter(p => p.relation === "on").map(p => this.#geometry.target(p.target)));
+    for (const e of [$("player"), $("lamp"), ...Object.values(this.#things)]) e.classList.toggle("supporting", targets.has(e));
+  }
+
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
     if (!restore) this.#unrest(id);
+    this.#supports();
     element.classList.toggle("resting", this.state.resting[id] === true);
     element.style.left = `${x}%`;
     element.style.top = `${y}%`;
@@ -668,6 +676,7 @@ export class World extends EventTarget {
           this.state.placements[thing] = { relation, target, place: this.state.place };
           this.state.resting[thing] = true;
           this.#things[thing].classList.add("resting");
+          this.#supports();
           this.dispatchEvent(new Event("change")); // Save contact as well as coordinates.
           this.saw(`checked ${thing} ${relation} ${target} against the live DOM`, "you");
           return;

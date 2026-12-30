@@ -46,6 +46,14 @@ export class Geometry {
     const p = path.getPointAtLength(path.getTotalLength() * fraction);
     return new DOMPoint(p.x, p.y).matrixTransform(path.getScreenCTM());
   }
+  // Contact anchors belong to the drawing, not its padded button/viewBox. Live SVG
+  // matrices include responsive scaling and the depth/size of a movable support.
+  anchor(element, kind) {
+    const mark = element.querySelector(`[data-${kind}]`);
+    if (!mark) return;
+    const [x, y] = mark.dataset[kind].split(" ").map(Number);
+    return new DOMPoint(x, y).matrixTransform(mark.getScreenCTM());
+  }
   goal(thing, relation, target) {
     // The window is descriptive, not a shelf: do not offer impossible contact above it.
     if (target === "window") return;
@@ -63,6 +71,10 @@ export class Geometry {
       return this.point(p.x - dx, p.y + r.height / 2 - dy);
     }
     if (relation === "beside") return this.point(t.right + r.width / 2 + 8, t.bottom - r.height / 2);
-    if (relation === "on") return this.point(t.left + t.width / 2, t.top - r.height / 2);
+    if (relation === "on") {
+      const support = this.anchor(dest, "support") ?? { x: t.left + t.width / 2, y: t.top };
+      const foot = this.anchor(e, "foot") ?? { x: r.left + r.width / 2, y: r.bottom };
+      return this.point(support.x - (foot.x - r.left - r.width / 2), support.y - (foot.y - r.top - r.height / 2));
+    }
   }
 }
