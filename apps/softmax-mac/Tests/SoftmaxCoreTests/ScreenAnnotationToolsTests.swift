@@ -73,4 +73,14 @@ import XCTest
         XCTAssertEqual(disabled["error"] as? String, "Unavailable")
         XCTAssertEqual(marks.shown.count, 1)
     }
+
+    /// The hub rejects the whole Computer registration when one offered tool is not in its list.
+    func testTheHubAdmitsEveryDisplayTool() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let source = try String(contentsOf: root.appendingPathComponent("crates/coglet-llm/src/computer.rs"), encoding: .utf8)
+        let list = try XCTUnwrap(source.components(separatedBy: "pub const CAPABILITIES").last?
+            .components(separatedBy: "\n];").first)
+        for name in DisplayTools.toolNames { XCTAssertTrue(list.contains("\"\(name)\""), name) }
+    }
 }

@@ -215,6 +215,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         assert!(!browser::allowed_after_page(tool));
         assert!(!private::allowed_after(tool));
     }
+    // Nor point at things on the person's screen.
+    assert!(!browser::allowed_after_page("display.annotate_screen"));
+    assert!(!private::allowed_after("display.annotate_screen"));
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));

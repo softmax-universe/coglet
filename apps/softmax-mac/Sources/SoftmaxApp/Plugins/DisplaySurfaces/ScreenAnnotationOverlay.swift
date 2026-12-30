@@ -5,6 +5,8 @@ import SoftmaxCore
 final class ScreenAnnotationPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    /// Each panel covers exactly its own display.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// One click-through panel per display. Marks go away after their lifetime, on Escape, from the status
@@ -82,8 +84,6 @@ final class ScreenAnnotationPanel: NSPanel {
         panel.hidesOnDeactivate = false
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        // AppKit may constrain a new window to the main screen; the panel must cover its own display.
-        panel.setFrame(frame, display: false)
         return panel
     }
 
