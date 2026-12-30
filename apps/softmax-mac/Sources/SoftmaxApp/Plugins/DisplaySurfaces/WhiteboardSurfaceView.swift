@@ -78,7 +78,6 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
     let tool: WhiteboardCanvas.Tool
     let note: String
     @Binding var zoom: Double
-    let textScale: Double
     @Binding var message: String
     func makeNSView(context: Context) -> WhiteboardCanvas { WhiteboardCanvas(frame: .zero) }
     func updateNSView(_ view: WhiteboardCanvas, context: Context) {
