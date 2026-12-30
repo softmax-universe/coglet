@@ -498,6 +498,35 @@ Babybear there:
 
 Each user needs an adapter and a stored coglet of their own.
 
+### When the linked Cogent is away
+
+A definite non-delivery of an ordinary page question now uses Babybear's existing
+`chat.complete` binding, with only its page conversation and page actions. It
+explains once per tab that the answer has no Cogent memory. Later questions still
+try the linked Cogent first. Unknown delivery (timeout/disconnect) never starts a
+second model answer; late or superseded answers cannot repeat page actions.
+Pictures, structured private details and submissions with Chrome context/results
+never go to this fallback. The room's three suggestion buttons are literal page
+actions, so they and the direct controls need neither model nor Cogent.
+
+To deliver this change, rebuild with `build.sh`, serve the resulting `build/web`
+(page markup and JavaScript), **and** update the stored Babybear guest from
+`build/babybear.wasm` using the existing installation process. Updating just the
+page files does not fix delivery fallback. No new capability or grant is added:
+`guests/manifests.json` already declares/binds `chat.complete` independently of a
+named Cogent. The ordinary page launch copies the user's existing adapter
+bindings. A deployment that launches the face without such a binding or an
+existing chat mount needs its authorized installer to supply the same chat
+access used by its no-Cogent page; the guest cannot grant that access. It reports
+a clear model failure if the adapter is unavailable. No account/link change or
+Cogent lifecycle operation is part of this fix.
+
+`node dev/away.test.mjs` is the offline Chromium room fixture (real room and face,
+runtime-answer seam); the guest tests under `--features babybear` separately
+exercise delivery failure, privacy, supersession and fallback-model failure.
+The full `dev/test.mjs` and `dev/playground.test.mjs` additionally need disposable
+service binaries; a fixture pass is not evidence of a deployed installation.
+
 ## Test it
 
 The browser test needs Playwright with Chromium. With the last argument it also

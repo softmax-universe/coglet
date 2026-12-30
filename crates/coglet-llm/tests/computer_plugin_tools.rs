@@ -155,6 +155,8 @@ fn applescript_escape_heavy_results_do_not_abort_the_turn() {
 fn capability_list_has_plugin_tools_and_unique_aliases() {
     for name in [
         "display.show",
+        "media.generate_image",
+        "media.edit_image",
         "display.close",
         "display.list",
         "apps.launch",
@@ -200,6 +202,10 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
     // Nor may they choose what the person pastes next.
     assert!(!browser::allowed_after_page("clipboard.write"));
     assert!(!private::allowed_after("clipboard.write"));
+    for tool in ["media.generate_image", "media.edit_image"] {
+        assert!(!browser::allowed_after_page(tool));
+        assert!(!private::allowed_after(tool));
+    }
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));

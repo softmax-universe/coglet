@@ -298,9 +298,11 @@ fn reads_private(step: &Value) -> bool {
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    step["tool"]
-        .as_str()
-        .is_some_and(|t| PRIVATE.contains(&t) || coglet_llm::computer::private::TOOLS.contains(&t))
+    step["tool"].as_str().is_some_and(|t| {
+        PRIVATE.contains(&t)
+            || super::media::handles(t)
+            || coglet_llm::computer::private::TOOLS.contains(&t)
+    })
 }
 
 /// Visits, cookies, calendar events, file names and what accounts hold are asked for one task, and do not outlive it here. Once

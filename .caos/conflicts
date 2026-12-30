@@ -1,0 +1,15 @@
+100644 8bed62dab1dc163e3b157073a57168a559de67c0 1	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 7864073fcd13e7d01732841ee8ceaffff2778fc3 2	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 24cfa5fa1c2896a0cc5a479e92d4b16c70d0623a 3	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 0a3d21b74121ae0f054b8a78db4acf9385970a34 1	crates/coglet-llm/src/computer.rs
+100644 10def051f04b1b7e0d53829752303ee33981e446 2	crates/coglet-llm/src/computer.rs
+100644 d3c9f14682f89ca014bdf744f7621c22bb519309 3	crates/coglet-llm/src/computer.rs
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/PluginPresentation.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+Auto-merging crates/coglet-llm/src/computer.rs
+CONFLICT (content): Merge conflict in crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs

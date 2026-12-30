@@ -27,6 +27,7 @@ public struct PluginPresentation: Equatable, Sendable {
         (ScreenSharingCore.pluginID, "Screen Sharing", "Connect to saved computers by voice.", "display"),
         (AppleScriptTools.pluginID, "Notes, Finder and Mail", "Notes, selected files, unread mail.", "doc.text"),
         (ClipboardCore.pluginID, "Clipboard", "Copy text when you ask.", "doc.on.clipboard"),
+        (ImageGenerationCore.pluginID, "Image generation", "Create and edit pictures with Gemini.", "photo.badge.plus"),
         (FileFindCore.pluginID, "Find files", "Find files by name.", "doc.text.magnifyingglass"),
         (DisplaySurfaceManager.pluginID, "Display surfaces", "Show pictures, pages and tables.", "macwindow"),
         (AccountService.gmail.pluginID, "Gmail", "Search your mail.", "envelope"),
