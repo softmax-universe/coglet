@@ -24,9 +24,8 @@ are never written back as defaults; changing colors alone keeps an unknown
 avatar and the outfit.
 
 A saved choice overrides `babybear-appearance-v1` local storage and hides the
-origin picker. The service answers `classic`/`original` also where nothing was
-chosen, so that pair leaves the origin's own pick alone. A save therefore writes
-`biscuit` for a kept `classic`. A failed GET changes nothing.
+origin picker, including the existing `classic`/`original` defaults. A failed
+GET changes nothing. The stored value is kept until an explicit selection.
 
 ## Renderer seam
 

@@ -182,7 +182,7 @@ try {
     window.Worker = class { postMessage() {} terminate() {} };
   });
   await fresh.goto(url); await fresh.waitForFunction(() => globalThis.world);
-  assert.equal(await fresh.evaluate(() => bear.shadowRoot.querySelector('details').hidden), false, 'nothing chosen keeps this origin\'s pick');
+  assert.equal(await fresh.evaluate(() => bear.shadowRoot.querySelector('details').hidden), true, 'saved classic overrides this origin');
   await fresh.evaluate(() => { world.home = false; document.body.classList.remove('home'); document.body.dataset.bear = 'ours'; });
   assert.equal(await fresh.locator('#tag').isVisible(), true);
   await fresh.getByRole('tab', { name: 'Customize', exact: true }).click();

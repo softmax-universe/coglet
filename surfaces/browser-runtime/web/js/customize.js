@@ -117,9 +117,7 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
   $("look-save").addEventListener("click", async () => {
     busy = true; enabled(); say("Saving…");
     try {
-      const answer = await fetch(ROUTE, { method: "PUT", headers: { "content-type": "application/json" }, 
-        // A save is a choice: name today's bear, so that it is not taken for no choice.
-        body: JSON.stringify(draft.avatar === DEFAULT.avatar ? { ...draft, avatar: avatarOf(bears[0]) } : draft) });
+      const answer = await fetch(ROUTE, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) });
       if (!answer.ok) throw new Error();
       saved = await answer.json(); draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
     } catch { say("Not saved. Your changes are still here; try Save again."); }
