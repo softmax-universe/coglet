@@ -823,8 +823,9 @@ test("moving a running tab preserves its coglet and outstanding question; remova
   assert.equal(requests.filter(([, options]) => options.method === "POST").length, 1);
   it.element.ask("keep my place");
   assert.ok(it.element.engaged);
-  const pending = [...timers];
-  globalThis.stopped = undefined;
+  const pending = timers.filter(timer => timer.at === now + 60_000);
+  assert.equal(pending.length, 1, "the question has its patience timeout");
+  t.after(async () => { it.element.isConnected = false; it.element.disconnectedCallback(); await settle(); });
   it.element.isConnected = false; it.element.disconnectedCallback();
   assert.equal(requests.length, 1, "disconnect quiesces without deleting the coglet");
   assert.ok(it.element.engaged, "the question remains outstanding while detached");
