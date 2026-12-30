@@ -137,16 +137,13 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
-<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         case .presentation(let value):
             if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
             try surfaceRegistry.definition(for: value.kind).validate(value)
-=======
         case .liveStream(let stream):
             try stream.validate(policy: policy)
             guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
         case .imageCollection(let collection): try collection.validate(policy: policy)
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
@@ -240,11 +237,8 @@ extension DisplaySurfaceWindow {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
-<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         if case .presentation(let value) = content { return value.kind }
-=======
         if case .liveStream(let stream) = content { return stream.title }
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }

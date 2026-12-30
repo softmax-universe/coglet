@@ -22,12 +22,9 @@ public enum DisplayContent: Equatable, Sendable {
     public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
-<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         case .presentation(let value): return value.url
-=======
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         case .audio(let audio): return audio.url
         case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log: return nil
         }
@@ -35,12 +32,8 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var kindName: String {
         switch self {
-<<<<<<< 75e614a94a59a82cf4707925c8ce93ebd4da57b2
         case .presentation(let value): return value.kind
-        case .image: return "image"
-=======
         case .image, .imageCollection: return "image"
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"

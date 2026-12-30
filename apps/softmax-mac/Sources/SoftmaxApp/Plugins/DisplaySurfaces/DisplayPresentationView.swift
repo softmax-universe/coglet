@@ -22,8 +22,13 @@ struct DisplayPresentationView: View {
     typealias Factory = (DisplayContent, DisplayURLPolicy) -> Presentation?
     static let factories: [String: Factory] = [
         "image": { content, policy in
-            guard case .image(let url) = content else { return nil }
-            return Presentation(view: AnyView(ImageSurfaceView(url: url, policy: policy)), player: nil)
+            switch content {
+            case .image(let url):
+                return Presentation(view: AnyView(ImageSurfaceView(url: url, policy: policy)), player: nil)
+            case .imageCollection(let collection):
+                return Presentation(view: AnyView(ImageSurfaceView(collection: collection, policy: policy)), player: nil)
+            default: return nil
+            }
         },
         "movie": { content, _ in
             guard case .movie(let url) = content else { return nil }
