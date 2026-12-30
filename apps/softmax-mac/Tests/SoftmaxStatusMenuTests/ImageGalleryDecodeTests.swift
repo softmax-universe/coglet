@@ -44,15 +44,31 @@ final class ImageGalleryDecodeTests: XCTestCase {
     }
 
     func testExtremeSourcePixelsAreRefusedBeforeCodecDecode() throws {
-        // Tiny little-endian TIFF with valid scalar dimensions, but no allocated pixel payload.
-        var data = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0, 2, 0])
-        func append(_ value: UInt32) { var value = value.littleEndian; withUnsafeBytes(of: &value) { data.append(contentsOf: $0) } }
-        for tag in [UInt16(256), UInt16(257)] {
-            data.append(contentsOf: [UInt8(tag & 255), UInt8(tag >> 8), 4, 0])
-            append(1); append(100_000)
+        // Keep a real TIFF's complete IFD and payload, changing only its dimension metadata.
+        var data = try fixture()
+        let little = data[0] == 0x49
+        func integer(_ offset: Int, _ count: Int) -> Int {
+            (0..<count).reduce(0) { $0 | Int(data[offset + $1]) << (8 * (little ? $1 : count - 1 - $1)) }
         }
-        append(0)
-        XCTAssertThrowsError(try ImageGalleryDecode.raster(data))
+        let directory = integer(4, 4)
+        let count = integer(directory, 2)
+        var patched = 0
+        for index in 0..<count {
+            let offset = directory + 2 + index * 12
+            guard [256, 257].contains(integer(offset, 2)) else { continue }
+            let type = integer(offset + 2, 2)
+            XCTAssertTrue([3, 4].contains(type))
+            let size = type == 3 ? 2 : 4
+            for byte in 0..<size {
+                let shift = 8 * (little ? byte : size - 1 - byte)
+                data[offset + 8 + byte] = UInt8((65535 >> shift) & 255)
+            }
+            patched += 1
+        }
+        XCTAssertEqual(patched, 2)
+        XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
+            XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
+        }
         XCTAssertThrowsError(try ImageGalleryDecode.raster(Data("not an image".utf8)))
     }
 
