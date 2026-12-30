@@ -79,7 +79,8 @@ import SoftmaxCore
             gestureTimer = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(OptionDoubleTap.maximumTapDuration))
                 guard !Task.isCancelled, let self else { return }
-                _ = gesture.expire(at: time + OptionDoubleTap.maximumTapDuration)
+                _ = gesture.interrupt()
+                eventTimestamp = ProcessInfo.processInfo.systemUptime
                 resumeSuppressedOption()
             }
             return true
