@@ -183,7 +183,9 @@
     clearAvatar();
     // An absent capability leaves old servers unchanged. This is not rollout authority.
     if (mine && now.avatar_conversation === true) {
+      const started = avatarEpoch;
       const { avatarConversation } = await import('./js/avatar-conversation.js');
+      if (started !== avatarEpoch) return;
       avatar = avatarConversation($("avatar-options"), { conversation: crypto.randomUUID(), call });
       $("avatar").hidden = false;
     }
