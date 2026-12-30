@@ -173,8 +173,8 @@ import FoundationNetworking
         let first = try save(store(0), mp4)
         let own = first.deletingLastPathComponent().appendingPathComponent("mine.mp4")
         try mp4.write(to: own)
-        let second = try store(10).save(mp4, suffix: "mp4")
-        let third = try store(20).save(mp4, suffix: "mp4")
+        let second = try save(store(10), mp4)
+        let third = try save(store(20), mp4)
         func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
         XCTAssertEqual([first, second, third, own].map(exists), [false, true, true, true])
         let later = try store(500).save(mp4, suffix: "mp4")
