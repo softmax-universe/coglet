@@ -1263,6 +1263,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(summon.label, "Show Babybear")
         summon.click()
         XCTAssertTrue(face.waitForExistence(timeout: 5), "Show Babybear restores the dismissed face")
+        face.buttons["face.open_chat"].rightClick()
+        let hide = app.menuItems["face.menu.hide"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        hide.click()
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         app.terminate()
     }
 
