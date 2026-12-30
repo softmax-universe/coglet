@@ -95,6 +95,7 @@ async fn request(
     let asking = tokio::task::spawn_blocking(move || {
         cogent.ask_app(&app.path, Some(&question), voice, APP_TURN, || {
             !stopped.load(std::sync::atomic::Ordering::SeqCst) && !*stop.borrow() && valid()
+                && presence.runtime_app_valid(&app)
         })
     });
     let answer = tokio::select! {
