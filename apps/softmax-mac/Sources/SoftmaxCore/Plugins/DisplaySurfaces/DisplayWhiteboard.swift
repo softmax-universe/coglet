@@ -63,8 +63,9 @@ public enum WhiteboardError: Error { case invalid, unsupportedDiagram, unsupport
     public private(set) var released = false
     private var history: [DisplayWhiteboard] = []
     public enum Command: Sendable {
-        /// `putAll` is one command that draws several elements (a diagram), so one undo removes it.
-        case put(DisplayWhiteboard.Element), putAll([DisplayWhiteboard.Element]), clear, undo, step(Int), highlight([String])
+        /// Replacing a diagram removes its old members and draws the new ones in one undo step.
+        case replaceDiagram(id: String, elements: [DisplayWhiteboard.Element])
+        case put(DisplayWhiteboard.Element), clear, undo, step(Int), highlight([String])
     }
     public init(_ board: DisplayWhiteboard) { self.board = board }
     public func apply(_ commands: [Command], user: Bool = false) throws {
