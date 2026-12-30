@@ -92,9 +92,15 @@ async fn request(
     app: RuntimeApp,
     text: &str,
     voice: bool,
-    current: impl Fn() -> bool,
+    current: impl Fn() -> bool + Send + Sync + 'static,
     mut cancelled: signal::Receiver<bool>,
 ) -> AppReply {
+    let current = Arc::new(current);
+    if *cancelled.borrow() || !current() { return AppReply::Stopped; }
+    let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let _guard = super::runtime::CancelOnDrop(stopped.clone());
+    let valid = current.clone();
+    let stop = cancelled.clone();
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
     let destination = app.clone();
     let asking = tokio::task::spawn_blocking(move || {
