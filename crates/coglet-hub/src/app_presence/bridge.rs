@@ -77,7 +77,7 @@ impl Bridge {
             .get("computer")
             .map(|p| p.catalog.clone())
             .ok_or_else(|| "Computer disconnected".to_owned())?;
-        // Broker reads can block: never hold the peer lock while resolving a credential.
+        // This runs on the async conversation path: `available` never waits for the broker.
         if catalog
             .iter()
             .any(|e| e["name"].as_str().is_some_and(super::media::handles))
