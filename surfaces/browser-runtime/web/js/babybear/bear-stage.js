@@ -7,7 +7,7 @@ import { readProps, loadBear, loadLibrary } from "./bear-file.js";
 import { BearRenderer } from "./bear-renderer.js";
 import { BearPlayer, behaviors as bearBehaviors } from "./bear-player.js";
 import { Stage } from "./stage.js";
-import { appearance } from "./selection.js";
+import { appearance, selection } from "./selection.js";
 import { behaviors } from "./catalog.js";
 
 const LOOPS = ["idle", "thinking", "speaking"];
