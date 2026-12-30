@@ -99,6 +99,13 @@ Restart preserves choices. Export refuses an existing destination and writes
 only validated `pack.json` and fixed bundled meshes in a new private directory.
 Export is local packaging, never public distribution or renderer admission.
 
+## Private conversation adapter
+
+[CONVERSATION.md](CONVERSATION.md) describes the owner-bound host adapter,
+compact visual cards, runnable request/render/revision/selection/undo proof and
+remaining production-host wiring. These are private authoring previews, not
+native renderer installation. The MCP data-sampler interface above is unchanged.
+
 ## Verification and next adapter
 
 ```sh
