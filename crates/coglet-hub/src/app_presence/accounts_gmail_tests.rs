@@ -566,6 +566,48 @@ fn a_failed_default_save_keeps_the_previous_choice() {
 }
 
 #[test]
+fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let pending = file.with_extension("new");
+    let blocked = pending.clone();
+    let (accounts, asked, world) = keeping_with_hook(two(), move |path, _| {
+        if path == "DELETE /api/v3.1/connected_accounts/ca_old" {
+            // Cleanup succeeds, but the final status save will fail.
+            std::fs::create_dir(&blocked).unwrap();
+        }
+    });
+    let accounts = accounts.kept_at(file.clone());
+    ask(&accounts, "status", None);
+    let saved = std::fs::read(&file).unwrap();
+    world.lock().unwrap()[1]["status"] = json!("EXPIRED");
+    world.lock().unwrap().push(connection(
+        "ca_again", "ACTIVE", "2026-03", "home@example.com",
+    ));
+    let _ = asked.try_iter().count();
+    // A failed association save must prevent destructive cleanup entirely.
+    std::fs::create_dir(&pending).unwrap();
+    assert_eq!(ask(&accounts, "status", None)["error"], "unavailable");
+    assert!(changes(&asked).is_empty());
+    assert_eq!(std::fs::read(&file).unwrap(), saved);
+    assert!(world.lock().unwrap().iter().any(|a| a["id"] == "ca_old"));
+    assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    std::fs::remove_dir(&pending).unwrap();
+    assert_eq!(ask(&accounts, "status", None)["error"], "unavailable");
+    assert_eq!(changes(&asked), ["DELETE /api/v3.1/connected_accounts/ca_old"]);
+    assert_eq!(world.lock().unwrap().len(), 2, "both active mailboxes remain");
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
+    let (restarted, restarted_asked, _) = keeping(world.lock().unwrap().clone());
+    let restarted = restarted.kept_at(file);
+    assert_eq!(read(&restarted, &restarted_asked).unwrap(), "ca_again");
+    std::fs::remove_dir(&pending).unwrap();
+    let listed = ask(&restarted, "status", None);
+    assert_eq!(listed["accounts"][1]["id"], "ca_again");
+    assert_eq!(listed["accounts"][1]["default"], true);
+    assert_eq!(read(&restarted, &restarted_asked).unwrap(), "ca_again");
+}
+
+#[test]
 fn the_choice_outlasts_the_hub() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
