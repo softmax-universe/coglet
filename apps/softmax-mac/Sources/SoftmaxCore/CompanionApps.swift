@@ -137,7 +137,7 @@ public enum CompanionApps {
             context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)
         }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
-            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID || (context.hasPlaceSnapshot && app.bundleID == "com.google.Chrome") }
+            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
         // With place records, computer-use updates go on the front app's own icon.
@@ -164,13 +164,9 @@ public enum CompanionApps {
         if icons.isEmpty, let foreground = context.foreground {
             if isConnected(foreground) {
                 add(foreground, isForeground: true)
-            } else if context.hasPlaceSnapshot {
-                // An ordinary app keeps its own icon.
-                icons.append(.init(id: foreground.bundleID, label: foreground.name, symbol: symbol(foreground.name),
-                                   app: foreground, pending: computerUpdate, isForeground: true))
-            } else {
+            } else if !context.hasPlaceSnapshot || context.places.contains(where: \.isComputerUse) {
                 icons.append(.init(id: computerID, label: "Computer use: \(foreground.name)", symbol: "",
-                                   app: foreground, pending: nil, isForeground: true))
+                                   app: foreground, pending: computerUpdate, isForeground: true))
             }
         }
         for update in unread where !icons.contains(where: { $0.id == update.domain || $0.pending?.domain == update.domain }) {

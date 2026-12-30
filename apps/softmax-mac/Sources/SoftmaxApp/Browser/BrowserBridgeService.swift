@@ -177,7 +177,30 @@ public enum BrowserSetupLink {
 @MainActor
 public final class BrowserBridgeService: ObservableObject {
     @Published public private(set) var enabled: Set<BrowserKind>
-    @Published public private(set) var connectedBrowser: BrowserKind?
+    @Published public private(set) var connectedBrowser: BrowserKind? {
+        didSet { monitorExtensionUsability() }
+    }
+    /// Display-only readiness. Never used to grant browser operations.
+    @Published public private(set) var usableBundleID: String?
+    private var usabilityMonitor: Task<Void, Never>?
+
+    private func monitorExtensionUsability() {
+        usabilityMonitor?.cancel()
+        usableBundleID = nil
+        guard let browser = connectedBrowser else { return }
+        let bundleID = trust.entry(for: browser)?.bundleID
+        usabilityMonitor = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let adapter = self?.adapter else { return }
+                let on = (try? await adapter.extensionStatus()) == true
+                guard !Task.isCancelled, let self, self.connectedBrowser == browser else { return }
+                self.usableBundleID = on ? bundleID : nil
+                // Status is a bounded read (500 ms), including with an old extension.
+                // Poll even while off: its native port deliberately stays open.
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
+        }
+    }
     @Published public private(set) var message: String?
     /// The bridge server could not start or stopped listening, so no extension can connect. Cleared
     /// once it starts or the last browser is switched off. Why is in `message`, which the Console never shows.
@@ -309,7 +332,7 @@ public final class BrowserBridgeService: ObservableObject {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         if let entry = trust.entry(for: kind) { installer.remove(entry) }
         enabled.remove(kind); store.enabledBrowsers = enabled
-        if connectedBrowser == kind { revokeRuntimeLeases(); current?.close() }
+        if connectedBrowser == kind { usabilityMonitor?.cancel(); usableBundleID = nil; revokeRuntimeLeases(); current?.close() }
         stopServerIfIdle()
         message = nil
     }

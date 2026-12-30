@@ -4,7 +4,7 @@ import SoftmaxBrowserKit
 #endif
 
 extension BrowserBridgeAdapter {
-    /// Setup UI only: no page, planner, guest or reconnect path may call this.
+    /// Read-only status for native setup and companion-icon readiness; starts no task.
     public func extensionStatus() async throws -> Bool {
         try BrowserExtensionControl.validateResult(try await extensionSetupRequest("extension.status", args: .object([:])))
     }
