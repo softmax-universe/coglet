@@ -15,7 +15,7 @@ try {
     await context.route("https://**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname.endsWith(".png")) {
-        icons.push(url.href);
+        if (["fetch", "image"].includes(route.request().resourceType())) icons.push(url.href);
         if (url.pathname === "/blocked.png") return route.abort();
         let body = png;
         if (url.pathname === "/invalid.png") body = Buffer.from("not a PNG");
