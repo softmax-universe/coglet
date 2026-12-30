@@ -271,7 +271,7 @@ struct ImageSurfaceView: View {
     @ViewBuilder private func pane(_ index: Int) -> some View {
         if collection.images.indices.contains(index) {
             ImageGalleryPane(item: collection.images[index], policy: policy, zoom: $gallery,
-                             showsInfo: gallery.showsInfo, load: load)
+                             showsInfo: gallery.showsInfo, load: load, onLoaded: { hasLoaded = $0 })
                 .id(index)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
