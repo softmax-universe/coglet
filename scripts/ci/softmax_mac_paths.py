@@ -7,6 +7,11 @@ from ci_inputs import *  # noqa: F403
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args == ["--main-selection"]:
+        from softmax_mac_main import main_selection
+        for key, value in main_selection(Path.cwd(), os.environ).items():
+            print(f"{key}={str(value).lower()}")
+        raise SystemExit()
     if args == ["--deep-main"]:
         paths = changed_paths_from_git(
             Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ["GITHUB_SHA"], three_dot=False,
