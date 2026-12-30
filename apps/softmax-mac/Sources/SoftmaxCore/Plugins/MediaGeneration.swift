@@ -138,6 +138,8 @@ import FoundationNetworking
         guard let url = try? store.stage(data, suffix: suffix) else {
             return Self.unavailable("The clip could not be saved on this Mac.")
         }
+        var committed = false
+        defer { if !committed { try? store.discard(url) } }
         let seconds = await duration(url)
         guard !Task.isCancelled, let seconds, seconds.isFinite, seconds > 0,
               seconds <= (clip == .video ? 9 : clip == .music ? 31 : 120) else {
