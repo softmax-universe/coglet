@@ -8,6 +8,7 @@ import SwiftUI
     public var voiceLevel: (() -> Double?)?
     /// Shows a still pose and no motion. BearView sets this from the system's Reduce Motion setting.
     public var isStill = false { didSet { if isStill != oldValue { refresh() } } }
+    public var isVisible = true { didSet { if isVisible != oldValue { refresh() } } }
     fileprivate weak var view: MTKView?
     private var still = "idle"
 
@@ -25,7 +26,7 @@ import SwiftUI
             #else
             view?.setNeedsDisplay()
             #endif
-        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = false }
+        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = !isVisible }
     }
 }
 
@@ -47,6 +48,13 @@ import SwiftUI
     }
     @available(*, unavailable) required init(coder: NSCoder) { fatalError("use init(_:)") }
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    #if os(macOS)
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        last = nil
+        isPaused = window == nil || controller.isStill || !controller.isVisible
+    }
+    #endif
     public func draw(in view: MTKView) {
         let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }

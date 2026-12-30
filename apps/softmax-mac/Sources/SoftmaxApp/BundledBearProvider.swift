@@ -29,6 +29,7 @@ import SoftmaxCore
     @Published var controller: BearController?
     @Published var failed = false
     private var previous: BearAvatarInput?
+    private var stateName: String?
     private var thinkingSince: ContinuousClock.Instant?
     private let clock = ContinuousClock()
 
@@ -50,14 +51,16 @@ import SoftmaxCore
         let longWait = thinkingSince.map { $0.duration(to: clock.now) >= .seconds(12) } ?? false
         let name = input.behaviour == "thinking" && longWait ? "long-wait" : input.behaviour
         // Never restart a thinking sequence for each voice-level or view update.
-        if controller.renderer.player.baseName != controller.renderer.assets.behaviors.find(name,
-            bear: controller.renderer.bearNumber).name || previous?.intensity != input.intensity {
-            controller.setState(name == "concerned" ? "sad" : name, intensity: input.intensity)
+        let resolved = name == "concerned" ? "sad" : name
+        if stateName != resolved || previous?.intensity != input.intensity {
+            controller.setState(resolved, intensity: input.intensity)
+            stateName = resolved
         }
         // Zero, not nil: BearKit's nil permits a canned speech track.
         let mouth = input.mouth.isFinite ? min(1, max(0, input.mouth)) : 0
         controller.voiceLevel = { mouth }
         controller.isStill = input.still
+        controller.isVisible = input.visible
     }
     func fail() { controller = nil; failed = true }
 }
