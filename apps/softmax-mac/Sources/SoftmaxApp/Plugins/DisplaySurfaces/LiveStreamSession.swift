@@ -155,8 +155,9 @@ import SoftmaxCore
                 let mailbox = LiveMicMailbox()
                 self.mailbox = mailbox
                 input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in mailbox.offer(buffer) }
-                self.micActive = true // Own the installed tap even if start throws.
-                try engine.start()
+                self.captureNode = input // Own the installed tap even if start throws.
+                try self.startAudio(engine)
+                self.micActive = true
                 self.send = Task { [weak self] in
                     while !Task.isCancelled {
                         guard let self, self.micActive, !self.ended else { return }
