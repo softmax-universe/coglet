@@ -90,6 +90,9 @@ impl Bridge {
     }
     /// Fetch one advertised reference package; never install or execute its contents.
     pub async fn read_resource(&self, domain: &str, method: &str, id: &str) -> Result<Value, String> {
+        if !matches!(method, "docs.read" | "skills.read") {
+            return Err("unsupported resource method".into());
+        }
         self.request(domain, json!({"kind":"tool_call","capability":method,"arguments":{"id":id}}))
             .await?.next().await.map(|reply| reply["result"].clone())
     }
