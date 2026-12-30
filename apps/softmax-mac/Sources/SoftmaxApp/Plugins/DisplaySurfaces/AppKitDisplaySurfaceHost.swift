@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var presentationSession: (any DisplayPresentationSession)?
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private(set) var audioSession: AudioSurfaceSession?
@@ -46,11 +47,21 @@ import SwiftUI
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         after previous: NSWindow?, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         surfaceRegistry: DisplaySurfaceRegistry? = nil, after previous: NSWindow?, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .presentation(let value):
+            // Manager admission resolved this exact kind before window creation.
+            if let definition = try? surfaceRegistry?.definition(for: value.kind) {
+                let session = definition.makeSession(value)
+                presentationSession = session
+                root = AnyView(SoftmaxWindowRoot { session.view })
+            } else {
+                root = AnyView(SoftmaxWindowRoot { Text("Presentation unavailable") })
+            }
+            player = nil
         case .code, .diff, .log:
             let session = SourceSurfaceSession(content: content)
             sourceSession = session
@@ -115,6 +126,11 @@ import SwiftUI
         }
     }
 
+    func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
+        guard !closing else { return false }
+        return presentationSession?.update(presentation) == true
+    }
+
     func updateLog(_ log: DisplayLog) -> Bool {
         guard !closing, let sourceSession, case .log = sourceSession.content else { return false }
         sourceSession.content = .log(log)
@@ -140,6 +156,7 @@ import SwiftUI
         guard !closing else { return }
         closing = true
         stopObserving()
+        presentationSession?.close(); presentationSession = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
@@ -158,6 +175,7 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         stopObserving()
+        presentationSession?.close(); presentationSession = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
@@ -175,6 +193,7 @@ import SwiftUI
 
 @MainActor final class AppKitDisplaySurfaceHost: DisplaySurfaceHost {
     /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
+    var surfaceRegistry: DisplaySurfaceRegistry?
     var policyProvider: () -> DisplayURLPolicy = { .standard() }
 
     /// Lifecycle facts only; AppDelegate owns activation policy and the main menu.
@@ -217,7 +236,7 @@ import SwiftUI
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, edgeIndex: slot, onClosed: onClosed)
+                                                 surfaceRegistry: surfaceRegistry, after: opened.last?.window, edgeIndex: slot, onClosed: onClosed)
         surface.onPlacementChanged = { [weak self] in self?.reflowCompactWindows() }
         surface.onWindowClosed = { [weak self] in
             self?.reflowCompactWindows()

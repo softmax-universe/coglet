@@ -58,6 +58,21 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     private var builtInDescriptors: [PluginDescriptor] = []
     private var switchOffHandlers: [@MainActor (String) -> Void] = []
 
+    private weak var displaySurfaces: DisplaySurfaceManager?
+
+    /// Attach before registering surface plugins; existing plugin enablement remains authoritative.
+    public func attachDisplaySurfaces(_ manager: DisplaySurfaceManager) { displaySurfaces = manager }
+
+    /// Contributions are all installed or none are; duplicate kind ownership is never replaced.
+    public func registerSurfacePlugin(_ plugin: any DisplaySurfacePlugin) throws {
+        guard let manager = displaySurfaces else { throw DisplaySurfaceError.pluginDisabled }
+        let id = plugin.descriptor.id
+        try manager.surfaceRegistry.register(plugin.surfaceKinds, owner: id, enabled: { [weak self] in
+            self?.isEnabled(id) == true
+        })
+        register(plugin as any SoftmaxPlugin)
+    }
+
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     public static func preferenceKey(_ id: String) -> String { "plugins.enabled.\(id)" }
@@ -75,6 +90,7 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     /// Registers a built-in implementation; it is activated now only if enabled.
     public func register(_ plugin: any SoftmaxPlugin) {
         let descriptor = plugin.descriptor
+        if active.contains(descriptor.id) { deactivate(descriptor.id) }
         plugins[descriptor.id] = plugin
         register(descriptor)
         if isEnabled(descriptor.id) { activate(descriptor.id) }
@@ -150,6 +166,7 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
 
     private func deactivate(_ id: String) {
         guard let plugin = plugins[id], active.remove(id) != nil else { return }
+        displaySurfaces?.closePresentations(owner: id)
         plugin.deactivate()
     }
 
