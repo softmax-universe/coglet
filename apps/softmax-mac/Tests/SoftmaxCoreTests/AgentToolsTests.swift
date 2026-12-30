@@ -92,6 +92,9 @@ import XCTest
         }
         XCTAssertEqual(offered, [
             "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
+            "display.stage_files urls;urls",
+            "display.pin_widget deadline,detail,metrics,progress,title;title",
+            "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
             "display.append_log id,text,title;text", "display.diff_decisions id;id",

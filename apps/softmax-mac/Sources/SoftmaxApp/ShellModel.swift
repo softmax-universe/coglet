@@ -101,8 +101,13 @@ final class ShellModel: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
+        },
+        blocked: { [unowned self] notice, turn in
+            guard !testing else { return }
+            blockedNotices.show(notice, turn: turn)
         }
     )
+    let blockedNotices = BlockedNoticePresenter()
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
@@ -295,6 +300,7 @@ final class ShellModel: ObservableObject {
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
     var localBrowserScroll: LocalBrowserScroll?
+    var unconfirmedPageAction: LocalPageAction?
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
