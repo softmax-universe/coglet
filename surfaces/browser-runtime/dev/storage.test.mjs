@@ -24,6 +24,7 @@ const runtime = `
 `;
 const server = createServer(async (req, res) => {
   const end = (type, body) => res.writeHead(200, { "content-type": type }).end(body);
+  if (req.url === "/empty") return end("text/html", "<!doctype html><title>Voice fixture</title>");
   if (req.url === "/connect") return end("text/html", '<iframe src="/runtime/connect.html" width="400" height="600"></iframe>');
   if (req.url === "/bear") return end("text/html", '<coglet-babybear always></coglet-babybear><script type="module" src="/runtime/js/babybear.js"></script>');
   if (req.url.startsWith("/v1/connect")) return end("application/json", JSON.stringify({ state: "visitor", cogent: "/user/test/cogent" }));
