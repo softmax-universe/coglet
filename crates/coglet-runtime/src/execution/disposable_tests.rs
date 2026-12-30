@@ -21,7 +21,11 @@ fn cloned_setup_preserves_wire_bytes_and_is_copy_on_write() {
     let before = serde_json::to_value(&runtime).unwrap();
     assert_eq!(before["initial_setup"], *runtime.initial_setup);
     Arc::make_mut(&mut cloned.initial_setup)["initial_files"]["/data/cow"] = json!("ab");
-    assert!(runtime.initial_setup["initial_files"].get("/data/cow").is_none());
+    assert!(
+        runtime.initial_setup["initial_files"]
+            .get("/data/cow")
+            .is_none()
+    );
     assert_eq!(serde_json::to_value(&runtime).unwrap(), before);
     #[cfg(feature = "native-engine")]
     {
