@@ -22,6 +22,9 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     func close()
     func updateWidget(_ widget: DisplayWidget) -> Bool
     func updateMap(_ map: DisplayMap) -> Bool
+    func updateScene(_ scene: DisplayScene3D) -> Bool
+    /// The named parts of the scene shown, or nil when there is none or its model could not be read.
+    var sceneParts: [String]? { get }
 }
 
 extension DisplaySurfaceWindow {
