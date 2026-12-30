@@ -8,8 +8,7 @@ impl AppPresenceBackend {
     /// Takes the person's apps on this computer as they are now. An empty list forgets them.
     pub async fn set_runtime_apps(&self, apps: Vec<apps::RuntimeApp>) -> Result<()> {
         self.change_apps(|l| {
-            l.ready
-                .retain(|id| apps.iter().any(|a| a.runtime_id == *id));
+            l.ready.retain(|app| apps.contains(app));
             l.apps = apps;
         })
         .await
