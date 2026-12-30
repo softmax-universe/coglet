@@ -334,6 +334,7 @@ private struct ImageGalleryPane: View {
     let policy: DisplayURLPolicy
     @Binding var zoom: ImageGalleryState
     let showsInfo: Bool
+    let onLoaded: (Bool) -> Void
     @StateObject private var recovery: ImageSurfaceRecovery
     @GestureState private var pinch: CGFloat = 1
 
