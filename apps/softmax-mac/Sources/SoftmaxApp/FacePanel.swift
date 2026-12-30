@@ -446,6 +446,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
     func hide(stoppingTurn: Bool = true) {
+        endEscapeSequence()
         do { try control?.invalidate(); control = nil }
         catch { shell.appControlFailure(.exhausted) }
         onHide?()
