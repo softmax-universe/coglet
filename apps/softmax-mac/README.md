@@ -569,7 +569,6 @@ Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 (on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
 tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.
 
-<<<<<<< 52ab7663701f95b8b8c8ddab251739bc94461c15
 ### Hands-Free (opt-in)
 
 Audio Settings offers a session-only **Hands-Free** switch on the existing
@@ -593,7 +592,7 @@ this switch. A router using transcription-only text turns (rather than delegatin
 live voice to the Face runtime) currently refuses this opt-in: its stopped local
 runtime cannot publish the required capture marker. No new vendor routes, cloud
 fallback, entitlements or permissions are introduced.
-=======
+
 ### Rich face presentation (conversation v10)
 
 Version 10 is version 9 (`place_presence` included) plus rich face names. The Mac
@@ -618,4 +617,3 @@ Motion, Low Power Mode and frame scheduling remain unchanged.
 The adapter's `app-face.expression` and generic expression action remain the
 six-name legacy projection; the conversation presentation name is not a new
 adapter authority or a change to those frozen contracts.
->>>>>>> ada690f19c52a0b66cd7827f833fe20779f4f92b
