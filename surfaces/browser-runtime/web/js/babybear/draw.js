@@ -95,7 +95,8 @@ function plush(g, p) {
 
 function ear(g, p, side) {
   scoped(g, () => {
-    g.scale(p.appearance?.shape[2] ?? 1, p.appearance?.shape[2] ?? 1);
+    const earSize = p.appearance?.legacy ? 1 : p.appearance?.shape[2] ?? 1;
+    g.scale(earSize, earSize);
     g.translate(side * 78, -72 + p.earDrop * 14);
     g.rotate((side < 0 ? p.earL : p.earR) * PI / 180 + side * 0.15 + side * p.earDrop * 0.5);
     dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, color(p, "ear", 0xc9935f)], [1, color(p, "main", 0x8f5d37)]), 0, -6, 38, 38);
