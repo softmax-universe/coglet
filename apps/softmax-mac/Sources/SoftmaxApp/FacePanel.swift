@@ -294,7 +294,10 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let button = OrbButton(frame: CGRect(x: 0, y: 0, width: 120, height: 120))
         button.title = ""; button.isBordered = false
         button.setAccessibilityLabel("Open conversation")
-        button.onClick = { [weak self] in self?.onOpenConversation?() }
+        button.onClick = { [weak self] in
+            self?.beginEscapeSequence()
+            self?.onOpenConversation?()
+        }
         button.onVoice = button.onClick
         button.contextMenu = { [weak self] in self?.contextMenu() }
         button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
