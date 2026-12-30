@@ -9,6 +9,8 @@ public enum PushToTalkKeyEvent: Sendable {
 @MainActor public protocol PushToTalkKeySource: AnyObject {
     var onEvent: ((PushToTalkKeyEvent) -> Void)? { get set }
     var eventTimestamp: TimeInterval? { get }
+    /// A possible hide gesture must not stream provisional audio to a provider.
+    var allowsLiveFrames: Bool { get }
     func start() -> Bool
     func stop()
 }
