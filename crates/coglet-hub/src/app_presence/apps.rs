@@ -105,7 +105,7 @@ pub(super) async fn answer(
     quiet: &super::secret_talk::Quiet,
 ) {
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
-    let runtime = app.runtime_id;
+    let destination = app.clone();
     let asking = tokio::task::spawn_blocking(move || {
         cogent.ask_app(&app.path, Some(&question), voice, APP_TURN)
     });
@@ -115,7 +115,7 @@ pub(super) async fn answer(
         answer = asking => Some(answer.ok().and_then(|a| a.ok()).unwrap_or_default()),
     };
     if answer.as_ref().is_some_and(|a| !a["say"].is_string()) {
-        let _ = backend.runtime_app_silent(&runtime).await;
+        let _ = backend.runtime_app_silent(&destination).await;
     }
     let said = answer
         .as_ref()
@@ -209,7 +209,7 @@ async fn follow(
             let cogent = cogent.clone();
             probes.spawn_blocking(move || {
                 let answer = cogent.ask_app(&app.path, None, false, PROBE);
-                (app.runtime_id, answer.is_ok_and(|a| a["app"] == "ready"))
+                (app, answer.is_ok_and(|a| a["app"] == "ready"))
             });
         }
         tokio::select! {

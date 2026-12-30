@@ -58,7 +58,7 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     assert!(shown(&backend).is_empty(), "it has not answered yet");
     assert!(backend.runtime_app_at(None).is_none());
 
-    backend.runtime_app_ready("w1").await.unwrap();
+    backend.runtime_app_ready(&app("w1", NOTES)).await.unwrap();
     assert!(
         backend.runtime_app_at(Some(0)).is_none(),
         "not ready at capture"
@@ -102,13 +102,13 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
         .set_runtime_apps(vec![app("w1", NOTES)])
         .await
         .unwrap();
-    backend.runtime_app_ready("w1").await.unwrap();
+    backend.runtime_app_ready(&app("w1", NOTES)).await.unwrap();
     backend.foreground(1, NOTES.into()).await.unwrap();
     assert_eq!(backend.runtime_app_at(Some(1)).unwrap().runtime_id, "w1");
-    backend.runtime_app_silent("w1").await.unwrap();
+    backend.runtime_app_silent(&app("w1", NOTES)).await.unwrap();
     assert!(backend.runtime_app_at(Some(1)).is_none());
     backend.foreground(2, NOTES.into()).await.unwrap();
-    backend.runtime_app_ready("w1").await.unwrap();
+    backend.runtime_app_ready(&app("w1", NOTES)).await.unwrap();
     assert!(
         backend.runtime_app_at(Some(2)).is_none(),
         "unconfirmed when captured"
@@ -117,7 +117,7 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
         .set_runtime_apps(vec![app("w2", NOTES)])
         .await
         .unwrap();
-    backend.runtime_app_ready("w2").await.unwrap();
+    backend.runtime_app_ready(&app("w2", NOTES)).await.unwrap();
     assert_eq!(backend.runtime_app_at(None).unwrap().runtime_id, "w2");
     assert!(
         backend.runtime_app_at(Some(1)).is_none(),

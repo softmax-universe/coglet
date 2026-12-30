@@ -31,7 +31,7 @@ impl AppPresenceBackend {
     pub(in crate::app_presence) fn unconfirmed_app(&self) -> Option<apps::RuntimeApp> {
         let l = self.local.lock().unwrap();
         front_app(&l, &l.foreground)
-            .filter(|a| !l.ready.contains(&a.runtime_id))
+            .filter(|a| !l.ready.contains(a))
             .cloned()
     }
     /// The app that a question asked at `seq` is for, if one that answers was in front.
@@ -43,7 +43,7 @@ impl AppPresenceBackend {
         };
         let bundle = pinned.map_or(l.foreground.as_str(), |a| &a.app_claim.app_id);
         front_app(&l, bundle)
-            .filter(|a| l.ready.contains(&a.runtime_id) && pinned.is_none_or(|p| p == *a))
+            .filter(|a| l.ready.contains(a) && pinned.is_none_or(|p| p == *a))
             .cloned()
     }
     /// Like pages, apps are display facts and never enter a durable presence transition.

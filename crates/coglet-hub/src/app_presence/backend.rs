@@ -12,7 +12,7 @@ use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -73,7 +73,7 @@ struct Local {
     front_since: Instant,
     /// Their apps with a runtime on this computer, and the runtimes that answered a probe.
     apps: Vec<apps::RuntimeApp>,
-    ready: BTreeSet<String>,
+    ready: Vec<apps::RuntimeApp>,
     /// The person's pages as Cogora last listed them, and when.
     pages: (Vec<web::Page>, Instant),
     domain_turns: BTreeMap<String, VecDeque<String>>,
@@ -130,7 +130,7 @@ impl AppPresenceBackend {
                 foreground_name: String::new(),
                 front_since: Instant::now(),
                 apps: vec![],
-                ready: BTreeSet::new(),
+                ready: vec![],
                 pages: (vec![], Instant::now()),
                 domain_turns: BTreeMap::new(),
                 recent_domain_updates: VecDeque::new(),
@@ -205,7 +205,7 @@ impl AppPresenceBackend {
         let f = focus(&l);
         // A page in front wins: only one place can be in front.
         let app = front_app(&l, &l.foreground)
-            .filter(|a| f.site.is_none() && l.ready.contains(&a.runtime_id));
+            .filter(|a| f.site.is_none() && l.ready.contains(a));
         let mut places: Vec<_> = l
             .domains
             .iter()
@@ -303,7 +303,7 @@ impl AppPresenceBackend {
             }
             let name = l.foreground_name.clone();
             let app = apps_state::front_app(&l, &l.foreground)
-                .filter(|a| l.ready.contains(&a.runtime_id))
+                .filter(|a| l.ready.contains(a))
                 .cloned();
             l.ring.push_back((seq, target, name, app));
         }
