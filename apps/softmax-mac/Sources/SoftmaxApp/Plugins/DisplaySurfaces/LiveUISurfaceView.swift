@@ -106,7 +106,12 @@ import SoftmaxCore
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard !closed, message.frameInfo.isMainFrame, let value = message.body as? [String: Any] else { return }
-        if value.count == 1, value["ready"] as? Bool == true { ready = true; sendState(); return }
+        if value.count == 1, value["ready"] as? Bool == true {
+            // Defense in depth: readiness cannot schedule another state transfer,
+            // even if a duplicate reaches native code outside the parent relay.
+            guard !ready else { return }
+            ready = true; sendState(); return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         if now - tokenTime >= 1 { tokens = 20; tokenTime = now }
         guard tokens > 0 else { return }
