@@ -110,13 +110,19 @@ private struct ShelfThumbnail: View {
 }
 
 /// Deterministic, bounded edge placement, also used on screen configuration changes.
-enum WorkspaceSurfaceLayout {
+@MainActor enum WorkspaceSurfaceLayout {
     static func frame(size: NSSize, visible: NSRect, index: Int) -> NSRect {
         let width = min(size.width, max(1, visible.width - 24))
         let height = min(size.height, max(1, visible.height - 24))
-        let rows = max(1, Int((visible.height - 12) / (height + 12)))
-        let x = max(visible.minX + 12, visible.maxX - 12 - width - CGFloat(index / rows) * (width + 12))
-        let y = max(visible.minY + 12, visible.maxY - 12 - height - CGFloat(index % rows) * (height + 12))
-        return NSRect(x: x, y: y, width: width, height: height)
+        let columns = max(1, Int((visible.width - 12) / (width + 12)))
+        let fitting = max(1, Int((visible.height - 12) / (height + 12)))
+        // When the grid can't hold every surface, keep one row and cascade: each further layer
+        // starts a title bar lower, so no two slots share a frame or hide an earlier title bar.
+        let rows = fitting * columns >= DisplaySurfaceManager.maxSurfaces ? fitting : 1
+        let cell = index % (rows * columns)
+        let x = visible.maxX - 12 - width - CGFloat(cell / rows) * (width + 12)
+        let top = visible.maxY - 12 - CGFloat(cell % rows) * (height + 12) - CGFloat(index / (rows * columns)) * 32
+        let y = max(visible.minY + 12, top - height)
+        return NSRect(x: x, y: y, width: width, height: max(1, top - y))
     }
 }
