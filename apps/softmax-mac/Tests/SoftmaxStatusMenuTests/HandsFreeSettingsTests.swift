@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import SoftmaxCore
+import SoftmaxAppSurface
 @testable import Softmax
 
 @MainActor final class HandsFreeSettingsTests: XCTestCase {
