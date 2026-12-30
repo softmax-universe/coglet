@@ -1,6 +1,0 @@
-100644 0a3e77e512752f612aca8bca59b84e2418ce295d 1	apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
-100644 f2ad4bcc9de8671d074d496b5cf09f373e71d129 2	apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
-100644 40c40f912e6f0c5ffbf83890ff6b1df9d262a920 3	apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
-
-Auto-merging apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
-CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/BabybearPresence.swift
