@@ -140,8 +140,14 @@ rank; the existing person-call behavior still reveals it. Where an extension
 cannot draw, it is locally unavailable there; the page may use the existing
 local fallback, not claim that a server lease transferred to it.
 
-Unsupported server, refused binding, signed-out operation, expired lease and
-lost connection discard connected winner state and use the existing local
+A valid non-winning snapshot keeps an enrolled connected consumer suppressed;
+`lease_ms: 0` is not an instruction to enter fallback. Missing a poll reply for
+five seconds ends participation locally: quiesce, close that connection (never
+reuse its generation), discard the lease, then enter local fallback. A winner
+also quiesces at its lease deadline even if a connection still appears open.
+
+Unsupported server, refused binding, signed-out operation and lost connection
+discard connected winner state and use the existing local
 app-to-extension-to-page hierarchy. Before the first local answer, the page
 draws nothing, as ADR-0072 already requires. No network result is cached as
 permission to suppress another face offline. Sign-out retires participation,
