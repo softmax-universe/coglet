@@ -20,6 +20,8 @@ public struct CompanionAppContext: Equatable, Sendable {
     public var running: [RunningCompanionApp]
     /// Companion domains attached to the router.
     public private(set) var domains: Set<String>
+    /// Router-reported companion domains keyed by the foreground app's bundle ID.
+    public private(set) var domainByBundleID: [String: String] = [:]
     /// Bundle ID of the browser whose extension is connected.
     public var browserBundleID: String?
     public init(foreground: RunningCompanionApp? = nil, running: [RunningCompanionApp] = [],
