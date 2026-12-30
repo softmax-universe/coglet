@@ -78,7 +78,7 @@ def pairs(items):
 def json_data(data):
     need(len(data) <= MAX_JSON, 'JSON too large')
     try:
-        value = json.loads(data, object_pairs_hook=pairs,
+        value = json.loads(data.decode('utf-8'), object_pairs_hook=pairs,
                            parse_constant=lambda _: (_ for _ in ()).throw(Invalid('nonfinite JSON')))
     except (ValueError, UnicodeError, RecursionError) as e:
         raise Invalid('malformed JSON') from e
