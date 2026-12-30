@@ -2,6 +2,21 @@ import XCTest
 @testable import SoftmaxCore
 
 @MainActor final class AgentToolsTests: XCTestCase {
+    func testOptionalDisplayTitle() throws {
+        let limit = AgentToolArguments.maxTitleBytes
+        let ascii = String(repeating: "a", count: limit), unicode = String(repeating: "é", count: limit / 2)
+        let accepted: [(Any?, String)] = [(nil, "Fallback"), ("", "Fallback"), (" \n", " \n"),
+            ("Custom", "Custom"), (ascii, ascii), (unicode, unicode)]
+        for (raw, expected) in accepted {
+            XCTAssertEqual(try AgentToolArguments.optionalTitle(raw, fallback: "Fallback"), expected)
+        }
+        for raw: Any in [ascii + "a", unicode + "a", unicode + "é", 1, true, NSNull(), [], [:]] {
+            XCTAssertThrowsError(try AgentToolArguments.optionalTitle(raw, fallback: "Fallback")) {
+                XCTAssertEqual($0 as? AgentToolArguments.Failure, .invalid)
+            }
+        }
+    }
+
     private final class FakeWindow: DisplaySurfaceWindow { func close() {} }
     private final class FakeHost: DisplaySurfaceHost {
         private(set) var opened: [(content: DisplayContent, title: String)] = []
@@ -91,13 +106,14 @@ import XCTest
             return "\(entry["name"] as? String ?? "") \(properties.joined(separator: ","));\(required.joined(separator: ","))"
         }
         XCTAssertEqual(offered, [
-            "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
+            "display.show images,info,kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "display.stage_files urls;urls",
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
-            "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_3d scene,title;scene", "display.update_3d id,scene;id,scene",
+            "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_audio title,transcript,url;url", "display.seek_audio id,seconds,span;id,seconds",
+            "display.show_pdf callout,page,search,sidebar,title,url;url", "display.update_pdf callout,id,page,search,sidebar;id",
             "display.annotate_screen marks,targetFrame,ttl;marks", "display.clear_annotations ;",
             "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
             "display.append_log id,text,title;text", "display.diff_decisions id;id",

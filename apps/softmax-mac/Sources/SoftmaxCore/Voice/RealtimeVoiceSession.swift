@@ -336,7 +336,12 @@ import FoundationNetworking
         if staleTurnComplete, let message = jsonObject(text) {
             let content = message["serverContent"] as? [String: Any]
             if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
-            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
+            else if content?["turnComplete"] as? Bool == true {
+                staleTurnComplete = false
+                // Only a bare completion is the old turn's: one carrying reply
+                // text ends the new reply. A transcription alone may arrive late.
+                if content?["outputTranscription"] == nil { return }
+            }
         }
         // Cancelled response fragments are drained before any item-overlap checks.
         if discardingResponse {

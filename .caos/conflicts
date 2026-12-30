@@ -1,0 +1,14 @@
+100644 910e6d53a959e5305803c13af6acfa28485b351d 1	.repopt/notes/project.md
+100644 dbf2ddd544e6b6563e5c89dab6f31f0b710458be 2	.repopt/notes/project.md
+100644 9ad97812e0e8ea271d5a44f51ccdb031940ef297 3	.repopt/notes/project.md
+100644 2bb0bd71699a3e195c5ed08904cd278c3b761325 1	.repopt/notes/worker.md
+100644 dccea056bec12e4069672e747142d710f3fb2287 2	.repopt/notes/worker.md
+100644 b4006a77215d639bb87a2a275a1ec486d049f3f8 3	.repopt/notes/worker.md
+
+Auto-merging .github/workflows/softmax-mac-deep.yml
+Auto-merging .repopt/notes/project.md
+CONFLICT (content): Merge conflict in .repopt/notes/project.md
+Auto-merging .repopt/notes/worker.md
+CONFLICT (content): Merge conflict in .repopt/notes/worker.md
+Auto-merging AGENTS.md
+Auto-merging scripts/ci/test_softmax_mac_paths.py

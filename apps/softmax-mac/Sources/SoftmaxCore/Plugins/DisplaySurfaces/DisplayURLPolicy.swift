@@ -2,6 +2,7 @@ import Foundation
 
 /// What a display surface shows. See docs/design/softmax-mac-plugins.md (Display surfaces).
 public enum DisplayContent: Equatable, Sendable {
+    case pdf(URL)
     case presentation(DisplayPresentation)
     case image(URL)
     case imageEditor(URL, DisplayImageEdit)
@@ -23,7 +24,7 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var url: URL? {
         switch self {
-        case .imageEditor(let url, _), .image(let url), .movie(let url), .web(let url): return url
+        case .pdf(let url), .imageEditor(let url, _), .image(let url), .movie(let url), .web(let url): return url
         case .presentation(let value): return value.url
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
@@ -34,6 +35,7 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var kindName: String {
         switch self {
+        case .pdf: return "pdf"
         case .presentation(let value): return value.kind
         case .image, .imageCollection: return "image"
         case .imageEditor: return "image-editor"

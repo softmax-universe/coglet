@@ -12,6 +12,7 @@ import SwiftUI
     private var presentationModel: DisplayPresentationViewModel?
     private var presentationSession: (any DisplayPresentationSession)?
     private var sourceSession: SourceSurfaceSession?
+    private(set) var pdfSession: PDFSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private var sceneSession: Scene3DSession?
     private(set) var audioSession: AudioSurfaceSession?
@@ -54,7 +55,7 @@ import SwiftUI
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         surfaceRegistry: DisplaySurfaceRegistry? = nil, after previous: NSWindow?, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         surfaceRegistry: DisplaySurfaceRegistry? = nil, after previous: NSWindow?, preparedPDF: PDFSurfaceSession? = nil, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
@@ -62,6 +63,10 @@ import SwiftUI
             root = builtIn.view; player = builtIn.player
         } else {
             switch content {
+            case .pdf(let url):
+                let session = preparedPDF ?? PDFSurfaceSession(url: url, policy: policy)
+                pdfSession = session
+                root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
             case .presentation(let value):
                 // Manager admission resolved this exact kind before window creation.
                 if let definition = try? surfaceRegistry?.definition(for: value.kind) {
@@ -127,7 +132,7 @@ import SwiftUI
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : (content.kindName == "whiteboard" ? 360 : 240))
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : content.kindName == "pdf" ? 480 : content.kindName == "whiteboard" ? 360 : 240)
         if compact {
             win.level = .floating
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -155,6 +160,13 @@ import SwiftUI
             }
         }
     }
+
+    func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
+        guard !closing else { return nil }
+        return pdfSession?.apply(update)
+    }
+
+    func pdfState() -> DisplayPDFState? { closing ? nil : pdfSession?.snapshot() }
 
     func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool {
         guard !closing, let imageSession else { return false }
@@ -204,6 +216,7 @@ import SwiftUI
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        pdfSession?.release(); pdfSession = nil
         sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
@@ -227,6 +240,7 @@ import SwiftUI
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        pdfSession?.release(); pdfSession = nil
         sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
@@ -283,13 +297,30 @@ import SwiftUI
 
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        makeWindow(id: id, content: content, title: title, preparedPDF: nil, onClosed: onClosed)
+    }
+
+    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+        let session = PDFSurfaceSession(url: url, policy: policy)
+        guard session.apply(update) != nil else { session.release(); throw DisplaySurfaceError.invalidPDF }
+        return session
+    }
+
+    func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                       onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        // This host only produces PDFSurfaceSession in preparePDF; preserve that same snapshot.
+        makeWindow(id: id, content: content, title: title, preparedPDF: prepared as? PDFSurfaceSession, onClosed: onClosed)
+    }
+
+    private func makeWindow(id: SurfaceID, content: DisplayContent, title: String, preparedPDF: PDFSurfaceSession?,
+                            onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
         // The lowest slot no open compact window holds: closing an older one must not stack the next on a survivor.
         let taken = Set(opened.filter { $0.window?.level == .floating }.map { $0.edgeIndex })
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 surfaceRegistry: surfaceRegistry, after: opened.last?.window, liveRegistration: {
+                                                 surfaceRegistry: surfaceRegistry, after: opened.last?.window, preparedPDF: preparedPDF, liveRegistration: {
             if case .liveStream(let stream) = content { return liveRegistrationProvider(stream.id) }
             return nil
         }(), edgeIndex: slot, onClosed: onClosed)
