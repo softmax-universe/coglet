@@ -212,8 +212,19 @@ import SwiftUI
         var name = "model"
         func flush() {
             guard !indices.isEmpty else { return }
-            let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
-            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)], elements: [element])
+            // OBJ indices address the whole file. Keep each group's vertex source compact so
+            // SceneKit bounds (camera framing and part pins) exclude other groups' vertices.
+            var localVertices: [SCNVector3] = [], remapped: [Int32] = []
+            var localIndex: [Int32: Int32] = [:]
+            for index in indices {
+                if localIndex[index] == nil {
+                    localIndex[index] = Int32(localVertices.count)
+                    localVertices.append(vertices[Int(index)])
+                }
+                remapped.append(localIndex[index]!)
+            }
+            let element = SCNGeometryElement(indices: remapped, primitiveType: .triangles)
+            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: localVertices)], elements: [element])
             geometry.materials = [material(nil)]
             let node = SCNNode(geometry: geometry); node.name = name
             root.addChildNode(node); indices = []
