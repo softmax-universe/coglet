@@ -20,20 +20,30 @@ pub fn request<'a>(text: &str, stores: &'a [Store]) -> Option<&'a str> {
         .or_else(|| lower.strip_prefix("search attached "))?;
     let (name, rest) = rest.split_once(" store for ")?;
     // Matching is case-insensitive, including the optional response instruction.
-    let rest = rest.strip_suffix(" answer only yes, no or unavailable.").unwrap_or(rest);
+    let rest = rest
+        .strip_suffix(" answer only yes, no or unavailable.")
+        .unwrap_or(rest);
     let (file, question) = match rest.split_once(". does it mention ") {
         Some((file, question)) => (file, Some(question.strip_suffix('?')?)),
         None => (rest.strip_suffix('.').unwrap_or(rest), None),
     };
-    if file.is_empty() || file.len() > 128 || !file.contains('.')
-        || file.starts_with('.') || file.contains("..")
-        || !file.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    if file.is_empty()
+        || file.len() > 128
+        || !file.contains('.')
+        || file.starts_with('.')
+        || file.contains("..")
+        || !file
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
     {
         return None;
     }
     if let Some(topic) = question
-        && (topic.is_empty() || topic.len() > 128
-            || !topic.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' '))
+        && (topic.is_empty()
+            || topic.len() > 128
+            || !topic
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b' '))
     {
         return None;
     }

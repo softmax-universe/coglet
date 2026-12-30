@@ -440,15 +440,28 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             .filter(|path| may_ask && helpers.contains_key(*path));
                         if let Some(path) = target {
                             let words = "I will search the attached Store.";
-                            helpers::ask(ctx, &manifest, (path, &search_text),
-                                Some((from, number.into(), words)), event)?;
-                            talk.past.push((search_text.clone(),
-                                helpers::remembered(words, path, &search_text)));
+                            helpers::ask(
+                                ctx,
+                                &manifest,
+                                (path, &search_text),
+                                Some((from, number.into(), words)),
+                                event,
+                            )?;
+                            talk.past.push((
+                                search_text.clone(),
+                                helpers::remembered(words, path, &search_text),
+                            ));
                             forget(&mut talk.past);
                             keep(ctx, &talk)?;
                         } else {
-                            reply(ctx, &manifest, from, number,
-                                json!({"say":"UNAVAILABLE"}), event)?;
+                            reply(
+                                ctx,
+                                &manifest,
+                                from,
+                                number,
+                                json!({"say":"UNAVAILABLE"}),
+                                event,
+                            )?;
                         }
                         continue;
                     }
