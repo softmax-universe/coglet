@@ -705,6 +705,16 @@ final class SoftmaxUITests: XCTestCase {
                               ("Permissions", "permissions"), ("Connections & Advanced", "connections")] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons["settings.tab." + id].click()
+            if id == "voice" {
+                // The long disclosure extended to y=800 while the 1x viewport
+                // ended at y=783. Calibration already audits its full pixels;
+                // do the same in the real Form rather than sample clipped ink.
+                let disclosure = settings.staticTexts.matching(NSPredicate(format: "value BEGINSWITH %@",
+                    "Push-to-talk is the default. Hands-Free is an explicit opt-in")).firstMatch
+                let voiceScroll = settings.scrollViews.firstMatch
+                reveal(disclosure, in: voiceScroll)
+                XCTAssertTrue(voiceScroll.frame.contains(disclosure.frame), "Audit the entire voice disclosure")
+            }
             try activateForAudit(app)
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
             beforeAudit.name = "\(appearance)-before-audit-settings-\(section)"; beforeAudit.lifetime = .keepAlways; add(beforeAudit)
