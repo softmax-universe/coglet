@@ -1,5 +1,9 @@
 name: Softmax Mac deep
 on:
+  # Explicit qualification only; ordinary PR/queue checks keep their <60s budget.
+  # Reapply mac-ci after a new push to qualify the new head.
+  pull_request:
+    types: [labeled]
   push:
     branches: [main]
   workflow_dispatch:
