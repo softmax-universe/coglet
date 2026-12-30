@@ -591,7 +591,18 @@ impl<P: Policy> Group<P> {
                 if let Some((name, _)) = &request.member {
                     cx.send(&state.members[name].path, &m.kind, body.clone());
                 }
-                if full {
+                if full && self.contract.cancels(&m.kind) {
+                    // Cancellation must survive a lost member even at capacity. Keep
+                    // only the contract fields, once for each value of `moved`: the id
+                    // is that of the member it was said for, and replay replaces it.
+                    let moved = body["moved"] == true;
+                    if let Some((kind, body)) = self.contract.cancel(&request.name(*key), moved) {
+                        let mut follows = request.follows.iter();
+                        if !follows.any(|(k, b)| k == kind && (b["moved"] == true) == moved) {
+                            request.follows.push((kind.to_owned(), body));
+                        }
+                    }
+                } else if full {
                     cx.log(format!("{} will not be repeated to another member", m.kind));
                 } else {
                     request.follows.push((m.kind, body));

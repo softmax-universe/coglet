@@ -264,6 +264,12 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     var frame: CGRect { panel.frame }
     private var localEscape: Any?
     private var globalEscape: Any?
+    // A short dismissal sequence survives the nonactivating bubble returning focus
+    // to the previous app. Unrelated input ends it; passive presentation never arms it.
+    private var escapeSequenceUntil: TimeInterval = 0
+    var escapeClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    func beginEscapeSequence() { escapeSequenceUntil = escapeClock() + 3 }
+    func endEscapeSequence() { escapeSequenceUntil = 0 }
     private let persist: Bool
     struct Screens {
         var visible: [CGRect]
@@ -288,7 +294,10 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let button = OrbButton(frame: CGRect(x: 0, y: 0, width: 120, height: 120))
         button.title = ""; button.isBordered = false
         button.setAccessibilityLabel("Open conversation")
-        button.onClick = { [weak self] in self?.onOpenConversation?() }
+        button.onClick = { [weak self] in
+            self?.beginEscapeSequence()
+            self?.onOpenConversation?()
+        }
         button.onVoice = button.onClick
         button.contextMenu = { [weak self] in self?.contextMenu() }
         button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
@@ -331,33 +340,48 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             return
         }
         guard localEscape == nil else { return }
-        // Escape stops the current turn but never hides Babybear. Hiding is an explicit
-        // menu choice, so a stray Escape cannot make the app look closed.
-        localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53, let self else { return event }
+        let inputs: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        localEscape = NSEvent.addLocalMonitorForEvents(matching: inputs) { [weak self] event in
+            guard let self else { return event }
+            guard event.type == .keyDown, event.keyCode == 53 else {
+                self.endEscapeSequence(); return event
+            }
             return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
-        // Requires an existing keyboard-observation grant; never requests one.
-        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
+        // Uses only the existing monitor/grant; never requests keyboard permission.
+        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: inputs) { [weak self] event in
+            let escape = event.type == .keyDown && event.keyCode == 53
+            Task { @MainActor in
+                if escape { self?.handleGlobalEscape() } else { self?.endEscapeSequence() }
+            }
         }
     }
-    func handleGlobalEscape() { stopCurrentTurn() }
+    func handleGlobalEscape() {
+        if escapeClock() < escapeSequenceUntil { dismissOneLayer() }
+        else { endEscapeSequence(); stopCurrentTurn() }
+    }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
-        if addressed, onEscape?() == true { return true }
-        // Meant for Babybear: stop everything, including a typed local turn that has not
-        // produced a reply yet and so shows no sign of being active.
-        if addressed { host.cancel() } else { stopCurrentTurn() }
+        if addressed { dismissOneLayer() }
+        else { endEscapeSequence(); stopCurrentTurn() }
         return addressed
     }
-    private func stopCurrentTurn() {
-        guard shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+    private func dismissOneLayer() {
+        beginEscapeSequence()
+        if onEscape?() == true { return }
+        if turnRunning { host.cancel(); return }
+        // The floating orb remains a summon control. Never change its setting.
+        hide()
+    }
+    private var turnRunning: Bool {
+        shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
-            || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
-        host.cancel()
+            || [.listening, .thinking, .speaking].contains(shell.ptt.state)
+    }
+    private func stopCurrentTurn() {
+        if turnRunning { host.cancel() }
     }
     /// Babybear is on screen from launch. The orb already draws it, and onboarding comes first.
     static func showsAtLaunch(testing: Bool, headless: Bool, state: AppState, orbEnabled: Bool) -> Bool {
@@ -425,6 +449,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
     func hide(stoppingTurn: Bool = true) {
+        endEscapeSequence()
         do { try control?.invalidate(); control = nil }
         catch { shell.appControlFailure(.exhausted) }
         onHide?()

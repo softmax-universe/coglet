@@ -5,49 +5,54 @@ use std::{
     sync::{Arc, mpsc},
 };
 
-const USER: &str = "softmax-ana";
+pub(super) const USER: &str = "softmax-ana";
 
 type Asked = (String, Value);
 
 /// Stands in for Composio. `answer` gets "METHOD path" and the body of each request.
-fn composio(
-    answer: impl Fn(&str, &Value) -> (u16, Value) + Send + 'static,
+pub(super) fn composio(
+    answer: impl Fn(&str, &Value) -> (u16, Value) + Send + Sync + 'static,
 ) -> (Accounts, mpsc::Receiver<Asked>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let (tell, asked) = mpsc::channel();
+    let answer = Arc::new(answer);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let (mut first, mut length, mut key) = (String::new(), 0, false);
-            reader.read_line(&mut first).unwrap();
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
-                let header = header.trim().to_ascii_lowercase();
-                if header.is_empty() {
-                    break;
+            let answer = answer.clone();
+            let tell = tell.clone();
+            std::thread::spawn(move || {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut first, mut length, mut key) = (String::new(), 0, false);
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    let header = header.trim().to_ascii_lowercase();
+                    if header.is_empty() {
+                        break;
+                    }
+                    key |= header == "x-api-key: secret-key";
+                    if let Some(value) = header.strip_prefix("content-length: ") {
+                        length = value.parse().unwrap();
+                    }
                 }
-                key |= header == "x-api-key: secret-key";
-                if let Some(value) = header.strip_prefix("content-length: ") {
-                    length = value.parse().unwrap();
-                }
-            }
-            assert!(key, "every request carries the key");
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            let body = serde_json::from_slice(&body).unwrap_or_default();
-            let first = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
-            let (status, reply) = answer(&first, &body);
-            let _ = tell.send((first, body));
-            let reply = reply.to_string();
-            write!(
-                stream,
-                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
-            )
-            .unwrap();
+                assert!(key, "every request carries the key");
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body = serde_json::from_slice(&body).unwrap_or_default();
+                let first = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
+                let (status, reply) = answer(&first, &body);
+                let _ = tell.send((first, body));
+                let reply = reply.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                )
+                .unwrap();
+            });
         }
     });
     let mut accounts = Accounts::new(

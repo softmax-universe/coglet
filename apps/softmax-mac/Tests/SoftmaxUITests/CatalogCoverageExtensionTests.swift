@@ -993,7 +993,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertFalse(face.waitForNonExistence(timeout: 2), "Escape must not hide Babybear")
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "idle Babybear dismisses after the bubble")
         XCTAssertFalse(chat.exists)
     }
 
