@@ -3,6 +3,8 @@ use coglet_hub::{
     app_presence::{AppPresenceBackend, MatchRule, clock},
     face_presence::PresenceBackend,
 };
+#[path = "app_presence/apps.rs"]
+mod apps;
 #[path = "app_presence/bubbles.rs"]
 mod bubbles;
 #[path = "app_presence/chrome.rs"]

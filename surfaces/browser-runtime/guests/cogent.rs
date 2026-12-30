@@ -41,7 +41,7 @@ use crate::talk::{
     NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url, detail_answer,
     keep, read, split,
 };
-use crate::{act, form_details, helpers, inbox, manifest, primer};
+use crate::{act, apps, form_details, helpers, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -212,6 +212,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form_details::heard(ctx, &manifest, from, kind, &body, event)?;
                     continue;
                 }
+                // A question for another app of the person, and what it said (apps.rs).
+                if kind == "app.answer" {
+                    if let Some((open, body)) = apps::answered(ctx, from, &body["app_answer"])? {
+                        reply(ctx, &manifest, &open.from, open.number, body, event)?;
+                    }
+                    continue;
+                }
                 // A site is not an owner face. Keep only its question and number;
                 // parsing Turn also drops Chrome and helper controls inside ask.
                 let scoped = kind == "vulcan.ask";
@@ -246,6 +253,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         helpers::heard(ctx, &manifest, from, &body, past, &busy, event)?;
                         forget(past);
                         keep(ctx, &talk)?;
+                    }
+                    continue;
+                }
+                if kind == "cogent.ask" && body["app_ask"].is_object() {
+                    let number = body["number"].clone();
+                    if !apps::ask(
+                        ctx,
+                        &manifest,
+                        from,
+                        &body["app_ask"],
+                        number.clone(),
+                        event,
+                    )? {
+                        let say = json!({"trouble": "That is not an app of yours."});
+                        reply(ctx, &manifest, from, number, say, event)?;
                     }
                     continue;
                 }
@@ -523,6 +545,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut talk: Talk = read(ctx)?;
                 let mut wanted = primer::waiting(ctx)?;
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
+                wanted.extend(apps::waiting(ctx)?);
                 let helpers = helpers::configured(ctx)?;
                 if !helpers.is_empty() {
                     wanted.extend(helpers::waiting(ctx)?);
@@ -530,6 +553,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut answers = Vec::new();
                 let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
+                    if let Some((open, body)) = apps::refused(ctx, &outcome)? {
+                        reply(ctx, &manifest, &open.from, open.number, body, event)?;
+                        continue;
+                    }
                     if !helpers.is_empty() {
                         let busy = busy(&talk);
                         helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;

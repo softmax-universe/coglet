@@ -1,0 +1,271 @@
+//! The person's own apps that run a runtime on this computer (ADR-0072, "Apps with a
+//! runtime"). Cogora lists them on an event stream. An app is shown, and asked, only after a
+//! probe went through the person's cogent to it and back. A claim grants nothing.
+use super::{AppPresenceBackend, cogent::Cogent, web};
+use serde::Deserialize;
+use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc, time::Duration};
+use tokio::{task::JoinSet, time::Instant};
+
+/// How long a probe waits, and how long until one that failed is tried again.
+const PROBE: Duration = Duration::from_secs(10);
+const AGAIN: Duration = Duration::from_secs(60);
+
+/// One window of an app, as Cogora lists it. The names and ids are the app's own claims.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct RuntimeApp {
+    pub runtime_id: String,
+    pub path: String,
+    pub app_claim: Claim,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Claim {
+    pub app_id: String,
+    pub display_name: String,
+    pub device_id: String,
+}
+
+/// The one window of the app `bundle`. With none or several there is nobody to ask.
+pub(super) fn the_one<'a>(apps: &'a [RuntimeApp], bundle: &str) -> Option<&'a RuntimeApp> {
+    let mut matching = apps
+        .iter()
+        .filter(|a| a.app_claim.app_id.eq_ignore_ascii_case(bundle));
+    matching.next().filter(|_| matching.next().is_none())
+}
+
+/// The id of this computer, which the person's programs on it share. The first that needs it
+/// makes the file. It is no secret and no hardware id.
+pub fn computer_id(home: &Path) -> Option<String> {
+    let folder = home.join("Library/Application Support/Softmax");
+    let file = folder.join("computer-id");
+    if !file.exists() {
+        std::fs::create_dir_all(&folder).ok()?;
+        // Written aside and linked, so that nobody reads half of it and the first one wins.
+        let new = folder.join(format!("computer-id.{}", std::process::id()));
+        let id = hex::encode(crate::face_presence::random16());
+        std::fs::File::create(&new)
+            .and_then(|mut f| f.write_all(id.as_bytes()))
+            .ok()?;
+        let _ = std::fs::hard_link(&new, &file);
+        let _ = std::fs::remove_file(&new);
+    }
+    let id = std::fs::read_to_string(&file).ok()?;
+    let id = id.trim();
+    let fits = |b: u8| b.is_ascii_alphanumeric() || b".-_".contains(&b);
+    ((1..=128).contains(&id.len()) && id.bytes().all(fits)).then(|| id.to_owned())
+}
+
+/// Keeps the backend's apps current while a face is present. Never returns otherwise.
+pub(super) async fn watch(backend: Arc<AppPresenceBackend>, cogent: Arc<Cogent>, computer: String) {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    // Cloudflare redirects to its sign-in page, and the token must not follow.
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .build();
+    let Ok(client) = client else {
+        return;
+    };
+    let mut face = crate::face_presence::PresenceBackend::subscribe(&*backend);
+    let mut pause = Duration::from_secs(1);
+    loop {
+        if face.wait_for(|s| s.face_present).await.is_err() {
+            return;
+        }
+        let ended = tokio::select! {
+            ended = follow(&backend, &cogent, &client, &computer) => ended,
+            _ = face.wait_for(|s| !s.face_present) => Ok(()),
+        };
+        let _ = backend.set_runtime_apps(vec![]).await;
+        pause = match ended {
+            Ok(()) => Duration::from_secs(1),
+            Err(true) => web::LONG_PAUSE,
+            // Signing in again should not take long to show.
+            Err(false) => (pause * 2).min(AGAIN),
+        };
+        // Signing in again, or a new face, need not wait out a long pause.
+        tokio::select! {
+            () = tokio::time::sleep(pause) => {}
+            _ = face.wait_for(|s| !s.face_present) => {}
+        }
+    }
+}
+
+/// One stream, with the probes for what it lists. An error says whether to wait long.
+async fn follow(
+    backend: &Arc<AppPresenceBackend>,
+    cogent: &Arc<Cogent>,
+    client: &reqwest::Client,
+    computer: &str,
+) -> Result<(), bool> {
+    #[derive(Deserialize)]
+    struct Listed {
+        apps: Vec<RuntimeApp>,
+    }
+    let signing = cogent.clone();
+    let token = tokio::task::spawn_blocking(move || signing.token()).await;
+    let token = token.map_err(|_| false)?.map_err(|_| false)?;
+    let request = client.get(format!("{}/v1/runtimes/apps", cogent.url()));
+    let request = request.header("cf-access-token", token).send();
+    let answer = tokio::time::timeout(web::SILENCE, request).await;
+    let mut response = answer.map_err(|_| false)?.map_err(|_| false)?;
+    match response.status().as_u16() {
+        200 => {}
+        status => return Err(matches!(status, 403 | 404)),
+    }
+    let mut front = backend.subscribe_app_presence();
+    let mut probes = JoinSet::new();
+    let mut tried: BTreeMap<String, Instant> = BTreeMap::new();
+    let mut text = Vec::new();
+    let mut heard = Instant::now();
+    loop {
+        if let Some(app) = backend.unconfirmed_app()
+            && tried
+                .get(&app.runtime_id)
+                .is_none_or(|at| at.elapsed() >= AGAIN)
+        {
+            tried.insert(app.runtime_id.clone(), Instant::now());
+            let cogent = cogent.clone();
+            probes.spawn_blocking(move || {
+                let answer = cogent.ask_app(&app.path, None, false, PROBE);
+                (app.runtime_id, answer.is_ok_and(|a| a["app"] == "ready"))
+            });
+        }
+        tokio::select! {
+            chunk = response.chunk() => {
+                let Ok(Some(chunk)) = chunk else {
+                    return Ok(());
+                };
+                heard = Instant::now();
+                text.extend_from_slice(&chunk);
+                while let Some(end) = text.iter().position(|b| *b == b'\n') {
+                    let line: Vec<u8> = text.drain(..=end).collect();
+                    let Some(data) = line.strip_prefix(b"data:") else {
+                        continue;
+                    };
+                    let mut listed: Listed = serde_json::from_slice(data).map_err(|_| false)?;
+                    listed.apps.retain(|a| a.app_claim.device_id == computer);
+                    tried.retain(|id, _| listed.apps.iter().any(|a| a.runtime_id == *id));
+                    backend.set_runtime_apps(listed.apps).await.map_err(|_| false)?;
+                }
+                if text.len() > web::MAX_LINE {
+                    return Err(false);
+                }
+            }
+            Some(Ok((runtime, ready))) = probes.join_next() => {
+                if ready {
+                    backend.runtime_app_ready(&runtime).await.map_err(|_| false)?;
+                }
+            }
+            changed = front.changed() => changed.map_err(|_| false)?,
+            () = tokio::time::sleep_until(heard + web::SILENCE) => return Ok(()),
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::{Kernel, app_presence::cogent::Settings, face_presence::PresenceBackend};
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::{TcpListener, TcpStream};
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Lists one app here and one elsewhere, and has the cogent say that what it is asked
+    /// about answers. Passes on each runtime that was probed.
+    fn cogora(probed: std::sync::mpsc::Sender<String>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let window = |id: &str, device: &str| {
+            json!({"runtime_id": id, "path": format!("/user/a/runtimes/{id}"), "app_claim":
+                {"app_id": "com.example.Notes", "display_name": "Notes", "device_id": device,
+                 "device_name": "Mac"}})
+        };
+        let listed = json!({"apps": [window("here", "mine"), window("away", "other")]});
+        std::thread::spawn(move || {
+            let mut open: Vec<TcpStream> = vec![];
+            for mut stream in listener.incoming().map(Result::unwrap) {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut head, mut length) = (String::new(), 0);
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    let line = line.to_ascii_lowercase();
+                    if let Some(n) = line.strip_prefix("content-length:") {
+                        length = n.trim().parse().unwrap();
+                    }
+                    head += &line;
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let ok = "HTTP/1.1 200 OK\r\nconnection: close\r\n";
+                if head.starts_with("get /v1/runtimes/apps ") {
+                    write!(stream, "{ok}\r\ndata: {listed}\n\n").unwrap();
+                    open.push(stream);
+                    continue;
+                }
+                let reply = if head.starts_with("get /v1/connect/cogent ") {
+                    json!({"path": "/user/a/cogent"}).to_string()
+                } else {
+                    let body: Value = serde_json::from_slice(&body).unwrap();
+                    let path = body["body"]["app_ask"]["path"].as_str().unwrap();
+                    probed.send(path.to_owned()).unwrap();
+                    let said = json!({"body": {"app": "ready", "number": body["body"]["number"]}});
+                    format!("data: {said}\n\n")
+                };
+                write!(stream, "{ok}content-length: {}\r\n\r\n{reply}", reply.len()).unwrap();
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn an_app_of_this_computer_is_listed_probed_and_shown() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = root.path().join("cloudflared");
+        std::fs::write(&tool, "#!/bin/sh\necho aa.bb.cc\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        while std::process::Command::new(&tool).output().is_err() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let host = iroh::SecretKey::generate().public();
+        let sample = crate::app_presence::clock::resume(root.path()).unwrap();
+        let kernel = Kernel::open_with_presence_clock(
+            root.path(),
+            host,
+            Arc::new(|| Some(1)),
+            sample.clone(),
+        )
+        .unwrap();
+        let face = format!("coglet:{}", iroh::SecretKey::generate().public());
+        let backend = Arc::new(AppPresenceBackend::new(kernel, &face, sample).unwrap());
+        backend.init_or_upsert_face(host).await.unwrap();
+        backend.set_face_present(true, "test").await.unwrap();
+        let front = backend.foreground(1, "com.example.Notes".into());
+        front.await.unwrap();
+        let (tell, probed) = std::sync::mpsc::channel();
+        let cogent = Arc::new(Cogent::new(Settings {
+            cloudflared: tool,
+            url: cogora(tell),
+        }));
+        let watching = tokio::spawn(watch(backend.clone(), cogent, "mine".into()));
+        let shown = || backend.places().iter().any(|p| p.name == "Notes");
+        let until = Instant::now() + Duration::from_secs(10);
+        while !shown() && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(shown());
+        assert_eq!(
+            probed.try_iter().collect::<Vec<_>>(),
+            ["/user/a/runtimes/here"]
+        );
+        // Signing out or losing the face forgets it.
+        backend.set_face_present(false, "test").await.unwrap();
+        assert!(!shown());
+        watching.abort();
+    }
+}

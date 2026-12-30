@@ -2,6 +2,7 @@
 use super::{
     AppPresenceBackend, Settings,
     accounts::{self, Accounts},
+    apps,
     bridge::Bridge,
     cogent::{self, Cogent},
     media_call::{bind_media_call, media_wait},
@@ -32,6 +33,8 @@ use tokio::sync::{oneshot, watch};
 /// The Computer planner can work through several web pages in one turn.
 const COMPUTER_TURN: Duration = Duration::from_secs(300);
 const DOMAIN_TURN: Duration = Duration::from_secs(120);
+/// An app's own coglet answers with one model call.
+const APP_TURN: Duration = Duration::from_secs(60);
 /// The app gives one browser request 30 seconds, plus task setup and cleanup.
 const BROWSER_REPLY: Duration = Duration::from_secs(75);
 /// The same, plus the two minutes a person has to answer the app's card.
@@ -172,6 +175,13 @@ impl Runtime {
         let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
         let handle = face.handle();
         let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
+        // Their apps are asked through their cogent, so only while they share the conversation.
+        let apps = cogent
+            .clone()
+            .filter(|_| settings.web_presence.is_some())
+            .zip(std::env::var_os("HOME"))
+            .and_then(|(cogent, home)| Some((cogent, apps::computer_id(Path::new(&home))?)))
+            .map(|(cogent, id)| tokio::spawn(apps::watch(backend.clone(), cogent, id)));
         let logs = Logs::start(root.to_path_buf())?;
         let pages = settings
             .web_presence
@@ -272,6 +282,30 @@ impl Runtime {
                                 if backend.computer_session() != epoch || handle.generation() != generation {
                                     log.set("outcome", json!("stale"));
                                     let _=handle.fail_turn(&turn_id).await;
+                                    let _=backend.attention_call(&target,&turn_id,true).await;
+                                    return turn_id;
+                                }
+                                // With an app in front that answers, the question is for that app.
+                                if target == "computer" && image.is_none() && !secret_talk::names_secret(&text, "")
+                                    && !(bridge.offers_browser() && coglet_llm::computer::browser::names_chrome(&text))
+                                    && let Some((cogent, app)) = cogent.clone().zip(backend.runtime_app_at(focus_seq))
+                                {
+                                    let question = coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned();
+                                    let voice = matches!(source, Source::Voice);
+                                    let runtime = app.runtime_id;
+                                    let asking = tokio::task::spawn_blocking(move || cogent.ask_app(&app.path, Some(&question), voice, APP_TURN));
+                                    let answer = tokio::select! {
+                                        biased;
+                                        _ = cancelled.wait_for(|v| *v) => None,
+                                        answer = asking => Some(answer.ok().and_then(|a| a.ok()).unwrap_or_default()),
+                                    };
+                                    if answer.as_ref().is_some_and(|a| !a["say"].is_string()) { let _=backend.runtime_app_silent(&runtime).await; }
+                                    let current = backend.computer_session() == epoch && handle.generation() == generation;
+                                    let said = answer.as_ref().and_then(|a| a["say"].as_str().or_else(|| a["trouble"].as_str()));
+                                    let spoken = current && answer.is_some()
+                                        && handle.speak(&turn_id, said.unwrap_or("I could not reach that app."), true).await.unwrap_or(false);
+                                    log.set("outcome", json!(if spoken && answer.as_ref().is_some_and(|a| a["say"].is_string()) { "done" } else { "failed" }));
+                                    if !(spoken && handle.finish_turn(&turn_id).await.unwrap_or(false)) { let _=handle.fail_turn(&turn_id).await; }
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
                                 }
@@ -467,7 +501,11 @@ impl Runtime {
             face,
             stop: Some(stop),
             bridge: runtime_bridge,
-            tasks: [domain_task, host].into_iter().chain(pages).collect(),
+            tasks: [domain_task, host]
+                .into_iter()
+                .chain(pages)
+                .chain(apps)
+                .collect(),
             logs: turn_logs,
         })
     }

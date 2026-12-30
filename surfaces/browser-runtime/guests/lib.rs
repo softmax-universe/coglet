@@ -53,6 +53,8 @@ fn act<H: Host>(
 }
 
 // Here, so that the lines above keep their numbers.
+#[cfg(all(test, any(feature = "babybear", feature = "cogent")))]
+mod apps_tests;
 #[cfg(feature = "cogent")]
 mod form_details;
 #[cfg(feature = "cogent")]
@@ -64,6 +66,8 @@ mod picture_tests;
 #[cfg(feature = "cogent")]
 mod primer;
 
+#[cfg(feature = "cogent")]
+mod apps;
 #[cfg(feature = "cogent")]
 mod attached_stores;
 #[cfg(feature = "cogent")]

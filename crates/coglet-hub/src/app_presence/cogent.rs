@@ -174,6 +174,81 @@ impl Cogent {
             .saturating_sub(coglet_llm::computer::HISTORY_TURNS);
         joined.into_iter().skip(old).map(|(_, own)| own).unzip()
     }
+    pub(super) fn url(&self) -> &str {
+        &self.settings.url
+    }
+    /// Asks the app at `path` through the cogent, and returns what the cogent says. Without
+    /// `text` it only asks whether the app answers. Blocks for up to `wait`, without holding
+    /// back the conversation.
+    pub(super) fn ask_app(
+        &self,
+        path: &str,
+        text: Option<&str>,
+        voice: bool,
+        wait: Duration,
+    ) -> Result<Value, &'static str> {
+        let mut retried = false;
+        loop {
+            let (request, number) = {
+                let mut state = self.state.lock().unwrap();
+                let to = match self.signed_in(&mut state) {
+                    Err("signed_out") if !retried && state.token.take().is_some() => {
+                        retried = true;
+                        continue;
+                    }
+                    other => other?,
+                };
+                state.number += 1;
+                let number = state.number;
+                let mut app = json!({"path": path});
+                if let Some(text) = text {
+                    app["text"] = json!(text);
+                    app["voice"] = json!(voice);
+                }
+                let body = json!({"kind": "cogent.ask", "timeout_ms": wait.as_millis() as u64,
+                    "body": {"app_ask": app, "number": number}});
+                let client = state.client.as_ref().ok_or("unreachable")?;
+                let request = client
+                    .post(format!("{}/v1/coglets{to}:ask", self.settings.url))
+                    .header(
+                        "cf-access-token",
+                        state.token.as_deref().unwrap_or_default(),
+                    )
+                    .timeout(wait + Duration::from_secs(1))
+                    .json(&body);
+                (request, number)
+            };
+            let response = request.send().map_err(|_| "unreachable")?;
+            match response.status().as_u16() {
+                200 => return answered(response, number),
+                status => match refused(status) {
+                    // Refused at the door, so nobody was asked.
+                    "signed_out" if !retried => {
+                        retried = true;
+                        let mut state = self.state.lock().unwrap();
+                        state.token = None;
+                        state.path = None;
+                    }
+                    why => return Err(why),
+                },
+            }
+        }
+    }
+    /// The path of their cogent, with a token and a client ready for it.
+    fn signed_in(&self, state: &mut State) -> Result<String, &'static str> {
+        self.client(state)?;
+        if state.token.is_none() {
+            state.token = Some(self.token()?);
+        }
+        match &state.path {
+            Some((path, at)) if at.elapsed() < WHOSE => Ok(path.clone()),
+            _ => {
+                let path = self.whose(state)?;
+                state.path = Some((path.clone(), Instant::now()));
+                Ok(path)
+            }
+        }
+    }
     /// One request, unless `done` says that none is needed.
     fn exchange(
         &self,
@@ -221,17 +296,7 @@ impl Cogent {
         }
     }
     fn ask(&self, state: &mut State, told: &[Exchange]) -> Result<Past, &'static str> {
-        if state.token.is_none() {
-            state.token = Some(self.token()?);
-        }
-        let path = match &state.path {
-            Some((path, at)) if at.elapsed() < WHOSE => path.clone(),
-            _ => {
-                let path = self.whose(state)?;
-                state.path = Some((path.clone(), Instant::now()));
-                path
-            }
-        };
+        let path = self.signed_in(state)?;
         state.number += 1;
         let number = state.number;
         let path = format!("/v1/coglets{path}:ask");
@@ -300,16 +365,7 @@ impl Cogent {
         path: &str,
         body: Option<&Value>,
     ) -> Result<reqwest::blocking::Response, &'static str> {
-        if state.client.is_none() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-            // Cloudflare redirects to its sign-in page, and the token must not follow.
-            let client = reqwest::blocking::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(3))
-                .timeout(REQUEST + Duration::from_secs(1))
-                .build();
-            state.client = Some(client.map_err(|_| "unreachable")?);
-        }
+        self.client(state)?;
         let client = state.client.as_ref().ok_or("unreachable")?;
         let url = format!("{}{path}", self.settings.url);
         let request = match body {
@@ -323,6 +379,19 @@ impl Cogent {
             )
             .send()
             .map_err(|_| "unreachable")
+    }
+    fn client(&self, state: &mut State) -> Result<(), &'static str> {
+        if state.client.is_none() {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            // Cloudflare redirects to its sign-in page, and the token must not follow.
+            let client = reqwest::blocking::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(3))
+                .timeout(REQUEST + Duration::from_secs(1))
+                .build();
+            state.client = Some(client.map_err(|_| "unreachable")?);
+        }
+        Ok(())
     }
     pub(super) fn token(&self) -> Result<String, &'static str> {
         let app = format!("--app={}", self.settings.url);
@@ -364,6 +433,21 @@ impl Cogent {
             Err("signed_out")
         }
     }
+}
+
+/// The answer to question `number` in an `:ask` stream.
+fn answered(answer: reqwest::blocking::Response, number: u64) -> Result<Value, &'static str> {
+    for line in BufReader::new(answer.take(MAX_REPLY)).lines() {
+        let line = line.map_err(|_| "unreachable")?;
+        let Some(data) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let mut said: Value = serde_json::from_str(data).unwrap_or_default();
+        if said["body"]["number"] == number {
+            return Ok(said["body"].take());
+        }
+    }
+    Err("no_answer")
 }
 
 fn refused(status: u16) -> &'static str {
@@ -637,6 +721,37 @@ mod tests {
             &[],
         );
         assert_eq!(all, [pair("q", &long)]);
+    }
+
+    #[test]
+    fn an_app_is_asked_through_the_cogent_and_only_its_number_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = json!({"kind": "cogent.answer", "body": {"say": "old", "number": 0}});
+        let said = format!(
+            "data: {stale}\n\ndata: {{\"kind\":\"cogent.answer\",\"body\":{{\"say\":\"A list.\",\"number\":NUMBER}}}}\n\n"
+        );
+        let (url, told) = cogora(vec![
+            whose(),
+            (302, String::new()),
+            whose(),
+            (200, said),
+            (403, String::new()),
+        ]);
+        let cogent = Cogent::new(Settings {
+            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            url,
+        });
+        let app = "/user/dana/runtimes/w1";
+        let ask = || cogent.ask_app(app, Some("What is open?"), false, Duration::from_secs(5));
+        assert_eq!(ask().unwrap()["say"], "A list.");
+        assert_eq!(ask(), Err("denied"));
+        for _ in 0..3 {
+            told.recv().unwrap();
+        }
+        let (head, body) = told.recv().unwrap();
+        assert!(head.starts_with("post /v1/coglets/user/dana/cogent-web:ask "));
+        assert_eq!(body["body"]["app_ask"]["path"], app);
+        assert_eq!(body["body"]["app_ask"]["text"], "What is open?");
     }
 
     #[test]

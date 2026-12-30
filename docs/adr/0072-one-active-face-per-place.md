@@ -208,3 +208,53 @@ can't draw. The browser runtime's tests cover that `<coglet-babybear>` follows t
 One cogent: `surfaces/browser-runtime/dev/cogent.test.mjs` for `catch_up` on a real Cogora,
 `coglet-hub`'s `app_presence::cogent` for the app's side, and Chromelet's
 `extension/tests/Companion.test.js` for someone without a cogent.
+
+## Amendment: apps with a runtime
+
+An app of the person that runs a Coglet runtime on a Mac is a face there too. It reaches the
+Softmax app only through Cogora: there is no socket between the two and no registration with
+the app. Cogora's `docs/runtime-app-presence.md` defines what such a runtime claims
+(`app_claim`) and the stream of the person's apps, `GET /v1/runtimes/apps`.
+
+### Computer id
+
+Programs of one person on one Mac share an id in
+`~/Library/Application Support/Softmax/computer-id`: 1 to 128 ASCII letters, digits, `.`,
+`-` or `_`. The first that needs it makes it, at random. It is not secret, not a hardware id
+and grants nothing.
+
+### Messages
+
+1. A face asks the Cogent `{"app_ask": {"path": RUNTIME, "text": TEXT, "voice": BOOL},
+   "number": N}` as `cogent.ask`.
+2. The Cogent sends `{"app_ask": {"id": I, ..}}` as `app.ask` to `RUNTIME/babybear`.
+3. That face renders it for its page, with the sender as `from`, and a page answers only its own
+   Cogent. The page submits `{"app_answer": {"id": I, "say": TEXT}}`.
+4. The face sends `{"app_answer": ..}` as `app.answer` to whoever asked it.
+5. The Cogent takes only the answer with an open id, from the path it asked, once, and tells
+   the asking face `{"say": TEXT, "number": N}` or `{"trouble": WHY, "number": N}`.
+
+Without `text` this is a probe, answered with `{"app": "ready", "number": N}`. Cogora's ACLs
+and route targets decide every send, as before. Nothing is granted by a claim. An answer is
+words only: the asking side carries out nothing from it, and what the app does itself stays
+behind the app's own permission checks.
+
+### What the Mac does
+
+The hub listens only while the person shares the conversation. It shows an app, with its name
+and its icon on this Mac, only while all of this holds: the app is in front, Cogora lists
+exactly one runtime with its bundle id and this computer's id, and that runtime answered a
+probe. Then a question without a picture goes to the app, and its answer is spoken by the
+Softmax app. Otherwise Babybear shows computer use and answers itself: with sharing off,
+when signed out or Cogora is unreachable, with several windows of the app, and for an app
+that is a local companion. An app that fails to answer is probed again before it is shown.
+
+Presence stays in memory. It is in no log or stored history.
+
+### Rolling it out
+
+Nothing shows until the stored Cogent and face in Cogora run the guests with these messages,
+the app packages the same face, and its page answers `app_ask`. The Cogent's route targets
+have to cover the person's runtimes.
+A runtime runs only the face that it packages, so an app has to package the new face no later
+than Cogora stores it.

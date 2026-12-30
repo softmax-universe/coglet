@@ -14,10 +14,10 @@ use tokio::{sync::watch, time::Instant};
 /// that got it earlier was left like that somewhere else.
 const BEFORE_FRONT: Duration = Duration::from_secs(3);
 /// Cogora sends something at least every 15 seconds.
-const SILENCE: Duration = Duration::from_secs(45);
+pub(super) const SILENCE: Duration = Duration::from_secs(45);
 /// After a failure that will hardly pass soon, such as an older Cogora.
-const LONG_PAUSE: Duration = Duration::from_secs(600);
-const MAX_LINE: usize = 1024 * 1024;
+pub(super) const LONG_PAUSE: Duration = Duration::from_secs(600);
+pub(super) const MAX_LINE: usize = 1024 * 1024;
 const MAX_ICON_BYTES: usize = 8 * 1024;
 const MAX_ICON_PIXELS: u32 = 128;
 

@@ -1,5 +1,5 @@
 //! One serialized writer for Face, foreground, and domain lifecycle changes.
-use super::{domain_badge, unread, web};
+use super::{apps, domain_badge, unread, web};
 use crate::{
     Error, Kernel, Store,
     face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
@@ -12,7 +12,7 @@ use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -68,13 +68,17 @@ struct Local {
     foreground_name: String,
     /// When `foreground` came to the front.
     front_since: Instant,
+    /// Their apps with a runtime on this computer, and the runtimes that answered a probe.
+    apps: Vec<apps::RuntimeApp>,
+    ready: BTreeSet<String>,
     /// The person's pages as Cogora last listed them, and when.
     pages: (Vec<web::Page>, Instant),
     domain_turns: BTreeMap<String, VecDeque<String>>,
     recent_domain_updates: VecDeque<(u128, String, String)>,
     update_clock: u128,
     domains: BTreeMap<String, Domain>,
-    ring: VecDeque<(u64, String, String)>,
+    /// Sequence, target, app name and bundle ID.
+    ring: VecDeque<(u64, String, String, String)>,
     handle: Option<FaceHandle>,
 }
 /// All methods serialize mutations with `writer`, then enter the shared Kernel
@@ -123,6 +127,8 @@ impl AppPresenceBackend {
                 foreground: String::new(),
                 foreground_name: String::new(),
                 front_since: Instant::now(),
+                apps: vec![],
+                ready: BTreeSet::new(),
                 pages: (vec![], Instant::now()),
                 domain_turns: BTreeMap::new(),
                 recent_domain_updates: VecDeque::new(),
@@ -195,6 +201,9 @@ impl AppPresenceBackend {
         use coglet_proto::conversation::{DeviceAttribution, PresencePlace};
         let l = self.local.lock().unwrap();
         let f = focus(&l);
+        // A page in front wins: only one place can be in front.
+        let app = front_app(&l, &l.foreground)
+            .filter(|a| f.site.is_none() && l.ready.contains(&a.runtime_id));
         let mut places: Vec<_> = l
             .domains
             .iter()
@@ -205,9 +214,27 @@ impl AppPresenceBackend {
                 name: d.description.name.clone(),
                 icon: d.description.icon.clone(),
                 coglets: vec![d.id.clone()],
-                in_front: l.face_present && f.site.is_none() && *name == f.active_app,
+                in_front: l.face_present
+                    && app.is_none()
+                    && f.site.is_none()
+                    && *name == f.active_app,
             })
             .collect();
+        if let Some(app) = app {
+            places.push(PresencePlace {
+                // No local domain can have this id: theirs hold no `:`.
+                id: format!("app:runtime:{}", app.app_claim.app_id),
+                device: Some(self.host.to_string()),
+                attribution: DeviceAttribution::Reported,
+                name: super::place::page_name(
+                    Some(app.app_claim.display_name.clone()),
+                    &app.app_claim.app_id,
+                ),
+                icon: None,
+                coglets: vec![],
+                in_front: true,
+            });
+        }
         if l.face_present
             && let Some(site) = f.site
         {
@@ -237,8 +264,8 @@ impl AppPresenceBackend {
             Some(seq) => l
                 .ring
                 .iter()
-                .find(|(s, _, _)| *s == seq)
-                .map(|(_, d, name)| (d.clone(), name.clone()))
+                .find(|(s, ..)| *s == seq)
+                .map(|(_, d, name, _)| (d.clone(), name.clone()))
                 .ok_or_else(|| "Unknown foreground sequence".to_owned())?,
             None => (focus(&l).active_app, l.foreground_name.clone()),
         };
@@ -263,7 +290,7 @@ impl AppPresenceBackend {
         let _writer = self.writer.lock().await;
         {
             let mut l = self.local.lock().unwrap();
-            if l.ring.back().is_some_and(|(old, _, _)| seq <= *old) {
+            if l.ring.back().is_some_and(|(old, ..)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
             if !is_softmax_face_bundle(&bundle) {
@@ -287,13 +314,71 @@ impl AppPresenceBackend {
                 l.ring.pop_front();
             }
             let name = l.foreground_name.clone();
-            l.ring.push_back((seq, target, name));
+            let bundle = l.foreground.clone();
+            l.ring.push_back((seq, target, name, bundle));
         }
         self.transition("foreground changed").await?;
         Ok(())
     }
     pub(super) fn browsing(&self) -> watch::Receiver<Option<u64>> {
         self.browsing.subscribe()
+    }
+    /// Takes the person's apps on this computer as they are now. An empty list forgets them.
+    pub async fn set_runtime_apps(&self, apps: Vec<apps::RuntimeApp>) -> Result<()> {
+        self.change_apps(|l| {
+            l.ready
+                .retain(|id| apps.iter().any(|a| a.runtime_id == *id));
+            l.apps = apps;
+        })
+        .await
+    }
+    /// The app in `runtime` answered a probe.
+    pub async fn runtime_app_ready(&self, runtime: &str) -> Result<()> {
+        self.change_apps(|l| {
+            if l.apps.iter().any(|a| a.runtime_id == runtime) {
+                l.ready.insert(runtime.to_owned());
+            }
+        })
+        .await
+    }
+    /// The app in `runtime` did not answer a question, so it is shown again only once it
+    /// answers a probe.
+    pub async fn runtime_app_silent(&self, runtime: &str) -> Result<()> {
+        self.change_apps(|l| {
+            l.ready.remove(runtime);
+        })
+        .await
+    }
+    /// The app in front that has yet to answer a probe.
+    pub(super) fn unconfirmed_app(&self) -> Option<apps::RuntimeApp> {
+        let l = self.local.lock().unwrap();
+        front_app(&l, &l.foreground)
+            .filter(|a| !l.ready.contains(&a.runtime_id))
+            .cloned()
+    }
+    /// The app that a question asked at `seq` is for, if one that answers was in front.
+    pub fn runtime_app_at(&self, seq: Option<u64>) -> Option<apps::RuntimeApp> {
+        let l = self.local.lock().unwrap();
+        let bundle = match seq {
+            Some(seq) => &l.ring.iter().find(|(s, ..)| *s == seq)?.3,
+            None => &l.foreground,
+        };
+        front_app(&l, bundle)
+            .filter(|a| l.ready.contains(&a.runtime_id))
+            .cloned()
+    }
+    /// Like pages, apps are display facts and never enter a durable presence transition.
+    async fn change_apps(&self, change: impl FnOnce(&mut Local)) -> Result<()> {
+        let _writer = self.writer.lock().await;
+        let before = self.places();
+        change(&mut self.local.lock().unwrap());
+        if self.places() != before {
+            let revision = self.tx.borrow().revision;
+            let cogent = self.cogent.clone();
+            let pending = self.store(move |s| unread::pending(s, &cogent)).await?;
+            self.publish_presence_update(revision, pending).await?;
+        }
+        Ok(())
     }
     /// Takes the person's pages as they are now. An empty list forgets them.
     pub async fn set_pages(&self, pages: Vec<web::Page>) -> Result<()> {
@@ -873,6 +958,14 @@ fn push_domain_turn(l: &mut Local, domain: &str, text: String) {
 fn domain_status() -> serde_json::Value {
     json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
 }
+/// The one window of the app `bundle` to ask, unless a local companion has that app.
+fn front_app<'a>(l: &'a Local, bundle: &str) -> Option<&'a apps::RuntimeApp> {
+    let local = l
+        .domains
+        .iter()
+        .any(|(name, d)| name != "computer" && d.rules.iter().any(|r| r.app_bundle_id == bundle));
+    apps::the_one(&l.apps, bundle).filter(|_| l.face_present && !local)
+}
 fn focus(l: &Local) -> Focus {
     let name = l
         .domains
@@ -964,6 +1057,7 @@ impl PresenceBackend for AppPresenceBackend {
                 l.face_present = present;
                 l.foreground.clear();
                 l.foreground_name.clear();
+                l.ready.clear();
                 l.pages.0.clear();
                 l.ring.clear();
                 l.web_epoch = l.web_epoch.wrapping_add(1);
