@@ -42,7 +42,7 @@ try {
   await page.exposeFunction('outside', async (capability, args, by) => {
     if (capability === 'model.chat') {
       const response = await fetch(endpoint, {method: 'POST', body: JSON.stringify({...args, model: request.model}),
-        headers: {'content-type': 'application/json'}, signal: AbortSignal.timeout(30_000)});
+        headers: {'content-type': 'application/json'}, redirect: 'error', signal: AbortSignal.timeout(30_000)});
       if (!response.ok) throw new Error(`scripted model: ${response.status}`);
       return response.json();
     }
