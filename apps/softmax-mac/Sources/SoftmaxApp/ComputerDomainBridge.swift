@@ -61,7 +61,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
          wholeBrowserTasks: @escaping @Sendable () -> Bool = { true },
          currentTurn: @escaping @MainActor @Sendable () -> String? = { nil },
          writeEvent: @escaping @Sendable (Payload, Int32) throws -> Void = {
-             try ComputerDomainBridge.write($0.value, fd: $1)
+             try ComputerDomainBridge.write($0.value, fd: $1, nonblocking: true)
          },
          handler: @escaping Handler) {
         self.writeEvent = writeEvent
