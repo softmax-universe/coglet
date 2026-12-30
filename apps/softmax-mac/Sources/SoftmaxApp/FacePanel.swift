@@ -251,7 +251,7 @@ final class FaceHost: ObservableObject {
         observedPlayback.sample(); speech.tick()
         if speech.active { voiceCues = speech.cues }
     }
-    func cancel() { shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
+    func cancel() { shell?.stopHandsFree(); shell?.replies.presenter.clear(); shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput() }
 }
 
 @MainActor

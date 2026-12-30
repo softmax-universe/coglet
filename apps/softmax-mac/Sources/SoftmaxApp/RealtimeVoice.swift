@@ -181,7 +181,7 @@ import FaceMac
     /// A local user action only. Stop hardware first, then serialize epoch/caps
     /// replacement behind old observation delivery. Never restart on a stale task.
     func captureModeChanged() {
-        guard let shell else { return }
+        guard let shell, enabled else { return }
         modeRevision &+= 1; let revision = modeRevision
         stopHandsFreeCapture()
         shell.ptt.cancel(); localTask?.cancel(); transcriptHold?.cancel()
@@ -200,7 +200,7 @@ import FaceMac
                 && shell.permissions.microphone == .granted && shell.permissions.inputMonitoring == .granted
                 && shell.hubConnection?.state == .connected
                 && (shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive)
-                && !browserWork.selected) else {
+                && !browserWork.selected && !session.transcriptionOnly) else {
                 shell.message = "Hands-Free is unavailable. Connect the router, start the speech runtime, and allow Microphone and Input Monitoring."
                 shell.handsFree = false; return
             }
@@ -408,7 +408,7 @@ import FaceMac
         refreshPreferredRoute()
     }
     func close() {
-        stopHandsFreeCapture(); modeTask?.cancel(); shell?.handsFree = false
+        enabled = false; stopHandsFreeCapture(); modeTask?.cancel(); shell?.handsFree = false
         enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
         transcriptHold?.cancel(); shell?.liveTranscript.clear()
         shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
