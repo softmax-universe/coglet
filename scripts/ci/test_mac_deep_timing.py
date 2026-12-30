@@ -7,16 +7,16 @@ from mac_deep_timing import summarize
 
 class TimingTests(unittest.TestCase):
     def setUp(self):
-        self.run = dict(status='completed', html_url='https://example.test/run',
-                        head_sha='abc', run_attempt=1, conclusion='failure',
-                        created_at='2026-12-30T00:00:00Z', updated_at='2026-12-30T00:03:00Z')
+        self.run = {'status': 'completed', 'html_url': 'https://example.test/run',
+                        'head_sha': 'abc', 'run_attempt': 1, 'conclusion': 'failure',
+                        'created_at': '2026-12-30T00:00:00Z', 'updated_at': '2026-12-30T00:03:00Z'}
         self.jobs = {'total_count': 2, 'jobs': [
-            dict(id=1, name='macos-snapshots', status='completed', conclusion='failure',
-                 started_at='2026-12-30T00:01:00Z', completed_at='2026-12-30T00:03:00Z',
-                 steps=[dict(name='UI', conclusion='failure',
-                             started_at='2026-12-30T00:02:00Z', completed_at='2026-12-30T00:03:00Z')]),
-            dict(id=2, name='changes', status='completed', conclusion='success',
-                 started_at='2026-12-30T00:00:00Z', completed_at='2026-12-30T00:00:30Z')]}
+            {'id': 1, 'name': 'macos-snapshots', 'status': 'completed', 'conclusion': 'failure',
+                 'started_at': '2026-12-30T00:01:00Z', 'completed_at': '2026-12-30T00:03:00Z',
+                 'steps': [{'name': 'UI', 'conclusion': 'failure',
+                             'started_at': '2026-12-30T00:02:00Z', 'completed_at': '2026-12-30T00:03:00Z'}]},
+            {'id': 2, 'name': 'changes', 'status': 'completed', 'conclusion': 'success',
+                 'started_at': '2026-12-30T00:00:00Z', 'completed_at': '2026-12-30T00:00:30Z'}]}
 
     def test_wall_includes_queue_but_mac_minutes_do_not(self):
         result = summarize(self.run, self.jobs)

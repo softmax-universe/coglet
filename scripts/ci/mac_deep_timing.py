@@ -11,8 +11,8 @@ from pathlib import Path
 
 
 def seconds(start, end):
-    return (datetime.fromisoformat(end.replace('Z', '+00:00')) -
-            datetime.fromisoformat(start.replace('Z', '+00:00'))).total_seconds()
+    return (datetime.fromisoformat(end) -
+            datetime.fromisoformat(start)).total_seconds()
 
 
 def summarize(run, payload):
