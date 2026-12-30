@@ -67,11 +67,7 @@ public struct BearAppearanceSync {
         var s = state
         guard s.owner != owner else { return }
         if s.owner == nil {
-            // Existing explicitly saved preferences predate account-aware sync.
-            if defaults.data(forKey: key) == nil {
-                s.dirtyBear = cache.hasLocalChoice && preferences.bear != nil
-                s.dirtyColors = cache.hasLocalChoice && preferences.scheme != nil
-            }
+            adoptEarlierChoices(&s)
             s.chosenBear = preferences.bear
             s.chosenColors = preferences.scheme
         } else {
