@@ -325,10 +325,14 @@ impl Host {
     #[allow(dead_code)]
     pub fn replay_wal(&self, id: &str) {
         let slot = &self.slots[id];
-        let mut frames = Vec::new();
-        slot.service.export_store_frames(&mut frames).unwrap();
-        let recovered = RuntimeService::open_disposable(
-            Some(frames.into()),
+        // Recover a copy of the log, as after a crash of the process that holds it.
+        let copy = tempfile::tempdir().unwrap();
+        for entry in std::fs::read_dir(&slot.dir).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), copy.path().join(entry.file_name())).unwrap();
+        }
+        let recovered = RuntimeService::open_with_catalog(
+            &copy.path().join("wal"),
             slot.service.managed_setup(),
             64,
             catalog(),
