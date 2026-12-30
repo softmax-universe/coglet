@@ -96,6 +96,7 @@ import XCTest
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
+            "display.show_3d scene,title;scene", "display.update_3d id,scene;id,scene",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
