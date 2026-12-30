@@ -14,6 +14,8 @@ public struct BearAppearanceSync {
         var dirtyColors = false
         var blocked = false
         var generation: UInt64 = 0
+        var chosenBear: String?
+        var chosenColors: String?
     }
     private var state: State {
         get { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State() }
