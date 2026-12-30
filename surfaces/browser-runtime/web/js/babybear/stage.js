@@ -14,7 +14,9 @@ export class Stage {
     if (!["idle", "thinking", "speaking"].includes(name) && elapsed >= expression.dur) {
       this.show("idle"); name = "idle"; elapsed = 0;
     }
-    draw(this.canvas.getContext("2d"), { ...poseOf(behaviors[name] ?? behaviors.idle,
-      still ? .5 : elapsed, still ? .5 : clock), appearance: this.look });
+    const pose = poseOf(behaviors[name] ?? behaviors.idle, still ? .5 : elapsed, still ? .5 : clock);
+    // Resting portraits are calm and open-eyed, never a blink frozen by Reduce Motion.
+    if (name === "idle") Object.assign(pose, { eyeL: "open", eyeR: "open", openL: 1, openR: 1, lid: 0 });
+    draw(this.canvas.getContext("2d"), { ...pose, appearance: this.look });
   }
 }
