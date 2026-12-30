@@ -251,7 +251,13 @@ impl Accounts {
         }
         {
             let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
-            memory.kept.chosen = chosen.clone();
+            // Network cleanup can overlap Make default (or disconnect). Reconcile only
+            // the choice we captured; a newer selection wins, including in this reply.
+            if memory.kept.chosen == captured_choice {
+                memory.kept.chosen = chosen.clone();
+            } else {
+                chosen = memory.kept.chosen.clone();
+            }
             memory.kept.seen = listed
                 .iter()
                 .map(|a| (a.id.clone(), a.address.clone()))
