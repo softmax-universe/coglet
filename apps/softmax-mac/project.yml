@@ -293,6 +293,8 @@ targets:
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
       - package: SoftmaxCore
+        product: BabybearFace
+      - package: SoftmaxCore
         product: BearKit
       - target: SoftmaxApp
       - package: FaceMac

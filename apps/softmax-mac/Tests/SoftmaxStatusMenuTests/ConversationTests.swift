@@ -240,6 +240,33 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testNamedActionGoesToRouterOnceOnlyIfNotStopped() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, _ in true }
+        model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
+        // The adapter is disconnected, so no input can have been sent.
+        let submitted = await model.submitText("click Details")
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(link.turns, 1)
+        XCTAssertEqual(model.conversationTurns, ["click Details"])
+        XCTAssertNil(model.localBrowserScroll)
+
+        guard case .handled = model.routeLocalScroll("tick News", source: .text) else { return XCTFail("not admitted") }
+        let stopped = try XCTUnwrap(model.localBrowserScroll)
+        model.cancelHubConversation()
+        let handsOver = await model.finishLocalAction(stopped)
+        XCTAssertFalse(handsOver)
+        XCTAssertEqual(link.turns, 1)
+    }
+
+    @MainActor
     func testLocalScrollReplacementRetiresBeforeOldCallback() async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)

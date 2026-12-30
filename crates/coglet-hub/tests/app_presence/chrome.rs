@@ -21,6 +21,18 @@ use tokio::{
     time::timeout,
 };
 
+/// Context is a user data message, separate from the dynamic system prompt.
+fn screen_facts(request: &Value) -> &str {
+    request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["content"].as_str())
+        .find(|s| s.starts_with("Screen facts for the next request"))
+        .expect("planner request must carry screen facts")
+}
+
 async fn endpoint(alpns: Vec<Vec<u8>>) -> Endpoint {
     Endpoint::builder(presets::Minimal)
         .alpns(alpns)
@@ -246,9 +258,7 @@ async fn naming_chrome_beats_the_game_in_front() {
     .await
     .unwrap();
     let (stream, first) = request(&llm, "/v1/chat/completions").await;
-    let facts = first["messages"][first["messages"].as_array().unwrap().len() - 2]["content"]
-        .as_str()
-        .unwrap();
+    let facts = screen_facts(&first);
     assert!(facts.contains("\"app_in_front\":\"Notes\""), "{facts}");
     // What was said to the cogent in Chrome is part of the conversation. The game's is its own.
     let earlier = first["messages"].to_string();
@@ -287,7 +297,7 @@ async fn naming_chrome_beats_the_game_in_front() {
 
     // An app that does not answer costs the facts, not the turn.
     let (stream, seen) = request(&llm, "/v1/chat/completions").await;
-    let facts = seen["messages"][seen["messages"].as_array().unwrap().len() - 2].to_string();
+    let facts = screen_facts(&seen);
     assert!(
         facts.contains("another app") && facts.contains("Notes"),
         "{facts}"

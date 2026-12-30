@@ -18,7 +18,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{SUPPORTED_V9, Source, valid_companion_domain};
+use coglet_proto::conversation::{ProgressStep, SUPPORTED_V10, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -158,7 +158,7 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &SUPPORTED_V9,
+            &SUPPORTED_V10,
         )
         .await?;
         backend.set_handle(face.handle());
@@ -284,6 +284,7 @@ impl Runtime {
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
+                                let original_words = text.clone();
                                 let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
                                 // The planner reads raw speech itself. Asking a second model first took
                                 // up to 1.5 s of every request.
@@ -333,7 +334,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default() }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -529,6 +530,8 @@ struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
     text: &'a str,
+    /// The person's original text or transcript, before any cleanup.
+    original_words: &'a str,
     image: Option<coglet_proto::conversation::ConversationImage>,
     modality: TurnModality,
     language: Option<String>,
@@ -541,6 +544,10 @@ struct TurnRequest<'a> {
     places: Vec<Option<Value>>,
     /// Whether `history` can hold exchanges from the person's other faces.
     shared: bool,
+    /// Search queries that the host established to hold public facts only, never made
+    /// from what was said, a page or a model. The coglets search for no other. Nothing
+    /// supplies them yet, so their search is off.
+    public_search_queries: super::chrome::PublicSearchQueries,
 }
 
 /// Facts that took longer describe a later moment than the one the person asked at.
@@ -573,6 +580,15 @@ async fn screen_context(bridge: Arc<Bridge>) -> Value {
         _ => Value::Null,
     }
 }
+fn progress_step(step: coglet_llm::computer::progress::Step) -> ProgressStep {
+    use coglet_llm::computer::progress::Step;
+    match step {
+        Step::Thinking => ProgressStep::Thinking,
+        Step::Searching => ProgressStep::Searching,
+        Step::Reading => ProgressStep::Reading,
+        Step::Working => ProgressStep::Working,
+    }
+}
 async fn run_turn(
     backend: &AppPresenceBackend,
     bridge: &Arc<Bridge>,
@@ -586,6 +602,7 @@ async fn run_turn(
         target,
         turn,
         text,
+        original_words,
         modality,
         image,
         language,
@@ -595,11 +612,15 @@ async fn run_turn(
         context,
         places,
         shared,
+        public_search_queries,
     } = request;
     let context = context.clone();
     let mut completed = None;
     if target == "computer" {
-        let (catalog, coglets) = super::chrome::split(bridge.catalog()?);
+        let (catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        if let Some(offered) = &mut coglets {
+            super::chrome::offer_search(&catalog, offered, &public_search_queries);
+        }
         let domain_updates = backend
             .recent_and_held_domain_updates()
             .await
@@ -611,9 +632,15 @@ async fn run_turn(
             llm_endpoint.to_owned(),
             text.to_owned(),
         );
+        #[cfg(feature = "chrome-coglets")]
+        let original_words = original_words.to_owned();
+        #[cfg(not(feature = "chrome-coglets"))]
+        let _ = original_words;
         let runtime = tokio::runtime::Handle::current();
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let app_turn = turn.to_owned();
+        face.track_progress(turn);
+        let (shown, shown_turn) = (face.clone(), turn.to_owned());
         let mut app = AppCalls::default();
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
@@ -653,7 +680,8 @@ async fn run_turn(
                 .with_shared_history(shared)
                 .with_language(language)
                 .with_deadline(deadline)
-                .with_trace(move |step, value| steps.step(step, value));
+                .with_trace(move |step, value| steps.step(step, value))
+                .with_steps(move |step| shown.progress(&shown_turn, progress_step(step)));
             let active = |spare: Duration| {
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
@@ -740,7 +768,8 @@ async fn run_turn(
                                 endpoint: &coglet_endpoint,
                                 key: &key,
                                 task: args["task"].as_str().unwrap_or(&text),
-                                words: &text,
+                                words: &original_words,
+                                public_search_queries: &public_search_queries,
                                 spoken: matches!(modality, TurnModality::Voice),
                                 facts: facts.clone(),
                                 language: coglet_language.as_deref(),
@@ -799,6 +828,9 @@ async fn run_turn(
                 json!({"kind":"conversation_turn","turn_id":turn,"text":text}),
             )
             .await?;
+        // All the hub knows of another coglet's turn: it is at work on it.
+        face.track_progress(turn);
+        face.progress(turn, ProgressStep::Working);
         let mut done = false;
         let mut speech = Vec::new();
         for _ in 0..64 {
@@ -810,9 +842,14 @@ async fn run_turn(
                         .filter(|s| s.len() <= 4096)
                         .ok_or("invalid speech")?;
                     speech.push(text.to_owned());
-                    face.speak(turn, text, value["final_chunk"].as_bool().unwrap_or(false))
+                    let last = value["final_chunk"].as_bool().unwrap_or(false);
+                    face.speak(turn, text, last)
                         .await
                         .map_err(|_| "speech failed")?;
+                    // Words are out and the coglet is still at it.
+                    if !last {
+                        face.progress(turn, ProgressStep::Working);
+                    }
                 }
                 Some("mood") => {
                     let m = &value["mood"];

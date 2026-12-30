@@ -12,14 +12,50 @@ import SwiftUI
     private(set) var audioSession: AudioSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
+    var onPlacementChanged: (() -> Void)?
     private var closing = false
+    private var widgetModel: LiveWidgetModel?
+    private var edgeObserver: NSObjectProtocol?
+    private(set) var edgeIndex = 0
+
+    func updateWidget(_ widget: DisplayWidget) -> Bool {
+        guard !closing, let widgetModel else { return false }
+        widgetModel.value = widget
+        return true
+    }
+
+    private func pinToEdge() {
+        guard let window, let screen = window.screen ?? NSScreen.main else { return }
+        window.setFrame(WorkspaceSurfaceLayout.frame(size: window.frame.size, visible: screen.visibleFrame,
+                                                     index: edgeIndex), display: true)
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        if window?.level == .floating { onPlacementChanged?() }
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        if window?.level == .floating { onPlacementChanged?() }
+    }
+
+    private func stopObserving() {
+        if let edgeObserver { NotificationCenter.default.removeObserver(edgeObserver) }
+        edgeObserver = nil
+        widgetModel = nil
+    }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         after previous: NSWindow?, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         after previous: NSWindow?, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .shelf(let urls):
+            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
+        case .widget(let value):
+            let model = LiveWidgetModel(value)
+            widgetModel = model
+            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
         case .map(let map):
             let session = MapSurfaceSession(map: map)
             mapSession = session
@@ -41,11 +77,16 @@ import SwiftUI
             root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
         }
         super.init()
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+        let compact = content.kindName == "widget" || content.kindName == "shelf"
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: compact ? 340 : 960, height: compact ? 360 : 640),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-        win.contentMinSize = NSSize(width: 320, height: 240)
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : 240)
+        if compact {
+            win.level = .floating
+            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        }
         win.delegate = self
         let host = SoftmaxHostingView(rootView: root)
         host.setAccessibilityLabel(title)
@@ -58,6 +99,15 @@ import SwiftUI
         }
         SoftmaxWindowExclusionRegistry.shared.register(win)
         window = win
+        self.edgeIndex = edgeIndex
+        if compact {
+            pinToEdge()
+            edgeObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.onPlacementChanged?() }
+            }
+        }
     }
 
     func updateMap(_ map: DisplayMap) -> Bool {
@@ -74,6 +124,7 @@ import SwiftUI
     func close() {
         guard !closing else { return }
         closing = true
+        stopObserving()
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
@@ -90,6 +141,7 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
+        stopObserving()
         mapSession?.release(); mapSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
@@ -114,18 +166,55 @@ import SwiftUI
 
     /// Oldest first. A closed surface has no window and is dropped on the next open.
     private var opened: [AppKitDisplaySurfaceWindow] = []
+    private var reflowing = false
+
+    /// All windows on a screen share cell geometry; resizing one must reposition its neighbors too.
+    func reflowCompactWindows() {
+        guard !reflowing else { return }
+        reflowing = true
+        defer { reflowing = false }
+        let compact = opened.filter { $0.window?.level == .floating }
+            .sorted { $0.edgeIndex < $1.edgeIndex }
+        let groups = Dictionary(grouping: compact) { surface in
+            (surface.window?.screen ?? NSScreen.main).map { ObjectIdentifier($0) }
+        }
+        for group in groups.values {
+            guard let screen = group.first?.window?.screen ?? NSScreen.main else { continue }
+            let cell = NSSize(width: group.compactMap { $0.window?.frame.width }.max() ?? 340,
+                              height: group.compactMap { $0.window?.frame.height }.max() ?? 360)
+            for surface in group {
+                guard let window = surface.window else { continue }
+                window.setFrame(WorkspaceSurfaceLayout.frame(size: window.frame.size, visible: screen.visibleFrame,
+                    index: surface.edgeIndex, slotSize: cell), display: true)
+                // Later cascade layers sit below earlier title bars and in front of their content.
+                if !window.isMiniaturized { window.orderFrontRegardless() }
+            }
+        }
+    }
 
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
+        // The lowest slot no open compact window holds: closing an older one must not stack the next on a survivor.
+        let taken = Set(opened.filter { $0.window?.level == .floating }.map { $0.edgeIndex })
+        var slot = 0
+        while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, onClosed: onClosed)
-        surface.onWindowClosed = { [weak self] in self?.onWindowsChanged?() }
+                                                 after: opened.last?.window, edgeIndex: slot, onClosed: onClosed)
+        surface.onPlacementChanged = { [weak self] in self?.reflowCompactWindows() }
+        surface.onWindowClosed = { [weak self] in
+            self?.reflowCompactWindows()
+            self?.onWindowsChanged?()
+        }
         opened.append(surface)
         // Promote and install the menu before asking AppKit to make this window key.
         onWindowsChanged?()
-        NSApp.activate(ignoringOtherApps: true)
-        surface.window?.makeKeyAndOrderFront(nil)
+        if content.kindName == "widget" || content.kindName == "shelf" {
+            reflowCompactWindows()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            surface.window?.makeKeyAndOrderFront(nil)
+        }
         return surface
     }
 }
