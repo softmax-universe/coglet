@@ -125,7 +125,8 @@ import SwiftUI
         for (page, annotation) in callouts { page.removeAnnotation(annotation) }
         callouts.removeAll(); matches = 0; truncated = false
     }
-    func release() {
+    // Avoid NSObject's unavailable manual-reference-counting release selector.
+    func dispose() {
         guard !released else { return }
         released = true
         NotificationCenter.default.removeObserver(self)
