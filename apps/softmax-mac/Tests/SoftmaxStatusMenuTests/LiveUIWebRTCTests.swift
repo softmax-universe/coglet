@@ -49,6 +49,7 @@ import SoftmaxCore
               for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
                 // Inherited sandbox flags can give the nested blank document a
                 // different opaque origin. That denial must not abort the report.
+                checked++;
                 let Peer;
                 try { Peer = realm[name]; }
                 catch (error) {
