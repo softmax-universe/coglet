@@ -51,6 +51,8 @@ import XCTest
             }
         }
         XCTAssertTrue(hasInk, "The native preview must draw the tail at the current pointer")
+        let paper = try XCTUnwrap(bitmap.colorAt(x: 600, y: 40)?.usingColorSpace(.sRGB))
+        XCTAssertLessThan(0.9, paper.redComponent, "Ink must stand out from rendered paper, not an empty bitmap")
         let release = CGPoint(x: 600, y: 320)
         try view.mouseUp(with: event(.leftMouseUp, release, in: view))
         let stroke = try XCTUnwrap(session.board.elements.first)
