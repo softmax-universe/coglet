@@ -13,22 +13,19 @@ impl AppPresenceBackend {
         })
         .await
     }
-    /// The app in `runtime` answered a probe.
-    pub async fn runtime_app_ready(&self, runtime: &str) -> Result<()> {
+    /// This exact destination answered a probe; stale completions cannot confirm a new one.
+    pub async fn runtime_app_ready(&self, app: &apps::RuntimeApp) -> Result<()> {
         self.change_apps(|l| {
-            if l.apps.iter().any(|a| a.runtime_id == runtime) {
-                l.ready.insert(runtime.to_owned());
+            if l.apps.contains(app) && !l.ready.contains(app) {
+                l.ready.push(app.clone());
             }
         })
         .await
     }
-    /// The app in `runtime` did not answer a question, so it is shown again only once it
-    /// answers a probe.
-    pub async fn runtime_app_silent(&self, runtime: &str) -> Result<()> {
-        self.change_apps(|l| {
-            l.ready.remove(runtime);
-        })
-        .await
+    /// This destination did not answer; show it again only once it answers a probe.
+    pub async fn runtime_app_silent(&self, app: &apps::RuntimeApp) -> Result<()> {
+        self.change_apps(|l| l.ready.retain(|a| a != app))
+            .await
     }
     /// The app in front that has yet to answer a probe.
     pub(in crate::app_presence) fn unconfirmed_app(&self) -> Option<apps::RuntimeApp> {
