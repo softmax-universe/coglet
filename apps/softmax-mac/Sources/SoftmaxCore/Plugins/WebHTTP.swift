@@ -109,10 +109,19 @@ public enum WebHTTP {
             try Task.checkCancellation()
             let raw = try await hop(url)
             try Task.checkCancellation()
-            guard let split = raw.range(of: Data("\r\n\r\n".utf8)), split.lowerBound <= 16_384,
-                  let header = String(data: raw[..<split.lowerBound], encoding: .utf8) else { throw WebToolFailure.unavailable }
-            let lines = header.components(separatedBy: "\r\n")
-            let status = lines[0].split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+            // Informational blocks (e.g. 103 Early Hints) precede the final response.
+            // The 16 KiB limit covers all header blocks together, which also bounds their number.
+            var start = raw.startIndex
+            var lines: [String] = []
+            var status = 0
+            repeat {
+                guard let split = raw.range(of: Data("\r\n\r\n".utf8), in: start..<raw.endIndex),
+                      split.lowerBound - raw.startIndex <= 16_384,
+                      let header = String(data: raw[start..<split.lowerBound], encoding: .utf8) else { throw WebToolFailure.unavailable }
+                lines = header.components(separatedBy: "\r\n")
+                status = lines[0].split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+                start = split.upperBound
+            } while (100...199).contains(status) && status != 101
             var headers: [String: String] = [:]
             for line in lines.dropFirst() {
                 guard let colon = line.firstIndex(of: ":") else { continue }
