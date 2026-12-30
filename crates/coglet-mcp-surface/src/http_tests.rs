@@ -27,13 +27,25 @@ fn fixture(kind: &str, body: String) -> Result<Reply, Error> {
         let mut request = vec![0; length];
         reader.read_exact(&mut request).unwrap();
         let stream = reader.get_mut();
-        write!(stream, "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\nconnection: close\r\n\r\n").unwrap();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\nconnection: close\r\n\r\n"
+        )
+        .unwrap();
         // Oversized fixtures may be rejected before the whole write completes.
         let _ = stream.write_all(body.as_bytes());
         let _ = hold.recv_timeout(Duration::from_secs(5));
     });
-    let client = Client::builder().timeout(Duration::from_secs(3)).build().unwrap();
-    let result = exchange(client.post(url).json(&json!({"id": 1})), Some(1), false, &|_, _| {});
+    let client = Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let result = exchange(
+        client.post(url).json(&json!({"id": 1})),
+        Some(1),
+        false,
+        &|_, _| {},
+    );
     drop(release);
     server.join().unwrap();
     result
@@ -43,7 +55,8 @@ fn fixture(kind: &str, body: String) -> Result<Reply, Error> {
 fn http_sse_exceeds_four_mib_before_the_matching_response() {
     let mut body = String::new();
     let comment = format!(": {}\n\n", "keepalive".repeat(100));
-    let notification = "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n";
+    let notification =
+        "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n";
     while body.len() <= MAX_MESSAGE {
         body.push_str(&comment);
         body.push_str(notification);
@@ -58,20 +71,26 @@ fn http_sse_exceeds_four_mib_before_the_matching_response() {
 fn http_rejects_an_oversized_multiline_data_event_without_eof() {
     let line = format!("data: {}\n", "x".repeat(1024));
     let body = line.repeat(MAX_MESSAGE / 1024 + 1);
-    assert!(matches!(fixture("text/event-stream", body), Err(Error::Broken(e)) if e == "oversized SSE data event"));
+    assert!(
+        matches!(fixture("text/event-stream", body), Err(Error::Broken(e)) if e == "oversized SSE data event")
+    );
 }
 
 #[test]
 fn http_rejects_an_oversized_unterminated_line_without_eof() {
     let body = format!(":{}", "x".repeat(MAX_MESSAGE));
-    assert!(matches!(fixture("text/event-stream", body), Err(Error::Broken(e)) if e == "oversized SSE line"));
+    assert!(
+        matches!(fixture("text/event-stream", body), Err(Error::Broken(e)) if e == "oversized SSE line")
+    );
 }
 
 #[test]
 fn http_json_cannot_hide_an_oversized_tail() {
     let mut body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":42}".to_owned();
     body.push_str(&" ".repeat(MAX_MESSAGE));
-    assert!(matches!(fixture("application/json", body), Err(Error::Broken(e)) if e == "oversized JSON response"));
+    assert!(
+        matches!(fixture("application/json", body), Err(Error::Broken(e)) if e == "oversized JSON response")
+    );
 }
 
 #[test]
@@ -79,7 +98,9 @@ fn line_reader_stops_after_limit_plus_one_bytes() {
     // An infinite unterminated input cannot cause an unbounded read/allocation.
     let mut body = BufReader::with_capacity(64, std::io::repeat(b'x'));
     let mut called = false;
-    assert!(matches!(events(&mut body, |_| { called = true; Ok(false) }), Err(Error::Broken(e)) if e == "oversized SSE line"));
+    assert!(
+        matches!(events(&mut body, |_| { called = true; Ok(false) }), Err(Error::Broken(e)) if e == "oversized SSE line")
+    );
     assert!(!called);
 }
 
@@ -92,8 +113,11 @@ fn data_limit_counts_inserted_newlines_and_resets_per_event() {
         assert_eq!(data.len(), MAX_MESSAGE);
         count += 1;
         Ok(false)
-    }).unwrap();
+    })
+    .unwrap();
     assert_eq!(count, 2);
     let oversized = format!("{first}data: 1234567\n\n");
-    assert!(matches!(events(Cursor::new(oversized), |_| panic!("oversized event delivered")), Err(Error::Broken(e)) if e == "oversized SSE data event"));
+    assert!(
+        matches!(events(Cursor::new(oversized), |_| panic!("oversized event delivered")), Err(Error::Broken(e)) if e == "oversized SSE data event")
+    );
 }
