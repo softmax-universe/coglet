@@ -117,13 +117,17 @@ const calls = {
 };
 
 const fromCogora = {
-  registered({ runtime_id, path, owner }) {
+  registered({ runtime_id, path, owner, features }) {
     runtime = runtime_id;
-    // No page_reporting_ready until a privacy-safe metadata handshake exists.
+    pageFeature = features?.includes("page-listener-v1") === true;
+    announcePage();
     status("connected", { runtime, path, owner });
   },
-  // Ignore unsolicited intervals: browser page reporting is disabled (ADR-0079).
-  page_reporting() {},
+  page_reporting({ session }) {
+    if (!runtime || !pageAnnounced) return;
+    pageSession = typeof session === "string" && session.length > 0 && session.length <= 128 ? session : undefined;
+    post({ type: "page-reporting", session: pageSession });
+  },
   error: ({ message, code }) => status("refused", { error: message, code }),
   call({ call, op, ...request }) {
     try {
@@ -139,7 +143,12 @@ const fromCogora = {
 };
 
 const fromPage = {
-  page() {}, // Also refuse stale/unsolicited metadata from older frame code.
+  "page-ready"() { pageReady = true; announcePage(); },
+  page({ session, page }) {
+    if (runtime && pageAnnounced && pageSession && session === pageSession) {
+      send({ ...page, type: "page", session });
+    }
+  },
   event({ kind, payload }) {
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
@@ -191,6 +200,8 @@ function connection() {
         fromCogora[message.type]?.(message);
       },
       closed(reason) {
+        endPage();
+        pageFeature = pageAnnounced = false;
         runtime = undefined;
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.

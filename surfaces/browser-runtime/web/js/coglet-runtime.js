@@ -112,7 +112,11 @@ const handlers = {
     replies.delete(reply);
     if (error) reject(new Error(error)); else resolve(ok);
   },
-  status: notify,
+  status(data) {
+    if (["disconnected", "signed-out", "terminated"].includes(data.event)) presence.reset();
+    if (data.event === "connected") presence.ready();
+    notify(data);
+  },
 };
 run();
 
@@ -136,8 +140,8 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
-/** Compatibility entry point; page reporting is disabled pending a private handshake. */
-export function reportPage() {}
+/** Enable only for an account-owned Connect frame. */
+export function reportPage() { presence.enable(); }
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
