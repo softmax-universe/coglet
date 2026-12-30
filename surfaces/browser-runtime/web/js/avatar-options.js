@@ -29,8 +29,8 @@ export function avatarOptions(host, { person }) {
       if (started !== epoch) return;
       state = next;
       status.textContent = state.selected ? 'Selected this private authoring choice. Not installed.' : 'No authoring choice selected.';
-    } catch { status.textContent = 'Not changed. Refresh this conversation before trying again.'; }
-    finally { busy = false; enable(); }
+    } catch { if (started === epoch) status.textContent = 'Selection outcome unavailable. Refresh this conversation before trying again.'; }
+    finally { if (started === epoch) { busy = false; enable(); } }
   }
   undo.addEventListener('click', e => choose(e, 'undo'));
   return {
