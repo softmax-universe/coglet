@@ -1,10 +1,36 @@
 import AppKit
 import SoftmaxCore
+import SwiftUI
 import XCTest
 @testable import Softmax
 
 @MainActor
 final class PlaceIconOverlayTests: XCTestCase {
+    func testConnectedMarkStaysInsideTheRowAndGoesOnDisconnect() throws {
+        let model = ShellModel(testing: true)
+        model.finishOnboarding()
+        model.orbEnabled = true
+        let overlay = DomainUpdateBubblesOverlay(model: model)
+        defer { overlay.shutdown() }
+        let editor = RunningCompanionApp(bundleID: "com.example.editor", name: "Editor", pid: -1)
+        var context = CompanionAppContext(foreground: editor, running: [editor])
+        let screen = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let anchor = CGRect(x: screen.midX, y: screen.minY, width: 80, height: 80)
+        context.routerReported(places: [.init(id: "app:editor", name: "Editor", icon: nil, inFront: true)])
+        overlay.sync(apps: context, updates: [], anchor: anchor)
+        XCTAssertEqual(overlay.state.icons.map(\.isConnected), [true])
+        context.routerDisconnected()
+        overlay.sync(apps: context, updates: [], anchor: anchor)
+        XCTAssertFalse(overlay.state.icons.contains(where: \.isConnected))
+
+        // The mark hangs a quarter of its size past the icon, which the row's padding holds.
+        let overhang = CompanionIconLayout.foregroundDiameter * SoftmaxConnectedMark.scale * 0.25
+        XCTAssertLessThanOrEqual(overhang, CompanionIconLayout.edgePadding - DomainUpdateBubblesLayout.maxBobAmplitude)
+        let bounds = SoftmaxConnectedMark.path("M 47 6 L 72 24 C 75 27, 74 33, 69 40 Z").boundingRect
+        XCTAssertEqual(bounds.minX, 47, accuracy: 0.01)
+        XCTAssertEqual(bounds.maxY, 40, accuracy: 0.01)
+    }
+
     func testInlineImageReplacementFallbackAndDisconnectClearArtwork() throws {
         let model = ShellModel(testing: true)
         model.finishOnboarding()

@@ -60,7 +60,7 @@
   .lit #glow { opacity: calc(1.25 - var(--bright) * .8); }
   #line { position: absolute; left: 40%; top: 32%; width: 38%; height: 10%; overflow: visible; pointer-events: none; }
   #player { all: unset; box-sizing: border-box; cursor: pointer; position: absolute; left: 6%; top: 70%; width: 9%; min-width: 80px; transform: translate(-30%, -100%); filter: brightness(var(--bright)); }
-  .music #player svg { animation: sway .7s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+  .music #player:not(.supporting) svg { animation: sway .7s ease-in-out infinite alternate; transform-origin: 50% 100%; }
   @keyframes sway { from { transform: rotate(-2.5deg) scaleY(.98); } to { transform: rotate(2.5deg) scaleY(1.02); } }
   [data-place=den] #tree { display: none; }
   [data-place=den] #line { left: 43%; width: 35%; }
@@ -69,11 +69,11 @@
     filter: brightness(var(--bright)) drop-shadow(0 .5vw .35vw #0005); }
   .thing:focus-visible { outline: 2px solid #fff; border-radius: 12px; }
   .thing svg { display: block; width: 100%; overflow: visible; transition: transform .2s; }
-  .thing:hover svg { transform: translateY(-3%) scale(1.03); }
+  .thing:not(.resting, .supporting):hover svg { transform: translateY(-3%) scale(1.03); }
   .thing.held { cursor: grabbing; z-index: 130 !important; }
   .thing.held > * { transform: scale(1.1) rotate(-3deg); }
   .thing.carried { transition: left var(--slide) ease-in-out, top var(--slide) ease-in-out; z-index: 130 !important; }
-  .floats:not(.picture, .held, .carried, .resting) > svg { animation: bob 3.4s ease-in-out infinite alternate; }
+  .floats:not(.picture, .held, .carried, .resting, .supporting) > svg { animation: bob 3.4s ease-in-out infinite alternate; }
   @keyframes bob { from { transform: translateY(-5%) rotate(-3deg); } to { transform: translateY(5%) rotate(3deg); } }
   .hops { animation: hop .7s; }
   @keyframes hop { 0%, 100% { translate: 0 0; scale: 1 1; } 12% { scale: 1.15 .82; } 42% { translate: 0 -5vw; scale: .94 1.08; } 78% { translate: 0 0; scale: 1.12 .86; } }

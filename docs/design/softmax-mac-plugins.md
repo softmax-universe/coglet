@@ -290,6 +290,35 @@ No new plugin or permission is added; the existing Display surfaces switch owns 
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
 
+### Workspace shelf and live cards
+
+The same Display surfaces switch, eight-window cap, close/list ownership and
+capture-exclusion registry also cover two compact floating workspace windows:
+
+- `display.stage_files` takes `urls` (1–32 local file URLs). The existing
+  `DisplayURLPolicy` admits only the surfaces folder or user-chosen paths, not
+  arbitrary search results. The shelf offers QuickLook thumbnails, Finder reveal
+  and native file-URL drag-out. It neither copies nor moves the source files.
+  Reveal, drag and thumbnail requests recheck the file policy. Missing previews
+  use a document placeholder; files remain subject to normal filesystem access.
+- `display.pin_widget` takes a literal `title` (160 UTF-8 bytes), optional `detail`
+  (2048 bytes), `progress` (0–1), `deadline` (Unix seconds), and `metrics` (up to
+  eight `{key, value}` pairs, 80/160 bytes). It returns an `id`.
+- `display.update_widget` takes that `id` and the same fields, replacing data
+  in place without creating, focusing or moving a window. Omitted optional fields
+  clear. Only agent-opened live cards can be updated. Timers count down locally;
+  build/CI/Forge status and metrics are pushed by the caller, never polled by
+  the view. There are no embedded scripts, links or automatic actions.
+
+Both use Settings Text size and Appearance, wrap literal labels inside a
+vertical scroll view, and initially align along the visible screen edge.
+Screen changes and resizing reclamp them to the visible work area. Close via
+its native window button or `display.close`; disabling the plugin closes all
+windows and releases thumbnail tasks, live views and screen observers. These
+are ephemeral windows, not persisted desktop widgets. No new permission or
+entitlement is required.
+
+
 ## Agent tools (Computer planner)
 
 Voice phrasings such as "run X" are handled locally by the voice-command router. Everything
@@ -305,6 +334,10 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
+| `display.show_code` | `text`, `language?`, `line?`, `title?` | `{id, kind}`; read-only, line numbers, jump-to-line |
+| `display.show_diff` | `text` (unified diff), `layout?` (`unified`\|`side_by_side`), `review?`, `title?` | `{id, kind}`; no patch is applied |
+| `display.append_log` | `text`, `id?`, `title?` (new window only) | `{id, kind}`; keeps the newest 64 KiB / 2000 lines |
+| `display.diff_decisions` | `id` | `{id, decisions: [{hunk, approved}]}`; polled, agent-opened review diffs only |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `apps.quit` | `name` (<= 200 B) | `{quit}` after exit; `{error: "Ambiguous", candidates}`, `"NotRunning"`, `"Denied"`, `"Refused"` or `"StillRunning"` |
 | `system.battery_disk` | none | `{battery_percent, charging, on_mains, minutes_left` or `minutes_to_full, disk_free_bytes, disk_total_bytes}`; no battery fields without a battery; `unreadable: [names]`; nothing readable: `{error: "Unavailable"}` |
@@ -456,6 +489,15 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   after that press.
 - **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
   but the hub never passes the call on. It checks the switch again before each read.
+- **Several Gmail accounts.** **Add** asks Composio for another sign-in under the same setting and permission, through
+  the same link request (Composio's SDKs only guard a second one on their own side). Each account has its own
+  **Make default**, **Disconnect** and, once its sign-in ends, **Sign in again**; the hub accepts only an account ID that
+  Composio lists for this login name and setting. Searches read the default account, never one the model picks, and
+  never another mailbox in place of an expired default. The hub asks Gmail for each account's address to label it, and
+  keeps the addresses and the choice on this Mac only (`gmail-accounts.json`, mode 0600), so another Mac has its own
+  default and doesn't list a sign-in that expired before it saw it. Disconnect only forgets a sign-in, without revoking
+  it at Google, when another one may be for the same mailbox. That a second live sign-in leaves the first working is
+  not yet verified.
 - **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
   Composio project from `token-broker` (`user/composio-softmax-acceptance`). The sign-ins
   belong to the login name on the Mac (`softmax-<name>`), so a person's Macs with one login name share them, and

@@ -27,12 +27,12 @@ extension AgentToolArguments {
     nonisolated static let showTool = "display.show"
     nonisolated static let closeTool = "display.close"
     nonisolated static let listTool = "display.list"
-    nonisolated static let toolNames = [showTool, closeTool, listTool]
+    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + mapToolNames + annotationToolNames + sourceToolNames
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     static let titlePrefix = "Shown by Babybear \u{2014} "
 
-    private let surfaces: DisplaySurfaceManager
-    private var opened: [SurfaceID] = []
+    let surfaces: DisplaySurfaceManager
+    var opened: [SurfaceID] = []
 
     init(surfaces: DisplaySurfaceManager) { self.surfaces = surfaces }
 
@@ -60,10 +60,10 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
-        ])
+        ] + workspaceTools + mapTools + annotationTools + sourceTools)
     }
 
-    private func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
+    func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
 
     private func show(_ request: AgentToolArguments.Show) throws -> [String: Any] {
         // All admission checks precede replacement (including plugin enablement and TSV bounds).

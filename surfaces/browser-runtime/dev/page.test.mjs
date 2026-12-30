@@ -35,7 +35,7 @@ test("Connect publication and icon requests do not depend on private intervals",
       location: { origin: "https://shop.test" }, navigator: { platform: "MacIntel", userAgent: "Chrome/1" },
       MutationObserver: class { constructor(f) { mutate = f; } observe() {} },
       Image: class { set src(url) { icons.push(url); queueMicrotask(() => this.onload()); } },
-      queueMicrotask, addEventListener: (t, f) => t === "message" ? receive = f : events[t] = f,
+      queueMicrotask, setTimeout, clearTimeout, addEventListener: (t, f) => t === "message" ? receive = f : events[t] = f,
     });
     load();
     if (listening) for (const session of ["s1", undefined, "s2"]) receive({ source: frame.contentWindow,

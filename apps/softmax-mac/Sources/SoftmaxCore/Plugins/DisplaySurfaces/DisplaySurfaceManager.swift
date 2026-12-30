@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidMap
     case invalidText
     case pluginDisabled
     case rejected(DisplayURLRejection)
@@ -18,6 +19,17 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+    func updateLog(_ log: DisplayLog) -> Bool
+    func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
+    func updateWidget(_ widget: DisplayWidget) -> Bool
+    func updateMap(_ map: DisplayMap) -> Bool
+}
+
+extension DisplaySurfaceWindow {
+    public func updateLog(_ log: DisplayLog) -> Bool { false }
+    public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
+    public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
+    public func updateMap(_ map: DisplayMap) -> Bool { false }
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -32,12 +44,16 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     public nonisolated static let pluginID = "display-surfaces"
     public static let maxSurfaces = 8
 
-    @Published public private(set) var surfaces: [DisplaySurfaceInfo] = []
+    @Published public internal(set) var surfaces: [DisplaySurfaceInfo] = []
     public private(set) var isEnabled: Bool
+    /// Set by the app; `display.annotate_screen` is unavailable without one.
+    public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
 
+    private var decisions: [SurfaceID: [Int: Bool]] = [:]
+
     private let host: any DisplaySurfaceHost
-    private var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
+    var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
 
     public init(host: any DisplaySurfaceHost, policy: DisplayURLPolicy = .standard(), isEnabled: Bool = true) {
         self.host = host
@@ -48,7 +64,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     public func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
-        if !enabled { closeAll() }
+        if !enabled { closeAll(); annotationHost?.clear() }
     }
 
     /// Grants `file://` access to a folder or file the user picked in an open panel.
@@ -66,6 +82,13 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
             self?.windowClosedByUser(closed)
         }
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
+        if case .diff(let diff) = content, diff.review {
+            windows[id]?.configureDiffReview { [weak self] hunk, approved in
+                guard let self, self.isEnabled, self.windows[id] != nil,
+                      diff.hunks.indices.contains(hunk), self.decisions[id]?[hunk] == nil else { return }
+                self.decisions[id, default: [:]][hunk] = approved
+            }
+        }
         return id
     }
 
@@ -76,10 +99,47 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .code(let code): try code.validate()
+        case .diff(let diff): try diff.validate()
+        case .widget(let widget): try widget.validate()
+        case .shelf(let urls):
+            guard (1...32).contains(urls.count) else { throw DisplaySurfaceError.invalidText }
+            for url in urls {
+                guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
+                if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
+            }
+        case .map(let map): try map.validate()
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
         }
+    }
+
+    public func appendLog(_ id: SurfaceID, text: String) throws -> Bool {
+        guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
+        guard let index = surfaces.firstIndex(where: { $0.id == id }),
+              case .log(var log) = surfaces[index].content else { return false }
+        try log.append(text)
+        guard windows[id]?.updateLog(log) == true else { return false }
+        surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .log(log))
+        return true
+    }
+
+    /// Decisions remain queryable until close, bounded by the 100-hunk admission cap.
+    public func diffDecisions(_ id: SurfaceID) -> [Int: Bool]? {
+        guard isEnabled, let info = surfaces.first(where: { $0.id == id }),
+              case .diff(let diff) = info.content, diff.review else { return nil }
+        return decisions[id] ?? [:]
+    }
+
+    /// Updates only an existing map; validation precedes any visible change.
+    public func updateMap(_ id: SurfaceID, map: DisplayMap) throws -> Bool {
+        try validate(.map(map))
+        guard let index = surfaces.firstIndex(where: { $0.id == id }),
+              case .map = surfaces[index].content,
+              windows[id]?.updateMap(map) == true else { return false }
+        surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .map(map))
+        return true
     }
 
     /// Convenience for typed-string callers (menu item, voice commands): picks image/movie/web by the
@@ -95,6 +155,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     @discardableResult
     public func close(_ id: SurfaceID) -> Bool {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return false }
+        decisions.removeValue(forKey: id)
         surfaces.remove(at: index)
         windows.removeValue(forKey: id)?.close()
         return true
@@ -108,6 +169,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 
     private func windowClosedByUser(_ id: SurfaceID) {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return }
+        decisions.removeValue(forKey: id)
         surfaces.remove(at: index)
         // The window is already closing; still release its resources (idempotent).
         windows.removeValue(forKey: id)?.close()
@@ -115,6 +177,12 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .widget(let widget) = content { return widget.title }
+        if case .shelf = content { return "File shelf" }
+        if case .map = content { return "Map" }
+        if case .code = content { return "Code" }
+        if case .diff = content { return "Diff" }
+        if case .log = content { return "Terminal Output" }
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
@@ -138,9 +206,9 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 
 /// Built-in plugin wrapper: disabling closes every surface and refuses `open`.
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
-    public static let descriptor = PluginDescriptor(
+    public nonisolated static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
-        summary: "Show images, movies, web pages, text and tables in native Softmax windows.", kinds: [.surface])
+        summary: "Show media, pages, text, tables, maps, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 

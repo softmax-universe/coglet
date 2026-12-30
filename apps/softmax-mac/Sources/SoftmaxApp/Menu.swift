@@ -170,7 +170,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             }
             menu.addItem(command.item)
             if id == action?.controlID { addSeparator("action") }
-            if id == "menu.summon_coglet", model.overlayVisible, let overlayItem { menu.addItem(overlayItem) }
+            if id == "menu.summon_coglet", model.overlayVisible || model.annotationsVisible, let overlayItem { menu.addItem(overlayItem) }
         }
     }
 

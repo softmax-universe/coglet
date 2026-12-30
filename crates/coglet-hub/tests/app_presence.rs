@@ -13,6 +13,8 @@ mod hermetic;
 mod place_wire;
 #[path = "app_presence/places.rs"]
 mod places;
+#[path = "app_presence/progress.rs"]
+mod progress;
 #[path = "app_presence/retention.rs"]
 mod retention;
 #[path = "app_presence/web.rs"]
@@ -529,7 +531,12 @@ fn inherited_secret_and_mock_computer_tool_execution() {
             let message = if tool {
                 json!({"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"screen_active_window","arguments":"{}"}}]})
             } else {
-                assert_eq!(request["messages"][3]["role"], "tool");
+                let result = request["messages"].as_array().unwrap().last().unwrap();
+                assert_eq!(result["role"], "tool");
+                assert_eq!(result["tool_call_id"], "call-1");
+                let content: serde_json::Value =
+                    serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+                assert_eq!(content, json!({"app":"Finder"}));
                 json!({"role":"assistant","content":"Finder is active."})
             };
             let body = json!({"choices":[{"message":message}]}).to_string();

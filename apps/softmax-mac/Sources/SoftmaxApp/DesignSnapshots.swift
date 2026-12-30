@@ -152,6 +152,15 @@ import SoftmaxCore
                 host.driver.reset()
                 try capture("app-icons", NSSize(width: 220, height: 240), appIcons(host: host, expanded: false))
                 try capture("app-icons-expanded", NSSize(width: 320, height: 420), appIcons(host: host, expanded: true))
+                // Review images only: written beside the matrix for the CI artifact, with no
+                // reference and no manifest entry.
+                if scaleGroup == "1.0", contrast == .standard {
+                    for connected in [true, false] {
+                        let key = "\(theme)-review-place-\(connected ? "connected" : "unconnected")"
+                        try renderSnapshot(placeIcon(host: host, connected: connected), size: NSSize(width: 220, height: 240),
+                                           scheme: scheme, contrast: contrast, key: key, root: root)
+                    }
+                }
                 try capture("about", NSSize(width: 420, height: 420), AboutView())
                 try capture("about-licenses", NSSize(width: 420, height: 480), AboutView(licenses: true))
                 try capture("about-large", NSSize(width: 420, height: 420), AboutView().environment(\.softmaxTextScale, 1.6))
@@ -185,6 +194,21 @@ import SoftmaxCore
             state.bubblesHeight = UnreadBubblesView.naturalHeight(unread)
         }
         let size = DomainUpdateBubblesLayout.panelSize(icons: state.icons, bubblesHeight: state.bubblesHeight)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, actions: .init())
+                .frame(width: size.width, height: size.height)
+            FacePanelView(host: host, hide: {}, resize: {}).frame(width: 120, height: 120)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The place in front at its real size: a connected page, or an ordinary one.
+    private static func placeIcon(host: FaceHost, connected: Bool) -> some View {
+        let state = DomainUpdateBubblesState()
+        state.icons = [.init(id: "https://example.com", label: "Example (example.com)", symbol: "E",
+                             app: nil, pending: nil, isForeground: true, isConnected: connected)]
+        let size = DomainUpdateBubblesLayout.panelSize(icons: state.icons, bubblesHeight: 0)
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
             DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, actions: .init())
