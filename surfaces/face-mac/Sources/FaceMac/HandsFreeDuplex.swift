@@ -2,6 +2,13 @@
 import Foundation
 import FaceAudioKit
 
+@MainActor protocol HandsFreePCMSource: CapturePCMSource {
+    var renderedPlaybackFrames: UInt64 { get }
+    func enqueuePlayback(_ samples: [Int16]) throws
+    func flushPlayback()
+}
+extension FaceAudioKit: HandsFreePCMSource {}
+
 /// One VoiceProcessingIO graph for both capture and rendered audio (AEC reference).
 /// Playback stop/flush never stops capture; only the trusted local owner can start it.
 @MainActor public final class HandsFreeDuplex: FacePlaybackDevice {
