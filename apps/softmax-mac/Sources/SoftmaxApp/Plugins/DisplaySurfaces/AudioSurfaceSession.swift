@@ -143,9 +143,12 @@ enum AudioWaveform {
     /// cannot be decoded for drawing; playback does not depend on it.
     static func peaks(data: Data, pathExtension: String) async -> [Float] {
         // `AVAudioFile` reads only files. The copy is private to this user and removed at once.
-        let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("softmax-audio-\(UUID().uuidString).\(pathExtension)")
-        defer { try? FileManager.default.removeItem(at: copy) }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("softmax-audio-\(UUID().uuidString)", isDirectory: true)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])) != nil else { return [] }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent("clip").appendingPathExtension(pathExtension)
         guard (try? data.write(to: copy)) != nil, let file = try? AVAudioFile(forReading: copy),
               file.length > 0, file.processingFormat.sampleRate > 0,
               Double(file.length) / file.processingFormat.sampleRate <= AudioSurfaceSession.maxSeconds,
