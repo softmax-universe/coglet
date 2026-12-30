@@ -140,8 +140,12 @@ import SwiftUI
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
+        // The lowest slot no open compact window holds: closing an older one must not stack the next on a survivor.
+        let taken = Set(opened.filter { $0.window?.level == .floating }.map(\.edgeIndex))
+        var slot = 0
+        while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, edgeIndex: opened.filter { $0.window?.level == .floating }.count, onClosed: onClosed)
+                                                 after: opened.last?.window, edgeIndex: slot, onClosed: onClosed)
         surface.onWindowClosed = { [weak self] in self?.onWindowsChanged?() }
         opened.append(surface)
         // Promote and install the menu before asking AppKit to make this window key.
