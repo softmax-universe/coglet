@@ -11,13 +11,40 @@ import SwiftUI
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     private var closing = false
+    private var widgetModel: LiveWidgetModel?
+    private var edgeObserver: NSObjectProtocol?
+    private var edgeIndex = 0
+
+    func updateWidget(_ widget: DisplayWidget) -> Bool {
+        guard !closing, let widgetModel else { return false }
+        widgetModel.value = widget
+        return true
+    }
+
+    private func pinToEdge() {
+        guard let window, let screen = window.screen ?? NSScreen.main else { return }
+        window.setFrame(WorkspaceSurfaceLayout.frame(size: window.frame.size, visible: screen.visibleFrame,
+                                                     index: edgeIndex), display: true)
+    }
+
+    private func stopObserving() {
+        if let edgeObserver { NotificationCenter.default.removeObserver(edgeObserver) }
+        edgeObserver = nil
+        widgetModel = nil
+    }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         after previous: NSWindow?, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         after previous: NSWindow?, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+        case .shelf(let urls):
+            root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
+        case .widget(let value):
+            let model = LiveWidgetModel(value)
+            widgetModel = model
+            root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -31,11 +58,16 @@ import SwiftUI
             root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
         }
         super.init()
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+        let compact = content.kindName == "widget" || content.kindName == "shelf"
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: compact ? 340 : 960, height: compact ? 360 : 640),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-        win.contentMinSize = NSSize(width: 320, height: 240)
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : 240)
+        if compact {
+            win.level = .floating
+            win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        }
         win.delegate = self
         let host = SoftmaxHostingView(rootView: root)
         host.setAccessibilityLabel(title)
@@ -48,11 +80,21 @@ import SwiftUI
         }
         SoftmaxWindowExclusionRegistry.shared.register(win)
         window = win
+        self.edgeIndex = edgeIndex
+        if compact {
+            pinToEdge()
+            edgeObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.pinToEdge() }
+            }
+        }
     }
 
     func close() {
         guard !closing else { return }
         closing = true
+        stopObserving()
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -67,6 +109,7 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
+        stopObserving()
         player?.stopAndRelease()
         if let win = window {
             window = nil
@@ -94,13 +137,17 @@ import SwiftUI
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, onClosed: onClosed)
+                                                 after: opened.last?.window, edgeIndex: opened.filter { $0.window?.level == .floating }.count, onClosed: onClosed)
         surface.onWindowClosed = { [weak self] in self?.onWindowsChanged?() }
         opened.append(surface)
         // Promote and install the menu before asking AppKit to make this window key.
         onWindowsChanged?()
-        NSApp.activate(ignoringOtherApps: true)
-        surface.window?.makeKeyAndOrderFront(nil)
+        if content.kindName == "widget" || content.kindName == "shelf" {
+            surface.window?.orderFrontRegardless()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            surface.window?.makeKeyAndOrderFront(nil)
+        }
         return surface
     }
 }
