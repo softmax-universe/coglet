@@ -10,6 +10,7 @@ struct WhiteboardSurfaceView: View {
     @State private var note = ""
     @State private var message = ""
     @State private var zoom = 1.0
+    @StateObject private var saver = WhiteboardSaveController()
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
@@ -46,6 +47,8 @@ struct WhiteboardSurfaceView: View {
             Text(message.isEmpty ? "Draw or circle to annotate. Pan with the Pan tool or scroll; pinch to zoom. Notes are included in the Cogent’s next snapshot." : message)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(10)
         }.softmaxFont(SoftmaxDesignTokens.fontBody)
+            .background(WhiteboardExportWindow(saver: saver))
+            .onDisappear { saver.invalidate() }
     }
     private func edit(_ command: WhiteboardSession.Command) {
         do { try session.apply([command], user: true); message = "" }
@@ -63,13 +66,100 @@ struct WhiteboardSurfaceView: View {
         return item
     }
     private func save(png: Bool) {
-        guard !session.released, let data = export(png: png) else { message = "Could not render export."; return }
+        saver.save(session: session, png: png) { message = $0 }
+    }
+}
+
+// Resolve the actual hosting window, never the app's key window (which may be voice UI).
+private struct WhiteboardExportWindow: NSViewRepresentable {
+    let saver: WhiteboardSaveController
+    func makeNSView(context: Context) -> WindowView { WindowView(saver: saver) }
+    func updateNSView(_ view: WindowView, context: Context) {}
+    final class WindowView: NSView {
+        let saver: WhiteboardSaveController
+        init(saver: WhiteboardSaveController) { self.saver = saver; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); saver.attach(window) }
+    }
+}
+
+@MainActor final class WhiteboardSaveController: NSObject, ObservableObject {
+    typealias Present = @MainActor (NSSavePanel, NSWindow, @escaping @MainActor (URL?) -> Void) -> Void
+    typealias Render = @Sendable (DisplayWhiteboard, Bool) async -> Data?
+    typealias Write = @Sendable (Data, URL) async throws -> Void
+    weak var window: NSWindow?
+    private var generation = UUID()
+    private var panel: NSSavePanel?
+    private var busy = false
+    private(set) var operation: Task<Void, Never>?
+    private let present: Present
+    private let render: Render
+    private let write: Write
+
+    init(present: @escaping Present = { panel, window, completion in
+        panel.beginSheetModal(for: window) { response in
+            completion(response == .OK ? panel.url : nil)
+        }
+    }, render: @escaping Render = { board, png in
+        await Task.detached(priority: .utility) {
+            // Each export owns its bitmap and thread-local graphics context. No live view is drawn.
+            png ? WhiteboardPainter.png(board) : WhiteboardExport.svg(board)
+        }.value
+    }, write: @escaping Write = { data, url in
+        try await Task.detached(priority: .utility) { try data.write(to: url, options: .atomic) }.value
+    }) {
+        self.present = present; self.render = render; self.write = write
+        super.init()
+    }
+    func attach(_ window: NSWindow?) {
+        guard self.window !== window else { return }
+        invalidate()
+        NotificationCenter.default.removeObserver(self)
+        self.window = window
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(closed),
+                name: NSWindow.willCloseNotification, object: window)
+        }
+    }
+    @objc private func closed() { invalidate(); window = nil }
+    func invalidate() {
+        generation = UUID(); busy = false
+        let old = panel; panel = nil
+        old?.cancel(nil)
+    }
+    func save(session: WhiteboardSession, png: Bool, report: @escaping @MainActor (String) -> Void) {
+        guard !session.released, !busy, let window else { return }
+        busy = true
+        let token = generation
         let panel = NSSavePanel()
+        self.panel = panel
         panel.allowedContentTypes = [png ? .png : .svg]
         panel.nameFieldStringValue = png ? "Whiteboard.png" : "Whiteboard.svg"
-        if panel.runModal() == .OK, let url = panel.url {
-            do { try data.write(to: url, options: .atomic); message = "Export saved." }
-            catch { message = "Could not save export: \(error.localizedDescription)" }
+        present(panel, window) { [weak self, weak session, weak window, weak panel] url in
+            guard let self, self.generation == token, let session, !session.released,
+                  let window, self.window === window, self.panel === panel else { return }
+            self.panel = nil
+            guard let url else { self.busy = false; return }
+            // Snapshot only after acceptance; cancellation does no export or file work.
+            let board = session.board
+            operation = Task { [weak self, weak session, weak window] in
+                guard let self else { return }
+                @MainActor func current() -> Bool {
+                    self.generation == token && session?.released == false && window != nil && self.window === window
+                }
+                guard current() else { return }
+                let data = await self.render(board, png)
+                guard current() else { return }
+                guard let data else { self.busy = false; report("Could not render export."); return }
+                do {
+                    try await self.write(data, url)
+                    guard current() else { return }
+                    self.busy = false; report("Export saved.")
+                } catch {
+                    guard current() else { return }
+                    self.busy = false; report("Could not save export: \(error.localizedDescription)")
+                }
+            }
         }
     }
 }
@@ -195,9 +285,11 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
     override func magnify(with event: NSEvent) { setZoom(zoom * (1 + event.magnification)); onZoom?(zoom) }
 }
 
-@MainActor enum WhiteboardPainter {
-    static let ink = NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1)
-    static let paper = NSColor(srgbRed: 1, green: 0.941, blue: 0.651, alpha: 1)
+// AppKit bitmap drawing uses a private, thread-local NSGraphicsContext.
+// These computed colors avoid sharing mutable AppKit objects across threads.
+enum WhiteboardPainter {
+    static var ink: NSColor { NSColor(srgbRed: 0.125, green: 0.129, blue: 0.141, alpha: 1) }
+    static var paper: NSColor { NSColor(srgbRed: 1, green: 0.941, blue: 0.651, alpha: 1) }
     static func draw(_ board: DisplayWhiteboard, context: CGContext) {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
