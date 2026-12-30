@@ -125,7 +125,6 @@ impl Bridge {
         .next()
         .await
         .map(|reply| reply["result"].clone())
->>>>>>> ca70feed88bc78e836bff6aaba4fbffaed9dc80c
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
     fn offers(&self, tool: &str) -> bool {
@@ -295,7 +294,6 @@ impl Bridge {
         validate_catalog(&reg.domain, &reg.catalog)?;
         validate_resources(&reg.docs)?;
         validate_resources(&reg.skills)?;
->>>>>>> ca70feed88bc78e836bff6aaba4fbffaed9dc80c
         let (tx, mut rx) = mpsc::channel(32);
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
