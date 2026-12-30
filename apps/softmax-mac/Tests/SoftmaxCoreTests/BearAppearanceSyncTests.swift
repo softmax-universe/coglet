@@ -1,0 +1,117 @@
+import Foundation
+import XCTest
+@testable import SoftmaxCore
+
+final class BearAppearanceSyncTests: XCTestCase {
+    private func storage() -> UserDefaults {
+        let name = "BearAppearanceSyncTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return UserDefaults(suiteName: name)!
+    }
+    private func look(_ revision: UInt64, explicit: Bool = true, avatar: String = "mochi") -> BearAppearance {
+        var appearance = BearAppearance(avatar: avatar, colors: "mint", outfit: "future-coat")
+        appearance.revision = revision
+        appearance.explicit = explicit
+        return appearance
+    }
+    func testSaveReadRoundTripAndPartialChangeKeepsUnknownParts() throws {
+        let d = storage(), sync = BearAppearanceSync(defaults: storage())
+        // Use one store for the real preference/sync pair.
+        _ = sync
+        let state = BearAppearanceSync(defaults: d), preferences = BearPreferences(defaults: d)
+        state.bind(owner: "a")
+        XCTAssertNil(state.read(look(4), owner: "a", generation: state.generation))
+        preferences.scheme = "panda"
+        preferences.appearanceCache.choseLocally()
+        state.choose(bear: false)
+        let change = try XCTUnwrap(state.read(look(4), owner: "a", generation: state.generation))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(change)) as? [String: Any])
+        XCTAssertEqual(json["if_revision"] as? Int, 4)
+        XCTAssertEqual(json["colors"] as? String, "panda")
+        XCTAssertNil(json["avatar"])
+        XCTAssertNil(json["outfit"])
+        var saved = look(5); saved.colors = "panda"
+        state.finish(saved, conflict: false, owner: "a", generation: state.generation)
+        XCTAssertFalse(state.hasPendingChoice)
+        XCTAssertFalse(preferences.appearanceCache.hasLocalChoice)
+        XCTAssertEqual(preferences.appearanceCache.saved, saved)
+        let restarted = BearAppearanceSync(defaults: d)
+        XCTAssertNil(restarted.read(look(6, avatar: "luna"), owner: "a", generation: restarted.generation))
+        XCTAssertEqual(preferences.bear, "luna")
+        XCTAssertEqual(preferences.appearanceCache.saved?.outfit, "future-coat")
+    }
+    func testFirstSyncNeverOverwritesTwoExplicitChoicesIncludingDefaults() {
+        let d = storage(), preferences = BearPreferences(defaults: storage())
+        _ = preferences
+        let p = BearPreferences(defaults: d), sync = BearAppearanceSync(defaults: d)
+        p.bear = "classic"; p.scheme = "original"
+        sync.bind(owner: "a")
+        XCTAssertNil(sync.read(look(0), owner: "a", generation: sync.generation))
+        XCTAssertEqual(p.bear, "classic")
+        XCTAssertTrue(sync.hasPendingChoice)
+        sync.choose(bear: true)
+        XCTAssertEqual(sync.read(look(0), owner: "a", generation: sync.generation)?.avatar, "classic")
+    }
+    func testUnchosenDefaultsNeverUploadButExplicitDefaultsDo() {
+        let d = storage(), sync = BearAppearanceSync(defaults: storage())
+        _ = sync
+        let s = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+        s.bind(owner: "a")
+        XCTAssertNil(s.read(look(0, explicit: false), owner: "a", generation: s.generation))
+        p.scheme = "original"; s.choose(bear: false)
+        XCTAssertEqual(s.read(look(0, explicit: false), owner: "a", generation: s.generation)?.colors, "original")
+    }
+    func testStaleWriteBlocksRetryUntilAnotherExplicitEdit() {
+        let d = storage(), s = BearAppearanceSync(defaults: storage())
+        _ = s
+        let sync = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+        sync.bind(owner: "a")
+        _ = sync.read(look(1), owner: "a", generation: sync.generation)
+        p.scheme = "panda"; sync.choose(bear: false)
+        XCTAssertNotNil(sync.read(look(1), owner: "a", generation: sync.generation))
+        sync.finish(look(2), conflict: true, owner: "a", generation: sync.generation)
+        XCTAssertNil(sync.read(look(2), owner: "a", generation: sync.generation))
+        XCTAssertEqual(p.scheme, "panda")
+        sync.choose(bear: false)
+        XCTAssertEqual(sync.read(look(2), owner: "a", generation: sync.generation)?.if_revision, 2)
+        XCTAssertNil(sync.read(look(3), owner: "a", generation: sync.generation))
+    }
+    func testAccountSwitchAndLateReadOrSaveCannotCarryQueuedChoice() {
+        let d = storage(), sync = BearAppearanceSync(defaults: storage())
+        _ = sync
+        let s = BearAppearanceSync(defaults: d), p = BearPreferences(defaults: d)
+        s.bind(owner: "a")
+        p.bear = "nimbus"; s.choose(bear: true)
+        let old = s.generation
+        s.bind(owner: "b")
+        s.finish(look(1), conflict: false, owner: "a", generation: old)
+        XCTAssertNil(s.read(look(1), owner: "a", generation: old))
+        XCTAssertFalse(s.hasPendingChoice)
+        XCTAssertNil(s.read(look(0, explicit: false), owner: "b", generation: s.generation))
+        XCTAssertEqual(p.bear, "mochi")
+        p.bear = "luna"; s.choose(bear: true)
+        let edit = s.generation
+        p.bear = "cocoa"; s.choose(bear: true)
+        s.finish(look(1), conflict: false, owner: "b", generation: edit)
+        XCTAssertTrue(s.hasPendingChoice)
+        XCTAssertEqual(p.bear, "cocoa")
+    }
+    func testOldServerAndOfflineRestartKeepPendingChoice() {
+        let d = storage(), p = BearPreferences(defaults: storage())
+        _ = p
+        let prefs = BearPreferences(defaults: d), s = BearAppearanceSync(defaults: d)
+        prefs.bear = "nimbus"; s.choose(bear: true); s.bind(owner: "a")
+        XCTAssertNil(s.read(BearAppearance(avatar: "luna", colors: "original"), owner: "a", generation: s.generation))
+        XCTAssertTrue(BearAppearanceSync(defaults: d).hasPendingChoice)
+        XCTAssertEqual(prefs.bear, "nimbus")
+        XCTAssertNotNil(s.read(look(0, explicit: false), owner: "a", generation: s.generation))
+    }
+    func testAccountPartitionIgnoresTokenRotationAndRejectsMissingSubject() {
+        func token(_ json: String) -> String { "header." + Data(json.utf8).base64EncodedString() + ".signature" }
+        let a = BearAppearanceSync.account(token: token(#"{"iss":"issuer","sub":"a","exp":1}"#))
+        XCTAssertNotNil(a)
+        XCTAssertEqual(a, BearAppearanceSync.account(token: token(#"{"iss":"issuer","sub":"a","exp":2}"#)))
+        XCTAssertNotEqual(a, BearAppearanceSync.account(token: token(#"{"iss":"issuer","sub":"b"}"#)))
+        XCTAssertNil(BearAppearanceSync.account(token: token(#"{"iss":"issuer"}"#)))
+    }
+}
