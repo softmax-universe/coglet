@@ -91,7 +91,7 @@ import XCTest
             return "\(entry["name"] as? String ?? "") \(properties.joined(separator: ","));\(required.joined(separator: ","))"
         }
         XCTAssertEqual(offered, [
-            "display.show kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
+            "display.show images,info,kind,replace_id,text,title,url;kind", "display.close id;", "display.list ;",
             "display.stage_files urls;urls",
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
