@@ -92,7 +92,7 @@ import SwiftUI
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : 240)
+        win.contentMinSize = NSSize(width: compact ? 280 : 320, height: compact ? 160 : content.kindName == "pdf" ? 480 : 240)
         if compact {
             win.level = .floating
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
