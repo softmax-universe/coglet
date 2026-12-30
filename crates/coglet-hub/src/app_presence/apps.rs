@@ -201,9 +201,7 @@ async fn follow(
     let mut heard = Instant::now();
     loop {
         if let Some(app) = backend.unconfirmed_app()
-            && tried
-                .get(&app)
-                .is_none_or(|at| at.elapsed() >= AGAIN)
+            && tried.get(&app).is_none_or(|at| at.elapsed() >= AGAIN)
         {
             tried.insert(app.clone(), Instant::now());
             let cogent = cogent.clone();

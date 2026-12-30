@@ -204,8 +204,7 @@ impl AppPresenceBackend {
         let l = self.local.lock().unwrap();
         let f = focus(&l);
         // A page in front wins: only one place can be in front.
-        let app = front_app(&l, &l.foreground)
-            .filter(|a| f.site.is_none() && l.ready.contains(a));
+        let app = front_app(&l, &l.foreground).filter(|a| f.site.is_none() && l.ready.contains(a));
         let mut places: Vec<_> = l
             .domains
             .iter()

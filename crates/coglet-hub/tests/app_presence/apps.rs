@@ -128,7 +128,10 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     assert_eq!(backend.runtime_app_at(Some(3)).unwrap().runtime_id, "w2");
     let mut changed = app("w2", NOTES);
     changed.path += "/different";
-    backend.set_runtime_apps(vec![changed.clone()]).await.unwrap();
+    backend
+        .set_runtime_apps(vec![changed.clone()])
+        .await
+        .unwrap();
     assert!(
         backend.runtime_app_at(Some(3)).is_none(),
         "the route is pinned too"
@@ -148,7 +151,10 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     assert!(!shown(&backend).is_empty());
     // A stale failed question must not revoke the newly probed route either.
     backend.runtime_app_silent(&app("w2", NOTES)).await.unwrap();
-    backend.set_runtime_apps(vec![changed.clone()]).await.unwrap();
+    backend
+        .set_runtime_apps(vec![changed.clone()])
+        .await
+        .unwrap();
     assert_eq!(backend.runtime_app_at(Some(6)), Some(changed));
     assert!(backend.runtime_app_at(Some(4)).is_none());
     assert!(backend.runtime_app_at(Some(5)).is_none());

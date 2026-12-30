@@ -24,8 +24,7 @@ impl AppPresenceBackend {
     }
     /// This destination did not answer; show it again only once it answers a probe.
     pub async fn runtime_app_silent(&self, app: &apps::RuntimeApp) -> Result<()> {
-        self.change_apps(|l| l.ready.retain(|a| a != app))
-            .await
+        self.change_apps(|l| l.ready.retain(|a| a != app)).await
     }
     /// The app in front that has yet to answer a probe.
     pub(in crate::app_presence) fn unconfirmed_app(&self) -> Option<apps::RuntimeApp> {
