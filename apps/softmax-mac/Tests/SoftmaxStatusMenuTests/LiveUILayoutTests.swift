@@ -5,6 +5,42 @@ import SoftmaxCore
 @testable import Softmax
 
 @MainActor final class LiveUILayoutTests: XCTestCase {
+    func testReadinessFloodOnlyDeliversInitialStateAndExplicitUpdates() async throws {
+        _ = NSApplication.shared
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <script>
+            let deliveries = 0;
+            addEventListener('softmax:state', () => {
+              deliveries++;
+              if (deliveries === 1) {
+                for (let i = 0; i < 1000; i++) parent.postMessage({ready:true}, '*');
+                softmax.emit('drained');
+              }
+              if (softmax.state.version === 2) softmax.emit('updated', {deliveries});
+            });
+            </script>
+            """, state: try DisplayUIState(["version": 1])))
+        defer { session.release() }
+        let drained = expectation(description: "readiness flood drained through parent relay")
+        let updated = expectation(description: "explicit update still reaches the existing page")
+        session.configure { event in
+            switch event.name {
+            case "drained": drained.fulfill()
+            case "updated":
+                XCTAssertEqual(event.payload.object["deliveries"] as? Int, 2)
+                updated.fulfill()
+            default: XCTFail("Unexpected event: \(event.name)")
+            }
+        }
+        let web = session.makeWebView()
+        await fulfillment(of: [drained], timeout: 5)
+        // All earlier child postMessages precede drained; the relay must discard
+        // duplicate readiness before invoking the native message handler.
+        XCTAssertTrue(session.update(try DisplayUIState(["version": 2])))
+        await fulfillment(of: [updated], timeout: 5)
+        XCTAssertTrue(session.webView === web)
+    }
+
     func testDataImagesLoadWhileRemoteImagesStayBlocked() async throws {
         _ = NSApplication.shared
         let session = LiveUISession(ui: DisplayLiveUI(html: """
