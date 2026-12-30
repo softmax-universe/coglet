@@ -3,6 +3,7 @@
 This uses the explicitly mocked serializer fixture, never compiled execution.
 """
 import copy
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
