@@ -747,3 +747,6 @@ mod updates;
 mod overflow_tests;
 #[cfg(test)]
 mod waiting_tests;
+#[cfg(test)]
+#[path = "presence/waiting_order_tests.rs"]
+mod waiting_order_tests;
