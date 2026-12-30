@@ -32,7 +32,7 @@ public enum WebText {
             // Script/style contents are raw text: '<' in JS/CSS must not swallow
             // their closing tag. Fixed-size comparisons keep this scan linear.
             if let hidden, hidden == "script" || hidden == "style",
-               !rawTextEnd(hidden, at: index) {
+               !rawTextEnd(hidden == "script" ? scriptEnd : styleEnd, at: index) {
                 index += 1
                 continue
             }
