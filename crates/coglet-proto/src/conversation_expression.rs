@@ -116,3 +116,31 @@ mod tests {
         assert!(checked > 0);
     }
 }
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+    use crate::conversation::{Message, read, write};
+
+    #[tokio::test]
+    async fn progress_is_a_closed_bounded_frame() {
+        let m = Message::TurnProgress {
+            turn_id: "t".repeat(128),
+            step: ProgressStep::Reading,
+        };
+        let mut bytes = Vec::new();
+        write(&mut bytes, &m).await.unwrap();
+        assert!(bytes.len() < 200);
+        assert_eq!(read(&mut bytes.as_slice()).await.unwrap(), m);
+        for bad in [
+            r#"{"type":"turn_progress","turn_id":"t","step":"reading","text":"private"}"#,
+            r#"{"type":"turn_progress","turn_id":"t","step":"guessed"}"#,
+        ] {
+            assert!(serde_json::from_str::<Message>(bad).is_err());
+        }
+        assert!(!Message::TurnProgress {
+            turn_id: "x".repeat(129),
+            step: ProgressStep::Thinking,
+        }.valid());
+    }
+}

@@ -20,3 +20,18 @@ async fn a_full_writer_drops_steps_without_waiting_for_space() {
         turn_id: "t".into(), step: ProgressStep::Reading,
     }));
 }
+
+#[tokio::test]
+async fn measure_first_step_enqueue_without_waiting_for_the_writer() {
+    let (writer, mut reader) = mpsc::channel(1);
+    let asked = std::time::Instant::now();
+    for _ in 0..10_000 {
+        let mut progress = Progress {
+            next: Some(ProgressStep::Thinking),
+            ..Default::default()
+        };
+        assert_eq!(progress.flush("t", &writer), None);
+        assert!(reader.try_recv().is_ok());
+    }
+    println!("first step enqueue + receive: {:?} a pair", asked.elapsed() / 10_000);
+}
