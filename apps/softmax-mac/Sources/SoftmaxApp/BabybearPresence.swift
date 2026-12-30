@@ -87,7 +87,7 @@ struct BabybearPresence: View {
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
             .environment(\.bearVoicePose, state.voicePose(cues: cues,
-                calm: freezeMotion || reduceMotion))
+                calm: freezeMotion || reduceMotion, settlingEmphasis: host.voiceCues.emphasis))
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .topTrailing) {
                 if host.liveMicrophone {
