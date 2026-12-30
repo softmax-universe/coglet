@@ -19,6 +19,11 @@ successful main run. Relevant or uncertain changes still select all four native
 jobs. This scheduling change does not replace the newest-main invariant in
 AGENTS.md or OPTIMIZE.md. A labelled PR run of Softmax Mac deep selects from the
 PR's own diff. No merge-group event starts these deep workflows.
+Repeated manual Mac dispatches reuse only successful exact-checkout-SHA evidence
+with UI, xcframework and universal qualification, verified native shards and the
+aggregate attestation. Partial labels, skipped/reused runs or uncertainty force
+fresh execution. Reused dispatches mint no new native evidence; release cuts
+still need a run whose Mac jobs actually passed.
 
 Every native producer and aggregate checks out that same SHA. Required inputs
 fail closed except for the explicitly versioned recall addition: a PR head that

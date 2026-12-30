@@ -180,22 +180,22 @@ class MacPathsTests(unittest.TestCase):
             ('success', 'true', 'true', 'false', 'pull_request', 'success', 'success', True),
             ('success', 'true', 'false', 'false', 'pull_request', 'success', 'skipped', True),
             ('success', 'false', 'false', 'false', 'pull_request', 'skipped', 'skipped', True),
-            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'skipped', True),
-            ('success', 'true', 'false', 'true', 'merge_group', 'skipped', 'skipped', True),
+            ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'skipped', True),
+            ('success', 'true', 'false', 'true', 'pull_request', 'skipped', 'skipped', True),
             # Snapshots must succeed when ui_app=true and be skipped when ui_app=false or reused.
             ('success', 'true', 'true', 'false', 'pull_request', 'success', 'failure', False),
             ('success', 'true', 'true', 'false', 'pull_request', 'success', 'skipped', False),
             ('success', 'true', 'false', 'false', 'pull_request', 'success', 'failure', False),
             ('success', 'true', 'false', 'false', 'pull_request', 'success', 'success', False),
             ('success', 'true', '', 'false', 'pull_request', 'success', 'skipped', False),
-            # Reuse skip is strictly forbidden outside merge_group or if macos/snapshots ran/failed.
-            ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'skipped', False),
+            # Reuse is limited to explicit labels or full exact-commit dispatches.
+            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'skipped', False),
             ('success', 'true', 'true', 'true', 'push', 'skipped', 'skipped', False),
-            ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', False),
-            ('success', 'true', 'true', 'true', 'merge_group', 'failure', 'skipped', False),
-            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'failure', False),
-            ('success', 'true', 'true', 'true', 'merge_group', 'success', 'skipped', False),
-            ('success', 'false', 'false', 'true', 'merge_group', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', True),
+            ('success', 'true', 'true', 'true', 'pull_request', 'failure', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'failure', False),
+            ('success', 'true', 'true', 'true', 'pull_request', 'success', 'skipped', False),
+            ('success', 'false', 'false', 'true', 'pull_request', 'skipped', 'skipped', False),
             # Classic fail-closed cases.
             ('failure', '', 'true', 'false', 'pull_request', 'skipped', 'skipped', False),
             ('cancelled', 'false', 'false', 'false', 'pull_request', 'skipped', 'skipped', False),
@@ -240,9 +240,14 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('  pull_request:', fast_triggers)
         self.assertNotIn('paths:', fast_triggers)
         self.assertIn('branches: [main]', fast_triggers)
-        native = fast_wf.split('  macos-swift-packages:\n', 1)[1].split('  softmax-mac-gate:\n', 1)[0]
-        self.assertIn("if: github.event_name == 'push' && needs.changes.outputs.macos == 'true'", native)
-        self.assertIn('softmax_mac_paths.py --from-env', fast_wf)
+        self.assertNotIn('runs-on: macos', fast_wf)
+        self.assertIn('softmax-mac-gate:', fast_wf)
+        # All three former fast-workflow classes still run on main in deep.
+        deep = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        self.assertIn('--filter SoftmaxAppSurfaceTests', deep)
+        self.assertIn("--skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'", deep)
+        self.assertNotIn('RealtimeVoiceSessionTests', deep.split('--skip ', 1)[1].split('\n', 1)[0])
+        self.assertNotIn('BabybearFaceTests', deep.split('--skip ', 1)[1].split('\n', 1)[0])
 
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         triggers = workflow.split('permissions:', 1)[0]
@@ -270,8 +275,11 @@ class MacPathsTests(unittest.TestCase):
         prefix = workflow.split('          if [[ "$EVENT_NAME" == push ]]; then', 1)[0]
         for flag in ('build', 'ui_app', 'universal', 'xcframework'):
             self.assertIn(flag + '=true', prefix)
-        # Dispatch has no narrowing branch; PR policy is still separate.
-        self.assertNotIn('EVENT_NAME" == workflow_dispatch', workflow)
+        # Dispatch keeps full selection; reuse needs full exact-commit proof.
+        dispatch = workflow.split('          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then', 1)[1].split('          fi', 1)[0]
+        self.assertIn('--require-ui-app true --require-xcframework --require-universal', dispatch)
+        self.assertIn('--expected-sha "$(git rev-parse HEAD)"', dispatch)
+        self.assertNotIn('build=false', dispatch)
         self.assertIn('softmax_mac_paths.py --ui-app', workflow)
 
     def test_xcframework_selector_matches_only_ffi_boundary_inputs(self):

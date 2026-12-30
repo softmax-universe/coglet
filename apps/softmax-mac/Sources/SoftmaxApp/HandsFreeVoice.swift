@@ -61,7 +61,7 @@ import FaceMac
             let ready = await shell.runtime.selectCaptureMode(requested ? .handsFree : .pushToTalk)
             guard self.captureSelection == selection else { return }
             guard requested else { self.activity(); return }
-            guard ready, !shell.testing, !self.sleeping, !NSApp.isHidden, !self.browserWork.selected, shell.permissions.microphone == .granted,
+            guard ready, !shell.testing, !self.sleeping, !NSApp.isHidden, !shell.faceHost.elsewhere.value, !self.browserWork.selected, shell.permissions.microphone == .granted,
                   shell.permissions.canUseGlobalPushToTalk,
                   shell.hasWorkingRouter, !self.session.transcriptionOnly,
                   shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive else {

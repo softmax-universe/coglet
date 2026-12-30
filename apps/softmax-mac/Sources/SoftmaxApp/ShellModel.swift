@@ -222,6 +222,7 @@ final class ShellModel: ObservableObject {
                     if pairing == nil { self?.computerBridge?.stop(); self?.setComputerBridgeRegistered(false) }
                     self?.reconcileHubRuntime(force: true)
                 }
+                supervisor.faceElsewhere = { [weak self] in self?.faceHost.setElsewhere($0) }
                 localHubSupervisor = supervisor
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()

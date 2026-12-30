@@ -50,6 +50,8 @@ public struct Utterance: Sendable, Equatable {
         }
     }
     public private(set) var state: AppState = .idle
+    /// Another face has the person (face arbitration): nothing starts a capture here.
+    public var suppressed = false { didSet { if suppressed && state == .listening { cancel() } } }
     public private(set) var operationID: UInt64 = 0
     public private(set) var elapsed: TimeInterval = 0
     public var inputLevel: Float { state == .listening ? audio.inputLevel : 0 }
@@ -150,7 +152,7 @@ public struct Utterance: Sendable, Equatable {
         return true
     }
     public func handle(_ event: PushToTalkKeyEvent, at timestamp: TimeInterval? = nil) {
-        if case .press = event, consumeKeyPress?() == true { return }
+        if case .press = event, suppressed || consumeKeyPress?() == true { return }
         if case .press = event, let permissionProvider { permissions = permissionProvider() }
         switch event {
         case .permissionDenied:
@@ -181,7 +183,7 @@ public struct Utterance: Sendable, Equatable {
     /// Toggle capture from on-screen UI (Talk button). Needs only the microphone grant, never
     /// Input Monitoring, so it works when the global push-to-talk key is unavailable.
     public func toggleUICapture(at timestamp: TimeInterval? = nil) {
-        if consumeKeyPress?() == true { return }
+        if suppressed || consumeKeyPress?() == true { return }
         if let permissionProvider { permissions = permissionProvider() }
         if startedAt != nil { finish(at: timestamp); return }
         guard permissions.microphone == .granted, state != .onboarding else { routeToPermissions?(); return }

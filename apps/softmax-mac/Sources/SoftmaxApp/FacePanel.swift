@@ -44,6 +44,8 @@ final class FaceHost: ObservableObject {
     private var quietTooLong = false
     private var conversationVisible = false
     private var orbVisible = false
+    /// Another face has the person. Sends each change once the new value is in place.
+    let elsewhere = CurrentValueSubject<Bool, Never>(false)
     var renderingActive: Bool { timer != nil }
     var speechClockRunning: Bool { speechClock != nil }
     private let playback: FacePlaybackSession
@@ -86,7 +88,7 @@ final class FaceHost: ObservableObject {
             // A reminder gives way and comes back, so it holds nothing up.
             let presenter = shell.replies.presenter
             guard shell.replies.modes.speaks || presenter.visibleText == nil || presenter.isShowingReminder else { return false }
-            return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
+            return !self.elsewhere.value && shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
                 && !self.realtimeAudio.active && shell.realtimeVoice?.session.isTurnActive != true
         }
         hubConversation.onTurnChanged = { [weak self, weak shell] in
@@ -98,7 +100,9 @@ final class FaceHost: ObservableObject {
         }
         hubConversation.onAwaitingReplyChanged = { [weak self] in self?.updateFromShell() }
         hubConversation.onReplyProgress = { [weak self] in self?.restartQuietGrace() }
-        hubConversation.speaks = { [weak shell] in shell?.replies.modes.speaks ?? true }
+        hubConversation.speaks = { [weak self, weak shell] in
+            self?.elsewhere.value != true && (shell?.replies.modes.speaks ?? true)
+        }
         hubConversation.onText = { [weak shell] turn, text, chunk in
             shell?.replies.presenter.set(text, chunk: chunk, turn: turn)
         }
@@ -134,7 +138,7 @@ final class FaceHost: ObservableObject {
                                    completion: @escaping (String?) -> Void) {
         guard !text.isEmpty, text.utf8.count <= 4096 else { completion("invalid_argument"); return }
         let replies = shell?.replies
-        if stream != runtimeStream { runtimeStream = stream; runtimeSilent = replies?.modes.speaks == false }
+        if stream != runtimeStream { runtimeStream = stream; runtimeSilent = elsewhere.value || replies?.modes.speaks == false }
         replies?.presenter.set(text, chunk: chunk, turn: stream)
         guard !runtimeSilent else {
             replies?.presenter.finish(stream)
@@ -146,8 +150,20 @@ final class FaceHost: ObservableObject {
             completion(error)
         }
     }
+    /// Face arbitration: while another face has the person, this one neither draws, listens nor
+    /// speaks. A reply under way stays text; hands-free switches off and ends its turn.
+    func setElsewhere(_ away: Bool) {
+        guard elsewhere.value != away else { return }
+        shell?.ptt.suppressed = away
+        if away {
+            if shell?.handsFree == true { shell?.handsFree = false }
+            silenceReply()
+        }
+        elsewhere.send(away)
+    }
     /// Voice was switched off: stop talking now, but keep the words coming.
     func silenceReply() {
+        shell?.realtimeVoice?.silenceReply()
         hubConversation.silenceCurrentTurn()
         if runtimeStream != nil { runtimeSilent = true; runtimeSpeech.stop() }
         if realtimeAudio.active { stopRealtime() }
@@ -263,6 +279,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     let panel: NSPanel
     private let shell: ShellModel
     private var control: NativeButtonRegistration?
+    private var elsewhere: AnyCancellable?
     var onOpenConversation: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var frame: CGRect { panel.frame }
@@ -306,6 +323,12 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         artwork.autoresizingMask = [.width, .height]
         button.addSubview(artwork)
         panel.contentView = button
+        // A hidden view leaves a clear panel, which lets clicks through.
+        elsewhere = host.elsewhere.sink { [weak self] away in
+            self?.panel.contentView?.isHidden = away
+            self?.panel.ignoresMouseEvents = away
+            self?.onChange?()
+        }
         if !persist || !panel.setFrameUsingName("SoftmaxFace") {
             if let frame = NSScreen.main?.visibleFrame {
                 panel.setFrameOrigin(CGPoint(x: frame.maxX - 300, y: frame.minY + 20))

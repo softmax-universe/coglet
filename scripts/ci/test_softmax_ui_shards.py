@@ -72,7 +72,7 @@ class UIShardTests(unittest.TestCase):
             ('true', 'true', 'false', 'push', 'false', 'success', 'success'),
             ('true', 'false', 'false', 'push', 'false', 'success', 'skipped'),
             ('false', 'false', 'false', 'push', 'false', 'skipped', 'skipped'),
-            ('true', 'true', 'true', 'merge_group', 'false', 'skipped', 'skipped'),
+            ('true', 'true', 'true', 'pull_request', 'false', 'skipped', 'skipped'),
             ('true', 'true', 'false', 'pull_request', 'true', 'skipped', 'skipped'),
         ]:
             for result in ('success', 'skipped', 'failure', 'cancelled', ''):

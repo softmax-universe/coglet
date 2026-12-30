@@ -555,7 +555,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private var headFrame: CGRect? {
-        model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
+        model.faceHost.elsewhere.value ? nil : model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
     }
 
     /// The reply sits above the head, the app icons and an open conversation.

@@ -38,6 +38,7 @@ import FaceMac
     var sleeping = false
     /// This provider reply is being shown, not played.
     private var silentReply = false
+    private var audioReplyStarted = false
     private var replyTurn: String?
     private let transcribe: @MainActor (Utterance) async throws -> String
     private let deliver: @MainActor (String) async throws -> Void
@@ -108,17 +109,21 @@ import FaceMac
         }
         session.onAudio = { [weak self, weak shell] frames in
             guard let self, let shell else { return }
-            if !shell.faceHost.speech.active, !shell.replies.modes.speaks { silentReply = true }
+            audioReplyStarted = true
+            if !shell.faceHost.speech.active, shell.faceHost.elsewhere.value || !shell.replies.modes.speaks { silentReply = true }
             guard !silentReply else { return }
             if !shell.faceHost.speech.active { session.playbackBegan() }
             try shell.faceHost.enqueueRealtime(frames)
         }
         session.onAudioEnd = { [weak self, weak shell] in
             // Unplayed audio has no playback callback to close the provider's output item.
+            self?.audioReplyStarted = false
             if let self, silentReply { silentReply = false; session.playbackEnded(cancelled: false) }
             shell?.faceHost.finishRealtime()
         }
-        session.onStopAudio = { [weak self, weak shell] in self?.silentReply = false; shell?.faceHost.stopRealtime() }
+        session.onStopAudio = { [weak self, weak shell] in
+            self?.audioReplyStarted = false; self?.silentReply = false; shell?.faceHost.stopRealtime()
+        }
         session.onReplyText = { [weak self, weak shell] text, operation in
             guard let self else { return }
             // Capture operations restart at one for every Hands-Free lifetime and
@@ -405,6 +410,11 @@ import FaceMac
         localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
         if session.transcriptionOnly { session.cancelTurn(); finishWarmTurn() }
         else if session.isTurnActive { session.interrupt() }
+    }
+    /// Losing the face or switching voice off silences this reply through recovery,
+    /// even when no provider audio arrives while suppressed. Audio end/stop resets it.
+    func silenceReply() {
+        if audioReplyStarted || session.hasReplyInFlight { silentReply = true }
     }
     /// Stops only an in-flight spoken reply without disturbing an active mic capture.
     func interruptReply() {

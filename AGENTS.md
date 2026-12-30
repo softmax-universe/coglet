@@ -103,7 +103,8 @@ weaken security, required tests, independent review, or merge-queue gates.
   that check. Move slow work to main, a label or a dispatch instead of raising the
   limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
   check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
-  Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
+  Selected Mac tests therefore run on main in `softmax-mac-deep.yml` (the fast
+  `softmax-mac.yml` context does not repeat those tests),
   so run the affected Swift tests locally or request `softmax-mac-deep.yml`
   with the `mac-ci` PR label (or dispatch on your branch) before merging a Mac
   change. Label qualification is explicit deep work, not a required fast PR or

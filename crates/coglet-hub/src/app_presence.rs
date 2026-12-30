@@ -1,6 +1,10 @@
 //! Host-owned Face and application-domain presence orchestration.
 mod accounts;
+<<<<<<< 05e5f8ba2bbb4935b9f167d0ca126aa06c24f987
 pub mod apps;
+=======
+mod arbitration;
+>>>>>>> b42b1e0da447e95f1f545de68c0f9de06a121fcf
 mod backend;
 mod media;
 mod place;
@@ -49,8 +53,8 @@ pub struct Settings {
     /// Shares the conversation with the person's cogent on Cogora. Absent unless they chose it.
     #[serde(default)]
     pub cogent: Option<cogent::Settings>,
-    /// Lets presence see which of the person's web pages is on this Mac (ADR-0079). It
-    /// shares no conversation, and does not depend on `cogent`.
+    /// Enables app-lifetime face arbitration and foreground web-page presence (ADR-0079).
+    /// Shares no conversation and does not depend on `cogent`.
     #[serde(default)]
     pub web_presence: Option<cogent::Settings>,
 }

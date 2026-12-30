@@ -14,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const from = (path) => readFileSync(new URL(path, import.meta.url));
 const stands = {
   "/js/babybear.js": "customElements.define('coglet-babybear', class extends HTMLElement { connectedCallback() { this.textContent = 'bear'; } talk() {} });",
-  "/js/coglet-runtime.js": "export const watch = () => {};",
+  "/js/coglet-runtime.js": "export const watch = () => {}, leaveFace = () => {}, joinFace = () => {}, watchFace = () => {};",
   // As build.sh makes it.
   "/js/babybear/expressions.js": `export default ${from("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json")}`,
 };
@@ -77,6 +77,13 @@ for (const how of ["drop", "page", "refuse"]) {
     assert.equal(posts(), 2);
   });
 }
+await check("a stranger's frame asks without loading the runtime", "nobody", {}, async (frame, says) => {
+  let loaded = false;
+  frame.owner().page().on("request", (request) => { loaded ||= request.url().includes("coglet-runtime"); });
+  await frame.locator("html").evaluate(() => location.reload());
+  await says("nobody has adopted me");
+  assert.equal(loaded, false);
+});
 await check("a failed GET after meeting is said, and a click tries again", "nobody", {}, async (frame, says) => {
   await says("nobody has adopted me");
   // The focus makes the frame ask too, so it has it before a failure is planned.

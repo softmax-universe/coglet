@@ -1,10 +1,10 @@
-# Active-face arbitration v1 (proposed, not implemented)
+# Active-face arbitration v1
 
 This is the shared contract for the connected amendment to
-[ADR-0072](../docs/adr/0072-one-active-face-per-place.md). It freezes the proposed
-names and compatibility cases for review; it does not advertise support or
-change any running implementation. Server implementation comes first, consumers
-second. Existing clients and servers continue unchanged until then.
+[ADR-0072](../docs/adr/0072-one-active-face-per-place.md). Consumers negotiate
+support on each connection; old servers and signed-out operation keep the local
+hierarchy. The Mac participates over an app-lifetime HTTP runtime stream,
+independent of conversation sharing and the foreground-only page listener.
 
 ## Scope and identity
 
@@ -13,30 +13,27 @@ Arbitration changes only which face draws, listens to the talk key and speaks.
 It grants no tool access, execution, microphone access, conversation sharing,
 page reporting or provider disclosure. Hidden is not unavailable.
 
-The server's election key is `(Principal, peer_key)`. `Principal` is the exact
-authenticated principal variant and identifier, not a client-supplied owner name.
-A user principal and an anonymous web-session principal are not interchangeable.
-`peer_key` is an opaque, random, account-scoped computer binding, exactly 32
-lowercase hexadecimal characters. It is NOT an IP address, the peer address used
-for rate limiting, a hardware identifier, a fingerprint, or an authentication
-secret. Possessing its text alone proves nothing.
+The production server's election key is `(Principal, face_peer)`. `Principal`
+is the exact authenticated principal variant and identifier, not a client-supplied
+owner name. A user principal and an anonymous web-session principal are not
+interchangeable. `face_peer` is transport-derived and held server-side in memory;
+the consumer neither discovers nor supplies it. This is proximity arbitration,
+not proof of a unique computer: computers behind the same network may share an
+election. No hardware identifier, pairing token or persistent device record is
+introduced.
 
-Enrollment must independently authenticate that this principal and connection
-may use that binding and face kind. The registration name, runtime path,
-`compute_mode`, namespace, origin and claimed kind alone cannot prove this.
-A web page cannot register as `mac_app` or `extension` merely by saying so.
-Existing transport admission, path coverage and session expiry checks all remain.
-Only members of the same verified binding may receive its winner; never return
-a list of other computers or principals. No ownership is inferred from `here`,
-network address, `visible`, `focused`, `focused_ms`, browser family, platform,
-foreground-app timing, site name or icon.
+The legacy `peer_key` field remains exactly 32 lowercase hexadecimal characters
+for wire compatibility, but its claim is not grouping authority. Softmax.app sends
+`00000000000000000000000000000000`. `face_kind` is runtime-declared rank, not
+kind attestation or tool authority. Existing transport admission, path coverage
+and session expiry checks remain. Missing transport binding can still produce
+`binding_required`; there is no separate consumer enrollment ceremony.
 
-**Reserved boundary:** this contract does not establish computer enrollment,
-principal linking, cross-profile pairing, or kind attestation. Those need a
-separately reviewed identity/privacy design and any required owner approval.
-Until such a binding exists, refuse participation with `binding_required`; do
-not manufacture a binding from page reports or enable a metadata collector.
-No credential, pairing token or hardware identifier is introduced here.
+Only members of the same authenticated principal and transport binding receive
+its winner; never return a list of other computers or principals. No ownership
+is inferred from page reports, `here`, `visible`, `focused`, `focused_ms`, browser
+family, platform, foreground-app timing, site name or icon. Joining never opens
+a page listener or adds a metadata collector.
 
 ## Negotiation without breaking old registration
 
@@ -58,7 +55,7 @@ remain. Send at most one join per connection; a second join is a protocol error.
 
 | Direction / type | Exact fields besides `type` |
 |---|---|
-| client `face_join` | `peer_key`: binding string; `face_kind`: `mac_app`, `extension`, or `web` |
+| client `face_join` | `peer_key`: legacy 32-hex string (not grouping authority); `face_kind`: `mac_app`, `extension`, or `web` |
 | server `face_joined` | `generation`: opaque 32-lowercase-hex string |
 | server `face_refused` | `code`: `binding_required`, `kind_not_allowed`, or `limit` |
 | client `face_poll` | `generation`: joined generation; `request`: positive integer |
@@ -140,6 +137,12 @@ rank; the existing person-call behavior still reveals it. Where an extension
 cannot draw, it is locally unavailable there; the page may use the existing
 local fallback, not claim that a server lease transferred to it.
 
+Softmax.app's bundled hub holds the Mac's lease and tells the app, from joining
+on, when to quiesce and when it is on its own again. While quiet the app
+hides the face and what hangs from it (icons and reply bubble), ignores the talk
+key and the Talk button, stops hands-free listening and speaks no replies. A
+conversation window that is already open stays.
+
 A valid non-winning snapshot keeps an enrolled connected consumer suppressed;
 `lease_ms: 0` is not an instruction to enter fallback. Missing a poll reply for
 five seconds ends participation locally: quiesce, close that connection (never
@@ -153,7 +156,7 @@ draws nothing, as ADR-0072 already requires. No network result is cached as
 permission to suppress another face offline. Sign-out retires participation,
 clears the principal/binding association in the consumer and does not trigger
 silent enrollment under an anonymous identity. Changing account requires a new
-verified binding and join; never join identities automatically.
+authenticated connection and join; never join identities automatically.
 
 This is deliberately not a claim of partition-proof global exclusion: during
 network loss an isolated local fallback cannot know another browser profile's
@@ -165,8 +168,8 @@ they do not grant authority over unrelated, legacy or offline faces.
 
 ## Compatibility and acceptance matrix
 
-These are required black-box cases for the later server and consumer PRs, not
-claims that this documentation PR implements a server or validates a live host.
+These are required black-box cases for server and consumer implementations, not
+claims of live-host qualification.
 Use fictional principals, bindings and origins such as `https://example.test`.
 
 | Case | Required observation |
@@ -174,9 +177,9 @@ Use fictional principals, bindings and origins such as `https://example.test`.
 | new client / old server | Legacy register succeeds; absent feature sends no join; local hierarchy works. Adding any new registration field is a negative old-parser case. |
 | old client / new server | Existing registration/reply/call/page flows unchanged; no unsolicited face frames. |
 | new / new, socket and stream | Feature precedes join; joined precedes poll; exact shapes and closed enums validated; request/revision bounds tested. |
-| no authenticated computer binding | `binding_required`, no winner disclosed, runtime continues; no address/focus pairing. |
-| spoofed kind or peer | Refused even for a valid same-account session without that binding/kind authority. |
-| distinct principal variants, accounts, computers | No cross-election or winner disclosure even with equal peer text; changing focus/IP never changes membership. |
+| no transport binding | `binding_required`, no winner disclosed, runtime continues; no page/focus pairing. |
+| claimed peer or kind | Peer text never changes membership; declared kind only sets rank, never tool authority. |
+| distinct principal variants, accounts, computers | No cross-principal election or winner disclosure even with equal peer text; transport proximity is not unique computer identity. |
 | rank and ties | All six arrival orders elect Mac, then extension, then web after draining; equal kinds use admission order. |
 | hidden / foreground change | No registration loss or lower-rank promotion; calls reveal the hidden winning face. |
 | disconnect / reconnect | New generation; late old disconnect, leave, poll and state cannot retire/activate the replacement. |
@@ -187,7 +190,7 @@ Use fictional principals, bindings and origins such as `https://example.test`.
 | page-reporting privacy | Joining never sends `page_reporting_ready`, opens a page listener, or extends a reporting session. |
 
 Implementations must share these message names and cases, not independently add
-registration fields. Any identity/privacy prerequisite remains separately gated.
+registration fields. Transport binding stays server-side and ephemeral.
 Land server support and its compatibility proofs before enabling consumers;
 keep consumers feature-gated so either version works without the other. No live
 activation, deployment, enrollment or release is authorized by this contract.

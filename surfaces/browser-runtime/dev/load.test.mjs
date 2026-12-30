@@ -50,6 +50,29 @@ globalThis.Worker = class {
 
 const connected = { type: "status", event: "connected", runtime: "r1", path: "/user/someone/runtimes/tab" };
 
+test("only joinFace joins, a new Worker joins again, and no answer means no other face", async () => {
+  const runtime = await page();
+  const joins = (worker) => worker.sent.filter(({ type }) => type === "face-join").map(({ kind }) => kind);
+  const told = [];
+  runtime.watchFace(({ theirs }) => told.push(theirs));
+  workers[0].says(connected);
+  await Promise.resolve();
+  assert.deepEqual([joins(workers[0]), told], [[], [false]]);
+  assert.throws(() => runtime.joinFace("mac_app"), /unknown face kind/);
+  runtime.joinFace("extension");
+  assert.deepEqual([joins(workers[0]), told], [["extension"], [false, undefined]]);
+  timers.find(({ wait }) => wait === 5000).run();
+  assert.deepEqual(told, [false, undefined, false]);
+  workers[0].says({ type: "face", state: { active: false, theirs: true, winner_kind: "mac_app" } });
+  workers[0].says({ type: "status", event: "signed-out" });
+  assert.deepEqual(told.slice(3), [true, false]);
+  runtime.reconnect();
+  assert.deepEqual(joins(workers[1]), ["extension"]);
+  runtime.leaveFace();
+  runtime.reconnect();
+  assert.deepEqual(joins(workers[2]), []);
+});
+
 let pages = 0;
 /** A new page with its runtime. */
 async function page() {

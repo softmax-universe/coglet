@@ -1,8 +1,6 @@
 name: Softmax Mac
-# The Swift build alone takes over two minutes, so the Mac tests run on main
-# after each merge. Pull requests and the merge queue only report the gate.
-# For full pre-merge qualification, add the mac-ci label (again after each push) or
-# dispatch softmax-mac-deep.yml at the branch revision.
+# Required fast context only. Native qualification runs in softmax-mac-deep.yml
+# on main and on explicit mac-ci/full-ci PR labels; do not build it twice.
 on:
   push:
     branches: [main]
@@ -15,45 +13,7 @@ concurrency:
   group: softmax-mac-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  changes:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      macos: ${{ steps.paths.outputs.macos }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: Classify Mac paths
-        id: paths
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          build="$(python3 scripts/ci/softmax_mac_paths.py --from-env)"
-          echo "macos=$build" >> "$GITHUB_OUTPUT"
-
-  macos-swift-packages:
-    needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.macos == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 15
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '14.0'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-      - name: Compile the app package and test surface controls, provisioning and voice sessions
-        run: swift test --package-path apps/softmax-mac --filter 'SoftmaxAppSurfaceTests|RealtimeVoiceSessionTests|BabybearFaceTests'
-
   softmax-mac-gate:
-    if: always()
-    needs: [changes, macos-swift-packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
@@ -64,25 +24,7 @@ jobs:
           fetch-depth: 1
       - name: Record checkout end time (left out of the CI budget)
         run: echo "CI_CHECKOUT_DONE_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
-      - name: Verify Mac gate result
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PATHS_RESULT: ${{ needs.changes.result }}
-          MAC_SELECTED: ${{ needs.changes.outputs.macos }}
-          SWIFT_RESULT: ${{ needs.macos-swift-packages.result }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" != push ]]; then
-            test "$PATHS_RESULT" = skipped
-            test "$SWIFT_RESULT" = skipped
-            echo "::notice::Mac tests did not run here. They run on main after this merges."
-            exit 0
-          fi
-          test "$PATHS_RESULT" = success
-          case "$MAC_SELECTED" in
-            true) test "$SWIFT_RESULT" = success ;;
-            false) test "$SWIFT_RESULT" = skipped ;;
-            *) echo "Invalid changes.outputs.macos" >&2; exit 1 ;;
-          esac
+      - name: Report native qualification location
+        run: echo "::notice::Native tests run in Softmax Mac deep on main or an explicit mac-ci/full-ci label. This fast context is not native qualification."
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job softmax-mac-gate --budget 55

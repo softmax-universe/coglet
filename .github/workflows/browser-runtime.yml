@@ -40,6 +40,6 @@ jobs:
           node-version: '24'
       - name: Test face recovery, Worker startup and socket/stream transports
         working-directory: surfaces/browser-runtime
-        run: node --test dev/link.test.mjs dev/face.test.mjs dev/worker.test.mjs dev/load.test.mjs dev/page.test.mjs dev/bears-3d.test.mjs
+        run: node --test dev/link.test.mjs dev/face.test.mjs dev/worker.test.mjs dev/face-arbitration.test.mjs dev/load.test.mjs dev/page.test.mjs dev/bears-3d.test.mjs
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job browser-face --budget 55
