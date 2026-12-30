@@ -2,6 +2,7 @@ import Foundation
 import Speech
 import AVFoundation
 import SoftmaxCore
+import FaceMac
 
 /// Explicit speech permission, on-device only. Never silently uploads PCM.
 @MainActor final class LocalSpeechInput {
