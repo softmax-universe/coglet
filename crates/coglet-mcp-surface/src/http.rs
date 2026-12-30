@@ -106,7 +106,12 @@ fn exchange(
         })?;
     } else {
         let mut text = String::new();
-        body.read_to_string(&mut text).map_err(|e| broken(&e))?;
+        body.take(MAX_MESSAGE as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|e| broken(&e))?;
+        if text.len() > MAX_MESSAGE {
+            return Err(Error::Broken("oversized JSON response".into()));
+        }
         accept(&mut reply, &text)?;
     }
     Ok(reply)
