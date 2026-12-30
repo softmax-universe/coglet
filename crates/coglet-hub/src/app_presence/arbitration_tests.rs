@@ -1,5 +1,9 @@
 use super::*;
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::{TcpListener, TcpStream}, sync::mpsc};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::mpsc,
+};
 const G: &str = "0123456789abcdef0123456789abcdef";
 
 #[test]
@@ -7,7 +11,10 @@ fn negotiation_and_legacy_register() {
     assert!(!supported(&json!({"type":"registered"})));
     assert!(!supported(&json!({"features":["page-listener-v1"]})));
     assert!(supported(&json!({"features":["face-arbitration-v1"]})));
-    assert_eq!(serde_json::from_str::<Value>(REGISTER).unwrap(), json!({"type":"register","compute_mode":"test-fuel-v1","namespaces":[]}));
+    assert_eq!(
+        serde_json::from_str::<Value>(REGISTER).unwrap(),
+        json!({"type":"register","compute_mode":"test-fuel-v1","namespaces":[]})
+    );
     assert!(POLL <= Duration::from_secs(5));
 }
 
@@ -30,22 +37,36 @@ async fn monotonic_send_deadline_and_stale_frames() {
     lease.poll(Instant::now(), G).unwrap();
     tokio::time::advance(LEASE).await;
     lease.state(&state(2), Instant::now(), G).unwrap();
-    assert!(lease.until.is_none(), "late replies cannot renew from receipt time");
+    assert!(
+        lease.until.is_none(),
+        "late replies cannot renew from receipt time"
+    );
 }
 
 async fn request(s: &mut TcpStream) -> (String, Value) {
     let mut bytes = Vec::new();
     let mut b = [0; 1];
     while !bytes.ends_with(b"\r\n\r\n") {
-        s.read_exact(&mut b).await.unwrap(); bytes.push(b[0]);
+        s.read_exact(&mut b).await.unwrap();
+        bytes.push(b[0]);
     }
     let head = String::from_utf8(bytes).unwrap();
-    let len: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|n| n.trim().parse().unwrap())).unwrap();
-    let mut body = vec![0; len]; s.read_exact(&mut body).await.unwrap();
+    let len: usize = head
+        .lines()
+        .find_map(|l| {
+            l.to_ascii_lowercase()
+                .strip_prefix("content-length:")
+                .map(|n| n.trim().parse().unwrap())
+        })
+        .unwrap();
+    let mut body = vec![0; len];
+    s.read_exact(&mut body).await.unwrap();
     (head, serde_json::from_slice(&body).unwrap())
 }
 async fn event(s: &mut TcpStream, v: Value) {
-    s.write_all(format!("data: {v}\n\n").as_bytes()).await.unwrap();
+    s.write_all(format!("data: {v}\n\n").as_bytes())
+        .await
+        .unwrap();
 }
 
 // Real HTTP SSE + POST, including the authenticated headers and bounded leave flush.
@@ -62,51 +83,103 @@ async fn stream_negotiates_polls_and_flushes_leave() {
             assert_eq!(register, serde_json::from_str::<Value>(REGISTER).unwrap());
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").await.unwrap();
             event(&mut stream, json!({"type":"registered","runtime_id":G,"features":if enabled {vec!["face-arbitration-v1"]} else {vec![]}})).await;
-            if !enabled { event(&mut stream, json!({"type":"ping"})).await; }
+            if !enabled {
+                event(&mut stream, json!({"type":"ping"})).await;
+            }
             loop {
                 let (mut s, _) = listener.accept().await.unwrap();
                 let (head, body) = request(&mut s).await;
                 assert!(head.starts_with(&format!("POST /v1/runtimes/{G}/frames ")));
                 assert!(head.contains("cf-access-token: fixture"));
-                s.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();
+                s.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                    .await
+                    .unwrap();
                 seen.send(body.clone()).unwrap();
                 match body[0]["type"].as_str() {
-                    Some("face_join") => event(&mut stream, json!({"type":"face_joined","generation":G})).await,
-                    Some("face_poll") => { let mut v = state(body[0]["request"].as_u64().unwrap()); v["type"] = json!("face_state"); event(&mut stream, v).await; }
+                    Some("face_join") => {
+                        event(&mut stream, json!({"type":"face_joined","generation":G})).await
+                    }
+                    Some("face_poll") => {
+                        let mut v = state(body[0]["request"].as_u64().unwrap());
+                        v["type"] = json!("face_state");
+                        event(&mut stream, v).await;
+                    }
                     Some("face_leave") => break,
                     _ => {}
                 }
             }
         });
         let client = reqwest::Client::new();
-        let response = client.post(format!("{base}/v1/runtimes/stream")).header("cf-access-token", "fixture").body(REGISTER).send().await.unwrap();
-        let mut events = Events { response, buffer: vec![] };
+        let response = client
+            .post(format!("{base}/v1/runtimes/stream"))
+            .header("cf-access-token", "fixture")
+            .body(REGISTER)
+            .send()
+            .await
+            .unwrap();
+        let mut events = Events {
+            response,
+            buffer: vec![],
+        };
         let (stop, mut stopping) = oneshot::channel();
-        let task = tokio::spawn(async move { session(&client, &base, "fixture", &mut events, &mut stopping).await });
-        let first = tokio::time::timeout(REPLY, frames.recv()).await.unwrap().unwrap();
+        let task = tokio::spawn(async move {
+            session(&client, &base, "fixture", &mut events, &mut stopping).await
+        });
+        let first = tokio::time::timeout(REPLY, frames.recv())
+            .await
+            .unwrap()
+            .unwrap();
         if enabled {
-            assert_eq!(first, json!([{"type":"face_join","peer_key":"00000000000000000000000000000000","face_kind":"mac_app"}]));
-            let first = tokio::time::timeout(REPLY, frames.recv()).await.unwrap().unwrap();
+            assert_eq!(
+                first,
+                json!([{"type":"face_join","peer_key":"00000000000000000000000000000000","face_kind":"mac_app"}])
+            );
+            let first = tokio::time::timeout(REPLY, frames.recv())
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(first[0]["type"], "face_poll");
             let at = Instant::now();
-            let second = tokio::time::timeout(REPLY, frames.recv()).await.unwrap().unwrap();
+            let second = tokio::time::timeout(REPLY, frames.recv())
+                .await
+                .unwrap()
+                .unwrap();
             assert!(at.elapsed() <= REPLY);
             assert_eq!(second[0]["request"], 2);
-        } else { assert_eq!(first, json!([]), "unsupported servers receive only heartbeat frames"); }
+        } else {
+            assert_eq!(
+                first,
+                json!([]),
+                "unsupported servers receive only heartbeat frames"
+            );
+        }
         // Exercise the exact shutdown wrapper used by Runtime::shutdown.
-        let participation = Participation { stop: Some(stop), task: tokio::spawn(async move { task.await.unwrap().unwrap(); }) };
+        let participation = Participation {
+            stop: Some(stop),
+            task: tokio::spawn(async move {
+                task.await.unwrap().unwrap();
+            }),
+        };
         participation.shutdown().await;
         if enabled {
-            assert_eq!(frames.recv().await.unwrap(), json!([{"type":"face_leave","generation":G}]));
+            assert_eq!(
+                frames.recv().await.unwrap(),
+                json!([{"type":"face_leave","generation":G}])
+            );
             server.await.unwrap();
-        } else { server.abort(); }
+        } else {
+            server.abort();
+        }
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn shutdown_is_bounded_even_if_worker_is_stuck() {
     let (stop, _stopping) = oneshot::channel();
-    let participation = Participation { stop: Some(stop), task: tokio::spawn(std::future::pending()) };
+    let participation = Participation {
+        stop: Some(stop),
+        task: tokio::spawn(std::future::pending()),
+    };
     let at = Instant::now();
     participation.shutdown().await;
     assert_eq!(at.elapsed(), Duration::from_secs(2));
