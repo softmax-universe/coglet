@@ -235,61 +235,145 @@ struct SurfaceFailureControls: NSViewRepresentable {
     }
 }
 
-/// Aspect-fit image surface with pinch/slider zoom. Loads a local file or an https/loopback image.
+/// Gallery actions are window-local SwiftUI shortcuts, never global key monitors.
 struct ImageSurfaceView: View {
-    let url: URL
+    let collection: DisplayImageCollection
     let policy: DisplayURLPolicy
-    @StateObject private var recovery: ImageSurfaceRecovery
-    private var image: NSImage? {
-        if case .loaded(let image) = recovery.phase { return image }
-        return nil
-    }
-    @State private var zoom: CGFloat = 1
-    @GestureState private var pinch: CGFloat = 1
+    private let load: ImageSurfaceRecovery.Load?
+    @State private var gallery: ImageGalleryState
+    @AppStorage("appearance") private var appearance = "System"
+    @AppStorage("textScale") private var textScale = 1.0
 
     init(url: URL, policy: DisplayURLPolicy, load: ImageSurfaceRecovery.Load? = nil) {
-        self.url = url
-        self.policy = policy
+        self.init(collection: DisplayImageCollection(images: [DisplayImageItem(url: url)]), policy: policy, load: load)
+    }
+
+    init(collection: DisplayImageCollection, policy: DisplayURLPolicy, load: ImageSurfaceRecovery.Load? = nil) {
+        self.collection = collection; self.policy = policy; self.load = load
+        _gallery = State(initialValue: ImageGalleryState(count: collection.images.count, showsInfo: collection.showsInfo))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 1) {
+                pane(gallery.selected)
+                if gallery.comparing { pane(gallery.comparisonIndex) }
+            }
+            if collection.images.count > 1 { strip }
+            controls
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
+        .font(.system(size: SoftmaxDesignTokens.fontBody * textScale))
+    }
+
+    @ViewBuilder private func pane(_ index: Int) -> some View {
+        if collection.images.indices.contains(index) {
+            ImageGalleryPane(item: collection.images[index], policy: policy, zoom: $gallery,
+                             showsInfo: gallery.showsInfo, load: load)
+                .id(index)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var strip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 8) {
+                    ForEach(collection.images.indices, id: \.self) { index in
+                        Button { gallery.select(index) } label: {
+                            ImageGalleryThumbnail(item: collection.images[index], policy: policy)
+                                .frame(width: 72, height: 56)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(
+                                    gallery.selected == index ? Color.accentColor : Color.secondary,
+                                    lineWidth: gallery.selected == index ? 3 : 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(collection.images[index].title ?? "Image \(index + 1)")
+                        .accessibilityAddTraits(gallery.selected == index ? .isSelected : [])
+                        .id(index)
+                    }
+                }.padding(8)
+            }
+            .onChange(of: gallery.selected) { index in proxy.scrollTo(index, anchor: .center) }
+        }
+        .accessibilityIdentifier("image.gallery")
+    }
+
+    private var controls: some View {
+        // Horizontal scrolling keeps every action reachable at 320pt and the largest Text size.
+        ScrollView(.horizontal) {
+            HStack(spacing: 12) {
+                if collection.images.count > 1 {
+                    Button("Previous") { gallery.step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                    Text("\(gallery.selected + 1) / \(collection.images.count)").monospacedDigit()
+                    Button("Next") { gallery.step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+                    Button(gallery.comparing ? "End compare" : "Compare") { gallery.toggleCompare() }
+                        .keyboardShortcut("c", modifiers: [])
+                }
+                Button("−") { gallery.setZoom(gallery.zoom / 1.25) }.keyboardShortcut("-", modifiers: [])
+                    .accessibilityLabel("Zoom out")
+                Text("\(Int(gallery.zoom * 100))%").monospacedDigit()
+                Button("+") { gallery.setZoom(gallery.zoom * 1.25) }.keyboardShortcut("+", modifiers: [])
+                    .accessibilityLabel("Zoom in")
+                Button("Fit") { gallery.setZoom(1) }.keyboardShortcut("0", modifiers: [])
+                Button(gallery.showsInfo ? "Hide info" : "Info") { gallery.showsInfo.toggle() }
+                    .keyboardShortcut("i", modifiers: [])
+            }.padding(8)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("image.controls")
+    }
+
+    static func clamp(_ value: CGFloat) -> CGFloat { min(max(value, 0.25), 8) }
+}
+
+private struct ImageGalleryPane: View {
+    let item: DisplayImageItem
+    let policy: DisplayURLPolicy
+    @Binding var zoom: ImageGalleryState
+    let showsInfo: Bool
+    @StateObject private var recovery: ImageSurfaceRecovery
+    @GestureState private var pinch: CGFloat = 1
+
+    init(item: DisplayImageItem, policy: DisplayURLPolicy, zoom: Binding<ImageGalleryState>,
+         showsInfo: Bool, load: ImageSurfaceRecovery.Load?) {
+        self.item = item; self.policy = policy; _zoom = zoom; self.showsInfo = showsInfo
         _recovery = StateObject(wrappedValue: ImageSurfaceRecovery(load: load))
     }
 
     var body: some View {
-        ZStack {
-            Color(nsColor: .underPageBackgroundColor)
-            if let image {
-                GeometryReader { proxy in
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                Color(nsColor: .underPageBackgroundColor)
+                if case .loaded(let image) = recovery.phase {
                     ScrollView([.horizontal, .vertical]) {
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: proxy.size.width * effectiveZoom, height: proxy.size.height * effectiveZoom)
-                            .accessibilityLabel(url.lastPathComponent)
+                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                            .frame(width: proxy.size.width * ImageSurfaceView.clamp(zoom.zoom * pinch),
+                                   height: proxy.size.height * ImageSurfaceView.clamp(zoom.zoom * pinch))
+                            .accessibilityLabel(item.title ?? item.url.lastPathComponent)
+                            .onTapGesture(count: 2) { zoom.setZoom(zoom.zoom == 1 ? 2 : 1) }
                     }
-                }
-                .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
-                    .onEnded { zoom = Self.clamp(zoom * $0) })
-            } else if case .failed = recovery.phase {
-                SurfaceFailureView(source: "image", message: "Unable to load image") { recovery.retry() }
-            } else {
-                ProgressView()
-            }
+                    .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
+                        .onEnded { zoom.setZoom(zoom.zoom * $0) })
+                    if showsInfo {
+                        ImageInfoOverlay(item: item, dimensions: Self.dimensions(image))
+                            .frame(maxWidth: max(0, proxy.size.width - 16),
+                                   maxHeight: max(0, proxy.size.height * 0.45), alignment: .topLeading)
+                            .padding(8)
+                    }
+                } else if case .failed = recovery.phase {
+                    SurfaceFailureView(source: "image", message: "Unable to load image") { recovery.retry() }
+                } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }.clipped()
         }
-        .overlay(alignment: .bottomTrailing) {
-            if image != nil {
-                HStack(spacing: 8) {
-                    Image(systemName: "minus.magnifyingglass")
-                    Slider(value: Binding(get: { Double(zoom) }, set: { zoom = Self.clamp(CGFloat($0)) }), in: 0.25...8)
-                        .frame(width: 120)
-                    Image(systemName: "plus.magnifyingglass")
-                    Button("Fit") { zoom = 1 }.buttonStyle(.borderless)
-                }
-                .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(12)
-            }
-        }
-        .task(id: url) { recovery.open(url, policy: policy) }
+        .task(id: item.url) { recovery.open(item.url, policy: policy) }
         .onDisappear { recovery.close() }
     }
 
-    private var effectiveZoom: CGFloat { Self.clamp(zoom * pinch) }
-    static func clamp(_ value: CGFloat) -> CGFloat { min(max(value, 0.25), 8) }
+    static func dimensions(_ image: NSImage) -> String {
+        guard let rep = image.representations.max(by: { $0.pixelsWide < $1.pixelsWide }) else { return "Unknown dimensions" }
+        return "\(rep.pixelsWide) × \(rep.pixelsHigh) pixels"
+    }
 }
+
