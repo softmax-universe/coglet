@@ -62,8 +62,11 @@ try {
   // Direct controls and all three suggestions must not submit model questions.
   const before = await page.evaluate(() => window.requests.length);
   await page.locator("#lamp").click();
-  for (const button of await page.locator("[data-actions]").all()) await button.click();
+  await page.locator('[data-actions="weather snow"]').click();
+  await page.locator('[data-actions="wear star"]').click();
   await page.waitForFunction(() => document.body.classList.contains("hatted"));
+  await page.locator('[data-actions^="move star"]').click();
+  await page.waitForFunction(() => !document.body.classList.contains("hatted"));
   assert.equal(await page.evaluate(() => window.requests.length), before);
   assert.deepEqual(errors, []);
   console.log("ok: unreachable room answer acts; model failure leaves controls and suggestions working");

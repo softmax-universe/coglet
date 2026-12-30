@@ -306,7 +306,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     && definite_failure(&outcome)
                     && let Some(turn) = open.fallback
                 {
-                    let id = ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?;
+                    let instructions = format!("{INSTRUCTIONS} The linked Cogent is unreachable. You have no access to its memory, stores, private details, pictures or Chrome tasks. Help only with this conversation and the listed page actions. Never pretend to remember or claim to have done anything for the Cogent; tasks outside this page need it.");
+                    let id = ask_model(ctx, &manifest, &instructions, &talk.past, &turn, event)?;
                     talk.open = Some(Open {
                         id,
                         said: open.said,
