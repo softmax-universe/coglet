@@ -467,6 +467,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form,
                     picture,
                     helpers: may_ask,
+                    scoped,
                     older: false,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
