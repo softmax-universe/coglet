@@ -93,7 +93,7 @@ import SoftmaxCore
                     self.retry?.cancel(); self.retry = nil
                     self.awaitingPairing = false; self.failures = 0; self.failedStarts = 0; self.paired?(pairing)
                 }
-                guard let self, self.generation == current, !Task.isCancelled, self.awaitingPairing else { return }
+                guard let self, self.generation == current, !Task.isCancelled else { return }
                 self.child?.terminate()
             }
             retry = Task { [weak self] in
