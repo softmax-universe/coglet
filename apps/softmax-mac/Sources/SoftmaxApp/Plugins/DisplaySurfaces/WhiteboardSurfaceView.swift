@@ -91,6 +91,7 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
     private var generation = UUID()
     private var panel: NSSavePanel?
     private var busy = false
+    private(set) var operation: Task<Void, Never>?
     private let present: Present
     private let render: Render
     private let write: Write
