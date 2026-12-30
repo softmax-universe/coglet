@@ -105,7 +105,7 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
             recovery.show(adapter: adapter, turn: "old", request: "find a page") { requests.append($0) }
             let window = try await waitForCard()
             try XCTUnwrap(buttons(try XCTUnwrap(window.contentView)).first { $0.title == "Turn on and continue" }).performClick(nil)
-            let failure = try await waitForCard("extension_enable_failed")
+            _ = try await waitForCard("extension_enable_failed")
             // Let deadline cleanup finish, then deliver the successful but now stale reply.
             try await Task.sleep(for: .milliseconds(150))
             let reply = try XCTUnwrap(peer.lock.withLock { peer.heldEnableReply })
