@@ -33,7 +33,21 @@ try {
   const bear = page.locator('coglet-babybear');
   await page.waitForTimeout(100);
   assert.deepEqual(errors, []);
+  const clicks = () => page.evaluate(() => window.runtimeMessages.filter(m => m.type === 'event' && m.kind === 'page.click'));
+  await bear.locator('#bear').click({ timeout: 3000 });
+  assert.deepEqual(await clicks(), [{ type: 'event', kind: 'page.click', payload: { target: 'babybear' } }], 'real bear clicks still reach the page adapter');
+  await page.evaluate(() => { window.runtimeMessages = []; });
   await bear.locator('summary').click({ timeout: 3000 });
+  assert.equal(await bear.locator('details').evaluate(d => d.open), true, 'summary default action still opens the picker');
+  for (const label of ['Bear', 'Palette']) {
+    const select = bear.locator(`select[aria-label="${label}"]`);
+    // A composed click crosses a shadow boundary unless stopped at the picker.
+    await select.evaluate(s => s.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
+    await select.focus();
+    await select.press('ArrowDown');
+    await select.press('Tab');
+  }
+  assert.deepEqual(await clicks(), [], 'summary and select interactions never emit bear clicks');
   assert.equal(await bear.locator('select[aria-label="Bear"] option').count(), 10);
   assert.equal(await bear.locator('select[aria-label="Palette"] option').count(), 8);
   // Every combination really draws; palette switches do not replace the canvas or conversation.
