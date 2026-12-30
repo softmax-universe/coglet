@@ -84,10 +84,21 @@ mod tests {
     fn malformed_batches_and_person_controls_are_not_dispatched() {
         let outcome = |calls| json!({"result":{"payload_json":json!({"reply":json!({"choices":[{"message":{"tool_calls":calls}}]}).to_string()}).to_string()}});
         for name in ["avatar_select", "avatar_undo", "shell"] {
-            assert!(requests(&outcome(json!([{"type":"function","function":{"name":name,"arguments":"{}"}}]))).is_err());
+            assert!(
+                requests(&outcome(
+                    json!([{"type":"function","function":{"name":name,"arguments":"{}"}}])
+                ))
+                .is_err()
+            );
         }
         assert!(requests(&outcome(json!([]))).is_err());
-        assert!(requests(&outcome(json!([{},{}]))).is_err());
-        assert!(requests(&json!({"result":{"payload_json":json!({"text":"avatar_make {}"}).to_string()}})).unwrap().is_empty());
+        assert!(requests(&outcome(json!([{}, {}]))).is_err());
+        assert!(
+            requests(
+                &json!({"result":{"payload_json":json!({"text":"avatar_make {}"}).to_string()}})
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 }
