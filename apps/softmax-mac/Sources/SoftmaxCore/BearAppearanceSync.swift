@@ -53,6 +53,16 @@ public struct BearAppearanceSync {
         return issuer + "\n" + subject
     }
 
+    /// Choices saved before sync state existed. A download writes the preference and the
+    /// cache together, so a value that differs from the cache was picked on this Mac.
+    private func adoptEarlierChoices(_ s: inout State) {
+        guard defaults.data(forKey: key) == nil else { return }
+        s.dirtyBear = preferences.bear != nil && preferences.bear != cache.saved?.catalogBear
+        s.dirtyColors = preferences.scheme != nil && preferences.scheme != cache.saved?.colors
+        s.chosenBear = preferences.bear
+        s.chosenColors = preferences.scheme
+    }
+
     public func choose(bear: Bool) {
         var s = state
         adoptEarlierChoices(&s)
