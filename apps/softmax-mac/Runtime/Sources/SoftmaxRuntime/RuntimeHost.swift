@@ -531,6 +531,12 @@ private final class HelperExitRelay: @unchecked Sendable {
             deliver(received); return accepted
         } catch { return false }
     }
+    public func selectCaptureMode(handsFree: Bool, generation expected: UInt64) async -> Bool {
+        guard generation == expected, state == .running, !busy, !isTerminating, !installedBrowserMode else { return false }
+        cancelOutput()
+        do { return try await executor.selectCaptureMode(handsFree: handsFree, generation: expected) }
+        catch { return false }
+    }
     public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
         guard generation == expected, state == .running, !isTerminating else { return }
         do {

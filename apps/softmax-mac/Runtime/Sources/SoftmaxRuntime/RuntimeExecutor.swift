@@ -503,6 +503,7 @@ actor RuntimeExecutor {
             #endif
             // Bootstrap sends ONLY hello, then consumes its selection. Caps and
             // grants stay in the SDK until all native/token custody is installed.
+            try surface.selectCaptureMode(handsFree: false)
             try surface.start()
             guard let link, let hello = surface.drain().first, try link.send(hello), let selection = try link.receive(within: 10) else {
                 throw HostFailure("Helper surface negotiation unavailable")
@@ -753,6 +754,14 @@ actor RuntimeExecutor {
         }
         try pump()
         return (true, drainFaceActions())
+    }
+    func selectCaptureMode(handsFree: Bool, generation expected: UInt64) throws -> Bool {
+        guard generation == expected, installedBrowser == nil, let session, let owner else { return false }
+        providerWork = [:]; queued = []
+        try session.selectCaptureMode(handsFree: handsFree)
+        token = try session.openNativeObservationSession(owner: owner, epoch: session.grantEpoch)
+        try pump()
+        return true
     }
     func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws -> Bool {
         guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return false }
