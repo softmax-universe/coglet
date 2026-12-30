@@ -15,7 +15,8 @@ final class ReplyController: ObservableObject {
     private var mute: OutputMuteObserver?
 
     /// Without `defaults` nothing is read or saved.
-    init(defaults: UserDefaults?, observesOutput: Bool) {
+    init(defaults: UserDefaults?, observesOutput: Bool, presenter: ReplyPresenter = ReplyPresenter()) {
+        self.presenter = presenter
         self.defaults = defaults
         modes.voice = defaults?.object(forKey: "voiceReplies") as? Bool ?? false
         modes.text = defaults?.object(forKey: "textReplies") as? Bool ?? true
