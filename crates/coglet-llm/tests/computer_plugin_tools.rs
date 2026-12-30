@@ -863,5 +863,16 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
     }).unwrap();
     assert_eq!(answer, "Shown.");
     assert_eq!(seen, ["web.search_images", "display.show", "web.fetch"]);
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Working,
+            Step::Reading,
+            Step::Thinking
+        ]
+    );
     server.join().unwrap();
 }
