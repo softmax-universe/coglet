@@ -51,6 +51,8 @@ mod tests {
     #[test]
     fn only_known_lookups_are_searching_or_reading() {
         assert_eq!(Step::of("gmail.search"), Step::Searching);
+        assert_eq!(Step::of("web.search_videos"), Step::Searching);
+        assert_eq!(Step::of("web.fetch"), Step::Reading);
         assert_eq!(Step::of("browser.extract"), Step::Reading);
         assert_eq!(Step::of("apps.launch"), Step::Working);
         assert_eq!(Step::of("added.later"), Step::Working);
