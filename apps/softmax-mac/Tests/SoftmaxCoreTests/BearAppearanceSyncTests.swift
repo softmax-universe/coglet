@@ -54,7 +54,7 @@ final class BearAppearanceSyncTests: XCTestCase {
 
     func testLegacyExplicitBearSurvivesColorsEditBeforeFirstBindAndRestart() throws {
         for bear in ["nimbus", "classic"] {
-            let d = storage(), p = BearPreferences(defaults: storage())
+            let d = storage()
             // Use one isolated store for all participants; no live preferences.
             let preferences = BearPreferences(defaults: d)
             preferences.bear = bear
