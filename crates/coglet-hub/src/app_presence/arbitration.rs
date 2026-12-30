@@ -10,7 +10,7 @@ const REPLY: Duration = Duration::from_secs(5);
 const LEASE: Duration = Duration::from_secs(15);
 const MAX_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_LINE: usize = 64 * 1024;
-const REGISTER: &str = r#"{"type":"register","compute_mode":"test-fuel-v1","namespaces":[]}"#;
+const REGISTER: &str = r#"{"type":"register","compute_mode":"softmax-app-v1","namespaces":[]}"#;
 
 pub(super) struct Participation {
     stop: Option<oneshot::Sender<()>>,

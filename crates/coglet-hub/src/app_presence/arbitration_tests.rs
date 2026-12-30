@@ -13,7 +13,7 @@ fn negotiation_and_legacy_register() {
     assert!(supported(&json!({"features":["face-arbitration-v1"]})));
     assert_eq!(
         serde_json::from_str::<Value>(REGISTER).unwrap(),
-        json!({"type":"register","compute_mode":"test-fuel-v1","namespaces":[]})
+        json!({"type":"register","compute_mode":"softmax-app-v1","namespaces":[]})
     );
     assert!(POLL <= Duration::from_secs(5));
 }
