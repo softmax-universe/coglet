@@ -80,7 +80,7 @@ jobs:
             universal=false
             xcframework=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --xcframework)
             # Repeated label requests may reuse a fully qualified identical tree.
-            # Main interval qualification and explicit dispatch still execute.
+            # Scheduled interval qualification retains its own baseline policy.
             if [[ "$EVENT_NAME" == pull_request && "$build" == true ]]; then
               reuse_args=(check-reuse --expected-sha "$(git rev-parse HEAD)" --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
               if [[ "$xcframework" == true ]]; then
@@ -88,6 +88,15 @@ jobs:
               fi
               reuse_verified="$(python3 scripts/ci/ci_tree_hash.py "${reuse_args[@]}")"
             fi
+          fi
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            # A repeated request for the same commit must not rebuild five Macs.
+            # Require full UI, xcframework and universal evidence, not a partial
+            # labelled run. Errors or missing evidence execute the full suite.
+            reuse_verified="$(python3 scripts/ci/ci_tree_hash.py check-reuse \
+              --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" \
+              --current-run-id "$CURRENT_RUN_ID" --expected-sha "$(git rev-parse HEAD)" \
+              --require-ui-app true --require-xcframework --require-universal)"
           fi
           {
             echo "macos=$build"
@@ -140,7 +149,7 @@ jobs:
               test "$UI_TESTS_2_RESULT" = skipped
             fi
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == true ]]; then
-            test "$EVENT_NAME" = pull_request
+            [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == workflow_dispatch ]]
             test "$SWIFT_RESULT" = skipped
             test "$RUNTIME_RESULT" = skipped
             test "$APP_RESULT" = skipped
