@@ -23,7 +23,10 @@ if (parent !== window && parent === top) {
   }
   // Public lifecycle only; no message, height or DOM change reveals the result.
   addEventListener("online", check);
-  addEventListener("pageshow", check);
+  addEventListener("pageshow", ({ persisted }) => { if (persisted) location.reload(); else check(); });
+  addEventListener("message", ({ source, origin, data }) => {
+    if (source === parent && /^https?:\/\//.test(origin) && data?.cogent === "page") check();
+  });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
   addEventListener("pagehide", () => { stopped = true; });
   await check();
