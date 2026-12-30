@@ -167,6 +167,7 @@ pub struct Host {
     pub faults: Vec<(String, String)>,
     /// Reopen every coglet from its committed state after every step.
     pub restarts: bool,
+    pub check_wal: bool,
     pub steps: u64,
 }
 
