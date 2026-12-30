@@ -14,6 +14,9 @@ export function avatarConversation(host, { conversation, call }) {
   const submit = document.createElement('button');
   submit.type = 'submit'; submit.textContent = 'Make or revise private options';
   const status = document.createElement('p'); status.role = 'status';
+  const refresh = document.createElement('button');
+  refresh.type = 'button'; refresh.textContent = 'Refresh authoritative avatar state';
+  refresh.addEventListener('click', () => request('avatar_current', {}));
   const cards = document.createElement('div');
   const view = avatarOptions(cards, {}); // No independently authenticated person ingress exists here.
   form.append(brief, base, submit); host.append(form, status, cards);
