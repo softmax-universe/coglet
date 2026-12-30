@@ -1260,7 +1260,7 @@ final class SoftmaxUITests: XCTestCase {
         status.click()
         let summon = app.menuItems["menu.summon_coglet"]
         XCTAssertTrue(summon.waitForExistence(timeout: 5))
-        XCTAssertEqual(summon.title, "Show Babybear")
+        XCTAssertEqual(summon.label, "Show Babybear")
         summon.click()
         XCTAssertTrue(face.waitForExistence(timeout: 5), "Show Babybear restores the dismissed face")
         app.terminate()
