@@ -110,8 +110,8 @@ pub trait Coglet: Sized {
 /// saved whole, by [`run`] or while [`Split::splits`] said no, is read as before, so
 /// nothing has to be migrated by hand: the first save that splits writes all of it.
 /// Code that uses [`run`] cannot read a split state and fails every wake, which changes
-/// nothing. To be able to go back, first roll out code whose `splits` says no, and only
-/// then code, or a setting in `/code`, with which it says yes.
+/// nothing. Before enabling splitting, roll out code using `run_split` whose `splits`
+/// says no. Keep that as the rollback version. Only then enable splitting in `/code`.
 pub trait Split: Coglet {
     /// What stays in the state file: what [`Split::load`] needs to find the files. It is
     /// rewritten on every wake, so keep it small.
