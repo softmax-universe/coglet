@@ -60,6 +60,32 @@ import XCTest
         XCTAssertFalse(session.seek(to: 1))
     }
 
+    func testRetryRefusesAPathThatNowLeavesTheAllowedFolders() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("audio-retry-\(UUID().uuidString)")
+        let allowed = root.appendingPathComponent("allowed", isDirectory: true)
+        try files.createDirectory(at: allowed, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let outside = root.appendingPathComponent("outside.wav")
+        try wave.write(to: outside)
+        let file = allowed.appendingPathComponent("clip.wav")
+        try Data("not audio".utf8).write(to: file)
+        let session = AudioSurfaceSession(audio: DisplayAudio(url: file),
+            policy: DisplayURLPolicy(allowedFolders: [allowed]))
+        defer { session.stopAndRelease() }
+        await session.loading?.value
+        XCTAssertEqual(session.phase, .failed)
+        let failedAttempt = session.loading
+        try files.removeItem(at: file)
+        try files.createSymbolicLink(at: file, withDestinationURL: outside)
+        session.retry()
+        XCTAssertEqual(session.phase, .failed)
+        XCTAssertEqual(session.loading, failedAttempt, "Denied retry must not start a loader")
+        await session.loading?.value
+        XCTAssertNil(session.player)
+        XCTAssertTrue(session.peaks.isEmpty)
+    }
+
     private actor HeldLoad {
         private var continuation: CheckedContinuation<Data, Never>?
         private var waiting: CheckedContinuation<Void, Never>?
