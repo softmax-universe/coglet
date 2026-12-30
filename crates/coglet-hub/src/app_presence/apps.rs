@@ -19,14 +19,14 @@ const AGAIN: Duration = Duration::from_secs(60);
 const APP_TURN: Duration = Duration::from_secs(60);
 
 /// One window of an app, as Cogora lists it. The names and ids are the app's own claims.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub struct RuntimeApp {
     pub runtime_id: String,
     pub path: String,
     pub app_claim: Claim,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub struct Claim {
     pub app_id: String,
     pub display_name: String,
@@ -196,16 +196,16 @@ async fn follow(
     }
     let mut front = backend.subscribe_app_presence();
     let mut probes = JoinSet::new();
-    let mut tried: BTreeMap<String, Instant> = BTreeMap::new();
+    let mut tried: BTreeMap<RuntimeApp, Instant> = BTreeMap::new();
     let mut text = Vec::new();
     let mut heard = Instant::now();
     loop {
         if let Some(app) = backend.unconfirmed_app()
             && tried
-                .get(&app.runtime_id)
+                .get(&app)
                 .is_none_or(|at| at.elapsed() >= AGAIN)
         {
-            tried.insert(app.runtime_id.clone(), Instant::now());
+            tried.insert(app.clone(), Instant::now());
             let cogent = cogent.clone();
             probes.spawn_blocking(move || {
                 let answer = cogent.ask_app(&app.path, None, false, PROBE);
@@ -226,7 +226,7 @@ async fn follow(
                     };
                     let mut listed: Listed = serde_json::from_slice(data).map_err(|_| false)?;
                     listed.apps.retain(|a| a.app_claim.device_id == computer);
-                    tried.retain(|id, _| listed.apps.iter().any(|a| a.runtime_id == *id));
+                    tried.retain(|app, _| listed.apps.contains(app));
                     backend.set_runtime_apps(listed.apps).await.map_err(|_| false)?;
                 }
                 if text.len() > web::MAX_LINE {
