@@ -178,6 +178,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.kinds",
         "display.present",
         "display.update_presentation",
+        "display.edit_image",
+        "display.annotate_image",
         "apps.launch",
         "apps.quit",
         "screen_share.connect",
@@ -220,6 +222,8 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "display.kinds",
         "display.present",
         "display.update_presentation",
+        "display.edit_image",
+        "display.annotate_image",
     ] {
         assert!(!browser::allowed_after_page(name));
         assert!(!private::allowed_after(name));
