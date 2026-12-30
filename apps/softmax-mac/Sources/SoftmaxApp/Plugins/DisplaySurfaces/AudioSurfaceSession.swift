@@ -39,6 +39,8 @@ import SwiftUI
     var activeSpan: Int? { pinnedSpan ?? audio.activeSpan(at: time) }
 
     private func start() {
+        // A previously admitted local path may now resolve through an out-of-folder symlink.
+        guard policy.allowsNavigation(to: audio.url) else { return fail() }
         phase = .loading
         let url = audio.url, policy = policy, load = load
         loading = Task { [weak self] in
