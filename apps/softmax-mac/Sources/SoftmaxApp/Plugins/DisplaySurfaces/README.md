@@ -45,7 +45,6 @@ transfer the supplied route as navigation directions. Selected markers show
 wrapping, scrollable callout text using Settings Text size and Appearance.
 Closing a window clears delegates, annotations, overlays and the view hierarchy.
 
-<<<<<<< 95534443136c010b41b6bc38052d3d48027a9eca
 ## Audio
 
 `display.show_audio` opens a window with a scrubbable waveform, play/pause,
@@ -64,7 +63,7 @@ The whole file is read first, with the same redirect check and 64 MiB limit as
 images, and may last at most one hour. A file opened from Settings, or without a
 `kind`, gets this window; `display.show` with kind `movie` is unchanged. Closing
 the window stops playback and drops the audio.
-=======
+
 # Code, diff and terminal output
 
 `display.show_code`, `display.show_diff` and `display.append_log` open read-only
@@ -77,4 +76,3 @@ pass, not a parser. Line numbers in a diff count lines of the diff text.
 A diff opened with `review: true` has Approve and Reject per hunk. The choice is
 final, is read with `display.diff_decisions` until the window closes, and applies
 no patch. Copy and Export take the whole text or the retained log tail.
->>>>>>> d9cf4c731d26431f7625d64e301676557b582738
