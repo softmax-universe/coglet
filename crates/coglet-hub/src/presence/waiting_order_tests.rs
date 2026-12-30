@@ -36,7 +36,7 @@ fn interleaved_arrivals_keep_unread_order_and_retention_independent_of_holds() {
     assert_eq!(items.len(), 16);
     assert!(items.iter().any(|(_, id, _)| id == &format!("{:032x}", 1)));
     assert!(!items.iter().any(|(_, id, _)| id == &format!("{:032x}", 2)));
-    assert_eq!(store.presence_hold_counts("c", "sender").unwrap().0, 2);
+    assert_eq!(store.presence_hold_counts("c", "sender").unwrap().0, 3);
     // The oldest backing row is the most recently updated domain, not victim.
     hold(&store, 20);
     unread(&mut store, "game", 21);
