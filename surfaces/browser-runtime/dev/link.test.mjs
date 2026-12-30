@@ -370,7 +370,7 @@ test("unfinished inbound events overflow despite traffic and abort held writes o
   it.send({ result: 2 }); // Queued behind the held write.
   for (let n = 0; n < 4; n++) {
     await it.raw("x".repeat(EVENT_BYTES / 4));
-    await it.tick(20_000); // Each chunk arrives before the silence deadline.
+    await it.tick(1000); // Exercise the inbound cap before the write deadline.
     assert.deepEqual(it.closed, []);
   }
   await it.raw("x");
