@@ -154,7 +154,8 @@ A page that draws a face can also let Cogora choose between faces
 ([active-face arbitration](../../spec/active-face-arbitration.md)), with `joinFace("web")` or
 `joinFace("extension")` and `watchFace(listener)` of `web/js/coglet-runtime.js`. Without that
 call nothing joins. The element in a tab and `web/connect.html` join as `web`. Where Cogora does
-not arbitrate, or refuses the join (today it refuses every one), only the order below counts.
+not arbitrate, or refuses the join (as it does while no computer is enrolled), only the order
+below counts.
 After `leaveFace()`, joining takes effect on the next connection.
 
 Babybear shows in one place at a time, the first of these that there is:
