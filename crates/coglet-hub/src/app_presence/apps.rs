@@ -247,6 +247,18 @@ async fn follow(
 #[cfg(all(test, unix))]
 mod tests {
     #[test]
+    fn an_app_answer_naming_a_secret_withholds_the_unmarked_followup() {
+        let quiet = super::super::secret_talk::Quiet::default();
+        let question = super::shared_question(&quiet, "help me sign in").unwrap();
+        super::hold_after_answer(&quiet, &question, "What is your password?");
+        assert!(super::shared_question(&quiet, "it's blue horse").is_none());
+        for _ in 0..coglet_llm::computer::HISTORY_TURNS { quiet.count(); }
+        assert!(super::shared_question(&quiet, "hello").is_some());
+        super::hold_after_answer(&quiet, "hello", "Good morning.");
+        assert!(!quiet.holds());
+    }
+
+    #[test]
     fn private_followups_stay_local_until_the_hold_expires() {
         let quiet = super::super::secret_talk::Quiet::default();
         // An unanswered secret request also starts the hold.
