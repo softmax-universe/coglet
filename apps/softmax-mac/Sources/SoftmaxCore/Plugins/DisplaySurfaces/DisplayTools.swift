@@ -48,11 +48,7 @@ extension AgentToolArguments {
         PluginToolSet(pluginID: DisplaySurfaceManager.pluginID, tools: [
             PluginTool(
                 name: Self.showTool,
-<<<<<<< 8d340d1372bdd820e3e2cb8ade3363856f74b498
-                description: "Show data in a Softmax window. kind text (long answer or plan) or table (comparisons or results; TSV with header, 2-200 rows, 1-20 columns): supply text, at most 8192 UTF-8 bytes; literal, no links followed. kind image/movie/web: supply url (https or http loopback). Image gallery: images instead of url, 1-32 objects with url and optional title/caption/source (2048 UTF-8 bytes each); info true shows metadata. Arrows browse, C compares, I metadata, +/- zoom, 0 fits. Optional title, replace_id.",
-=======
                 description: "Show data in a Softmax window. text: long answer or plan. table: comparisons or results, TSV with header, 2-200 rows including it, 1-20 columns. Supply text, at most 8192 UTF-8 bytes; literal, no links followed. image/movie/web: supply url (https or http loopback). Image gallery: kind image with images instead of url, 1-32 objects with url and optional title/caption/source (2048 bytes each); info true shows metadata. Keys: arrows browse, C compares, I metadata, +/- zoom, 0 fits. Optional title, replace_id.",
->>>>>>> 2897309a24fca73c2c6d19add63ed9a592fdcbdb
                 properties: ["kind": ["type": "string", "enum": ["image", "movie", "web", "text", "table"]] as [String: Any],
                              "images": AgentToolArguments.imageProperties,
                              "info": ["type": "boolean"],
