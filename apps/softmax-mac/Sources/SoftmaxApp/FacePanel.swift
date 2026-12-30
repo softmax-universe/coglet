@@ -337,18 +337,26 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             return
         }
         guard localEscape == nil else { return }
-        // Escape stops the current turn but never hides Babybear. Hiding is an explicit
-        // menu choice, so a stray Escape cannot make the app look closed.
-        localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53, let self else { return event }
+        let inputs: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        localEscape = NSEvent.addLocalMonitorForEvents(matching: inputs) { [weak self] event in
+            guard let self else { return event }
+            guard event.type == .keyDown, event.keyCode == 53 else {
+                self.endEscapeSequence(); return event
+            }
             return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
-        // Requires an existing keyboard-observation grant; never requests one.
-        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
+        // Uses only the existing monitor/grant; never requests keyboard permission.
+        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: inputs) { [weak self] event in
+            let escape = event.type == .keyDown && event.keyCode == 53
+            Task { @MainActor in
+                if escape { self?.handleGlobalEscape() } else { self?.endEscapeSequence() }
+            }
         }
     }
-    func handleGlobalEscape() { stopCurrentTurn() }
+    func handleGlobalEscape() {
+        if escapeClock() < escapeSequenceUntil { dismissOneLayer() }
+        else { endEscapeSequence(); stopCurrentTurn() }
+    }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
