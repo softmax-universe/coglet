@@ -61,12 +61,20 @@ fn explicit_search_fails_closed_without_model_fallback() {
 #[test]
 fn history_and_site_questions_cannot_dispatch_a_direct_search() {
     let mut f = attached();
-    f.hears(STORE, "babybear.ask", json!({"number":1,"ask":{"text":QUERY}}));
+    f.hears(
+        STORE,
+        "babybear.ask",
+        json!({"number":1,"ask":{"text":QUERY}}),
+    );
     assert!(f.actions.is_empty());
     f.hears(FACE, "vulcan.ask", json!({"number":1,"ask":{"text":QUERY}}));
     assert_eq!(f.sent()[0].1, FACE);
-    f.hears(FACE, "cogent.ask", json!({"number":2,"catch_up":{"told":[
-        {"id":"fixture","said":QUERY,"answer":"Search later"}]}}));
+    f.hears(
+        FACE,
+        "cogent.ask",
+        json!({"number":2,"catch_up":{"told":[
+        {"id":"fixture","said":QUERY,"answer":"Search later"}]}}),
+    );
     assert_eq!(f.sent()[0].1, FACE);
     f.owner_asks(3, "Hello");
     f.model(); // Prior text does not become a new direct request.
@@ -78,19 +86,26 @@ fn normal_page_submit_routes_search_and_renders_correlated_result() {
     const COGENT: &str = "/user/example/cogent";
     let mut face = Fake::new(None);
     let page = json!({"text":QUERY,"news":true,"cogent":COGENT});
-    let ingress = face.face_wakes("page.submit",
-        json!({"target":"babybear","text":page.to_string()}));
+    let ingress = face.face_wakes(
+        "page.submit",
+        json!({"target":"babybear","text":page.to_string()}),
+    );
     assert_eq!(ingress.len(), 1);
     let args = serde_json::to_value(&ingress[0].args).unwrap();
     let mut cogent = attached();
-    cogent.hears(FACE, args["kind"].as_str().unwrap(),
-        serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap());
+    cogent.hears(
+        FACE,
+        args["kind"].as_str().unwrap(),
+        serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap(),
+    );
     let search = cogent.sent();
     assert_eq!(search[0].1, STORE);
     cogent.hears(STORE, ANSWER, json!({"id":search[0].3["id"],"text":"YES"}));
     let answer = cogent.sent();
-    let shown = face.face_wakes("router.message",
-        json!({"sender_path":COGENT,"payload_json":answer[0].3.to_string()}));
+    let shown = face.face_wakes(
+        "router.message",
+        json!({"sender_path":COGENT,"payload_json":answer[0].3.to_string()}),
+    );
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].capability, "page.render");
     let args = serde_json::to_value(&shown[0].args).unwrap();
