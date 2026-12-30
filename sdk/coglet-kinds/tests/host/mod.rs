@@ -262,6 +262,9 @@ impl Host {
         (slot.service, slot.engine, slot.dir, slot.revision) =
             (service, engine, dir, revision.into());
         slot.seq = 0;
+        if self.check_wal {
+            self.replay_wal(id);
+        }
     }
 
     /// Creates a coglet, or finds the one with this path.
