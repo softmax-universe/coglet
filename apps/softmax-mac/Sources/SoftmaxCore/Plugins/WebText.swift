@@ -21,7 +21,21 @@ public enum WebText {
             guard offset + token.count <= bytes.count else { return false }
             return token.indices.allSatisfy { bytes[offset + $0] == token[$0] }
         }
+        func rawTextEnd(_ tag: String, at offset: Int) -> Bool {
+            let token = Array(("</" + tag).utf8)
+            guard offset + token.count < bytes.count,
+                  token.indices.allSatisfy({ (bytes[offset + $0] | 32) == (token[$0] | 32) }) else { return false }
+            let next = bytes[offset + token.count]
+            return next == 62 || next == 47 || [9, 10, 12, 13, 32].contains(next)
+        }
         while index < bytes.count {
+            // Script/style contents are raw text: '<' in JS/CSS must not swallow
+            // their closing tag. Fixed-size comparisons keep this scan linear.
+            if let hidden, hidden == "script" || hidden == "style",
+               !rawTextEnd(hidden, at: index) {
+                index += 1
+                continue
+            }
             if html && bytes[index] == 60 { // <
                 if matches([60, 33, 45, 45], at: index) {
                     index += 4
