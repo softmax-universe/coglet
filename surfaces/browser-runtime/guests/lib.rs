@@ -68,3 +68,6 @@ mod primer;
 mod attached_stores;
 #[cfg(feature = "cogent")]
 mod store_search;
+
+#[cfg(any(feature = "babybear", feature = "cogent"))]
+mod avatar_chat;

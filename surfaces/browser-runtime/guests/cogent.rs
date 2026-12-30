@@ -124,6 +124,8 @@ struct Waiting {
     /// The face asked again since. Set only while there are helpers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     older: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    avatar: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -339,6 +341,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut form = None;
                 let mut picture = false;
                 let mut may_ask = false;
+                let mut avatar = None;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
@@ -376,6 +379,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let id = ask_model(ctx, &manifest, &rules, &talk.past, &turn, event)?;
                     (said, false, id)
                 } else if let Some(Ask { mut turn, chrome }) = asked.ask {
+                    // Only owner-face turns may use the existing private Connect transport.
+                    if !OWNERS.contains(&kind) || turn.image.is_some() || turn.seen || !turn.page.is_empty()
+                        || chrome.tasks || chrome.form.is_some()
+                    { turn.avatar = None; }
+                    if let Some(scope) = &turn.avatar {
+                        if scope.valid() && can(&manifest, "chat.step") { avatar = Some(scope.conversation.clone()); }
+                        else { turn.avatar = None; }
+                    }
                     // A form of this face that the model has not handed over yet.
                     let handing = talk
                         .waiting
@@ -418,7 +429,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if !helpers.is_empty() && OWNERS.contains(&kind) {
                         // Nothing near a form's details goes to a helper.
                         // Nor after a page's words, which could ask for what the person did not.
-                        may_ask = !picture
+                        may_ask = avatar.is_none() && !picture
                             && !turn.seen
                             && turn.page.is_empty()
                             && (!chrome.tasks || chrome.facts.is_null())
@@ -509,6 +520,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     helpers: may_ask,
                     scoped,
                     older: false,
+                    avatar,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
                 talk.waiting.drain(..old);
@@ -601,6 +613,19 @@ fn busy(talk: &Talk) -> Vec<String> {
 fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
     let asked = talk.waiting.remove(at);
+    if let Some(conversation) = asked.avatar {
+        // Never retain authoring arguments or candidates in shared conversation history.
+        let body = match crate::avatar_chat::requests(outcome) {
+            Ok(calls) if !calls.is_empty() => json!({"say":"Preparing private avatar options.",
+                "avatar":{"conversation":conversation,"calls":calls}}),
+            Ok(_) => match answer(outcome) {
+                Ok(text) => json!({"say":text}),
+                Err(why) => json!({"trouble":why}),
+            },
+            Err(()) => json!({"trouble":"Avatar request unavailable. Nothing was retried."}),
+        };
+        return Some((asked.from, asked.number, body));
+    }
     let mut body = match answer(outcome) {
         Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
             Some(task) => {
