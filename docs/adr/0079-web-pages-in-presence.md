@@ -28,8 +28,11 @@ assess it before merge. It deliberately collects a bounded current name, origin,
 icon and focus state locally even when nobody listens. No URL, title or content is
 collected by this path. A separate explicitly requested look remains unchanged.
 
-The frame retains one latest record in memory, never a visit history. Only an
-account-owned Connect frame enables its collector. The Worker announces readiness
+The frame retains one latest record in memory, never a visit history. An account-owned Connect frame enables its collector. Own-origin top-level HTTP(S)
+pages that import the runtime also enable the same collector, readiness and private
+interval path; their site is their own `location.origin`. Extension pages remain
+excluded. Enabling is only readiness, not permission to disclose: the Worker and
+server still require an account-owned runtime and a live same-person listener. The Worker announces readiness
 only after that collector enables and the server advertises `page-listener-v1`.
 Only a live server-authorized interval permits a report across the worker's network
 connection. Stop, disconnect, sign-out and restart clear the interval and forget
