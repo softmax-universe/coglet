@@ -140,6 +140,7 @@ export async function pictures(scheme, size, picture, active = () => !document.h
       if (renderer.lost) throw Error("WebGL context lost");
       canvas.getContext("2d").drawImage(renderer.canvas, 0, 0); solid = true;
     } catch {
+      if (!active()) break;
       const compact = new Stage(canvas); compact.select({ bear: id, scheme }); compact.draw(0.5, true);
     }
     if (!active() || picture(id, canvas, solid) === false) break;
