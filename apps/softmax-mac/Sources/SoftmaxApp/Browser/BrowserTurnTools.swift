@@ -366,6 +366,50 @@ public final class BrowserTurnTools {
         return changed > 0 ? "changed" : "unchanged"
     }
 
+    /// One app-owned click, check or typing on a control the person named. `plan` picks the one
+    /// step from a snapshot and `confirms` (nil for a click) reads the state afterwards.
+    /// "hand_over" means that no input was sent, so the request may go to the model. Every
+    /// answer after the batch is terminal: never retry or hand it over.
+    public func pageAction(named name: String, turn: String,
+                           eligible: @MainActor () -> Bool,
+                           plan: ([String: Any]) -> [[String: Any]]?,
+                           confirms: (([String: Any], String) -> Bool?)? = nil,
+                           milestone: @MainActor (String, String) -> Void = { _, _ in }) async -> String {
+        guard eligible(), turn == currentTurn() else { return "cancelled" }
+        var page = await perform("browser.use_open_tab", [:], turn: turn,
+                                 taskBegan: { milestone("task_begin_ack", "returned") }, eligible: eligible)
+        if let error = page["error"] as? String { return error == "cancelled" ? error : "hand_over" }
+        milestone("join_ack", "returned")
+        guard let tab = page["tab_id"] as? Int, tab >= 0,
+              let nav = page["nav_seq"] as? Int, nav >= 0 else { return "hand_over" }
+        let snapshot: [String: Any] = ["tab_id": tab, "query": name, "max_nodes": 512]
+        if page["truncated"] as? Bool != false {
+            page = await perform("browser.snapshot", snapshot, turn: turn, eligible: eligible)
+            if let error = page["error"] as? String { return error == "cancelled" ? error : "hand_over" }
+            guard page["tab_id"] as? Int == tab, page["nav_seq"] as? Int == nav else { return "hand_over" }
+        }
+        guard eligible(), turn == currentTurn() else { return "cancelled" }
+        guard let steps = plan(page) else { return "hand_over" }
+        guard let step = steps.first else { return "unchanged" }
+        guard steps.count == 1, let ref = step["ref"] as? String else { return "hand_over" }
+        milestone("batch_invoked", "pending")
+        let result = await perform("browser.batch", ["tab_id": tab, "nav_seq": nav, "steps": steps],
+                                   turn: turn, eligible: eligible)
+        milestone("batch_returned", result["error"] == nil ? "returned" : "failed")
+        if let error = result["error"] as? String { return error }
+        guard result["tab_id"] as? Int == tab, result["completed"] as? Int == 1,
+              let stop = result["stop"] as? String else { return "uncertain" }
+        // A click may leave the page. A box or a field has to show its new state on this one.
+        guard let confirms else { return ["done", "navigated"].contains(stop) ? "returned" : "uncertain" }
+        guard stop == "done", result["nav_seq"] as? Int == nav else { return "uncertain" }
+        var shown = (result["snapshot"] as? [String: Any]).flatMap { confirms($0, ref) }
+        if shown == nil {
+            let after = await perform("browser.snapshot", snapshot, turn: turn, eligible: eligible)
+            if after["nav_seq"] as? Int == nav { shown = confirms(after, ref) }
+        }
+        return shown == true ? "changed" : "uncertain"
+    }
+
     /// The adapter still checks every argument. The step's kind never comes from the router.
     private static func adapterCall(_ operation: String, _ args: BrowserJSON) throws -> (operation: String, args: BrowserJSON) {
         guard let commit = commitSteps[operation] else { return (operation, args) }

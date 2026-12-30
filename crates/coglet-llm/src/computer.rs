@@ -25,6 +25,15 @@ pub const CAPABILITIES: &[&str] = &[
     "web.search_videos",
     "web.fetch",
     "display.show",
+    "display.show_code",
+    "display.show_diff",
+    "display.append_log",
+    "display.diff_decisions",
+    "display.show_map",
+    "display.update_map",
+    "display.stage_files",
+    "display.pin_widget",
+    "display.update_widget",
     "media.generate_image",
     "media.edit_image",
     "display.close",
@@ -746,7 +755,13 @@ impl Planner {
                     .as_str()
                     .ok_or_else(|| refused("invalid tool arguments"))?;
                 let long = matches!(cap, "browser.edit" | "browser.save_text");
-                let display = cap == "display.show";
+                let display = matches!(
+                    cap,
+                    "display.show"
+                        | "display.show_code"
+                        | "display.show_diff"
+                        | "display.append_log"
+                );
                 let copies = cap == CLIPBOARD;
                 if raw.len() > if long { 65_536 } else { 16_384 } {
                     return Err(refused("tool arguments too large"));

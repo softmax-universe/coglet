@@ -568,3 +568,28 @@ Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 `swift test --package-path apps/softmax-mac --filter HubConversation`
 (on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
 tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.
+
+### Rich face presentation (conversation v10)
+
+Version 10 is version 9 (`place_presence` included) plus rich face names. The Mac
+helper offers `[1,3,4,5,6,7,9,10]`, within the eight-version Hello bound: v8 only
+adds `site_presence`, which the app does not show, so a v8 router selects v7. A
+router must select v10 before sending rich names. Older routers negotiate their
+existing version and send the six legacy names.
+
+The Mac does not display v10 `turn_progress`. The helper consumes it, so it never
+opens or ends a turn, and the app ignores it if it arrives anyway.
+
+`face_mood.name` is nonempty text of at most 64 UTF-8 bytes. It is presentation
+only: unknown names use `BearBehaviour.resolve` and never terminate a reply.
+The bundled Babybear library's names are passed through unchanged when present;
+otherwise the shared fallback table supplies a near mood (idle if none matches).
+One-shot names in `BearBehaviour.gestures` temporarily overlay the current mood,
+then restore it at their bounded lifetime; replacing a mood during a gesture
+updates what returns. Mood expiry continues underneath gestures. Speech state
+and playback amplitude are independent of both. Existing visibility, Reduce
+Motion, Low Power Mode and frame scheduling remain unchanged.
+
+The adapter's `app-face.expression` and generic expression action remain the
+six-name legacy projection; the conversation presentation name is not a new
+adapter authority or a change to those frozen contracts.
