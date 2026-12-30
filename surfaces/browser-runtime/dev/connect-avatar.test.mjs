@@ -16,7 +16,9 @@ async function fixture({ realConversation = false } = {}) {
     getBoundingClientRect: () => ({ height: 100 }) });
   const bear = element();
   const sessions = [], listeners = {};
-  let watch, resolveAbout, hold = false;
+  let watch, resolveAbout, hold = false, resolveProducer, producerCalls = 0, renders = 0;
+  const conversationSource = (await readFile(new URL('../web/js/avatar-conversation.js', import.meta.url), 'utf8'))
+    .replace(/^import .*;$/gm, '').replace('export function', 'function');
   let account = { state: 'account', cogent: 'fixture', avatar_conversation: true };
   const globals = {
     document: { getElementById: id => {
