@@ -161,7 +161,11 @@ public struct Utterance: Sendable, Equatable {
         case .press:
             guard enabled, !keyDown else { return }
             keyDown = true
-            if mode == .toggle && startedAt != nil { finish(at: timestamp); return }
+            if mode == .toggle && startedAt != nil {
+                if keys.allowsLiveFrames { finish(at: timestamp) }
+                else { pendingToggleFinish = timestamp ?? now() }
+                return
+            }
             guard startedAt == nil else { return }
             guard permissions.canUseGlobalPushToTalk else { routeToPermissions?(); return }
             guard state != .onboarding else { routeToPermissions?(); return }
