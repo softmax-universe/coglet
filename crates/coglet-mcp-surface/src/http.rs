@@ -199,7 +199,8 @@ impl Server {
 
     fn post(&self, message: &Value, want: Option<u64>) -> Receiver<Event> {
         let request = self.request(message);
-        let (send, receive) = channel();
+        // Backpressure pings instead of retaining an unbounded stream of them.
+        let (send, receive) = sync_channel(MAX_PONGS);
         let in_session = self.session.is_some();
         std::thread::spawn(move || {
             let done = exchange(request, want, in_session, &|id, session| {
