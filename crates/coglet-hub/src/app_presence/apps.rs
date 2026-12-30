@@ -96,6 +96,7 @@ pub(super) async fn answer(
     current: impl Fn() -> bool,
     mut cancelled: signal::Receiver<bool>,
     log: &TurnLog,
+    quiet: &super::secret_talk::Quiet,
 ) {
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
     let runtime = app.runtime_id;
