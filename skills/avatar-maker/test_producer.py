@@ -44,16 +44,16 @@ class ProducerTests(unittest.TestCase):
                                  made['candidates'][0])
 
     def test_stdio_uses_conversation_not_raw_maker(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with Producer(directory, 'owner', 'cogent', 'chat') as producer:
-                incoming = io.StringIO(json.dumps({'jsonrpc': '2.0', 'id': 1,
-                    'method': 'tools/call', 'params': {'name': 'avatar_make', 'arguments': {}}}) + '\n')
-                outgoing = io.StringIO()
-                serve(None, incoming, outgoing, dispatch=producer.request)
-                answer = json.loads(json.loads(outgoing.getvalue())['result']['content'][0]['text'])
-                self.assertEqual(len(answer['candidates']), 3)
-                self.assertIn('visual', answer['candidates'][0])
-                self.assertEqual(answer['current']['revision'], 0)
+        with (tempfile.TemporaryDirectory() as directory,
+              Producer(directory, 'owner', 'cogent', 'chat') as producer):
+            incoming = io.StringIO(json.dumps({'jsonrpc': '2.0', 'id': 1,
+                'method': 'tools/call', 'params': {'name': 'avatar_make', 'arguments': {}}}) + '\n')
+            outgoing = io.StringIO()
+            serve(None, incoming, outgoing, dispatch=producer.request)
+            answer = json.loads(json.loads(outgoing.getvalue())['result']['content'][0]['text'])
+            self.assertEqual(len(answer['candidates']), 3)
+            self.assertIn('visual', answer['candidates'][0])
+            self.assertEqual(answer['current']['revision'], 0)
 
 
 if __name__ == '__main__':
