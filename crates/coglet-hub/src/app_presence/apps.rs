@@ -356,6 +356,7 @@ mod tests {
         url
     }
     #[tokio::test]
+    #[rustfmt::skip]
     async fn an_app_of_this_computer_is_listed_probed_and_shown() {
         let root = tempfile::tempdir().unwrap();
         let tool = root.path().join("cloudflared");
@@ -419,40 +420,19 @@ mod tests {
                 assert!(backend.runtime_app_at(None).is_none());
             }
         }
-        for update in [
-            vec![],
-            vec![RuntimeApp {
-                path: "/replacement".into(),
-                ..app.clone()
-            }],
-            vec![app.clone(), app.clone()],
-        ] {
-            backend.set_runtime_apps(vec![app.clone()]).await.unwrap();
-            backend.runtime_app_ready(&app).await.unwrap();
-            let entered = root.path().join("entered");
-            let release = root.path().join("release");
-            let _ = std::fs::remove_file(&entered);
-            let _ = std::fs::remove_file(&release);
+        for update in [ vec![], vec![RuntimeApp { path: "/replacement".into(), ..app.clone() }], vec![app.clone(), app.clone()], ] {
+            backend.set_runtime_apps(vec![app.clone()]).await.unwrap(); backend.runtime_app_ready(&app).await.unwrap();
+            let entered = root.path().join("entered"); let release = root.path().join("release");
+            let _ = std::fs::remove_file(&entered); let _ = std::fs::remove_file(&release);
             std::fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\nwhile test ! -f '{}'; do sleep 0.01; done\necho aa.bb.cc\n", entered.display(), release.display())).unwrap();
-            let (tell, sent) = std::sync::mpsc::channel();
-            let c = Arc::new(Cogent::new(Settings {
-                cloudflared: tool.clone(),
-                url: cogora(tell),
-            }));
-            let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
-            cancel.send(false).unwrap();
-            let asking =
+            let (tell, sent) = std::sync::mpsc::channel(); let c = Arc::new(Cogent::new(Settings { cloudflared: tool.clone(),
+                url: cogora(tell), })); let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
+            cancel.send(false).unwrap(); let asking =
                 tokio::spawn(async move { request(&b, c, a, "hello", false, || true, stop).await });
-            let until = Instant::now() + Duration::from_secs(5);
-            while !entered.exists() && Instant::now() < until {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-            assert!(entered.exists());
-            backend.set_runtime_apps(update).await.unwrap();
-            std::fs::write(&release, "").unwrap();
-            assert_eq!(asking.await.unwrap(), AppReply::Fallback);
-            assert!(sent.try_iter().next().is_none());
-        }
+            let until = Instant::now() + Duration::from_secs(5); while !entered.exists() && Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(5)).await; } assert!(entered.exists());
+            backend.set_runtime_apps(update).await.unwrap(); std::fs::write(&release, "").unwrap();
+            assert_eq!(asking.await.unwrap(), AppReply::Fallback); assert!(sent.try_iter().next().is_none()); }
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
         watching.abort();
