@@ -150,15 +150,15 @@ enum AudioWaveform {
               file.length > 0, file.processingFormat.sampleRate > 0,
               Double(file.length) / file.processingFormat.sampleRate <= AudioSurfaceSession.maxSeconds,
               let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32_768) else { return [] }
-        let perBucket = max(1, (Int(file.length) + buckets - 1) / buckets)
-        var peaks = [Float](repeating: 0, count: min(buckets, (Int(file.length) + perBucket - 1) / perBucket))
+        let length = Int(file.length)
+        var peaks = [Float](repeating: 0, count: min(buckets, length))
         var position = 0
         while !Task.isCancelled, file.framePosition < file.length {
             guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0,
                   let channels = buffer.floatChannelData else { break }
             for channel in 0..<Int(buffer.format.channelCount) {
                 for frame in 0..<Int(buffer.frameLength) {
-                    let bucket = min(peaks.count - 1, (position + frame) / perBucket)
+                    let bucket = min(peaks.count - 1, (position + frame) * peaks.count / length)
                     peaks[bucket] = max(peaks[bucket], abs(channels[channel][frame]))
                 }
             }

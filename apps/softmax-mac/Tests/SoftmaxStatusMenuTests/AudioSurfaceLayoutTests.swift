@@ -71,6 +71,31 @@ import XCTest
         XCTAssertFalse(window.seekAudio(seconds: 0, span: nil))
     }
 
+    /// Transcript words over the highlight, and the unplayed waveform bars, at 1x WCAG contrast.
+    func testHighlightAndWaveformContrast() throws {
+        typealias Light = SoftmaxDesignTokens.Light
+        typealias Dark = SoftmaxDesignTokens.Dark
+        for (ink, muted, accent, background) in [(Light.ink, Light.muted, Light.accent, Light.background),
+                                                 (Dark.ink, Dark.muted, Dark.accent, Dark.background)] {
+            func rgb(_ color: Color) throws -> [Double] {
+                let value = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+                return [value.redComponent, value.greenComponent, value.blueComponent].map(Double.init)
+            }
+            func luminance(_ parts: [Double]) -> Double {
+                let linear = parts.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+                return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            }
+            func contrast(_ a: [Double], _ b: [Double]) -> Double {
+                (max(luminance(a), luminance(b)) + 0.05) / (min(luminance(a), luminance(b)) + 0.05)
+            }
+            let base = try rgb(background)
+            let highlight = zip(try rgb(accent), base).map { $0 * 0.16 + $1 * 0.84 }
+            XCTAssertGreaterThanOrEqual(contrast(try rgb(ink), highlight), 4.5)
+            XCTAssertGreaterThanOrEqual(contrast(try rgb(muted), base), 3)
+            XCTAssertGreaterThanOrEqual(contrast(try rgb(accent), base), 3)
+        }
+    }
+
     func testControlsStayInsideTheWindowAtEveryTextSize() async throws {
         let session = session(wave)
         defer { session.stopAndRelease() }
