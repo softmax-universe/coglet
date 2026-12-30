@@ -31,7 +31,7 @@ impl AppPresenceBackend {
         let l = self.local.lock().unwrap();
         let pinned = match seq {
             Some(seq) => Some(l.ring.iter().find(|(s, ..)| *s == seq)?.3.as_ref()?),
-            None => None,
+            None => return ready_front_app(&l).cloned(),
         };
         let bundle = pinned.map_or(l.foreground.as_str(), |a| &a.app_claim.app_id);
         front_app(&l, bundle)
