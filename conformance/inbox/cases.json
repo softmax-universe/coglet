@@ -46,5 +46,11 @@
     {"match":{"kind":"inbox.answer","body.id":"empty","body.result.error.code":"invalid_request","body.result.error.retryable":false}},
     {"send":{"kind":"inbox.ask","body":{"id":"unchanged","query":{"op":"list"}}}},
     {"expect":{"kind":"inbox.answer","body":{"id":"unchanged","result":{"ok":{"type":"entries","entries":[]}}}}}
+  ]},
+  {"name": "live-example-rules", "fixtures": ["inbox-rules-example"], "steps": [
+    {"send":{"kind":"inbox.ask","body":{"id":"set-live","query":{"op":"set_rules","rules":{"content":{"example_label":"new"}}}}}},
+    {"expect":{"kind":"inbox.answer","body":{"id":"set-live","result":{"ok":{"type":"rules","rules":{"content":{"example_label":"new"}}}}}}},
+    {"send":{"kind":"inbox.ask","body":{"id":"read-live","query":{"op":"get_rules"}}}},
+    {"expect":{"kind":"inbox.answer","body":{"id":"read-live","result":{"ok":{"type":"rules","rules":{"content":{"example_label":"new"}}}}}}}
   ]}
 ]
