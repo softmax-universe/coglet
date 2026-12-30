@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidImage
     case invalidAudio
     case invalidMap
     case invalidText
@@ -103,6 +104,7 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .imageCollection(let collection): try collection.validate(policy: policy)
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()

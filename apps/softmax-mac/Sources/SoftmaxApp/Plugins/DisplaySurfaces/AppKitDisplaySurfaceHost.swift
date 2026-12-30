@@ -69,6 +69,8 @@ import SwiftUI
             let session = AudioSurfaceSession(audio: audio, policy: policy)
             audioSession = session
             root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
+        case .imageCollection(let collection):
+            root = AnyView(ImageSurfaceView(collection: collection, policy: policy)); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
