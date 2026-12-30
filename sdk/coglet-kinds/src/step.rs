@@ -14,7 +14,7 @@ use crate::panel::{PANEL_PATH, Panel};
 use coglet_guest_rust::chat::json_to_cbor;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LogEntry};
 use coglet_types::Value as Profile;
-use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned, de::IgnoredAny};
+use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
