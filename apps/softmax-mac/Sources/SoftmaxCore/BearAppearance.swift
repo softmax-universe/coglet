@@ -6,6 +6,8 @@ public struct BearAppearance: Codable, Equatable, Sendable {
     public var avatar: String
     public var colors: String
     public var outfit: String?
+    public var explicit: Bool?
+    public var revision: UInt64?
 
     public init(avatar: String, colors: String, outfit: String? = nil) {
         self.avatar = avatar
