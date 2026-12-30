@@ -406,6 +406,7 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
 private final class FakeKeys: PushToTalkKeySource {
     var onEvent: ((PushToTalkKeyEvent) -> Void)?
     var allowed = true
+    var allowsLiveFrames = true
     var eventTimestamp: TimeInterval?
     func start() -> Bool { allowed }
     func stop() {}
