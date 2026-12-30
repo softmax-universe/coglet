@@ -57,7 +57,7 @@ extension AgentToolArguments {
                              "title": PluginTool.string(AgentToolArguments.maxTitleBytes),
                              "replace_id": PluginTool.string(AgentToolArguments.maxIDBytes)],
                 required: ["kind"],
-                perform: { try self.show(AgentToolArguments.show($0)) }),
+                perform: { try await self.show(AgentToolArguments.show($0)) }),
             PluginTool(
                 name: Self.closeTool,
                 description: "Close one window opened by display_show, or all of them when id is omitted.",
@@ -75,7 +75,7 @@ extension AgentToolArguments {
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
 
-    private func show(_ request: AgentToolArguments.Show) throws -> [String: Any] {
+    private func show(_ request: AgentToolArguments.Show) async throws -> [String: Any] {
         // All admission checks precede replacement (including plugin enablement and TSV bounds).
         let content: DisplayContent
         if let collection = request.collection {
@@ -95,7 +95,7 @@ extension AgentToolArguments {
         }
         let base = request.title.flatMap { $0.isEmpty ? nil : $0 } ?? DisplaySurfaceManager.title(nil, for: content)
         do {
-            let id = try surfaces.open(content, title: Self.titlePrefix + base)
+            let id = try await surfaces.openAsync(content, title: Self.titlePrefix + base)
             prune(); opened.append(id)
             var result: [String: Any] = ["id": id.uuidString, "kind": content.kindName]
             if let url = content.url { result["url"] = url.absoluteString }

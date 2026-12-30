@@ -98,7 +98,7 @@ extension DisplayTools {
             let id: SurfaceID
             if showing {
                 guard case .success(let url) = surfaces.policy.validate(strings["url"]!) else { return ["error": "Denied"] }
-                id = try surfaces.open(.pdf(url), title: Self.titlePrefix + (strings["title"] ?? url.lastPathComponent), pdfUpdate: update)
+                id = try await surfaces.openAsync(.pdf(url), title: Self.titlePrefix + (strings["title"] ?? url.lastPathComponent), pdfUpdate: update)
                 created = id
             } else {
                 guard let parsed = UUID(uuidString: strings["id"]!), opened.contains(parsed) else { return ["error": "Denied"] }

@@ -70,7 +70,7 @@ extension DisplaySurfaceWindow {
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
 @MainActor public protocol DisplaySurfaceHost: AnyObject {
-    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF
+    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) async throws -> any DisplayPreparedPDF
     func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
                        onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
@@ -78,7 +78,7 @@ extension DisplaySurfaceWindow {
 }
 
 extension DisplaySurfaceHost {
-    public func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+    public func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) async throws -> any DisplayPreparedPDF {
         throw DisplaySurfaceError.invalidPDF
     }
     public func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
@@ -117,6 +117,8 @@ extension DisplaySurfaceHost {
         liveStreams.removeValue(forKey: sourceID)
     }
 
+    private var preparationEpoch = UUID()
+
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
     private let host: any DisplaySurfaceHost
@@ -147,11 +149,9 @@ extension DisplaySurfaceHost {
         let resolved = Self.title(title, for: content)
         let onClosed: @MainActor (SurfaceID) -> Void = { [weak self] closed in self?.windowClosedByUser(closed) }
         let window: any DisplaySurfaceWindow
-        if case .pdf(let url) = content {
-            try pdfUpdate.validate()
-            let prepared = try host.preparePDF(url: url, policy: policy, update: pdfUpdate)
-            guard prepared.snapshot() != nil else { prepared.dispose(); throw DisplaySurfaceError.invalidPDF }
-            window = host.makePDFWindow(id: id, content: content, title: resolved, prepared: prepared, onClosed: onClosed)
+        if case .pdf = content {
+            // PDF callers must use openAsync: never fall back to synchronous decoding.
+            throw DisplaySurfaceError.invalidPDF
         } else {
             window = host.makeWindow(id: id, content: content, title: resolved, onClosed: onClosed)
         }
@@ -183,6 +183,33 @@ extension DisplaySurfaceHost {
         return id
     }
 
+    /// Preparation may suspend; close-all/disable and task cancellation retire its publication.
+    @discardableResult
+    public func openAsync(_ content: DisplayContent, title: String? = nil,
+                          pdfUpdate: DisplayPDFUpdate = .init()) async throws -> SurfaceID {
+        guard case .pdf(let url) = content else { return try open(content, title: title) }
+        try validate(content)
+        try pdfUpdate.validate()
+        try Task.checkCancellation()
+        let epoch = preparationEpoch
+        let prepared = try await host.preparePDF(url: url, policy: policy, update: pdfUpdate)
+        var published = false
+        defer { if !published { prepared.dispose() } }
+        try Task.checkCancellation()
+        guard isEnabled, epoch == preparationEpoch else { throw CancellationError() }
+        guard prepared.snapshot() != nil else { throw DisplaySurfaceError.invalidPDF }
+        let id = SurfaceID(), resolved = Self.title(title, for: content)
+        let window = host.makePDFWindow(id: id, content: content, title: resolved, prepared: prepared) { [weak self] in
+            self?.windowClosedByUser($0)
+        }
+        while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
+        windows[id] = window
+        surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
+        published = true
+        // The window now owns the session. Do not dispose it on success.
+        return id
+    }
+
     /// Shared admission check, also used before an agent replaces an existing window.
     func validate(_ content: DisplayContent) throws {
         guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
@@ -190,7 +217,8 @@ extension DisplaySurfaceHost {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
-        case .pdf(let url): _ = try DisplayPDFFile.read(url, policy: policy)
+        case .pdf(let url):
+            guard url.isFileURL else { throw DisplaySurfaceError.invalidPDF }
         case .presentation(let value):
             if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
             try surfaceRegistry.definition(for: value.kind).validate(value)
@@ -279,6 +307,14 @@ extension DisplaySurfaceHost {
     }
 
     @discardableResult
+    public func openAsync(urlString: String, kind: String? = nil, title: String? = nil) async throws -> SurfaceID {
+        switch policy.validate(urlString) {
+        case .failure(let rejection): throw DisplaySurfaceError.rejected(rejection)
+        case .success(let url): return try await openAsync(Self.content(for: url, kind: kind), title: title)
+        }
+    }
+
+    @discardableResult
     public func close(_ id: SurfaceID) -> Bool {
         guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return false }
         decisions.removeValue(forKey: id)
@@ -289,6 +325,7 @@ extension DisplaySurfaceHost {
     }
 
     public func closeAll() {
+        preparationEpoch = UUID()
         for info in surfaces { close(info.id) }
     }
 

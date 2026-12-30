@@ -27,7 +27,7 @@ import XCTest
         return url
     }
     func testSearchCalloutsPageSelectionAndRelease() async throws {
-        let url = try fixture(), session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
+        let url = try fixture(), session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]))
         XCTAssertNil(session.error)
         _ = session.apply(.init(search: "hello", callout: "Look here"))
         let found = await session.finishSearch()
@@ -57,15 +57,15 @@ import XCTest
         addTeardownBlock { try FileManager.default.removeItem(at: url) }
         return url
     }
-    func testEncryptedInitiallyUnlockedPDFIsRejected() throws {
+    func testEncryptedInitiallyUnlockedPDFIsRejected() async throws {
         let url = try encryptedFixture(userPassword: "")
         let document = try XCTUnwrap(PDFDocument(url: url))
         XCTAssertTrue(document.isEncrypted)
         XCTAssertFalse(document.isLocked, "Empty user password fixture must open unlocked")
-        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
-        XCTAssertNotNil(session.error)
-        XCTAssertNil(session.document); XCTAssertNil(session.snapshot())
-        session.dispose()
+        do {
+            _ = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]))
+            XCTFail("Encrypted PDF admitted")
+        } catch { XCTAssertEqual(error as? DisplaySurfaceError, .invalidPDF) }
     }
     func testFailedNativePDFShowAtCapDoesNotEvictOrReplaceSnapshot() async throws {
         let valid = try fixture(), locked = try encryptedFixture(userPassword: "fixture-user")
@@ -77,7 +77,7 @@ import XCTest
         let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [valid, locked, malformed]))
         host.policyProvider = { manager.policy }
         defer { manager.closeAll() }
-        let first = try manager.open(.pdf(valid))
+        let first = try await manager.openAsync(.pdf(valid))
         let original = try XCTUnwrap(manager.windows[first] as? AppKitDisplaySurfaceWindow)
         let session = try XCTUnwrap(original.pdfSession)
         let document = try XCTUnwrap(session.document)
@@ -99,7 +99,7 @@ import XCTest
             XCTAssertEqual(callouts(document.page(at: 0))?.count, 1)
         }
     }
-    func testMinimumGeometryAtTextSizesAndAppearances() throws {
+    func testMinimumGeometryAtTextSizesAndAppearances() async throws {
         let url = try fixture()
         for scale in [1.0, 1.6] {
             for dark in [false, true] {
@@ -107,7 +107,7 @@ import XCTest
                     let gate = DispatchSemaphore(value: 0)
                     let worker = PDFSearchWorker { _ = gate.wait(timeout: .now() + 2) }
                     defer { gate.signal(); gate.signal() }
-                    let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+                    let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]), worker: worker)
                     _ = session.apply(.init(search: "Hello"))
                     XCTAssertTrue(session.searching)
                     _ = session.apply(.init(sidebar: sidebar))
@@ -145,7 +145,7 @@ import XCTest
             entered.fulfill()
             _ = gate.wait(timeout: .now() + 5)
         }
-        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+        let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]), worker: worker)
         _ = session.apply(.init(search: "Hello", callout: "Stale"))
         await fulfillment(of: [entered], timeout: 2)
         XCTAssertTrue(session.searching)
@@ -184,7 +184,7 @@ import XCTest
                 once.cancel(); entered.fulfill(); _ = gate.wait(timeout: .now() + 5)
             }
         }
-        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+        let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]), worker: worker)
         _ = session.apply(.init(search: "Hello", callout: "Old"))
         await fulfillment(of: [entered], timeout: 2)
         try Data("changed on disk".utf8).write(to: url)
@@ -200,7 +200,7 @@ import XCTest
 
     func testMatchLimitAndEmptySearchRetainReporting() async throws {
         let url = try fixture(text: String(repeating: "x ", count: 250), fontSize: 1)
-        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
+        let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]))
         _ = session.apply(.init(search: "x", callout: "Bounded"))
         let state = await session.finishSearch()
         XCTAssertEqual(state?.matches, 200); XCTAssertEqual(state?.truncated, true)
@@ -242,10 +242,11 @@ import XCTest
         XCTAssertGreaterThanOrEqual(best, 4.5, "Searching text at 1x")
     }
 
-    func testWindowCloseReleasesDocument() throws {
+    func testWindowCloseReleasesDocument() async throws {
         let url = try fixture()
+        let prepared = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]))
         let window = AppKitDisplaySurfaceWindow(id: UUID(), content: .pdf(url), title: "PDF",
-            policy: .init(allowedFolders: [url]), after: nil, onClosed: { _ in })
+            policy: .init(allowedFolders: [url]), after: nil, preparedPDF: prepared, onClosed: { _ in })
         let session = try XCTUnwrap(window.pdfSession)
         XCTAssertNotNil(session.document)
         window.close()
