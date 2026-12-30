@@ -47,6 +47,7 @@ try {
   const before = await metrics();
   await page.waitForTimeout(1000);
   const after = await metrics();
+  assert.ok(after.TaskDuration - before.TaskDuration < .5, "rendering uses less than half one CPU in fixture");
   const frames = await page.evaluate(() => framesSeen);
   assert.ok(frames <= 27 && frames >= 5, `${frames} frames/sec`);
   console.log(`compact render: ${frames}fps, task CPU ${(1000 * (after.TaskDuration-before.TaskDuration)).toFixed(1)}ms/second`);

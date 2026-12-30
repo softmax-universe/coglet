@@ -118,7 +118,7 @@ function head(g, p) {
   });
   line(g, 1.2, rgba(0xffdcb4, 0.1), () => {
     const texture = p.appearance?.shape[3];
-    for (let i = 0; i < (texture === "smooth" ? 0 : 40); i++) {
+    for (let i = 0; i < (texture === "smooth" ? 0 : texture ? 40 : 70); i++) {
       const a = wobble(i) * TAU, r = 0.35 + 0.55 * wobble(i + 9), x = cos(a) * RX * r, y = sin(a) * RY * r;
       g.moveTo(x, y); g.lineTo(x + (texture === "cord" ? 0 : 2 * cos(a + 0.4)), y + 5);
       if (texture === "knit") { g.moveTo(x, y + 5); g.lineTo(x + 4, y); }
