@@ -285,7 +285,7 @@ async fn naming_chrome_beats_the_game_in_front() {
 
     // An app that does not answer costs the facts, not the turn.
     let (stream, seen) = request(&llm, "/v1/chat/completions").await;
-    let facts = seen["messages"][seen["messages"].as_array().unwrap().len() - 2].to_string();
+    let facts = screen_facts(&seen);
     assert!(
         facts.contains("another app") && facts.contains("Notes"),
         "{facts}"
