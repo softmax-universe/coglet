@@ -310,17 +310,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         id, said: open.said, cogent: None, chrome: false,
                         fallback: None, without_cogent: true,
                     });
-                    let shown = if talk.away_told {
-                        json!({"show": "thinking"})
-                    } else {
-                        talk.away_told = true;
-                        json!({"say": "Your Cogent is away. I can still help on this page, but without its memory.", "do": []})
-                    };
+                    let shown = json!({"show": "thinking"});
                     keep(ctx, &talk)?;
                     render(ctx, &manifest, shown, event)?;
                     continue;
                 }
-                let shown = match answer(&outcome) {
+                let mut shown = match answer(&outcome) {
                     _ if open.cogent.is_some()
                         && outcome["error"]["code"] != "resource_exhausted" =>
                     {
@@ -336,6 +331,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     Err(why) if open.without_cogent => json!({"trouble": format!("{why} You can still use the page controls and suggestion buttons.")}),
                     Err(why) => json!({"trouble": why}),
                 };
+                if open.without_cogent && !talk.away_told {
+                    talk.away_told = true;
+                    let key = if shown["say"].is_string() { "say" } else { "trouble" };
+                    shown[key] = format!("Your Cogent is away; I am answering without its memory. {}",
+                        shown[key].as_str().unwrap_or_default()).into();
+                }
                 keep(ctx, &talk)?;
                 shown
             }
