@@ -37,6 +37,8 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
             generation: 1,
             sender: mpsc::channel(1).0,
             catalog,
+            docs: Vec::new(),
+            skills: Vec::new(),
             pending: Mutex::default(),
         };
         let mut peers = bridge.peers.lock().unwrap();

@@ -1,5 +1,6 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
 use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
+use super::resources::{AdapterResource, MAX_RESOURCE_REPLY, validate_catalog, validate_resources};
 use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +27,10 @@ struct Register {
     catalog: Vec<Value>,
     #[serde(default)]
     subscribe_presence: bool,
+    #[serde(default)]
+    docs: Vec<AdapterResource>,
+    #[serde(default)]
+    skills: Vec<AdapterResource>,
 }
 fn presence_frame(s: &FacePresenceSnapshot, active_app: &str) -> Value {
     json!({
@@ -45,6 +50,8 @@ struct Peer {
     generation: u64,
     sender: mpsc::Sender<Value>,
     catalog: Vec<Value>,
+    docs: Vec<AdapterResource>,
+    skills: Vec<AdapterResource>,
     pending: Mutex<BTreeMap<String, mpsc::Sender<Value>>>,
 }
 pub struct Bridge {
@@ -65,12 +72,26 @@ impl Bridge {
         })
     }
     pub fn catalog(&self) -> Result<Vec<Value>, String> {
-        self.peers
-            .lock()
-            .unwrap()
-            .get("computer")
-            .map(|p| p.catalog.clone())
-            .ok_or_else(|| "Computer disconnected".into())
+        self.domain_catalog("computer").map_err(|_| "Computer disconnected".into())
+    }
+    /// A domain's advertisements are reference data, not grants or root instructions.
+    pub fn domain_catalog(&self, domain: &str) -> Result<Vec<Value>, String> {
+        Ok(self.peer(domain)?.catalog.clone())
+    }
+    pub fn domain_docs(&self, domain: &str) -> Result<Vec<AdapterResource>, String> {
+        Ok(self.peer(domain)?.docs.clone())
+    }
+    pub fn domain_skills(&self, domain: &str) -> Result<Vec<AdapterResource>, String> {
+        Ok(self.peer(domain)?.skills.clone())
+    }
+    fn peer(&self, domain: &str) -> Result<Arc<Peer>, String> {
+        self.peers.lock().unwrap().get(domain).cloned()
+            .ok_or_else(|| format!("{domain} disconnected"))
+    }
+    /// Fetch one advertised reference package; never install or execute its contents.
+    pub async fn read_resource(&self, domain: &str, method: &str, id: &str) -> Result<Value, String> {
+        self.request(domain, json!({"kind":"tool_call","capability":method,"arguments":{"id":id}}))
+            .await?.next().await.map(|reply| reply["result"].clone())
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
     fn offers(&self, tool: &str) -> bool {
@@ -96,13 +117,22 @@ impl Bridge {
         })
     }
     pub async fn request(&self, domain: &str, mut request: Value) -> Result<Reply, String> {
-        let peer = self
-            .peers
-            .lock()
-            .unwrap()
-            .get(domain)
-            .cloned()
-            .ok_or_else(|| format!("{domain} disconnected"))?;
+        if !request.is_object() {
+            return Err("invalid domain request".into());
+        }
+        let peer = self.peer(domain)?;
+        let resource = match request["capability"].as_str() {
+            Some("docs.read") => Some(&peer.docs),
+            Some("skills.read") => Some(&peer.skills),
+            _ => None,
+        };
+        if let Some(index) = resource {
+            let args = request["arguments"].as_object().ok_or("invalid resource arguments")?;
+            let id = args.get("id").and_then(Value::as_str).ok_or("invalid resource id")?;
+            if request["kind"] != "tool_call" || args.len() != 1 || !index.iter().any(|r| r.id == id) {
+                return Err("resource not advertised".into());
+            }
+        }
         let id = hex::encode(crate::face_presence::random16());
         request["id"] = json!(id);
         let (tx, rx) = mpsc::channel(32);
@@ -111,6 +141,7 @@ impl Bridge {
             peer: peer.clone(),
             id,
             rx,
+            resource_deadline: resource.map(|_| tokio::time::Instant::now() + Duration::from_secs(10)),
         };
         tokio::time::timeout(Duration::from_secs(5), peer.sender.send(request))
             .await
@@ -188,29 +219,20 @@ impl Bridge {
             return Ok(());
         }
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
-        if reg.kind != "register"
-            || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len() + 1
-            || (reg.domain != "computer" && !reg.catalog.is_empty())
-        {
+        if reg.kind != "register" {
             return Err("invalid registration".into());
         }
-        let mut caps = std::collections::BTreeSet::new();
-        for cap in &reg.catalog {
-            let name = cap["name"].as_str().ok_or("invalid capability")?;
-            // The planner never gets `PRESS`, so it is not one of its capabilities.
-            if !(coglet_llm::computer::CAPABILITIES.contains(&name) || name == super::chrome::PRESS)
-                || !caps.insert(name)
-                || cap["parameters"]["type"] != "object"
-            {
-                return Err("unsupported capability".into());
-            }
-        }
+        validate_catalog(&reg.domain, &reg.catalog)?;
+        validate_resources(&reg.docs)?;
+        validate_resources(&reg.skills)?;
         let (tx, mut rx) = mpsc::channel(32);
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             sender: tx,
             pid: stream.peer_cred().ok().and_then(|peer| peer.pid()),
             catalog: reg.catalog,
+            docs: reg.docs,
+            skills: reg.skills,
             pending: Mutex::new(BTreeMap::new()),
         });
         {
@@ -299,16 +321,27 @@ pub struct Reply {
     peer: Arc<Peer>,
     id: String,
     rx: mpsc::Receiver<Value>,
+    resource_deadline: Option<tokio::time::Instant>,
 }
 impl Reply {
     pub async fn next(&mut self) -> Result<Value, String> {
         self.next_within(Duration::from_secs(30)).await
     }
     pub async fn next_within(&mut self, limit: Duration) -> Result<Value, String> {
-        tokio::time::timeout(limit, self.rx.recv())
-            .await
-            .map_err(|_| "domain reply timeout")?
-            .ok_or_else(|| "domain disconnected".into())
+        let limit = self.resource_deadline.map_or(limit, |deadline| {
+            limit.min(deadline.saturating_duration_since(tokio::time::Instant::now()))
+        });
+        let value = tokio::time::timeout(limit, self.rx.recv())
+            .await.map_err(|_| "domain reply timeout")?
+            .ok_or("domain disconnected")?;
+        if self.resource_deadline.is_some()
+            && (serde_json::to_vec(&value).map_err(|_| "invalid resource reply")?.len() > MAX_RESOURCE_REPLY
+                || value["kind"] != "tool_result"
+                || !value["result"].is_object())
+        {
+            return Err("invalid resource reply".into());
+        }
+        Ok(value)
     }
 }
 impl Drop for Reply {
