@@ -77,12 +77,13 @@ struct MapSurfaceCallout: View {
         GeometryReader { geometry in
             ScrollView(.vertical) {
                 Text(verbatim: text)
-                .softmaxFont(SoftmaxDesignTokens.fontBody)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-        }.frame(maxHeight: 100)
+                    .softmaxFont(SoftmaxDesignTokens.fontBody)
+                    .textSelection(.enabled)
+                    .frame(width: max(0, geometry.size.width - 24), alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+            }
+        }.frame(height: 100)
         .accessibilityLabel(text)
     }
 }
