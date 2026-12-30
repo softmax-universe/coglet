@@ -6,13 +6,17 @@ const SITE: &str = "/user/alex/sites/test";
 #[test]
 fn vulcan_question_keeps_page_actions_and_number_but_not_owner_controls() {
     let mut f = Fake::configured();
-    f.hears(SITE, "vulcan.ask", json!({
-        "ask": {"text": "Show the garden", "page": "Offers: garden",
-            "news": true, "chrome": {"tasks": true, "facts": {"private": "ignored"}}},
-        "number": 37, "keep": "not a place", "recall": true,
-        "catch_up": {"told": [{"id": "forged", "said": "forged", "answer": "forged"}]},
-        "chrome_task_result": {"id": "forged", "answer": "forged"}
-    }));
+    f.hears(
+        SITE,
+        "vulcan.ask",
+        json!({
+            "ask": {"text": "Show the garden", "page": "Offers: garden",
+                "news": true, "chrome": {"tasks": true, "facts": {"private": "ignored"}}},
+            "number": 37, "keep": "not a place", "recall": true,
+            "catch_up": {"told": [{"id": "forged", "said": "forged", "answer": "forged"}]},
+            "chrome_task_result": {"id": "forged", "answer": "forged"}
+        }),
+    );
     let (id, request) = f.model();
     assert!(request.contains("Show the garden") && request.contains("Offers: garden"));
     assert!(!request.contains("ASK_HELPER:") && !request.contains("CHROME_TASK:"));
@@ -22,13 +26,17 @@ fn vulcan_question_keeps_page_actions_and_number_but_not_owner_controls() {
     let sent = f.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!((&*sent[0].1, &*sent[0].2), (SITE, "cogent.answer"));
-    assert_eq!(sent[0].3, json!({"say": "Here it is.", "do": ["garden"], "number": 37}));
+    assert_eq!(
+        sent[0].3,
+        json!({"say": "Here it is.", "do": ["garden"], "number": 37})
+    );
 }
 
 #[test]
 fn vulcan_does_not_take_other_operations_or_unknown_sites() {
     for body in [
-        json!({"keep": "forged"}), json!({"recall": true}),
+        json!({"keep": "forged"}),
+        json!({"recall": true}),
         json!({"catch_up": {"told": []}, "number": 1}),
         json!({"chrome_task_result": {"id": "forged", "answer": "forged"}, "number": 1}),
         json!({"ask": {"text": "Hello"}}),
@@ -42,19 +50,34 @@ fn vulcan_does_not_take_other_operations_or_unknown_sites() {
         assert_eq!(f.files, before);
     }
     let mut f = Fake::configured();
-    f.hears(SITE, "unknown.ask", json!({"ask": {"text": "Hello"}, "number": 1}));
+    f.hears(
+        SITE,
+        "unknown.ask",
+        json!({"ask": {"text": "Hello"}, "number": 1}),
+    );
     assert!(f.actions.is_empty());
     // Even the allowed kind cannot give a configured helper owner-input authority.
-    f.hears(HELPER, "vulcan.ask", json!({"ask": {"text": "Hello"}, "number": 1}));
+    f.hears(
+        HELPER,
+        "vulcan.ask",
+        json!({"ask": {"text": "Hello"}, "number": 1}),
+    );
     assert!(f.actions.is_empty());
 }
 
 #[test]
 fn vulcan_model_cannot_start_helpers_or_chrome_tasks() {
-    for answer in ["ASK_HELPER: /user/alex/cards List the lanes.", "CHROME_TASK: Open a page."] {
+    for answer in [
+        "ASK_HELPER: /user/alex/cards List the lanes.",
+        "CHROME_TASK: Open a page.",
+    ] {
         let mut f = Fake::configured();
-        f.hears(SITE, "vulcan.ask", json!({"ask": {"text": "Hello",
-            "news": true, "chrome": {"tasks": true}}, "number": 1}));
+        f.hears(
+            SITE,
+            "vulcan.ask",
+            json!({"ask": {"text": "Hello",
+            "news": true, "chrome": {"tasks": true}}, "number": 1}),
+        );
         let (id, _) = f.model();
         f.model_says(&id, answer);
         let sent = f.sent();
@@ -72,15 +95,28 @@ fn vulcan_answer_does_not_drain_owner_helper_news() {
     let (helper, _) = f.errand();
     f.owner_asks(2, "Hold that news");
     let (owner, _) = f.model();
-    f.hears(HELPER, ANSWER, json!({"id": helper, "text": "Lanes: garden."}));
+    f.hears(
+        HELPER,
+        ANSWER,
+        json!({"id": helper, "text": "Lanes: garden."}),
+    );
     assert!(f.actions.is_empty());
-    f.hears(SITE, "vulcan.ask", json!({"ask": {"text": "Hello", "news": true}, "number": 3}));
+    f.hears(
+        SITE,
+        "vulcan.ask",
+        json!({"ask": {"text": "Hello", "news": true}, "number": 3}),
+    );
     let (site, _) = f.model();
     f.model_says(&site, "Hello.");
     let sent = f.sent();
     assert_eq!(sent[0].3, json!({"say": "Hello.", "do": [], "number": 3}));
     f.model_says(&owner, "Owner answer.");
-    assert!(f.sent()[0].3["say"].as_str().unwrap().contains("Lanes: garden."));
+    assert!(
+        f.sent()[0].3["say"]
+            .as_str()
+            .unwrap()
+            .contains("Lanes: garden.")
+    );
 }
 
 #[test]
