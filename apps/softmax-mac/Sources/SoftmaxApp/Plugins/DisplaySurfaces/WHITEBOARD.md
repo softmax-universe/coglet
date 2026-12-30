@@ -49,7 +49,7 @@ permission. The planner treats reads as private data and retains existing
 post-read effect/network fences; further drawing can resume in a new turn.
 
 Batches are 1–64 commands and at most 16 KiB JSON. The entire board is at most
-256 elements, 8192 points and 128 KiB JSON; labels are at most 2048 UTF-8 bytes.
+256 elements, 8192 points and 48 KiB JSON (below the planner’s 64 KiB result limit); labels are at most 2048 UTF-8 bytes.
 Invalid or full-board edits leave the previous state untouched and show an
 error for user edits. No persistence or outside-file access is added.
 
