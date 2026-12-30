@@ -206,8 +206,7 @@ mod graph {
             if !self.public_search_queries.as_slice().is_empty() {
                 // The words alone, without anything added to `text` above.
                 ask["search_words"] = json!(self.words);
-                let queries = self.public_search_queries.as_slice().iter();
-                ask["public_search_queries"] = json!(queries.collect::<Vec<_>>());
+                ask["public_search_queries"] = json!(self.public_search_queries.as_slice());
             }
             graph.send("/front", "ask", ask)?;
             let message = graph.next(&mut host, &|| lost.borrow().is_none() && active());
