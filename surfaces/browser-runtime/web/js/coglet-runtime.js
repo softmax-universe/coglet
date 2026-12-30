@@ -144,6 +144,15 @@ addEventListener("online", () => worker.postMessage({ type: "renew" }));
 /** Register again, with the session that the browser has now. */
 export function reconnect() { restart({}); }
 
+/** A presence-only frame leaving the page must not retain a live runtime in bfcache. */
+export function close() {
+  clearTimeout(overrun);
+  clearTimeout(retry);
+  presence.reset();
+  worker.terminate();
+  forget("the runtime closed");
+}
+
 /** Connect enables after account ownership is known; the server fences disclosure. */
 export function reportPage() { presence.enable(); }
 
