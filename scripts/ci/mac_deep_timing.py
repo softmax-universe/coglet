@@ -1,7 +1,12 @@
 """Summarize downloaded Actions run/jobs JSON; no dispatch or credentials needed.
 
-Use GET actions/runs/ID and actions/runs/ID/jobs?per_page=100 (all pages).
+Use GET actions/runs/ID and actions/runs/ID/jobs?filter=all&per_page=100.
+Without filter=all the endpoint returns only the latest attempt. Combine pages:
+jq -s '{total_count: .[0].total_count, jobs: (map(.jobs) | add)}' page*.json
+A rerun lists jobs it did not execute again, under new IDs with the original
+runner and times; these name the attempt in reused_from_attempt and count once.
 Durations are observed occupancy, not rounded/billed minutes or CPU time.
+Wall time runs from creation to the last update, including gaps between attempts.
 Compare only equivalent successful qualification runs, including every attempt.
 """
 import argparse
