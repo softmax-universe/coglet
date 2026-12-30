@@ -52,6 +52,7 @@ pub(super) fn composio(
                 reply.len()
             )
             .unwrap();
+            });
         }
     });
     let mut accounts = Accounts::new(
