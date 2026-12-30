@@ -237,6 +237,30 @@ async fn follow(
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn private_followups_stay_local_until_the_hold_expires() {
+        let quiet = super::super::secret_talk::Quiet::default();
+        // An unanswered secret request also starts the hold.
+        drop(quiet.unheard("my password"));
+        for _ in 0..coglet_llm::computer::HISTORY_TURNS {
+            assert!(super::shared_question(&quiet, "it's blue horse").is_none());
+            quiet.count();
+        }
+        assert_eq!(super::shared_question(&quiet, "hello").as_deref(), Some("hello"));
+        // A private tool read uses the same hold, without naming any secret.
+        quiet.start();
+        assert!(super::shared_question(&quiet, "and the next one?").is_none());
+    }
+
+    #[test]
+    fn app_questions_are_withheld_or_scrubbed_before_routing() {
+        let quiet = super::super::secret_talk::Quiet::default();
+        assert!(super::shared_question(&quiet, "my password is blue horse").is_none());
+        let clean = super::shared_question(&quiet, "use sk-proj-abcdefghijklmnop ok").unwrap();
+        assert!(!clean.contains("abcdefghijklmnop"));
+        assert!(clean.contains("ok"));
+    }
+
     use super::*;
     use crate::{Kernel, app_presence::cogent::Settings, face_presence::PresenceBackend};
     use serde_json::{Value, json};
