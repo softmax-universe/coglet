@@ -179,6 +179,16 @@ extension ShellModel {
         if source == .voice { realtimeVoice?.routerTurnSent(id) }
     }
 
+    /// A fresh request after native consent, not a replay of the refused tool call.
+    func continueAfterExtensionEnable(_ request: String) {
+        do {
+            guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
+            try startRouterTurn(Self.restartText(request), request: request, source: .text, on: connection)
+        } catch {
+            recordVoiceTurnFailed("Chrome access is on, but the request could not be sent. Please ask again.")
+        }
+    }
+
     /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.
     func browserToolbarClicked(_ click: BrowserToolbarClick) {
         switch click {
