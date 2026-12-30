@@ -1,0 +1,170 @@
+import AVFoundation
+import SoftmaxCore
+import SwiftUI
+
+/// Owns the audio of one surface. The bytes are admitted and bounded like an image's (every redirect
+/// is checked against the policy) and played from memory. `stopAndRelease` drops all of it.
+@MainActor final class AudioSurfaceSession: ObservableObject {
+    static let rates: [Float] = [0.75, 1, 1.25, 1.5, 2]
+    static let skipSeconds = 10.0
+    static let maxSeconds = 3600.0
+    enum Phase: Equatable { case loading, ready, failed }
+    typealias Load = @Sendable (URL, DisplayURLPolicy) async throws -> Data
+
+    let audio: DisplayAudio
+    @Published private(set) var phase = Phase.loading
+    @Published private(set) var time = 0.0
+    @Published private(set) var duration = 0.0
+    @Published private(set) var playing = false
+    @Published private(set) var rate: Float = 1
+    @Published private(set) var peaks: [Float] = []
+    /// A highlight the caller asked for; without one it follows the playback position.
+    @Published private(set) var pinnedSpan: Int?
+    private(set) var released = false
+    private(set) var player: AVAudioPlayer?
+    private(set) var loading: Task<Void, Never>?
+    private var ticker: Task<Void, Never>?
+    private var pendingSeek: Double?
+    private let policy: DisplayURLPolicy
+    private let load: Load
+
+    init(audio: DisplayAudio, policy: DisplayURLPolicy,
+         load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) }) {
+        self.audio = audio
+        self.policy = policy
+        self.load = load
+        start()
+    }
+
+    var activeSpan: Int? { pinnedSpan ?? audio.activeSpan(at: time) }
+
+    private func start() {
+        phase = .loading
+        let url = audio.url, policy = policy, load = load
+        loading = Task { [weak self] in
+            do {
+                let data = try await load(url, policy)
+                try Task.checkCancellation()
+                let peaks = await AudioWaveform.peaks(data: data, pathExtension: url.pathExtension)
+                try Task.checkCancellation()
+                self?.finish(data, peaks: peaks)
+            } catch {
+                self?.fail()
+            }
+        }
+    }
+
+    private func finish(_ data: Data, peaks: [Float]) {
+        guard !released else { return }
+        guard let player = try? AVAudioPlayer(data: data), player.duration > 0,
+              player.duration <= Self.maxSeconds else { return fail() }
+        player.enableRate = true
+        player.rate = rate
+        player.prepareToPlay()
+        self.player = player
+        self.peaks = peaks
+        duration = player.duration
+        phase = .ready
+        if let pendingSeek { move(to: pendingSeek) }
+        pendingSeek = nil
+    }
+
+    private func fail() {
+        guard !released else { return }
+        phase = .failed
+    }
+
+    func retry() {
+        guard !released, phase == .failed else { return }
+        start()
+    }
+
+    /// Keeps play/pause as it is. A seek made while loading applies once the audio is there.
+    @discardableResult
+    func seek(to seconds: Double, span: Int? = nil) -> Bool {
+        guard !released, phase != .failed, seconds.isFinite else { return false }
+        pinnedSpan = span
+        if phase == .loading { pendingSeek = seconds } else { move(to: seconds) }
+        return true
+    }
+
+    private func move(to seconds: Double) {
+        // At exactly the end `AVAudioPlayer` starts over, so stop just short of it.
+        let target = min(max(seconds, 0), max(0, duration - 0.01))
+        player?.currentTime = target
+        time = target
+    }
+
+    func skip(_ seconds: Double) { seek(to: time + seconds) }
+
+    func setRate(_ value: Float) {
+        guard !released, Self.rates.contains(value) else { return }
+        rate = value
+        player?.rate = value
+    }
+
+    func togglePlay() {
+        guard !released, let player else { return }
+        pinnedSpan = nil
+        ticker?.cancel()
+        if playing {
+            player.pause()
+            playing = false
+            time = player.currentTime
+            return
+        }
+        playing = player.play()
+        guard playing else { return }
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, let self, let player = self.player else { return }
+                self.time = player.currentTime
+                if !player.isPlaying { self.playing = false; return }
+            }
+        }
+    }
+
+    func stopAndRelease() {
+        guard !released else { return }
+        released = true
+        loading?.cancel(); loading = nil
+        ticker?.cancel(); ticker = nil
+        player?.stop(); player = nil
+        playing = false
+        peaks = []
+    }
+}
+
+enum AudioWaveform {
+    static let buckets = 240
+
+    /// Loudest sample of each slice, scaled so that the loudest slice is 1. Empty when the file
+    /// cannot be decoded for drawing; playback does not depend on it.
+    static func peaks(data: Data, pathExtension: String) async -> [Float] {
+        // `AVAudioFile` reads only files. The copy is private to this user and removed at once.
+        let copy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("softmax-audio-\(UUID().uuidString).\(pathExtension)")
+        defer { try? FileManager.default.removeItem(at: copy) }
+        guard (try? data.write(to: copy)) != nil, let file = try? AVAudioFile(forReading: copy),
+              file.length > 0, file.processingFormat.sampleRate > 0,
+              Double(file.length) / file.processingFormat.sampleRate <= AudioSurfaceSession.maxSeconds,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32_768) else { return [] }
+        let perBucket = max(1, (Int(file.length) + buckets - 1) / buckets)
+        var peaks = [Float](repeating: 0, count: min(buckets, (Int(file.length) + perBucket - 1) / perBucket))
+        var position = 0
+        while !Task.isCancelled, file.framePosition < file.length {
+            guard (try? file.read(into: buffer)) != nil, buffer.frameLength > 0,
+                  let channels = buffer.floatChannelData else { break }
+            for channel in 0..<Int(buffer.format.channelCount) {
+                for frame in 0..<Int(buffer.frameLength) {
+                    let bucket = min(peaks.count - 1, (position + frame) / perBucket)
+                    peaks[bucket] = max(peaks[bucket], abs(channels[channel][frame]))
+                }
+            }
+            position += Int(buffer.frameLength)
+        }
+        let loudest = peaks.max() ?? 0
+        return loudest > 0 ? peaks.map { $0 / loudest } : peaks
+    }
+}
