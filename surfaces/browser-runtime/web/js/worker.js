@@ -192,14 +192,17 @@ const fromPage = {
 /** One connection, from register to close. Resolves to whether it registered, and why it ended. */
 function connection() {
   return new Promise((resolve) => {
-    let registered = false;
+    let registered = false, active = true;
     const register = { type: "register", compute_mode: "browser-block-fuel-v1", namespaces: ["page"] };
     send = open(COGORA, register, {
       frame(message) {
+        if (!active) return;
         registered ||= message.type === "registered";
         fromCogora[message.type]?.(message);
       },
       closed(reason) {
+        if (!active) return;
+        active = false;
         endPage();
         pageFeature = pageAnnounced = false;
         runtime = undefined;

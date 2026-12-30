@@ -107,5 +107,29 @@ for (const features of [undefined, ["page"], ["page-listener-v1"]]) test(`Worker
   serverFrame({ type: "page_reporting", session: "s2" }); report("s1"); report("s2");
   const before = sent.length;
   serverClose("signed out"); report("s2");
+  serverFrame({ type: "page_reporting", session: "late" }); report("late");
   assert.equal(sent.length, before, "no stale reply after disconnect/signout");
+});
+
+
+test("Connect preserves origin-checked sizing and dismissal", () => {
+  let receive, removed = false, appended = false;
+  const frame = { style: {}, contentWindow: {}, addEventListener() {}, remove() { removed = true; } };
+  runInNewContext(source, {
+    URL, Date, navigator: {}, MutationObserver: class { observe() {} },
+    document: {
+      currentScript: { src: "https://cogora.test/runtime/js/connect.js" },
+      hasFocus: () => false, addEventListener() {}, head: {},
+      createElement: () => frame, body: { append() { appended = true; } },
+    },
+    addEventListener: (type, run) => { if (type === "message") receive = run; },
+  });
+  assert.equal(appended, true);
+  const message = (origin, data) => receive({ source: frame.contentWindow, origin, data });
+  message("https://other.test", { height: 200, cogent: "hidden" });
+  assert.equal(removed, false);
+  message("https://cogora.test", { height: 200 });
+  assert.equal(frame.style.height, "200px");
+  message("https://cogora.test", { cogent: "hidden" });
+  assert.equal(removed, true);
 });
