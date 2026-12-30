@@ -81,7 +81,10 @@ public struct MediaStore: Sendable {
         guard facts[.type] as? FileAttributeType == .typeRegular, let size = facts[.size] as? Int, size <= limit else {
             throw Failure.reference
         }
-        let data = try Data(contentsOf: file)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else { throw Failure.reference }
         if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png") }
         if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg") }
         throw Failure.reference
