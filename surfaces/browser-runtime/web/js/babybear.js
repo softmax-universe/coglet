@@ -739,7 +739,7 @@ class Babybear extends HTMLElement {
     // Loss (including an unknown winner) quiesces input and sound before any await.
     // #onlyWords keeps late output silent until this face is permitted again.
     this.attributeChangedCallback();
-    if (this.theirs !== undefined && this.theirs !== this.#turn) {
+    if (this.theirs !== this.#turn) {
       this.#turn = this.theirs;
       this.dispatchEvent(new CustomEvent("cogent-turn"));
     }
