@@ -35,7 +35,6 @@ private struct MuteTokens: RealtimeTokenSource {
         var receive: (@MainActor (String) -> Void)?
         let session = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: MuteTokens()),
             sockets: { _, handler, _ in receive = handler; return socket })
-        var positionAtHardwareStop: Int?
         var truncationAtHardwareStop: Int?
         let voice = AppRealtimeVoice(shell: shell, session: session, stopHandsFreeCapture: {
             positionAtHardwareStop = socket.sent.last { $0["type"] as? String == "conversation.item.truncate" }?["audio_end_ms"] as? Int
