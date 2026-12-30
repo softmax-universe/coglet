@@ -1,0 +1,102 @@
+import Foundation
+import XCTest
+@testable import SoftmaxCore
+
+@MainActor final class DisplayWhiteboardTests: XCTestCase {
+    final class Window: DisplaySurfaceWindow {
+        let whiteboardSession: WhiteboardSession?
+        init(_ content: DisplayContent) {
+            if case .whiteboard(let board) = content { whiteboardSession = WhiteboardSession(board) }
+            else { whiteboardSession = nil }
+        }
+        func close() { whiteboardSession?.release() }
+    }
+    final class Host: DisplaySurfaceHost {
+        var onClosed: ((SurfaceID) -> Void)?
+        func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
+                        onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+            self.onClosed = onClosed; return Window(content)
+        }
+    }
+    func testBatchAtomicitySharedHistoryAndUserRevision() throws {
+        let session = WhiteboardSession(DisplayWhiteboard())
+        let element = DisplayWhiteboard.Element(id: "a", kind: .stroke, points: [.init(0, 0), .init(100, 100)])
+        try session.apply([.put(element)])
+        XCTAssertEqual(session.revision, 1)
+        XCTAssertThrowsError(try session.apply([.clear, .step(-1)]))
+        XCTAssertEqual(session.board.elements, [element])
+        XCTAssertEqual(session.revision, 1)
+        try session.apply([.clear], user: true)
+        XCTAssertEqual(session.userRevision, 2)
+        try session.apply([.undo], user: true)
+        XCTAssertEqual(session.board.elements, [element])
+        try session.apply([.highlight(["a"]), .step(3)])
+        XCTAssertEqual(session.board.highlighted, ["a"])
+        XCTAssertEqual(session.board.step, 3)
+        session.release()
+        XCTAssertTrue(session.board.elements.isEmpty)
+        XCTAssertThrowsError(try session.apply([.put(element)]))
+    }
+    func testBoundsAndResourceLimits() throws {
+        for point in [DisplayWhiteboard.Point(.nan, 0), .init(0, .infinity), .init(1_000_001, 0)] {
+            XCTAssertThrowsError(try DisplayWhiteboard.Element(kind: .label, points: [point]).validate())
+        }
+        XCTAssertThrowsError(try DisplayWhiteboard(elements: [.init(id: "x", kind: .label, points: [.init(0, 0)]),
+                                                            .init(id: "x", kind: .label, points: [.init(0, 0)])]).validate())
+        XCTAssertThrowsError(try DisplayWhiteboard.Element(kind: .stroke, points: [.init(0, 0)]).validate())
+        let session = WhiteboardSession(DisplayWhiteboard())
+        for i in 0..<256 {
+            try session.apply([.put(.init(id: String(i), kind: .label, points: [.init(0, 0)]))])
+        }
+        XCTAssertThrowsError(try session.apply([.put(.init(id: "overflow", kind: .label, points: [.init(0, 0)]))]))
+        XCTAssertEqual(session.board.elements.count, 256)
+    }
+    func testNotationAndEscapedExport() throws {
+        let elements = try WhiteboardNotation.mermaid("flowchart LR\nA[Client] --> B[Server]", origin: .init(0, 0), prefix: "d", step: 2)
+        XCTAssertEqual(elements.map(\.kind), [.box, .box, .arrow])
+        XCTAssertEqual(elements[1].text, "Server")
+        XCTAssertThrowsError(try WhiteboardNotation.mermaid("click A https://example.org", origin: .init(0, 0), prefix: "d", step: 0))
+        XCTAssertThrowsError(try WhiteboardNotation.math(#"\href{https://example.org}{x}"#))
+        XCTAssertEqual(try WhiteboardNotation.math(#"\alpha + \frac{1}{2}"#), "α + (1)/(2)")
+        let board = DisplayWhiteboard(elements: [.init(kind: .label, points: [.init(-10, -20)], text: "<script>&\"")])
+        let svg = String(decoding: WhiteboardExport.svg(board), as: UTF8.self)
+        XCTAssertTrue(svg.contains("&lt;script&gt;&amp;&quot;"))
+        XCTAssertFalse(svg.contains("<script>"))
+        XCTAssertLessThan(WhiteboardExport.bounds(board).minX, -10)
+        XCTAssertFalse(String(decoding: WhiteboardExport.svg(DisplayWhiteboard(elements: elements, step: 1)), as: UTF8.self).contains("Client"))
+    }
+    func testToolOwnershipSnapshotUserEditsAndTeardown() async throws {
+        let host = Host(), manager = DisplaySurfaceManager(host: Host())
+        let tools = DisplayTools(surfaces: manager).toolSet.tools
+        func call(_ name: String, _ args: [String: Any]) async throws -> [String: Any] {
+            try await XCTUnwrap(tools.first { $0.name == name }).perform(args)
+        }
+        let command: [String: Any] = ["op": "label", "id": "label", "points": [["x": 0, "y": 0]], "text": "Hello"]
+        let result = try await call("display.draw", ["commands": [command]])
+        let id = try XCTUnwrap((result["id"] as? String).flatMap(UUID.init(uuidString:)))
+        let session = try XCTUnwrap(manager.whiteboard(id))
+        try session.apply([.put(.init(id: "note", kind: .sticky, points: [.init(50, 50)], text: "Why?"))], user: true)
+        let read = try await call("display.read_whiteboard", ["id": id.uuidString])
+        let snapshot = try XCTUnwrap(read["untrusted_snapshot"] as? [String: Any])
+        XCTAssertEqual((snapshot["elements"] as? [[String: Any]])?.last?["author"] as? String, "user")
+        XCTAssertEqual(read["user_revision"] as? Int, 1)
+        let foreign = try manager.open(.whiteboard(DisplayWhiteboard()))
+        let denied = try await call("display.draw", ["id": foreign.uuidString, "commands": [command]])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        let oldCount = manager.list().count
+        do { _ = try await call("display.draw", ["commands": [["op": "clear"], ["op": "step", "step": -1]]]); XCTFail() } catch { }
+        XCTAssertEqual(manager.list().count, oldCount)
+        do { _ = try await call("display.draw", ["commands": [["op": "clear", "extra": 1]]]); XCTFail() } catch { }
+        manager.setEnabled(false)
+        XCTAssertTrue(session.released)
+        XCTAssertNil(manager.whiteboard(id))
+        let unavailable = try await call("display.draw", ["commands": [command]])
+        XCTAssertEqual(unavailable["error"] as? String, "Unavailable")
+        let userManager = DisplaySurfaceManager(host: host)
+        let userID = try userManager.open(.whiteboard(DisplayWhiteboard()))
+        let userSession = try XCTUnwrap(userManager.whiteboard(userID))
+        host.onClosed?(userID)
+        XCTAssertTrue(userSession.released)
+        XCTAssertTrue(userManager.list().isEmpty)
+    }
+}
