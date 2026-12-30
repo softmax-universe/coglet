@@ -245,6 +245,8 @@ async fn session(
     let mut next = Instant::now();
     let mut heard = Instant::now();
     let mut joined_by = joining.then(|| Instant::now() + REPLY);
+    let mut cadence = tokio::time::interval(Duration::from_millis(50));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let result = loop {
         let now = Instant::now();
         lease.expire(now);
