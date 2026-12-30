@@ -177,7 +177,7 @@ struct GoogleAccountCard: View {
 
     private func button(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .accessibilityLabel("\(title) Google account \(number)")
+            .accessibilityLabel("\(title) \(LinkedAccountRows.name(account, number: number))")
             .localOnlySetting(id: "settings.plugins.google.account.\(number).\(id)", registry: registry,
                 route: "plugins", label: "\(title) Google account \(number)", failure: failure)
             .pluginSettingsFrame(id, report: frameChanged)
