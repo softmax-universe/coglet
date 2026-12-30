@@ -1,6 +1,6 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
-use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
 use super::resources::{AdapterResource, MAX_RESOURCE_REPLY, validate_catalog, validate_resources};
+use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
 use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -72,7 +72,8 @@ impl Bridge {
         })
     }
     pub fn catalog(&self) -> Result<Vec<Value>, String> {
-        self.domain_catalog("computer").map_err(|_| "Computer disconnected".into())
+        self.domain_catalog("computer")
+            .map_err(|_| "Computer disconnected".into())
     }
     /// A domain's advertisements are reference data, not grants or root instructions.
     pub fn domain_catalog(&self, domain: &str) -> Result<Vec<Value>, String> {
@@ -85,16 +86,31 @@ impl Bridge {
         Ok(self.peer(domain)?.skills.clone())
     }
     fn peer(&self, domain: &str) -> Result<Arc<Peer>, String> {
-        self.peers.lock().unwrap().get(domain).cloned()
+        self.peers
+            .lock()
+            .unwrap()
+            .get(domain)
+            .cloned()
             .ok_or_else(|| format!("{domain} disconnected"))
     }
     /// Fetch one advertised reference package; never install or execute its contents.
-    pub async fn read_resource(&self, domain: &str, method: &str, id: &str) -> Result<Value, String> {
+    pub async fn read_resource(
+        &self,
+        domain: &str,
+        method: &str,
+        id: &str,
+    ) -> Result<Value, String> {
         if !matches!(method, "docs.read" | "skills.read") {
             return Err("unsupported resource method".into());
         }
-        self.request(domain, json!({"kind":"tool_call","capability":method,"arguments":{"id":id}}))
-            .await?.next().await.map(|reply| reply["result"].clone())
+        self.request(
+            domain,
+            json!({"kind":"tool_call","capability":method,"arguments":{"id":id}}),
+        )
+        .await?
+        .next()
+        .await
+        .map(|reply| reply["result"].clone())
     }
     /// Whether the app offers this tool now. It stops as soon as the person switches it off.
     fn offers(&self, tool: &str) -> bool {
@@ -130,9 +146,17 @@ impl Bridge {
             _ => None,
         };
         if let Some(index) = resource {
-            let args = request["arguments"].as_object().ok_or("invalid resource arguments")?;
-            let id = args.get("id").and_then(Value::as_str).ok_or("invalid resource id")?;
-            if request["kind"] != "tool_call" || args.len() != 1 || !index.iter().any(|r| r.id == id) {
+            let args = request["arguments"]
+                .as_object()
+                .ok_or("invalid resource arguments")?;
+            let id = args
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("invalid resource id")?;
+            if request["kind"] != "tool_call"
+                || args.len() != 1
+                || !index.iter().any(|r| r.id == id)
+            {
                 return Err("resource not advertised".into());
             }
         }
@@ -144,7 +168,8 @@ impl Bridge {
             peer: peer.clone(),
             id,
             rx,
-            resource_deadline: resource.map(|_| tokio::time::Instant::now() + Duration::from_secs(10)),
+            resource_deadline: resource
+                .map(|_| tokio::time::Instant::now() + Duration::from_secs(10)),
         };
         tokio::time::timeout(Duration::from_secs(5), peer.sender.send(request))
             .await
@@ -335,10 +360,14 @@ impl Reply {
             limit.min(deadline.saturating_duration_since(tokio::time::Instant::now()))
         });
         let value = tokio::time::timeout(limit, self.rx.recv())
-            .await.map_err(|_| "domain reply timeout")?
+            .await
+            .map_err(|_| "domain reply timeout")?
             .ok_or("domain disconnected")?;
         if self.resource_deadline.is_some()
-            && (serde_json::to_vec(&value).map_err(|_| "invalid resource reply")?.len() > MAX_RESOURCE_REPLY
+            && (serde_json::to_vec(&value)
+                .map_err(|_| "invalid resource reply")?
+                .len()
+                > MAX_RESOURCE_REPLY
                 || value["kind"] != "tool_result"
                 || !value["result"].is_object())
         {

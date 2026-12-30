@@ -84,46 +84,77 @@ fn check(raw: Value) -> Result<(), String> {
 fn manifests_are_bounded_and_computer_stays_allowlisted() {
     assert!(check(registration()).is_ok());
     for field in ["docs", "skills"] {
-        for bad in [json!([{"id":"x","name":"x","summary":"x","body":"not inline"}]),
-            json!(vec![resource(); 65]), json!([resource(), resource()])] {
-            let mut r = registration(); r[field] = bad;
+        for bad in [
+            json!([{"id":"x","name":"x","summary":"x","body":"not inline"}]),
+            json!(vec![resource(); 65]),
+            json!([resource(), resource()]),
+        ] {
+            let mut r = registration();
+            r[field] = bad;
             assert!(check(r).is_err());
         }
-        for (key, bad) in [("id",json!("../escape")), ("name",json!("x".repeat(129))),
-            ("summary",json!("x".repeat(513))), ("triggers",json!(vec!["x";17])),
-            ("triggers",json!(["x".repeat(129)])), ("version",json!("x".repeat(65))),
-            ("sha256",json!("not-a-hash"))] {
-            let mut r = registration(); r[field][0][key] = bad;
+        for (key, bad) in [
+            ("id", json!("../escape")),
+            ("name", json!("x".repeat(129))),
+            ("summary", json!("x".repeat(513))),
+            ("triggers", json!(vec!["x"; 17])),
+            ("triggers", json!(["x".repeat(129)])),
+            ("version", json!("x".repeat(65))),
+            ("sha256", json!("not-a-hash")),
+        ] {
+            let mut r = registration();
+            r[field][0][key] = bad;
             assert!(check(r).is_err(), "{field}.{key}");
         }
         let mut r = registration();
         let mut entries = Vec::new();
         for n in 0..64 {
-            let mut entry = resource(); entry["id"] = json!(format!("id-{n}"));
+            let mut entry = resource();
+            entry["id"] = json!(format!("id-{n}"));
             entry["summary"] = json!("s".repeat(512));
-            entry["triggers"] = json!(vec!["t".repeat(128); 16]); entries.push(entry);
+            entry["triggers"] = json!(vec!["t".repeat(128); 16]);
+            entries.push(entry);
         }
-        r[field] = json!(entries); assert!(check(r).is_err());
-    }
-    for name in ["World.inspect", "world..inspect", "inspect", "docs.read", "skills.read"] {
-        let mut r = registration(); r["catalog"][0]["name"] = json!(name);
+        r[field] = json!(entries);
         assert!(check(r).is_err());
     }
-    let mut r = registration(); r["catalog"][0]["parameters"]["type"] = json!("array");
+    for name in [
+        "World.inspect",
+        "world..inspect",
+        "inspect",
+        "docs.read",
+        "skills.read",
+    ] {
+        let mut r = registration();
+        r["catalog"][0]["name"] = json!(name);
+        assert!(check(r).is_err());
+    }
+    let mut r = registration();
+    r["catalog"][0]["parameters"]["type"] = json!("array");
     assert!(check(r).is_err());
-    let mut r = registration(); r["catalog"] = json!(vec![r["catalog"][0].clone();65]);
+    let mut r = registration();
+    r["catalog"] = json!(vec![r["catalog"][0].clone(); 65]);
     assert!(check(r).is_err());
-    let mut r = registration(); r["catalog"][0]["description"] = json!("x".repeat(65_536));
+    let mut r = registration();
+    r["catalog"][0]["description"] = json!("x".repeat(65_536));
     assert!(check(r).is_err());
-    let mut r = registration(); r["domain"] = json!("computer");
+    let mut r = registration();
+    r["domain"] = json!("computer");
     assert!(check(r.clone()).is_err());
-    r["catalog"] = json!(coglet_llm::computer::CAPABILITIES.iter().chain([super::super::chrome::PRESS].iter())
-        .map(|name| json!({"name":name,"parameters":{"type":"object"}})).collect::<Vec<_>>());
+    r["catalog"] = json!(
+        coglet_llm::computer::CAPABILITIES
+            .iter()
+            .chain([super::super::chrome::PRESS].iter())
+            .map(|name| json!({"name":name,"parameters":{"type":"object"}}))
+            .collect::<Vec<_>>()
+    );
     assert!(check(r.clone()).is_ok());
-    let mut duplicate = r.clone(); duplicate["catalog"] = json!([r["catalog"][0],r["catalog"][0]]);
+    let mut duplicate = r.clone();
+    duplicate["catalog"] = json!([r["catalog"][0], r["catalog"][0]]);
     assert!(check(duplicate).is_err());
     r.as_object_mut().unwrap().remove("catalog");
-    r.as_object_mut().unwrap().remove("docs"); r.as_object_mut().unwrap().remove("skills");
+    r.as_object_mut().unwrap().remove("docs");
+    r.as_object_mut().unwrap().remove("skills");
     assert!(check(r).is_ok()); // Legacy registration has no new required fields.
 }
 
@@ -132,48 +163,97 @@ async fn domain_indices_and_read_only_resources_round_trip() {
     let root = tempfile::tempdir().unwrap();
     let device = SecretKey::generate().public();
     let clock = super::super::clock::resume(root.path()).unwrap();
-    let kernel = crate::Kernel::open_with_presence_clock(root.path(),device,Arc::new(||Some(1)),clock.clone()).unwrap();
-    let face = format!("coglet:{}",SecretKey::generate().public());
-    let backend = AppPresenceBackend::new(kernel,&face,clock).unwrap();
+    let kernel = crate::Kernel::open_with_presence_clock(
+        root.path(),
+        device,
+        Arc::new(|| Some(1)),
+        clock.clone(),
+    )
+    .unwrap();
+    let face = format!("coglet:{}", SecretKey::generate().public());
+    let backend = AppPresenceBackend::new(kernel, &face, clock).unwrap();
     let (accounts, _) = signed_in(json!({"status":200,"data":[]}));
-    let bridge = Bridge::new(Arc::new(backend),Arc::new(accounts));
+    let bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
     let (mut adapter, hub) = UnixStream::pair().unwrap();
     let serving = bridge.clone();
     let task = tokio::spawn(async move { serving.connection(hub).await });
-    let mut reg = registration(); reg["device"] = json!(device.to_string());
-    assert_eq!(say(&mut adapter,reg.clone()).await["kind"], "registered");
-    assert_eq!(bridge.domain_catalog("minecraft").unwrap(),reg["catalog"].as_array().unwrap().clone());
-    assert_eq!(serde_json::to_value(bridge.domain_docs("minecraft").unwrap()).unwrap(),reg["docs"]);
-    assert_eq!(bridge.domain_docs("minecraft").unwrap(),bridge.domain_skills("minecraft").unwrap());
-    assert_eq!(bridge.catalog().unwrap_err(),"Computer disconnected");
+    let mut reg = registration();
+    reg["device"] = json!(device.to_string());
+    assert_eq!(say(&mut adapter, reg.clone()).await["kind"], "registered");
+    assert_eq!(
+        bridge.domain_catalog("minecraft").unwrap(),
+        reg["catalog"].as_array().unwrap().clone()
+    );
+    assert_eq!(
+        serde_json::to_value(bridge.domain_docs("minecraft").unwrap()).unwrap(),
+        reg["docs"]
+    );
+    assert_eq!(
+        bridge.domain_docs("minecraft").unwrap(),
+        bridge.domain_skills("minecraft").unwrap()
+    );
+    assert_eq!(bridge.catalog().unwrap_err(), "Computer disconnected");
     assert!(bridge.domain_docs("editor").is_err());
     assert!(bridge.domain_skills("computer").is_err());
-    assert!(bridge.read_resource("minecraft","docs.write","getting-started").await.is_err());
-    assert!(bridge.read_resource("minecraft","docs.read","missing").await.is_err());
+    assert!(
+        bridge
+            .read_resource("minecraft", "docs.write", "getting-started")
+            .await
+            .is_err()
+    );
+    assert!(
+        bridge
+            .read_resource("minecraft", "docs.read", "missing")
+            .await
+            .is_err()
+    );
     // Two simultaneous reads, answered in reverse order on the same framed connection.
     let mut docs = bridge.request("minecraft",json!({"kind":"tool_call","capability":"docs.read","arguments":{"id":"getting-started"}})).await.unwrap();
     let mut skills = bridge.request("minecraft",json!({"kind":"tool_call","capability":"skills.read","arguments":{"id":"getting-started"}})).await.unwrap();
-    let d = socket::read(&mut adapter).await.unwrap(); let k = socket::read(&mut adapter).await.unwrap();
-    assert_eq!(d["capability"],"docs.read"); assert_eq!(k["capability"],"skills.read");
-    socket::write(&mut adapter,&json!({"kind":"tool_result","id":k["id"],"result":{"body":"starter"}})).await.unwrap();
-    socket::write(&mut adapter,&json!({"kind":"tool_result","id":d["id"],"result":{"body":"reference"}})).await.unwrap();
-    assert_eq!(docs.next().await.unwrap()["result"]["body"],"reference");
-    assert_eq!(skills.next().await.unwrap()["result"]["body"],"starter");
-    drop(docs); drop(skills);
+    let d = socket::read(&mut adapter).await.unwrap();
+    let k = socket::read(&mut adapter).await.unwrap();
+    assert_eq!(d["capability"], "docs.read");
+    assert_eq!(k["capability"], "skills.read");
+    socket::write(
+        &mut adapter,
+        &json!({"kind":"tool_result","id":k["id"],"result":{"body":"starter"}}),
+    )
+    .await
+    .unwrap();
+    socket::write(
+        &mut adapter,
+        &json!({"kind":"tool_result","id":d["id"],"result":{"body":"reference"}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(docs.next().await.unwrap()["result"]["body"], "reference");
+    assert_eq!(skills.next().await.unwrap()["result"]["body"], "starter");
+    drop(docs);
+    drop(skills);
     // The public convenience method uses exactly the same multiplexed path.
-    let read = bridge.read_resource("minecraft","docs.read","getting-started");
+    let read = bridge.read_resource("minecraft", "docs.read", "getting-started");
     let answer = async {
         let request = socket::read(&mut adapter).await.unwrap();
         socket::write(&mut adapter,&json!({"kind":"tool_result","id":request["id"],"result":{"body":"x".repeat(MAX_RESOURCE_REPLY)}})).await.unwrap();
     };
-    let (result, ()) = tokio::join!(read,answer); assert!(result.is_err());
+    let (result, ()) = tokio::join!(read, answer);
+    assert!(result.is_err());
     let mut reply = bridge.request("minecraft",json!({"kind":"tool_call","capability":"skills.read","arguments":{"id":"getting-started"}})).await.unwrap();
     let _ = socket::read(&mut adapter).await.unwrap();
     reply.resource_deadline = Some(tokio::time::Instant::now());
-    assert_eq!(reply.next().await.unwrap_err(),"domain reply timeout");
+    assert_eq!(reply.next().await.unwrap_err(), "domain reply timeout");
     drop(reply);
-    assert!(bridge.peer("minecraft").unwrap().pending.lock().unwrap().is_empty());
-    drop(adapter); assert!(task.await.unwrap().is_err());
+    assert!(
+        bridge
+            .peer("minecraft")
+            .unwrap()
+            .pending
+            .lock()
+            .unwrap()
+            .is_empty()
+    );
+    drop(adapter);
+    assert!(task.await.unwrap().is_err());
     assert!(bridge.domain_catalog("minecraft").is_err());
     assert!(bridge.domain_docs("minecraft").is_err());
 }
