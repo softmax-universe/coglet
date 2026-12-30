@@ -20,7 +20,7 @@ public struct BearAppearance: Codable, Equatable, Sendable {
 }
 
 /// Read/cache compatibility for servers without explicit-choice/revision metadata.
-/// A local explicit choice always wins until conditional saves can be supported.
+/// Local choices stay protected until conditional sync acknowledges them.
 /// Cache provenance is separate from the values: downloading a look is not a choice.
 public struct BearAppearanceCache {
     private static let cachedKey = "cogentAppearanceCache"
