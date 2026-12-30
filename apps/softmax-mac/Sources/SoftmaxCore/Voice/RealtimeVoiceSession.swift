@@ -282,8 +282,29 @@ import FoundationNetworking
            pending.frames.first.map({ abs($0.timestamp - origin) > 1.5 / max($0.sampleRate, 1) }) ?? true {
             failed(reason: "live_audio_misaligned"); return
         }
+        if discardingResponse {
+            // Release may beat the interruption acknowledgement. Upload the
+            // authoritative remainder too (without duplicating the live prefix),
+            // but defer commit and new response ownership until the drain ends.
+            if mayUpload { uploadPendingFrames(pending); liveBuffer = [] }
+            return
+        }
         if transcriptionOnly { committed = pending }
         self.pending = nil; submitted = true; responseActive = !transcriptionOnly; liveBuffer = []; beginProviderTurn()
+        uploadPendingFrames(pending)
+        openai?.commitTurn(); gemini?.commitTurn()
+        nativeMedia?.enqueue(.commit)
+        if transcriptionOnly {
+            let current = generation
+            commitDeadline?.cancel()
+            commitDeadline = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                guard let self, generation == current, turn != nil, committed != nil else { return }
+                failed(reason: "transcription_timeout")
+            }
+        }
+    }
+    private func uploadPendingFrames(_ pending: Utterance) {
         // Release uploads only the not-yet-uploaded remainder: no duplicate audio.
         var skip = uploadedSamples
         for frame in pending.frames {
