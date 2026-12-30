@@ -31,7 +31,8 @@ import SoftmaxCore
     private func synchronize(token: String) async {
         guard let owner = BearAppearanceSync.account(token: token) else { return }
         let sync = BearAppearanceSync()
-        sync.bind(owner: owner)
+        guard let looks else { return }
+        looks.bindAppearance(owner: owner)
         let generation = sync.generation
         guard let appearance = try? await Self.read(token: token), !Task.isCancelled else { return }
         // Refresh credentials after the read. Never send a queued choice with a
