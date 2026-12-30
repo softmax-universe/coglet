@@ -594,7 +594,9 @@ test("a late form answer leaves the picture question and its timeout pending", a
   await it.send("What is this?");
   const answers = [];
   it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
-  const pending = [...timers];
+  // Animation frames are now bounded timers; only answer timers retain their identity.
+  const pending = timers.filter(timer => timer.at - now > 500);
+  assert.ok(pending.length > 0, "an answer timeout is pending");
   it.told({ say: "The earlier form was saved.", late: true });
   it.says("The earlier form was saved.");
   for (const timer of pending) assert.ok(timers.includes(timer), "pending timers remain");
