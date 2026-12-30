@@ -13,7 +13,7 @@ import SwiftUI
     private var closing = false
     private var widgetModel: LiveWidgetModel?
     private var edgeObserver: NSObjectProtocol?
-    private var edgeIndex = 0
+    private(set) var edgeIndex = 0
 
     func updateWidget(_ widget: DisplayWidget) -> Bool {
         guard !closing, let widgetModel else { return false }
