@@ -32,7 +32,7 @@ export function settled(lib, header, name) {
 export class Stage3D {
   #compact; #renderer; #model; #assets; #player; #loading; #last; #still; #failed = false;
   name = "idle"; since = 0;
-  /** `ready` is called when a model has arrived, for a caller that is not animating. */
+  /** `ready` requests repaint after async loading or context loss, even when not animating. */
   constructor(canvas, ready = () => {}) {
     this.canvas = canvas; this.ready = ready; this.#compact = new Stage(canvas);
     this.select({ bear: 1, scheme: "original" });
