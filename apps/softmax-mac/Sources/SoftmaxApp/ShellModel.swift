@@ -733,7 +733,7 @@ final class ShellModel: ObservableObject {
         }
         browserServiceStorage = service
         service.wholeTasksChanged = { [weak self] in self?.computerBridge?.refreshCatalog() }
-        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
+        browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] _ in
             self?.objectWillChange.send()
             self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
