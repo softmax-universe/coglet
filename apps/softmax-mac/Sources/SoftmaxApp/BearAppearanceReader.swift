@@ -60,6 +60,10 @@ import SoftmaxCore
     }
 
     nonisolated static func read(token: String) async throws -> BearAppearance? {
+        try await request(token: token, change: nil)?.0
+    }
+
+    nonisolated static func request(token: String, change: BearAppearanceSync.Change?) async throws -> (BearAppearance, Int)? {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 10
