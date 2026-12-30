@@ -262,10 +262,16 @@ public actor BrowserBridgeAdapter {
     /// Kill semantics: cancel every in-flight action, dismiss consent, revoke commit authorization,
     /// tell the extension to stop, emit `browser.stopped`.
     public func kill(reason: String, notifyExtension: Bool = true, emitEvent: Bool = true) async {
+        await kill(reason: reason, notifyExtension: notifyExtension, emitEvent: emitEvent, enableTimedOut: false)
+    }
+
+    private func kill(reason: String, notifyExtension: Bool, emitEvent: Bool, enableTimedOut: Bool) async {
         fenceOriginalOwner()
         killGeneration &+= 1
+        let stopped = killGeneration
         let cancelSetup = extensionSetupCancelled
-        extensionSetupCancelled = nil
+        // Keep observing explicit Stop/disconnect while the manual timeout notice is visible.
+        if !enableTimedOut { extensionSetupCancelled = nil }
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         readApprovals.removeAll()
         failAll(.cancelled)
