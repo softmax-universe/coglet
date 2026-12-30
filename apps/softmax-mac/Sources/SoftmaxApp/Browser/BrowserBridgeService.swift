@@ -182,23 +182,13 @@ public final class BrowserBridgeService: ObservableObject {
     }
     /// Display-only readiness. Never used to grant browser operations.
     @Published public private(set) var usableBundleID: String?
-    private var usabilityMonitor: Task<Void, Never>?
+    private let usabilityMonitor = BrowserUsabilityMonitor()
 
     private func monitorExtensionUsability() {
-        usabilityMonitor?.cancel()
-        usableBundleID = nil
-        guard let browser = connectedBrowser else { return }
-        let bundleID = trust.entry(for: browser)?.bundleID
-        usabilityMonitor = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let adapter = self?.adapter else { return }
-                let on = (try? await adapter.extensionStatus()) == true
-                guard !Task.isCancelled, let self, self.connectedBrowser == browser else { return }
-                self.usableBundleID = on ? bundleID : nil
-                // Status is a bounded read (500 ms), including with an old extension.
-                // Poll even while off: its native port deliberately stays open.
-                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-            }
+        let bundleID = connectedBrowser.flatMap { trust.entry(for: $0)?.bundleID }
+        let adapter = adapter
+        usabilityMonitor.start(bundleID: bundleID, status: { try await adapter.extensionStatus() }) { [weak self] in
+            self?.usableBundleID = $0
         }
     }
     @Published public private(set) var message: String?
@@ -332,7 +322,7 @@ public final class BrowserBridgeService: ObservableObject {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         if let entry = trust.entry(for: kind) { installer.remove(entry) }
         enabled.remove(kind); store.enabledBrowsers = enabled
-        if connectedBrowser == kind { usabilityMonitor?.cancel(); usableBundleID = nil; revokeRuntimeLeases(); current?.close() }
+        if connectedBrowser == kind { usabilityMonitor.stop(); usableBundleID = nil; revokeRuntimeLeases(); current?.close() }
         stopServerIfIdle()
         message = nil
     }
