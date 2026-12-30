@@ -645,8 +645,9 @@ public actor BrowserBridgeAdapter {
         return on ? result["attention"] : nil
     }
 
-    private var extensionSetupCancelled: (@MainActor @Sendable () -> Void)?
-    public func observeExtensionSetupCancellation(_ handler: @escaping @MainActor @Sendable () -> Void) {
+    public enum ExtensionSetupCancellation: Sendable { case cancelled, enableTimedOut }
+    private var extensionSetupCancelled: (@MainActor @Sendable (ExtensionSetupCancellation) -> Void)?
+    public func observeExtensionSetupCancellation(_ handler: @escaping @MainActor @Sendable (ExtensionSetupCancellation) -> Void) {
         extensionSetupCancelled = handler
     }
 
