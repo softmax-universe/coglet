@@ -78,9 +78,11 @@ final class PermissionRequestRecoveryTests: XCTestCase {
         _ = NSApplication.shared
         let recovery = PermissionRequestRecovery(notices: BlockedNoticePresenter())
         defer { recovery.dismiss() }
-        var eligible = true
+        var eligible = true, opens = 0
         recovery.show(.noAccessibility, turn: "a", request: nil, eligible: { true },
-            openPermission: { XCTFail() }, isGranted: { true }, continueRequest: { _ in XCTFail() })
+            openPermission: { opens += 1 }, isGranted: { true }, continueRequest: { _ in XCTFail() })
+        try click("Open Accessibility Settings")
+        XCTAssertEqual(opens, 1)
         XCTAssertNil(window())
         recovery.show(.noAccessibility, turn: "b", request: "words", eligible: { eligible },
             openPermission: { XCTFail() }, isGranted: { true }, continueRequest: { _ in XCTFail() })
