@@ -126,8 +126,18 @@ private final class HeldImageRender: @unchecked Sendable {
                 window.contentView = host; window.setContentSize(NSSize(width: 320, height: 240))
                 window.orderBack(nil)
                 defer { window.contentView = nil; window.close() }
-                try await Task.sleep(for: .milliseconds(50))
-                host.layoutSubtreeIfNeeded()
+                // Rendering completion and SwiftUI geometry publication are separate.
+                // Wait for the current controls, not a fixed delay or cached old frames.
+                func awaitFrames(_ ids: [String]) async throws {
+                    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+                    repeat {
+                        host.layoutSubtreeIfNeeded()
+                        if ids.allSatisfy({ frames[$0].map { $0.width > 0 && $0.height > 0 } == true }) { return }
+                        try await Task.sleep(for: .milliseconds(5))
+                    } while ContinuousClock.now < deadline
+                    XCTFail("Missing current export geometry: \(ids), published: \(frames.keys.sorted()), scale \(scale), dark \(dark)")
+                }
+                try await awaitFrames(["busy", "copy", "save", "drag-unavailable"])
                 XCTAssertLessThanOrEqual(host.fittingSize.width, 320.5)
                 XCTAssertLessThanOrEqual(host.fittingSize.height, 240.5)
                 XCTAssertFalse(session.canExport)
