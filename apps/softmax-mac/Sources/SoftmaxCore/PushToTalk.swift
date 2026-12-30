@@ -234,7 +234,8 @@ public struct Utterance: Sendable, Equatable {
         if startedAt != nil { _ = audio.stop() }
         let wasActive = state == .listening || state == .thinking || wasSpeaking
         if wasActive { state = .idle }
-        startedAt = nil; elapsed = 0; keyDown = false; pressOwnsCapture = false; uiCaptureActive = false; onChange?()
+        startedAt = nil; pendingToggleFinish = nil; elapsed = 0
+        keyDown = false; pressOwnsCapture = false; uiCaptureActive = false; onChange?()
         if wasActive && !settingState { onCancel?() }
         if wasSpeaking { stopPlayback?() }
     }
