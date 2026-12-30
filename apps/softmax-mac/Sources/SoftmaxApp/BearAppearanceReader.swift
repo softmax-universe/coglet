@@ -86,7 +86,8 @@ import SoftmaxCore
             guard data.count < 65_536 else { return nil }
             data.append(byte)
         }
-        return try? JSONDecoder().decode(BearAppearance.self, from: data)
+        guard let appearance = try? JSONDecoder().decode(BearAppearance.self, from: data) else { return nil }
+        return (appearance, status)
     }
 
     private nonisolated static func existingToken() -> String? {
