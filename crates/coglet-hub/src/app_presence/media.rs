@@ -71,7 +71,7 @@ impl Media {
             .map_err(|_| "unavailable")?;
         // Count attempts, including provider failures: at most two per minute and twenty per hour.
         admit(
-            &mut self.calls.lock().map_err(|_| "unavailable")?,
+            &mut *self.calls.lock().map_err(|_| "unavailable")?,
             Instant::now(),
         )?;
         if !active() {
