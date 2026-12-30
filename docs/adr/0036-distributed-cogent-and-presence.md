@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-11-25
 - Authors: David Bloomin (design), David's Claude Code session
-- Related PR: #182
+- Related PR: https://github.com/softmax-universe/coglet/pull/182
 - Supersedes / superseded by: superseded in part by
   [ADR-0040](0040-hubs-and-coglets-on-unforged.md) (the router is the attention;
   one attending router among many). Amends the [cogent design](../cogent-design/README.md)
@@ -63,8 +63,9 @@ runs on some runtime like every other coglet.
 | Management | As needed | Occasional: status, logs, patches through the manage port |
 
 **What is held.** Only messages an absent coglet sends to the attention on its
-own initiative: reports, requests for help, feature requests. A message that
-carries the `correlation_id` of a call the attention made is never held. That
+own initiative: reports, requests for help, feature requests. A message matching a retained authenticated call from the current attention to
+that sender bypasses holds; an echoed `correlation_id` alone is insufficient
+(ADR-0045). That
 covers the answer itself (`memory.result`, `ticket.result`) and the updates that
 follow from the call (`ticket.update`), so the attention's own work never waits
 for a check-in. Messages between other coglets are unaffected. The attention
@@ -236,4 +237,33 @@ mock:
 
 ## Approval
 
-Pending independent review and the accepting PR.
+Status remains Proposed; the design owner has not accepted this ADR through
+this implementation cleanup. See the implementation inventory below.
+
+## Implementation inventory and remaining design
+
+The closed wire contract is now in `spec/hub-protocol.md` (introduced in router
+2.1 and retained by later versions), not just an illustrative API in this ADR.
+The durable Store implementation and runtime receiving tracker are described in
+[ADR-0045's inventory](0045-presence-attention-router-wire.md#implementation-inventory-current-code).
+That inventory distinguishes Store semantics from the running app path and from
+unimplemented generic dispatch, polling and lifecycle wiring.
+
+The app currently attends to Face and the registered foreground app through
+`AppPresenceBackend`. Companion unread text and holds share one durable backing
+row per delivery; read/dismissed updates remain only in bounded session context.
+[ADR-0080](0080-one-place-display-record.md) describes display records for apps,
+games and pages. A page's display record is memory-only, not durable membership
+or a grant. This does not implement the full distributed architecture above.
+
+`coglet-actors::ObservationMode` describes whether an operator is watching
+progress, not which coglets the cogent attends to. Its old `PresenceMode` alias,
+`SetPresence` message and serialized variants remain compatible. It is not a
+second implementation of the cogent presence protocol.
+
+Still not built: a production periodic check-in scheduler, general remote
+notification dispatch, universal local-message forwarding, and automatic
+stop/removal-to-final-check-in wiring. The router/attention topology and placement
+in this design remain direction, not a claim that all listed coglets exist or
+run everywhere. Neither implementation nor this inventory promotes Proposed to
+Accepted; that status change requires the design owner's decision.

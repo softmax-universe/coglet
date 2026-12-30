@@ -12,7 +12,7 @@ ADR-0036 defines presence but no closed router frames. The approved Baby Bear
 migration design §4.2 and §5 item 6 requires the wire contract before the turn
 and reply clients are implemented. This card authorizes specs, fixtures and
 SDK generation, not a serving router implementation or product message catalog.
-The source design has SHA-256
+The original contract-first milestone is now implemented in part (see the implementation inventory below). The source design has SHA-256
 `aac083f0839a9f44eb9ab4f3bd821e91674c277725b60ec79c9555a75eb35f5d`.
 
 ## Decision
@@ -117,4 +117,42 @@ is not claimed by these spec oracles.
 
 ## Approval
 
-Pending independent exact-head review and accepting PR.
+Status remains Proposed. Implementation is not acceptance of this ADR.
+The status decision remains with the design owner after reviewing the inventory below.
+
+## Implementation inventory (current code)
+
+- `spec/hub-protocol.md`, the CDDL, generated bindings and fixtures contain the
+  closed presence family. Router 2.1 introduced it; 2.2 and 2.3 retain it.
+- `coglet-hub/src/presence/` implements durable state, grant checks, revision CAS,
+  receipts, authenticated-call bypass, bounded FIFO holds, early check-ins,
+  counted overflow and the retryable notification outbox in `kernel.db`.
+  `kernel.rs` serves get/set/request with relay authority intersection.
+- `coglet-runtime/src/presence.rs` and `device/presence.rs` implement the receiving
+  tracker and source-stamped request builder. The authenticated router handler
+  accepts changed/check_in/request. `tests/integration/presence_wire.rs` exercises
+  the Store and loopback router/runtime path; these are not deployment proofs.
+- The app uses `AppPresenceBackend`, not the removed unused
+  `KernelPresenceBackend`. Companion adapters subscribe through its watch stream,
+  not the removed, uncalled `presence_subscribe_changed` registration API.
+  Existing subscriber rows and their grant-checked fanout remain readable.
+- Waiting deliveries now have one backing table, `domain_unread_updates`.
+  `presence_holds` is a writable compatibility view over it. A delivery may have
+  both hold metadata and unread display metadata but only one backing row.
+  Upgrade merges on `(cogent, delivery_id)`, preserves both original queue orders,
+  and never merges equal text with different IDs. The preceding version's SQL
+  names and columns remain available for rollback. No wire shape changes.
+
+### Not built / not claimed
+
+The generic runtime forwarding predicate is exposed, but its use in every local
+message path is not established. The app dispatcher retains check-ins as bounded
+background context and acknowledges local notifications; it is not a general
+remote notification delivery service. Periodic absent-coglet polling is not
+running: the uncalled `presence_due_check_ins` helper is removed rather than
+claiming a scheduler exists. The public configuration fields and stored cadence
+columns remain for compatibility, not an active timer. App ticks retry the
+outbox; re-entry checks held messages in. Stop/final-check-in is a Store API,
+not a claim that every lifecycle owner invokes it. Automatic attention migration,
+all-runtime fanout, and end-to-end product qualification remain separate work.
+The preceding normative wire requirements are unchanged by this inventory.
