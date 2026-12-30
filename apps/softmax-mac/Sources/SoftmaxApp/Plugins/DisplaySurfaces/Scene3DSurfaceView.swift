@@ -16,6 +16,8 @@ import SwiftUI
     private(set) var released = false
     private(set) var home = SceneOrbit()
     private var flight: Task<Void, Never>?
+    private var viewport = CGSize(width: 1, height: 1)
+    private var manuallySteered = false
     private var emissions: [ObjectIdentifier: Any?] = [:]
     @Published private(set) var orbit = SceneOrbit()
     @Published private(set) var callouts: [Callout] = []
