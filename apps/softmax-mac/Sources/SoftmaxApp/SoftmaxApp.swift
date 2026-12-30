@@ -415,6 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let face = FacePanelController(shell: model)
         face.onOpenSettings = { [weak self] in self?.showSettings() }
         face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
+        model.keySource.onHide = { [weak face] in face?.hide() }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
         face.onOpenConversation = { [weak self] in self?.orbOverlay.toggleHalo() }
         orbOverlay.conversationAnchor = { [weak self] in self?.model.faceHost.visible == true ? self?.face.frame : nil }
@@ -428,7 +429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showConversation(voice: Bool = false, typing: Bool = false) {
-        face.beginEscapeSequence(); unhideForRequest()
+        unhideForRequest()
         if !model.orbEnabled { showFace() } // the orb is already Babybear, so open its conversation
         if voice || typing || model.orbEnabled { orbOverlay.showChat(voice: voice, typing: typing, activate: !typing || model.state != .onboarding) }
         resumeOnboarding() // last, so that unfinished setup ends up key

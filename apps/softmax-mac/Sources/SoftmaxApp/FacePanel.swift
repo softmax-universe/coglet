@@ -266,12 +266,6 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     var frame: CGRect { panel.frame }
     private var localEscape: Any?
     private var globalEscape: Any?
-    // A short dismissal sequence survives the nonactivating bubble returning focus
-    // to the previous app. Unrelated input ends it; passive presentation never arms it.
-    private var escapeSequenceUntil: TimeInterval = 0
-    var escapeClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
-    func beginEscapeSequence() { escapeSequenceUntil = escapeClock() + 3 }
-    func endEscapeSequence() { escapeSequenceUntil = 0 }
     private let persist: Bool
     struct Screens {
         var visible: [CGRect]
@@ -297,7 +291,6 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         button.title = ""; button.isBordered = false
         button.setAccessibilityLabel("Open conversation")
         button.onClick = { [weak self] in
-            self?.beginEscapeSequence()
             self?.onOpenConversation?()
         }
         button.onVoice = button.onClick
@@ -342,11 +335,11 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             return
         }
         guard localEscape == nil else { return }
-        let inputs: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let inputs: NSEvent.EventTypeMask = [.keyDown]
         localEscape = NSEvent.addLocalMonitorForEvents(matching: inputs) { [weak self] event in
             guard let self else { return event }
             guard event.type == .keyDown, event.keyCode == 53 else {
-                self.endEscapeSequence(); return event
+                return event
             }
             return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
@@ -354,14 +347,13 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         globalEscape = NSEvent.addGlobalMonitorForEvents(matching: inputs) { [weak self] event in
             let escape = event.type == .keyDown && event.keyCode == 53
             Task { @MainActor in
-                if escape { self?.handleGlobalEscape() } else { self?.endEscapeSequence() }
+                if escape { self?.handleGlobalEscape() }
             }
         }
     }
     func handleGlobalEscape() {
         shell.stopHandsFree()
-        if escapeClock() < escapeSequenceUntil { dismissOneLayer() }
-        else { endEscapeSequence(); stopCurrentTurn() }
+        dismissOneLayer()
     }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
@@ -369,15 +361,13 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         shell.stopHandsFree()
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
         if addressed { dismissOneLayer() }
-        else { endEscapeSequence(); stopCurrentTurn() }
+        else { stopCurrentTurn() }
         return addressed
     }
     private func dismissOneLayer() {
-        beginEscapeSequence()
         if onEscape?() == true { return }
         if turnRunning { host.cancel(); return }
-        // The floating orb remains a summon control. Never change its setting.
-        hide()
+
     }
     private var turnRunning: Bool {
         shell.sendingText || host.hubConversation.turn != nil || host.speech.active
@@ -453,7 +443,6 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
     func hide(stoppingTurn: Bool = true) {
-        endEscapeSequence()
         do { try control?.invalidate(); control = nil }
         catch { shell.appControlFailure(.exhausted) }
         onHide?()
