@@ -230,6 +230,10 @@ import FoundationNetworking
         encoder = nil; liveOrigin = nil; liveRate = 0; liveSamples = 0; uploadedSamples = 0
         liveBuffer = []; liveStopped = false
     }
+    // Gemini cancels generation through server VAD on new audio, not a cancel
+    // command. Permit interruption input while draining old output, but do not
+    // begin/commit the replacement provider turn until the old terminal event:
+    // its tracker, text, tools and playback must not acquire the new attribution.
     private var mayUpload: Bool {
         ready && (!discardingResponse || route == .geminiLive) && turn != nil && !submitted && (route == .openaiRealtime || route == .geminiLive)
             && (!requiresSessionAdmission || admittedSession != nil)
