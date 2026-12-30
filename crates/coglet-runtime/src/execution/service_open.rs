@@ -338,7 +338,7 @@ impl RuntimeService {
                 }
                 expected_root["manifest"]["version"] = original_root["manifest"]["version"].clone();
             }
-            if *original_root != expected_root {
+            if original_root.as_ref() != &expected_root {
                 return Err("original WAL setup differs from configuration".into());
             }
             Self::validate_checkpoint(
