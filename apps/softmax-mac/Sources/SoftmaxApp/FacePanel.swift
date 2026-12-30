@@ -11,6 +11,7 @@ import SoftmaxAppSurface
 @MainActor
 final class FaceHost: ObservableObject {
     let driver: any FaceDriver
+    let looks: BearLooks
     let speech: FaceSpeechSink
     let observedPlayback: ObservedFacePlayback
     private lazy var realtimeAudio = RealtimeSpeechQueue(speech: speech) { [unowned self] in
@@ -51,7 +52,7 @@ final class FaceHost: ObservableObject {
     private weak var shell: ShellModel?
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver(),
          playbackDevice: (any FacePlaybackDevice)? = nil) {
-        self.shell = shell; self.driver = driver
+        self.shell = shell; self.driver = driver; looks = shell.bears
         observedPlayback = ObservedFacePlayback(device: playbackDevice ?? EngineFacePlayback())
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
@@ -377,7 +378,37 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             SoftmaxStatusMenu.identify(item, as: id)
             menu.addItem(item)
         }
+        let looks = shell.bears
+        if looks.offered {
+            menu.addItem(choiceMenu("Bear", id: "face.menu.bear", choices: looks.bearChoices,
+                                    chosen: looks.bear, action: #selector(chooseBearItem(_:))))
+            let colors = choiceMenu("Colors", id: "face.menu.bear_colors", choices: looks.schemeChoices,
+                                    chosen: looks.scheme, action: #selector(chooseBearColorsItem(_:)))
+            colors.isEnabled = looks.schemeApplies
+            menu.addItem(colors)
+        }
         return menu
+    }
+    private func choiceMenu(_ title: String, id: String, choices: [BearChoice], chosen: String,
+                            action: Selector) -> NSMenuItem {
+        let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        SoftmaxStatusMenu.identify(parent, as: id)
+        let submenu = NSMenu(title: title)
+        for choice in choices {
+            let item = NSMenuItem(title: choice.name, action: action, keyEquivalent: "")
+            item.target = self; item.representedObject = choice.id
+            item.state = choice.id == chosen ? .on : .off
+            SoftmaxStatusMenu.identify(item, as: "\(id).\(choice.id)")
+            submenu.addItem(item)
+        }
+        parent.submenu = submenu
+        return parent
+    }
+    @objc private func chooseBearItem(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String { shell.bears.bear = id }
+    }
+    @objc private func chooseBearColorsItem(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String { shell.bears.scheme = id }
     }
     @objc private func showLastReplyItem() { shell.replies.presenter.showLast() }
     @objc private func openSettingsItem() { onOpenSettings?() }

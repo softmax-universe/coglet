@@ -281,6 +281,7 @@ struct SettingsView: View {
             }
             LoginItemControls(model: model, window: "settings", route: "general", idPrefix: "settings.general")
         }
+        if model.bears.offered { BearSettingsSection(looks: model.bears, model: model) }
         Section("Appearance") {
             SettingsRow(title: "Theme") {
                 Picker("Theme", selection: $appearance) {
