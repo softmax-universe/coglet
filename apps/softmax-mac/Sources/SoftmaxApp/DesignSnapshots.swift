@@ -152,6 +152,15 @@ import SoftmaxCore
                 host.driver.reset()
                 try capture("app-icons", NSSize(width: 220, height: 240), appIcons(host: host, expanded: false))
                 try capture("app-icons-expanded", NSSize(width: 320, height: 420), appIcons(host: host, expanded: true))
+                // Review images only: written beside the matrix for the CI artifact, with no
+                // reference and no manifest entry.
+                if scaleGroup == "1.0", contrast == .standard {
+                    for connected in [true, false] {
+                        let key = "\(theme)-review-place-\(connected ? "connected" : "unconnected")"
+                        try renderSnapshot(placeIcon(host: host, connected: connected), size: NSSize(width: 220, height: 240),
+                                           scheme: scheme, contrast: contrast, key: key, root: root)
+                    }
+                }
                 try capture("about", NSSize(width: 420, height: 420), AboutView())
                 try capture("about-licenses", NSSize(width: 420, height: 480), AboutView(licenses: true))
                 try capture("about-large", NSSize(width: 420, height: 420), AboutView().environment(\.softmaxTextScale, 1.6))
