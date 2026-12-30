@@ -24,6 +24,9 @@ public struct CompanionAppContext: Equatable, Sendable {
     public private(set) var domainByBundleID: [String: String] = [:]
     /// Bundle ID of the browser whose extension is connected.
     public var browserBundleID: String?
+    /// The app the router was last told is in front. A faceless system agent taking focus
+    /// makes it differ from `foreground`, which keeps the previous ordinary app.
+    public private(set) var routerBundleID: String?
     public init(foreground: RunningCompanionApp? = nil, running: [RunningCompanionApp] = [],
                 domains: Set<String> = [], browserBundleID: String? = nil) {
         self.foreground = foreground; self.running = running
@@ -31,7 +34,13 @@ public struct CompanionAppContext: Equatable, Sendable {
     }
 
     public mutating func updateApps(from other: CompanionAppContext) {
-        foreground = other.foreground; running = other.running
+        foreground = other.foreground; running = other.running; routerBundleID = other.routerBundleID
+    }
+
+    /// The router ignores Softmax taking focus, so that leaves the last app standing.
+    public mutating func routerTold(bundleID: String) {
+        let lower = bundleID.lowercased()
+        if lower != "com.softmax.app" && !lower.hasPrefix("com.softmax.app.") { routerBundleID = bundleID }
     }
 
     /// The router names the attached domain that owns the app in front, or `computer` when
