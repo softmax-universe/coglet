@@ -7,16 +7,47 @@ extension DisplayMap.Coordinate {
     var native: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
 }
 
+final class MapPinAnnotation: MKPointAnnotation {
+    let pin: DisplayMap.Pin
+    init(pin: DisplayMap.Pin) {
+        self.pin = pin
+        super.init()
+        coordinate = pin.coordinate.native
+        title = pin.label
+    }
+}
+
 @MainActor final class MapSurfaceSession: ObservableObject {
     @Published private(set) var map: DisplayMap
-    @Published var selectedLabel: String?
+    @Published private(set) var selectedPin: MapPinAnnotation?
+    var selectedLabel: String? { selectedPin?.pin.label }
+    private(set) var annotations: [MapPinAnnotation]
+    private(set) var revision = UUID()
+    private let opener: (MKMapItem, [String: Any]) -> Void
     private(set) var released = false
     weak var nativeMap: MKMapView?
 
-    init(map: DisplayMap) { self.map = map }
+    init(map: DisplayMap, opener: @escaping (MKMapItem, [String: Any]) -> Void = {
+        item, options in _ = item.openInMaps(launchOptions: options)
+    }) {
+        self.map = map
+        annotations = map.pins.map(MapPinAnnotation.init)
+        self.opener = opener
+    }
+    func select(_ annotation: (any MKAnnotation)?) {
+        guard !released, let pin = annotation as? MapPinAnnotation,
+              annotations.contains(where: { $0 === pin }) else { return }
+        selectedPin = pin
+    }
+    func deselect(_ annotation: (any MKAnnotation)?) {
+        guard let pin = annotation as? MapPinAnnotation, selectedPin === pin else { return }
+        selectedPin = nil
+    }
     func update(_ map: DisplayMap) {
         guard !released else { return }
-        selectedLabel = nil
+        selectedPin = nil
+        annotations = map.pins.map(MapPinAnnotation.init)
+        revision = UUID()
         self.map = map
     }
     func release() {
@@ -28,14 +59,16 @@ extension DisplayMap.Coordinate {
             view.removeOverlays(view.overlays)
         }
         nativeMap = nil
-        selectedLabel = nil
+        selectedPin = nil
+        annotations = []
     }
     func openInMaps() {
         guard !released else { return }
-        let coordinate = map.pins.first?.coordinate ?? map.region.center
+        let pin = selectedPin?.pin ?? map.pins.first
+        let coordinate = pin?.coordinate ?? map.region.center
         let item = MKMapItem(placemark: MKPlacemark(coordinate: coordinate.native))
-        item.name = map.pins.first?.label ?? "Map location"
-        item.openInMaps(launchOptions: [MKLaunchOptionsMapCenterKey: NSValue(mkCoordinate: map.region.center.native),
+        item.name = pin?.label ?? "Map location"
+        opener(item, [MKLaunchOptionsMapCenterKey: NSValue(mkCoordinate: map.region.center.native),
             MKLaunchOptionsMapSpanKey: NSValue(mkCoordinateSpan: MKCoordinateSpan(
                 latitudeDelta: map.region.latitudeDelta, longitudeDelta: map.region.longitudeDelta))])
     }
@@ -107,17 +140,12 @@ struct NativeMapSurface: NSViewRepresentable {
         guard !session.released else { return }
         view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         // Appearance/text-size changes must not reset a user's pan or zoom.
-        guard context.coordinator.rendered != session.map else { return }
-        context.coordinator.rendered = session.map
+        guard context.coordinator.rendered != session.revision else { return }
+        context.coordinator.rendered = session.revision
         view.mapType = session.map.style == .satellite ? .satellite : session.map.style == .hybrid ? .hybrid : .standard
         view.removeAnnotations(view.annotations)
         view.removeOverlays(view.overlays)
-        view.addAnnotations(session.map.pins.map { pin in
-            let annotation = MKPointAnnotation()
-            annotation.coordinate = pin.coordinate.native
-            annotation.title = pin.label
-            return annotation
-        })
+        view.addAnnotations(session.annotations)
         if let route = session.map.route {
             var coordinates = route.coordinates.map(\.native)
             view.addOverlay(MKPolyline(coordinates: &coordinates, count: coordinates.count))
@@ -135,7 +163,7 @@ struct NativeMapSurface: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, MKMapViewDelegate {
         weak var session: MapSurfaceSession?
-        var rendered: DisplayMap?
+        var rendered: UUID?
         init(session: MapSurfaceSession) { self.session = session }
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
             let view = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
@@ -146,7 +174,10 @@ struct NativeMapSurface: NSViewRepresentable {
             return view
         }
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
-            session?.selectedLabel = view.annotation?.title ?? nil
+            session?.select(view.annotation)
+        }
+        func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView) {
+            session?.deselect(view.annotation)
         }
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
             guard let polyline = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
