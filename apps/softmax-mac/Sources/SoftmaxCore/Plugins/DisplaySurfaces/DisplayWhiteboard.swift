@@ -31,6 +31,7 @@ public struct DisplayWhiteboard: Codable, Equatable, Sendable {
             default: count = 1...1
             }
             guard !id.isEmpty, id.utf8.count <= 80, count.contains(points.count), points.allSatisfy(\.valid),
+                  diagramID.map({ !$0.isEmpty && $0.utf8.count <= 80 }) ?? true,
                   text.utf8.count <= 2048, text.unicodeScalars.allSatisfy({
                       !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
                   }), (0...1000).contains(step), ["cogent", "user"].contains(author)
