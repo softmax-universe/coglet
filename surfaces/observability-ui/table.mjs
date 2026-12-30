@@ -442,7 +442,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     ];
     const telling = new Set(tellingColumns(rows).map(c => c.key));
     sums.replaceChildren(...facts.flatMap(([key, label, text, about, bad]) => {
-      const c = COLUMNS.find(x => x.key === key), mode = modes[key] ?? c.mode;
+      const c = COLUMNS.find(x => x.key === key), mode = fleet ? 'number' : modes[key] ?? c.mode;
       let value = text === 0 ? c.show(sum[key], sum) : text ?? '—'; // a rate takes a second reading
       // A total that misses what some did not report is only a lower bound.
       const field = key === 'failed' ? 'failRate' : key;
