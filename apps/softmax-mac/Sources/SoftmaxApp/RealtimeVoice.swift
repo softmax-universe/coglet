@@ -230,6 +230,7 @@ import SoftmaxCore
             delegatesLiveVoiceToFace: shell?.hubConnection?.delegatesLiveVoiceToFace == true)
         let needsAdmission = !remote
         if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
+            shell?.handsFree = false
             shell?.ptt.cancel(); session.close(); warm.close()
             session.transcriptionOnly = remote
             session.requiresSessionAdmission = needsAdmission
