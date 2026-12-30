@@ -23,7 +23,7 @@ public struct BlockedNotice: Sendable, Equatable {
 
     public static let extensionOff = BlockedNotice(
         id: "extension_off", title: "Softmax is turned off in Chrome",
-        text: "Click the Softmax icon in Chrome’s toolbar, which shows OFF, to turn it on. Then ask again.",
+        text: "Click the Softmax icon in Chrome’s toolbar, which shows OFF, to turn it on. Update the extension if native enable is unavailable. Then ask again.",
         action: nil)
     public static let noAccessibility = BlockedNotice(
         id: "no_accessibility", title: "Softmax needs Accessibility access to move windows",
