@@ -1,7 +1,4 @@
 name: Softmax Mac deep
-# The mac-ci and full-ci PR labels do not start this workflow: it has no
-# pull_request trigger, so the label conditions below never select a PR run.
-# Before merging a Mac change, dispatch it on the branch (see AGENTS.md).
 on:
   push:
     branches: [main]
