@@ -142,6 +142,7 @@ struct SourceTextView: NSViewRepresentable {
     @Environment(\.colorSchemeContrast) private var contrast
     final class Coordinator {
         var text: String?
+        var runs: [DisplayLog.Run] = []
         var scale = 0.0
         var dark = false
         var high = false
@@ -170,13 +171,13 @@ struct SourceTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? NSTextView else { return }
         let c = context.coordinator
         let dark = scheme == .dark, high = contrast == .increased
-        if c.text != text || c.scale != scale || c.dark != dark || c.high != high {
+        if c.text != text || c.runs != runs || c.scale != scale || c.dark != dark || c.high != high {
             let selection = view.selectedRange(), origin = scroll.contentView.bounds.origin
             view.textStorage?.setAttributedString(SourceSurfaceStyle.render(text, language: language, runs: runs,
                 scale: scale, dark: dark, highContrast: high))
             view.setSelectedRange(NSRange(location: min(selection.location, view.string.utf16.count), length: 0))
             scroll.contentView.scroll(to: origin)
-            c.text = text; c.scale = scale; c.dark = dark; c.high = high
+            c.text = text; c.runs = runs; c.scale = scale; c.dark = dark; c.high = high
         }
         // Follow on every stream update; no automatic scrolling when paused.
         // After AppKit has sized the new text.
