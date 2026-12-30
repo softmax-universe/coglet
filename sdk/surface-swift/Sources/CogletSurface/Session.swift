@@ -675,6 +675,20 @@ public final class SurfaceSession {
             if negotiated { try publishGrants() }
         }
     }
+    /// Native-only capture selection: revoke old custody before replacing caps.
+    /// This describes capture; it cannot grant microphone access or start I/O.
+    public func selectCaptureMode(handsFree: Bool) throws {
+        guard connected, !ledger.killed, nativeSpeechIngress == nil else { throw SurfaceFailure.closed }
+        let marker = handsFree ? "speech.hands_free" : "speech.push_to_talk"
+        guard marker != captureModeMarker else { return }
+        let replacement = grants
+        try installGrants([])
+        captureModeMarker = marker
+        guard revision < UInt64.max else { throw SurfaceFailure.exhausted }
+        revision += 1
+        if negotiated { try publishCapabilities(now: sample()) }
+        try installGrants(replacement)
+    }
     public func tick() throws {
         let wasEmitting = emittingEvent; emittingEvent = true
         defer { emittingEvent = wasEmitting }
