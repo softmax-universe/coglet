@@ -106,6 +106,8 @@ class LiveExport:
             nodes[0]['metrics'] = process
         devices, seen, events = {}, set(), []
         for i, target in enumerate(targets):
+            if not isinstance(target, dict):
+                raise ValueError('Invalid target record')
             coglet, device = target.get('coglet'), target.get('device')
             if not isinstance(coglet, str) or not COGLET.fullmatch(coglet) or coglet in seen or not isinstance(device, str) or not ID.fullmatch(device) or type(target.get('connected')) is not bool:
                 raise ValueError('Invalid target identity/binding')
