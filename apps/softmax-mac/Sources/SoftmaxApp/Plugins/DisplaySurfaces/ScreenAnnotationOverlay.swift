@@ -43,7 +43,7 @@ final class ScreenAnnotationPanel: NSPanel {
         for screen in displays {
             let panel = Self.makePanel(frame: screen)
             panel.contentView = ScreenAnnotationCanvas(batch: annotations, screenFrame: screen, primaryTop: primaryTop,
-                                                       textScale: stored > 0 ? stored : 1)
+                                                       textScale: [1.0, 1.3, 1.6].contains(stored) ? stored : 1)
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             panels.append(panel)
             panel.orderFrontRegardless() // never activates the app or makes the panel key
