@@ -335,7 +335,11 @@ import FoundationNetworking
     private func receive(_ text: String) {
         if staleTurnComplete, let message = jsonObject(text) {
             let content = message["serverContent"] as? [String: Any]
-            if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
+            // A transcript-only reply is new output too, even when its terminal
+            // shares the frame. Only a bare old terminal is safe to discard.
+            if content?["modelTurn"] != nil || content?["outputTranscription"] != nil || message["toolCall"] != nil {
+                staleTurnComplete = false
+            }
             else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
         }
         // Cancelled response fragments are drained before any item-overlap checks.
