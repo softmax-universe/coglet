@@ -56,12 +56,23 @@ struct BearAvatarInput: Equatable {
         scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
     }
 
+    /// Bind and display restored pending choices before any network read, including
+    /// offline/conflicting reads. Restoring is not another picker edit.
+    func bindAppearance(owner: String) {
+        preferences.appearanceSync.bind(owner: owner)
+        refresh(bear: preferences.bear, scheme: preferences.scheme)
+    }
+
     /// Refresh the drawn values without turning a remote read into a local choice.
     func receive(_ appearance: BearAppearance) {
+        refresh(bear: appearance.catalogBear, scheme: appearance.colors)
+    }
+
+    private func refresh(bear: String?, scheme: String?) {
         receiving = true
         defer { receiving = false }
-        bear = BearPreferences.resolve(appearance.catalogBear, offered: bearChoices, fallback: BearCatalog.classic.id)
-        scheme = BearPreferences.resolve(appearance.colors, offered: schemeChoices, fallback: BearCatalog.defaultScheme)
+        self.bear = BearPreferences.resolve(bear, offered: bearChoices, fallback: BearCatalog.classic.id)
+        self.scheme = BearPreferences.resolve(scheme, offered: schemeChoices, fallback: BearCatalog.defaultScheme)
     }
 
     private static func bears(_ provider: (any BearAvatarProvider)?) -> [BearChoice] {
