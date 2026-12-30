@@ -133,9 +133,9 @@ import XCTest
         }
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             let appearance = try XCTUnwrap(NSAppearance(named: name))
-            try appearance.performAsCurrentDrawingAppearance {
-                let foreground = try luminance(ScreenAnnotationCanvas.badgeForeground)
-                let background = try luminance(ScreenAnnotationCanvas.badgeBackground)
+            let foreground = try luminance(ScreenAnnotationCanvas.badgeForeground)
+            let background = try luminance(ScreenAnnotationCanvas.badgeBackground)
+            appearance.performAsCurrentDrawingAppearance {
                 XCTAssertGreaterThanOrEqual((foreground + 0.05) / (background + 0.05), 7)
                 XCTAssertEqual(ScreenAnnotationCanvas.badgeBackground.alphaComponent, 1)
             }
