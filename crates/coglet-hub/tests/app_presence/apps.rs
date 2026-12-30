@@ -81,27 +81,18 @@ async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
     assert!(b.runtime_app_at(Some(1)).is_none());
     b.foreground(2, NOTES.into()).await.unwrap();
     b.runtime_app_ready(&app("w1", NOTES)).await.unwrap();
-    assert!(
-        b.runtime_app_at(Some(2)).is_none(),
-        "unconfirmed when captured"
-    );
+    assert!(b.runtime_app_at(Some(2)).is_none());
     b.set_runtime_apps(vec![app("w2", NOTES)]).await.unwrap();
     b.runtime_app_ready(&app("w2", NOTES)).await.unwrap();
     assert_eq!(b.runtime_app_at(None).unwrap().runtime_id, "w2");
-    assert!(
-        b.runtime_app_at(Some(1)).is_none(),
-        "w1 cannot turn into w2"
-    );
+    assert!(b.runtime_app_at(Some(1)).is_none());
     assert!(b.runtime_app_at(Some(2)).is_none());
     b.foreground(3, NOTES.into()).await.unwrap();
     assert_eq!(b.runtime_app_at(Some(3)).unwrap().runtime_id, "w2");
     let mut changed = app("w2", NOTES);
     changed.path += "/different";
     b.set_runtime_apps(vec![changed.clone()]).await.unwrap();
-    assert!(
-        b.runtime_app_at(Some(3)).is_none(),
-        "the route is pinned too"
-    );
+    assert!(b.runtime_app_at(Some(3)).is_none());
     b.foreground(4, NOTES.into()).await.unwrap();
     assert!(shown(&b).is_empty(), "new path must be probed");
     assert!(b.runtime_app_at(Some(4)).is_none());
