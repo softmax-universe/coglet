@@ -614,8 +614,10 @@ mod graph {
                 }
                 "browser.open" => {
                     tabs += 1;
-                    Ok(json!({"tab_id": tabs, "nav_seq": 1, "url": args["url"], "title": "T",
-                        "nodes": [], "truncated": false}))
+                    Ok(
+                        json!({"tab_id": tabs, "nav_seq": 1, "url": args["url"], "title": "T",
+                        "nodes": [], "truncated": false}),
+                    )
                 }
                 "browser.extract" => Ok(json!({"tab_id": args["tab_id"], "nav_seq": 1,
                     "text": "Nova uses 5 watts", "truncated": false})),
@@ -683,8 +685,7 @@ mod graph {
                     says("{\"ok\":true}"),
                 ];
                 let found = Ok(json!({"error": error}));
-                let (answer, searches, requests) =
-                    check(&["nova lamp".into()], replies, found);
+                let (answer, searches, requests) = check(&["nova lamp".into()], replies, found);
                 assert!(answer.unwrap().starts_with("I could not check this."));
                 assert_eq!(searches.len(), 1);
                 assert_eq!(requests[1].contains("\"tools\":[{"), goes_on, "{error}");
