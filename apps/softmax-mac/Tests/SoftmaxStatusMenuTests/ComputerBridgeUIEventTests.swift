@@ -36,7 +36,7 @@ final class ComputerBridgeUIEventTests: XCTestCase {
             }
             let filler = [UInt8](repeating: 0x7e, count: 1)
             try filler.withUnsafeBytes { bytes in
-                for _ in 0..<1024 {
+                for _ in 0..<65536 {
                     let n = Darwin.send(fd, bytes.baseAddress!, bytes.count, MSG_DONTWAIT)
                     if n < 0 {
                         guard errno == EAGAIN || errno == EWOULDBLOCK else {
