@@ -6,15 +6,23 @@ import XCTest
 
 @MainActor final class WorkspaceSurfaceLayoutTests: XCTestCase {
     func testEdgePlacementFitsVisibleFramesIncludingSecondaryScreen() {
+        // The last two frames are too small for a grid of all eight, so they cascade.
         for visible in [NSRect(x: 0, y: 24, width: 1440, height: 850),
-                        NSRect(x: -1280, y: 24, width: 1280, height: 700)] {
-            for index in 0..<8 {
-                let frame = WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: index)
-                XCTAssertTrue(visible.contains(frame))
+                        NSRect(x: -1280, y: 24, width: 1280, height: 700),
+                        NSRect(x: 0, y: 0, width: 720, height: 850),
+                        NSRect(x: 0, y: 0, width: 360, height: 480)] {
+            let frames = (0..<DisplaySurfaceManager.maxSurfaces).map {
+                WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: $0)
             }
-            let first = WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: 0)
-            let second = WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: 1)
-            XCTAssertFalse(first.intersects(second))
+            for (index, frame) in frames.enumerated() {
+                XCTAssertTrue(visible.contains(frame))
+                let titleBar = NSRect(x: frame.minX, y: frame.maxY - 28, width: frame.width, height: 28)
+                for later in frames.dropFirst(index + 1) {
+                    XCTAssertNotEqual(later, frame)
+                    XCTAssertFalse(later.contains(titleBar))
+                }
+            }
+            if visible.width > 700 { XCTAssertFalse(frames[0].intersects(frames[1])) }
         }
     }
 
