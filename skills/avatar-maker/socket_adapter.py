@@ -102,6 +102,8 @@ class Adapter:
             raise
 
     def dispatch(self, request, remaining):
+        if remaining <= 0:
+            return b'{"outcome":"unavailable"}'
         scope = json.dumps([request['binding'][key] for key in
                             ('owner', 'cogent', 'conversation')], separators=(',', ':')).encode()
         directory = self.store / hashlib.sha256(scope).hexdigest()
