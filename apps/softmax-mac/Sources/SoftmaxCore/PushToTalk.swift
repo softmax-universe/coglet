@@ -112,10 +112,11 @@ public struct Utterance: Sendable, Equatable {
                     // Gesture recognition intentionally withholds these frames. Give
                     // forwarding its normal startup window after that wait, not
                     // from microphone open (a single toggle tap can wait >0.5s).
-                    liveForwardingWindowStart = frame.timestamp
+                    liveStartDeferred = true
                     continue
                 }
-                guard frame.timestamp - liveForwardingWindowStart < 0.5 || liveForwarded else { continue }
+                guard liveStartDeferred || frame.timestamp - captureOpenedAt < 0.5 || liveForwarded else { continue }
+                liveStartDeferred = false
                 liveForwarded = true
                 onLiveFrame?(frame, operationID)
             }
