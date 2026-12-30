@@ -49,8 +49,7 @@ public enum BearBehaviour {
         let name = name.lowercased()
         let near: [String]
         switch name {
-        case "sad", "concerned": near = ["concerned", "sad"]
-        case "disconnected": near = ["concerned", "sad"]
+        case "sad", "concerned", "disconnected": near = ["concerned", "sad"]
         case "neutral": near = []
         default: near = [FaceExpression.nearest(name).rawValue]
         }
