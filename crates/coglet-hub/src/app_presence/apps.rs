@@ -220,9 +220,10 @@ async fn follow(
             && tried.get(&app).is_none_or(|at| at.elapsed() >= AGAIN)
         {
             tried.insert(app.clone(), Instant::now());
-            let cogent = cogent.clone();
+            let (cogent, listed) = (cogent.clone(), backend.clone());
             probes.spawn_blocking(move || {
-                let answer = cogent.ask_app(&app.path, None, false, PROBE, || true);
+                let current = || listed.runtime_app_listed(&app);
+                let answer = cogent.ask_app(&app.path, None, false, PROBE, current);
                 (app, answer.is_ok_and(|a| a["app"] == "ready"))
             });
         }
