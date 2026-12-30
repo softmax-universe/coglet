@@ -12,6 +12,7 @@ use std::{
 mod act;
 pub mod attach;
 mod attention;
+mod blocked;
 pub mod code;
 mod hints;
 mod matches;
@@ -750,12 +751,16 @@ fn error_code(code: &Value) -> &'static str {
         "not_found",
         "internal",
     ];
-    CODES
+    blocked::code(code)
         .into_iter()
+        .chain(CODES)
         .find(|known| code == known)
         .unwrap_or("failed")
 }
 fn advice(capability: &str, code: &Value) -> &'static str {
+    if let Some(note) = blocked::advice(capability, error_code(code)) {
+        return note;
+    }
     match (error_code(code), capability) {
         ("site_not_allowed", _) => {
             "The person lets Softmax use only sites they choose, and this is not one. Tell them to add it in Softmax Settings, under Connected Apps, then ask again."
@@ -781,7 +786,7 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "The person said no, or did not answer the card. Do not ask for this again in this task."
         }
         ("turned_off", _) => {
-            "This is off until the person turns it on in the Softmax extension's setup page in Chrome. Tell them so."
+            "The extension refused because something is switched off, but this older response does not identify which switch. Say that you cannot tell which; do not invent an open-tab access setting or claim a site permission will fix it."
         }
         ("not_permitted_in_chrome", _) => {
             "Chrome does not let Softmax use this site yet. Tell the person to open the Softmax extension's setup page in Chrome, and allow all sites or this one."

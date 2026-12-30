@@ -530,7 +530,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         chrome.refused.mutate { $0 = ["browser.prepare_read": "history is turned off in the extension", "browser.commit": "native consent required"] }
         turn = "a"
         let history = await tools.perform("browser.history", [:], turn: "a")
-        XCTAssertEqual(code(history), "turned_off")
+        XCTAssertEqual(code(history), "history_off")
         let cards = await person.cards
         XCTAssertTrue(cards.isEmpty)
         let moved = await tools.perform("browser.start_download", receipt, turn: "a")
@@ -743,9 +743,52 @@ final class BrowserTurnToolsTests: XCTestCase {
         // Turning the setting off counts at once, before the router hears of it.
         wholeTasks = false
         let off = await tools.perform("browser.press", button, turn: "a")
-        XCTAssertEqual(code(off), "turned_off")
+        XCTAssertEqual(code(off), "press_off")
         let cards = await person.cards
         XCTAssertEqual(cards.count, 2)
+    }
+
+    func testEachDisabledReasonIsClosedAndNotAnEnableOperation() async {
+        for (reason, expected) in [
+            ("Softmax is turned off in the extension", "extension_off"),
+            ("bookmarks is turned off in the extension", "bookmarks_off"),
+            ("history is turned off in the extension", "history_off"),
+            ("cookies is turned off in the extension", "cookies_off"),
+            ("adding scripts is turned off in the extension", "scripts_off"),
+            ("unknown setting is turned off in the extension", "turned_off"),
+            ("origin not permitted in the extension", "not_permitted_in_chrome"),
+            ("something unknown", "permission_denied")
+        ] {
+            let (tools, _, chrome) = await rig()
+            turn = "a"
+            chrome.refused.mutate { $0 = ["task.begin": reason] }
+            let result = await tools.perform("browser.use_open_tab", [:], turn: "a")
+            XCTAssertEqual(code(result), expected, reason)
+            XCTAssertEqual(Set(result.keys), ["error"], "raw extension text never reaches the reply")
+            let unsupported = await tools.perform("host.enable_extension", [:], turn: "a")
+            XCTAssertEqual(code(unsupported), "unsupported")
+            XCTAssertEqual(chrome.log.value, ["task.begin"])
+        }
+    }
+
+    func testTheSwitchedOffExtensionKeepsItsReasonAndTellsThePerson() async {
+        let (_, adapter, chrome) = await rig()
+        var told: [(BlockedNotice, String)] = []
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+            blocked: { told.append(($0, $1)) })
+        chrome.refused.mutate { $0 = ["task.begin": "Softmax is turned off in the extension"] }
+        turn = "a"
+        let joined = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertEqual(code(joined), "extension_off")
+        XCTAssertEqual(told.map(\.0), [.extensionOff])
+        XCTAssertEqual(told.map(\.1), ["a"])
+        XCTAssertEqual(chrome.log.value, ["task.begin"], "no enable operation or retry")
+        chrome.refused.mutate { $0 = ["browser.prepare_read": "history is turned off in the extension"] }
+        turn = "b"
+        tools.turnChanged()
+        let history = await tools.perform("browser.history", [:], turn: "b")
+        XCTAssertEqual(code(history), "history_off")
+        XCTAssertEqual(told.count, 1)
     }
 
     func testAScriptShowsItsCodeEachTimeAndRunsOnlyAfterAYes() async {
@@ -795,7 +838,7 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(cards.count, 3)
         chrome.refused.mutate { $0 = ["browser.prepare_commit": "adding scripts is turned off in the extension"] }
         let off = await tools.perform("browser.add_script", script, turn: "a")
-        XCTAssertEqual(self.code(off), "turned_off")
+        XCTAssertEqual(self.code(off), "scripts_off")
         cards = await person.cards
         XCTAssertEqual(cards.count, 3)
     }
