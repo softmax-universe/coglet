@@ -160,7 +160,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     }
     private func closeSession(_ fd: Int32, ticket: UInt64) {
         lock.lock(); defer { lock.unlock() }
-        if epoch == ticket { descriptor = -1 }
+        if epoch == ticket { descriptor = -1; acknowledged = false }
         close(fd)
     }
     private func install(_ fd: Int32, ticket: UInt64) -> Bool {
