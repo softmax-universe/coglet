@@ -772,3 +772,46 @@ fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
     assert_eq!(seen, ["files.find"]);
     server.join().unwrap();
 }
+
+/// Each step is told as it starts, and only its kind.
+#[test]
+fn a_turn_tells_the_kind_of_each_step() {
+    use coglet_llm::computer::progress::Step;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |name: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":name,"type":"function","function":{"name":name,"arguments":"{}"}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call("files_find"),
+            call("apps_launch"),
+            json!({"role":"assistant","content":"ok"}),
+        ],
+        |_, _| {},
+    );
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
+    planner
+        .run(
+            "k",
+            "find it and open it",
+            &[tool("files.find"), tool("apps.launch")],
+            |_, _| Ok(json!({"done":true})),
+        )
+        .unwrap();
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Working,
+            Step::Thinking
+        ]
+    );
+    server.join().unwrap();
+}

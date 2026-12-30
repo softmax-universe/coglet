@@ -12,7 +12,9 @@ impl Step {
     /// What running `capability` is. One that isn't known to look something up is work.
     pub fn of(capability: &str) -> Self {
         match capability {
-            "files.find" | "slack.search" | "applescript.search_notes" => Self::Searching,
+            "files.find" | "slack.search" | "gmail.search" | "applescript.search_notes" => {
+                Self::Searching
+            }
             "screen.active_window"
             | "display.list"
             | "music.now_playing"
@@ -22,7 +24,6 @@ impl Step {
             | "reminders.list"
             | "calendar.events"
             | "github.notifications"
-            | "gmail.unread"
             | "browser.list_tabs"
             | "browser.picture"
             | "browser.watches"
@@ -36,5 +37,17 @@ impl Step {
             | "browser.cookies" => Self::Reading,
             _ => Self::Working,
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::Step;
+
+    #[test]
+    fn only_known_lookups_are_searching_or_reading() {
+        assert_eq!(Step::of("gmail.search"), Step::Searching);
+        assert_eq!(Step::of("browser.extract"), Step::Reading);
+        assert_eq!(Step::of("apps.launch"), Step::Working);
+        assert_eq!(Step::of("added.later"), Step::Working);
     }
 }

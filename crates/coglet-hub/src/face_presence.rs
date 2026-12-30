@@ -10,7 +10,7 @@
 use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
-    self, Message, Mood, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
+    self, Message, Source, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5, VERSION_V6,
     VERSION_V8, conversation_transport_config, encode_base64,
 };
 use iroh::{

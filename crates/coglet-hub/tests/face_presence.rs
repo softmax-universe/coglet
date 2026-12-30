@@ -815,3 +815,83 @@ async fn v5_captions_audio_and_sends_text_only_once_the_device_declines_audio() 
     assert!(matches!(next(&mut v4).await, Message::SpeechAudio { .. }));
     host.close().await;
 }
+
+#[tokio::test]
+async fn steps_are_limited_in_rate_and_end_with_words_and_the_turn() {
+    use conversation::ProgressStep::{Reading, Searching, Thinking};
+    let dir = tempfile::tempdir().unwrap();
+    let (dev, key) = device().await;
+    let address = "127.0.0.1:0".parse().unwrap();
+    let host = FacePresenceHost::bind_with_versions(
+        FacePresenceConfig {
+            secret_key: load_or_create_identity(&dir.path().join("identity")).unwrap(),
+            bind_addr: address,
+            paired_device: key.public(),
+            store_path: dir.path().join("presence.db"),
+            face_coglet: DEFAULT_FACE_COGLET_ID.to_owned(),
+            tts: None,
+        },
+        &conversation::SUPPORTED_V10,
+    )
+    .await
+    .unwrap();
+    let handle = host.handle();
+    let mut conv = connect(&dev, &host, &conversation::OFFER_V10).await;
+    wait_present(&handle, true).await;
+    let step = |step| Message::TurnProgress {
+        turn_id: "t".into(),
+        step,
+    };
+    let quiet = Duration::from_millis(600);
+
+    // A turn that was never opened has no steps.
+    handle.progress("t", Thinking);
+    handle.track_progress("t");
+    handle.progress("t", Thinking);
+    // Only the latest of a burst follows.
+    let asked = std::time::Instant::now();
+    handle.progress("t", Searching);
+    handle.progress("t", Reading);
+    assert_eq!(conv.next().await.unwrap(), step(Thinking));
+    assert_eq!(conv.next().await.unwrap(), step(Reading));
+    assert!(asked.elapsed() >= Duration::from_millis(200));
+    assert!(tokio::time::timeout(quiet, conv.next()).await.is_err());
+
+    // What a step costs the thread that reports it. Words never wait for one.
+    let started = std::time::Instant::now();
+    for _ in 0..10_000 {
+        handle.progress("t", Reading);
+    }
+    println!("progress(): {:?} a call", started.elapsed() / 10_000);
+
+    // A step still waiting is dropped when words start, and none follows the last word.
+    handle.progress("t", Thinking);
+    assert_eq!(conv.next().await.unwrap(), step(Thinking));
+    handle.progress("t", Searching);
+    assert!(handle.speak("t", "Found it.", true).await.unwrap());
+    handle.progress("t", Reading);
+    assert!(matches!(
+        conv.next().await.unwrap(),
+        Message::SpeechReply { .. }
+    ));
+    assert!(tokio::time::timeout(quiet, conv.next()).await.is_err());
+
+    // A failed turn takes its waiting step with it.
+    handle.track_progress("u");
+    handle.progress("u", Thinking);
+    handle.progress("u", Searching);
+    assert!(handle.fail_turn("u").await.unwrap());
+    handle.progress("u", Reading);
+    assert!(matches!(
+        conv.next().await.unwrap(),
+        Message::TurnProgress { step: Thinking, .. }
+    ));
+    assert!(matches!(
+        conv.next().await.unwrap(),
+        Message::ConversationError { .. }
+    ));
+    assert!(tokio::time::timeout(quiet, conv.next()).await.is_err());
+    drop(conv);
+    wait_present(&handle, false).await;
+    host.close().await;
+}
