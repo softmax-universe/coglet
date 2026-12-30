@@ -25,8 +25,8 @@ import XCTest
     }
     func testValidationRejectsInvalidBoundsAndNonfinite() throws {
         try map().validate()
-        for latitude in [91, -91, .nan, .infinity] { XCTAssertThrowsError(try map(latitude: latitude).validate()) }
-        for delta in [0, -1, 181, .nan] { XCTAssertThrowsError(try map(delta: delta).validate()) }
+        for latitude in [91.0, -91, Double.nan, Double.infinity] { XCTAssertThrowsError(try map(latitude: latitude).validate()) }
+        for delta in [0.0, -1, 181, Double.nan] { XCTAssertThrowsError(try map(delta: delta).validate()) }
         let base = map()
         XCTAssertThrowsError(try DisplayMap(pins: Array(repeating: base.pins[0], count: 101), region: base.region).validate())
         XCTAssertThrowsError(try DisplayMap(pins: [], region: base.region,
