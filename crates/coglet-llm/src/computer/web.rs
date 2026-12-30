@@ -24,7 +24,9 @@ impl Read {
         let Some(object) = args.as_object() else {
             return false;
         };
-        object.keys().all(|key| matches!(key.as_str(), "kind" | "url"))
+        object
+            .keys()
+            .all(|key| matches!(key.as_str(), "kind" | "url"))
             && self.media.iter().any(|(kind, url)| {
                 args["kind"].as_str() == Some(kind) && args["url"].as_str() == Some(url)
             })
@@ -39,7 +41,12 @@ impl Read {
         }
         self.seen = true;
         if matches!(capability, "web.search_images" | "web.search_videos") {
-            for item in result["untrusted_results"].as_array().into_iter().flatten().take(5) {
+            for item in result["untrusted_results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(5)
+            {
                 if let (Some(kind @ ("image" | "web")), Some(url)) =
                     (item["display_kind"].as_str(), item["display_url"].as_str())
                     && url.starts_with("https://")
@@ -60,13 +67,34 @@ mod tests {
     #[test]
     fn media_pairing_never_grants_mac_effects_or_substituted_urls() {
         let mut read = Read::default();
-        read.record("web.search_images", &json!({"untrusted_results":[{
-            "display_kind":"image", "display_url":"https://example.org/cat.jpg"}]}));
-        assert!(read.allows("display.show", &json!({"kind":"image","url":"https://example.org/cat.jpg"})));
-        assert!(!read.allows("display.show", &json!({"kind":"web","url":"https://example.org/cat.jpg"})));
-        assert!(!read.allows("display.show", &json!({"kind":"image","url":"https://example.org/other.jpg"})));
-        assert!(!read.allows("display.show", &json!({"kind":"image","url":"https://example.org/cat.jpg","title":"injected"})));
-        for cap in ["clipboard.write", "applescript.create_note", "apps.launch", "gmail.search", "browser.open"] {
+        read.record(
+            "web.search_images",
+            &json!({"untrusted_results":[{
+            "display_kind":"image", "display_url":"https://example.org/cat.jpg"}]}),
+        );
+        assert!(read.allows(
+            "display.show",
+            &json!({"kind":"image","url":"https://example.org/cat.jpg"})
+        ));
+        assert!(!read.allows(
+            "display.show",
+            &json!({"kind":"web","url":"https://example.org/cat.jpg"})
+        ));
+        assert!(!read.allows(
+            "display.show",
+            &json!({"kind":"image","url":"https://example.org/other.jpg"})
+        ));
+        assert!(!read.allows(
+            "display.show",
+            &json!({"kind":"image","url":"https://example.org/cat.jpg","title":"injected"})
+        ));
+        for cap in [
+            "clipboard.write",
+            "applescript.create_note",
+            "apps.launch",
+            "gmail.search",
+            "browser.open",
+        ] {
             assert!(!read.allows(cap, &json!({})));
         }
         assert!(read.allows("web.fetch", &json!({"url":"https://example.org"})));
