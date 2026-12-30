@@ -168,8 +168,18 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         "media.edit_image",
         "display.close",
         "display.list",
+<<<<<<< 674249d1d7b63132f690c0c6b8f0bd8669cef25d
         "display.show_audio",
         "display.seek_audio",
+=======
+        "display.stage_files",
+        "display.pin_widget",
+        "display.update_widget",
+        "display.show_map",
+        "display.update_map",
+        "display.annotate_screen",
+        "display.clear_annotations",
+>>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
         "apps.launch",
         "apps.quit",
         "screen_share.connect",
@@ -219,6 +229,9 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
         assert!(!browser::allowed_after_page(tool));
         assert!(!private::allowed_after(tool));
     }
+    // Nor point at things on the person's screen.
+    assert!(!browser::allowed_after_page("display.annotate_screen"));
+    assert!(!private::allowed_after("display.annotate_screen"));
     // Nor move the person's windows.
     assert!(!browser::allowed_after_page("window.arrange"));
     assert!(!private::allowed_after("window.arrange"));
@@ -961,6 +974,65 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
         ]
     );
     server.join().unwrap();
+}
+
+#[test]
+fn annotations_are_dispatched_and_refused_after_private_or_page_reads() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for read in [None, Some("applescript.search_notes"), Some("web.fetch")] {
+        let args =
+            json!({"marks":[{"kind":"pointer","frame":{"x":10,"y":20,"width":30,"height":30}}]});
+        let call = |id: &str, name: &str, args: &Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+        let mut replies = Vec::new();
+        if let Some(read) = read {
+            let args = if read == "web.fetch" {
+                json!({"url":"https://example.com/"})
+            } else {
+                json!({})
+            };
+            replies.push(json!({"role":"assistant","tool_calls":[call("read", &read.replace('.', "_"), &args)]}));
+        }
+        replies.push(json!({"role":"assistant","tool_calls":[call("mark", "display_annotate_screen", &args)]}));
+        replies.push(json!({"role":"assistant","content":"done"}));
+        let (endpoint, server) = fixture(replies, move |_, req| {
+            if req["messages"].as_array().unwrap().last().unwrap()["role"] == "tool" {
+                let last = req["messages"].as_array().unwrap().last().unwrap();
+                if last["tool_call_id"] == "mark" {
+                    let result: Value =
+                        serde_json::from_str(last["content"].as_str().unwrap()).unwrap();
+                    if read.is_some() {
+                        assert_eq!(result["error"], "refused");
+                    } else {
+                        assert_eq!(result["shown"], 1);
+                    }
+                }
+            }
+        });
+        let mut offered = vec![tool("display.annotate_screen")];
+        if let Some(read) = read {
+            offered.push(tool(read));
+        }
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut called = Vec::new();
+        planner
+            .run("k", "point here", &offered, |name, actual| {
+                called.push(name.to_owned());
+                if name == "display.annotate_screen" {
+                    assert_eq!(actual, args);
+                    Ok(json!({"shown":1}))
+                } else {
+                    Ok(json!({"untrusted_text":"words"}))
+                }
+            })
+            .unwrap();
+        assert_eq!(
+            called,
+            read.map_or(vec!["display.annotate_screen".to_owned()], |name| vec![
+                name.to_owned()
+            ])
+        );
+        server.join().unwrap();
+    }
 }
 
 #[test]

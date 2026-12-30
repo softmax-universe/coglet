@@ -301,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         replyBubble.shutdown(); updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {
-        model.overlayAdapter.dismissFromMenu()
+        model.screenAnnotations.clear(); model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         resumeOnboarding() // whatever `flag` says: Babybear's own panel may count as a visible window

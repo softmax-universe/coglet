@@ -50,6 +50,8 @@ extension DisplaySurfaceWindow {
 
     @Published public internal(set) var surfaces: [DisplaySurfaceInfo] = []
     public private(set) var isEnabled: Bool
+    /// Set by the app; `display.annotate_screen` is unavailable without one.
+    public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
 
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
@@ -66,7 +68,7 @@ extension DisplaySurfaceWindow {
     public func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
-        if !enabled { closeAll() }
+        if !enabled { closeAll(); annotationHost?.clear() }
     }
 
     /// Grants `file://` access to a folder or file the user picked in an open panel.
@@ -221,7 +223,7 @@ extension DisplaySurfaceWindow {
 
 /// Built-in plugin wrapper: disabling closes every surface and refuses `open`.
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
-    public static let descriptor = PluginDescriptor(
+    public nonisolated static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
         summary: "Show media, audio timelines, pages, text, tables, maps, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }

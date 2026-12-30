@@ -708,6 +708,12 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             model.overlayVisible = false
             owner.menuNeedsUpdate(menu)
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+            model.annotationsVisible = true
+            owner.menuNeedsUpdate(menu)
+            XCTAssertTrue(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+            model.annotationsVisible = false
+            owner.menuNeedsUpdate(menu)
+            XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
         }
     }
 
