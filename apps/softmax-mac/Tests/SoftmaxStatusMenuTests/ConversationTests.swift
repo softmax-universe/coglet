@@ -742,8 +742,13 @@ final class ConversationTests: XCTestCase {
         for reason in ["turn", "deadline", "disconnect"] {
             let server = try ComputerTestSocket()
             defer { server.close() }
-            let surfaces = server.root.appendingPathComponent("surfaces")
-            try FileManager.default.createDirectory(at: surfaces, withIntermediateDirectories: true)
+            // Darwin's per-user temporary directory has writable non-sticky
+            // ancestors. Keep media under private home ancestry, not the socket root.
+            let surfaces = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("bridge-media-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: surfaces) }
+            try FileManager.default.createDirectory(at: surfaces, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             let store = MediaStore(surfaces: surfaces)
             let bytes = Data([0, 0, 0, 24] + Array("ftypisom".utf8))
             let retained = try (0..<20).map { _ in
