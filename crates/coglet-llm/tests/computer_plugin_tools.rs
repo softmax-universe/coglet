@@ -773,7 +773,6 @@ fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
     server.join().unwrap();
 }
 
-<<<<<<< 4e69ce03a4d79fc61f525d6521cd1f4dfbd785af
 /// Each step is told as it starts, and only its kind.
 #[test]
 fn a_turn_tells_the_kind_of_each_step() {
