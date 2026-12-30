@@ -191,6 +191,8 @@ class BaselineTests(unittest.TestCase):
         }
         self.runs = [self.run]
         self.partial_jobs = False
+        self.cancelled_jobs = {"total_count": 0, "jobs": []}
+        self.requests = []
 
     def baseline(self):
         outer = self
