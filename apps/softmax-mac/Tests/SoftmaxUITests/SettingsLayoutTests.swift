@@ -82,7 +82,8 @@ final class SettingsLayoutTests: XCTestCase {
                     XCTAssertGreaterThan(frame.minX, windowFrame.minX, id)
                     XCTAssertLessThan(frame.maxX, viewport.minX, id)
                 }
-                if signature == previous { reachedEnd = true; break }
+                unchanged = signature == previous ? unchanged + 1 : 0
+                if unchanged == 3 { reachedEnd = true; break }
                 previous = signature
                 scroll.scroll(byDeltaX: 0, deltaY: -240)
             }
