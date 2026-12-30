@@ -123,6 +123,7 @@ public struct Utterance: Sendable, Equatable {
         }
     }
     private var liveForwarded = false
+    private var liveStartDeferred = false
     private var settingState = false
     /// Runtime/Face sets speaking before playback starts. Leaving listening cancels capture.
     public func setState(_ state: AppState) {
