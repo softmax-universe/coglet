@@ -120,7 +120,7 @@ fn exact_database_record_bytes(
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CompletedSegment {
-    pub(super) initial_setup: Value,
+    pub(super) initial_setup: std::sync::Arc<Value>,
     pub(super) trace_id: Value,
     pub(super) end: usize,
     #[serde(default)]
