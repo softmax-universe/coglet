@@ -34,12 +34,22 @@ final class ComputerBridgeUIEventTests: XCTestCase {
                              socklen_t(MemoryLayout<Int32>.size)) == 0 else {
                 throw ComputerDomainBridge.WireError.invalid
             }
-            let filler = [UInt8](repeating: 0x7e, count: 1)
+            // Only fixture filling changes flags; restore before the production
+            // writer and before releasing the held tool result.
+            let flags = fcntl(fd, F_GETFL)
+            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                throw ComputerDomainBridge.WireError.invalid
+            }
+            defer { _ = fcntl(fd, F_SETFL, flags) }
+            let filler = [UInt8](repeating: 0x7e, count: 4096)
             try filler.withUnsafeBytes { bytes in
                 for _ in 0..<65536 {
                     let n = Darwin.send(fd, bytes.baseAddress!, bytes.count, MSG_DONTWAIT)
                     if n < 0 {
                         guard errno == EAGAIN || errno == EWOULDBLOCK else {
+                            throw ComputerDomainBridge.WireError.invalid
+                        }
+                        guard fcntl(fd, F_SETFL, flags) == 0 else {
                             throw ComputerDomainBridge.WireError.invalid
                         }
                         full.signal()

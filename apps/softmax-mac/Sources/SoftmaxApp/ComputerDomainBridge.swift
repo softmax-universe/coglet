@@ -318,7 +318,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         }
         return data
     }
-    // Per-send flags, never O_NONBLOCK/SO_SNDTIMEO: dup shares the socket with
+    // Per-send readiness, never O_NONBLOCK/SO_SNDTIMEO: dup shares the socket with
     // tool results. An observation must fail promptly on backpressure without
     // changing their blocking policy. The caller shuts down on any partial frame.
     static func write(_ object: [String: Any], fd: Int32, nonblocking: Bool = false) throws {
@@ -327,10 +327,28 @@ final class ComputerDomainBridge: @unchecked Sendable {
         let size = UInt32(body.count)
         var frame = Data([UInt8(size >> 24), UInt8((size >> 16) & 255), UInt8((size >> 8) & 255), UInt8(size & 255)])
         frame.append(body)
+        // The serial write queue is the only writer. POLLOUT promises room for
+        // SO_SNDLOWAT, not an entire frame. Bound both each send and the whole
+        // observation without changing flags shared with tool-result descriptors.
+        var lowWater: Int32 = 0
+        var optionSize = socklen_t(MemoryLayout<Int32>.size)
+        if nonblocking {
+            guard getsockopt(fd, SOL_SOCKET, SO_SNDLOWAT, &lowWater, &optionSize) == 0,
+                  lowWater > 0 else { throw WireError.invalid }
+        }
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(100))
         try frame.withUnsafeBytes { bytes in
             var offset = 0
             while offset < bytes.count {
-                let n = Darwin.send(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset,
+                if nonblocking {
+                    guard ContinuousClock.now < deadline else { throw WireError.invalid }
+                    var ready = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                    let found = Darwin.poll(&ready, 1, 0)
+                    if found < 0 && errno == EINTR { continue }
+                    guard found == 1, ready.revents == Int16(POLLOUT) else { throw WireError.invalid }
+                }
+                let count = nonblocking ? min(Int(lowWater), bytes.count - offset) : bytes.count - offset
+                let n = Darwin.send(fd, bytes.baseAddress!.advanced(by: offset), count,
                                     nonblocking ? MSG_DONTWAIT : 0)
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw WireError.invalid }

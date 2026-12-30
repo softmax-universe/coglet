@@ -94,11 +94,14 @@ import XCTest
         for userClose in [false, true] {
             let host = AppKitDisplaySurfaceHost()
             let manager = DisplaySurfaceManager(host: host)
+            let earlier = Set(NSApp.windows.map(ObjectIdentifier.init))
             let id = try manager.open(.whiteboard(DisplayWhiteboard()))
             let session = try XCTUnwrap(manager.whiteboard(id))
             try session.apply([.put(.init(id: "note", kind: .label, points: [.init(0, 0)], text: "Visible"))])
             if userClose {
-                let window = try XCTUnwrap(NSApp.windows.first { $0.title == "Whiteboard" })
+                let window = try XCTUnwrap(NSApp.windows.first {
+                    $0.title == "Whiteboard" && !earlier.contains(ObjectIdentifier($0))
+                })
                 window.performClose(nil)
             } else { manager.close(id) }
             XCTAssertTrue(session.released)
