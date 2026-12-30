@@ -120,6 +120,8 @@ public final class BrowserTurnTools {
     /// Starts at most one enabled, non-running browser; false means no suitable browser.
     private let launchBrowser: @MainActor () -> Bool
     private let connectionWait: Duration
+    /// An informational card only; no enabling message exists on this route.
+    private let blocked: @MainActor (BlockedNotice, String) -> Void
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
@@ -138,7 +140,9 @@ public final class BrowserTurnTools {
                 currentTurn: @escaping @MainActor () -> String?,
                 wholeTasks: @escaping @MainActor () -> Bool,
                 launchBrowser: @escaping @MainActor () -> Bool = { false },
-                connectionWait: Duration = .seconds(3)) {
+                connectionWait: Duration = .seconds(3),
+                blocked: @escaping @MainActor (BlockedNotice, String) -> Void = { _, _ in }) {
+        self.blocked = blocked
         self.launchBrowser = launchBrowser
         self.connectionWait = min(connectionWait, .seconds(3))
         self.adapter = adapter
@@ -189,7 +193,7 @@ public final class BrowserTurnTools {
                         eligible: @MainActor () -> Bool = { true }) async -> [String: Any] {
         guard Self.operations[operation] != nil else { return Self.failure("unsupported") }
         // The router may not have heard yet that the person turned this off.
-        guard operation != "browser.press" || wholeTasks() else { return Self.failure("turned_off") }
+        guard operation != "browser.press" || wholeTasks() else { return Self.failure("press_off") }
         guard let turn, turn == currentTurn() else { return Self.failure("cancelled") }
         guard JSONSerialization.isValidJSONObject(arguments),
               let data = try? JSONSerialization.data(withJSONObject: arguments),
@@ -303,6 +307,7 @@ public final class BrowserTurnTools {
             let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || ["browser.save_text", "browser.watches", "browser.kept"].contains(operation),
                                        opens: operation == "browser.open")
             if code == "declined" { task.declined.insert(operation) }
+            if code == "extension_off", turn == currentTurn(), eligible(), task.fence.isOpen, !task.isCancelled, !Task.isCancelled { blocked(.extensionOff, turn) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
                 // Nobody stopped: the extension gave up this tab after a failed load.
@@ -389,6 +394,8 @@ public final class BrowserTurnTools {
             if reason == "origin not allowed", !everySite { return "site_not_allowed" }
         }
         if reason.hasPrefix("the person declined") { return "declined" }
+        // The whole-extension switch is not one of its optional permissions.
+        if reason == "Softmax is turned off in the extension" { return "extension_off" }
         if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
         if reason.hasSuffix("permitted in the extension") { return "not_permitted_in_chrome" }
         if reason == "origin is blocked" { return "site_blocked" }

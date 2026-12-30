@@ -10,6 +10,7 @@ use std::{
 };
 
 mod act;
+mod blocked;
 pub mod attach;
 mod attention;
 pub mod code;
@@ -750,12 +751,14 @@ fn error_code(code: &Value) -> &'static str {
         "not_found",
         "internal",
     ];
-    CODES
-        .into_iter()
+    blocked::code(code).into_iter().chain(CODES)
         .find(|known| code == known)
         .unwrap_or("failed")
 }
 fn advice(capability: &str, code: &Value) -> &'static str {
+    if let Some(note) = blocked::advice(capability, error_code(code)) {
+        return note;
+    }
     match (error_code(code), capability) {
         ("site_not_allowed", _) => {
             "The person lets Softmax use only sites they choose, and this is not one. Tell them to add it in Softmax Settings, under Connected Apps, then ask again."

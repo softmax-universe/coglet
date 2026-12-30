@@ -743,9 +743,29 @@ final class BrowserTurnToolsTests: XCTestCase {
         // Turning the setting off counts at once, before the router hears of it.
         wholeTasks = false
         let off = await tools.perform("browser.press", button, turn: "a")
-        XCTAssertEqual(code(off), "turned_off")
+        XCTAssertEqual(code(off), "press_off")
         let cards = await person.cards
         XCTAssertEqual(cards.count, 2)
+    }
+
+    func testTheSwitchedOffExtensionKeepsItsReasonAndTellsThePerson() async {
+        let (_, adapter, chrome) = await rig()
+        var told: [(BlockedNotice, String)] = []
+        let tools = BrowserTurnTools(adapter: { adapter }, currentTurn: { self.turn }, wholeTasks: { true },
+            blocked: { told.append(($0, $1)) })
+        chrome.refused.mutate { $0 = ["task.begin": "Softmax is turned off in the extension"] }
+        turn = "a"
+        let joined = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertEqual(code(joined), "extension_off")
+        XCTAssertEqual(told.map(\.0), [.extensionOff])
+        XCTAssertEqual(told.map(\.1), ["a"])
+        XCTAssertEqual(chrome.log.value, ["task.begin"], "no enable operation or retry")
+        chrome.refused.mutate { $0 = ["browser.prepare_read": "history is turned off in the extension"] }
+        turn = "b"
+        tools.turnChanged()
+        let history = await tools.perform("browser.history", [:], turn: "b")
+        XCTAssertEqual(code(history), "turned_off")
+        XCTAssertEqual(told.count, 1)
     }
 
     func testAScriptShowsItsCodeEachTimeAndRunsOnlyAfterAYes() async {

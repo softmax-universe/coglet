@@ -408,6 +408,12 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
+- What is switched off stays apart up to the reply: the whole extension (`extension_off`), one
+  thing it may use (`turned_off`) and "Let Softmax finish tasks in Chrome" (`press_off`). For the
+  first, and for a window that can't be moved without Accessibility access, a floating card tells
+  the person once per turn (`BlockedNotice.swift`). No card enables anything; the Accessibility one
+  opens System Settings when its button is pressed. The app can't turn the extension on or continue
+  the refused request yet. Existing action consent cards are unchanged.
 - `browser.history` and `browser.cookies` each ask with one card per task. The app sends the private `browser.prepare_read` first, so
   nobody is asked while that data is off in the extension. The answer, yes or no, is held here until the task
   ends or Stop, because the extension cannot know it.
