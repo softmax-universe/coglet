@@ -353,6 +353,7 @@ public final class BrowserBridgeService: ObservableObject {
     }
 
     public func shutdown() {
+        usabilityMonitor.stop(); usableBundleID = nil
         revokeRuntimeLeases()
         let adapter = self.adapter
         Task { await adapter.shutdown() }
