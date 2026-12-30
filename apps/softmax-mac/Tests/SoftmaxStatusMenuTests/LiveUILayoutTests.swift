@@ -5,6 +5,62 @@ import SoftmaxCore
 @testable import Softmax
 
 @MainActor final class LiveUILayoutTests: XCTestCase {
+    func testCallerFramesCannotAddressNativeHandler() async throws {
+        _ = NSApplication.shared
+        let session = LiveUISession(ui: DisplayLiveUI(html: """
+            <script>
+            let tested = false;
+            addEventListener('softmax:state', () => {
+              if (softmax.state.version === 2) { softmax.emit('updated'); return; }
+              if (tested) return;
+              tested = true;
+              const child = document.createElement('iframe');
+              document.body.appendChild(child);
+              let exposed = 0, attempts = 0;
+              for (const realm of [window, child.contentWindow]) {
+                let bridge;
+                try { bridge = realm.webkit?.messageHandlers?.liveUI; } catch {}
+                if (bridge) exposed++;
+                for (let i = 0; i < 1000; i++) {
+                  attempts++;
+                  try {
+                    // Attempt direct calls, not the bounded parent relay. Alternate
+                    // ordinary and oversized payloads, also in an initial empty realm.
+                    realm.webkit.messageHandlers.liveUI.postMessage({event:'bypass',
+                      payload: i % 2 ? {s:'x'.repeat(100000)} : {i}});
+                  } catch {}
+                }
+              }
+              softmax.emit('probed', {exposed, attempts});
+            });
+            </script>
+            """, state: try DisplayUIState(["version": 1])))
+        defer { session.release() }
+        let probed = expectation(description: "direct handler probes complete")
+        let updated = expectation(description: "isolated-world state RPC works")
+        session.configure { event in
+            switch event.name {
+            case "probed":
+                XCTAssertEqual(event.payload.object["exposed"] as? Int, 0)
+                XCTAssertEqual(event.payload.object["attempts"] as? Int, 2000)
+                probed.fulfill()
+            case "updated": updated.fulfill()
+            default: XCTFail("Direct message escaped the isolated world")
+            }
+        }
+        let web = session.makeWebView()
+        await fulfillment(of: [probed], timeout: 5)
+        // Count callbacks at handler entry, including rejected subframe messages:
+        // downstream validation alone must not make this regression pass.
+        XCTAssertEqual(session.receivedMessageCount, 2) // readiness + bounded probe report
+        XCTAssertTrue(session.update(try DisplayUIState(["version": 2])))
+        await fulfillment(of: [updated], timeout: 5)
+        XCTAssertEqual(session.receivedMessageCount, 3)
+        XCTAssertTrue(session.webView === web)
+        let pageHandler = try await web.evaluateJavaScript("typeof window.webkit?.messageHandlers?.liveUI")
+        XCTAssertEqual(pageHandler as? String, "undefined")
+    }
+
     func testOrdinaryAndOversizedFloodKeepsUpdatesWorking() async throws {
         _ = NSApplication.shared
         let session = LiveUISession(ui: DisplayLiveUI(html: """
