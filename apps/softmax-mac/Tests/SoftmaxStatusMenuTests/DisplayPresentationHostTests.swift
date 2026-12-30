@@ -1,5 +1,6 @@
 import AppKit
 import SoftmaxCore
+import SoftmaxScreen
 import SwiftUI
 import XCTest
 @testable import Softmax
@@ -26,6 +27,7 @@ import XCTest
             policy: .standard(), surfaceRegistry: registry, after: first.window, onClosed: { _ in })
         let window = try XCTUnwrap(surface.window)
         XCTAssertEqual(window.title, "Contributed")
+        XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(includeApplicationWindows: false).contains(window.windowNumber))
         XCTAssertTrue(window.contentView is SoftmaxHostingView<AnyView>)
         XCTAssertEqual(window.contentMinSize, NSSize(width: 320, height: 240))
         XCTAssertEqual(window.styleMask, first.window?.styleMask)
@@ -34,6 +36,7 @@ import XCTest
         XCTAssertEqual(session.text, "Updated")
         surface.close(); surface.close()
         XCTAssertNil(surface.window)
+        XCTAssertFalse(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(includeApplicationWindows: false).contains(window.windowNumber))
         XCTAssertNil(window.contentView)
         XCTAssertEqual(session.closeCount, 1)
         XCTAssertFalse(surface.updatePresentation(value))
