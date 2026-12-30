@@ -367,16 +367,17 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
     func handleLocalEscape(keyWindow: NSWindow?) -> Bool {
+        let mutingHandsFree = shell.handsFree
         shell.stopHandsFree()
         let addressed = keyWindow == nil || keyWindow is BabybearBubblePanel
-        if addressed { dismissOneLayer() }
+        if addressed { dismissOneLayer(mutingHandsFree: mutingHandsFree) }
         else { endEscapeSequence(); stopCurrentTurn() }
         return addressed
     }
-    private func dismissOneLayer() {
+    private func dismissOneLayer(mutingHandsFree: Bool) {
         beginEscapeSequence()
-        // An open microphone must mute even when a reply layer consumes Escape.
-        if shell.handsFree { host.cancel(); return }
+        // Mute is synchronous, so route using the state from before capture stopped.
+        if mutingHandsFree { host.cancel(); return }
         if onEscape?() == true { return }
         if turnRunning { host.cancel(); return }
         // The floating orb remains a summon control. Never change its setting.
