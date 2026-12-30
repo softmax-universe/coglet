@@ -22,36 +22,36 @@ pub(super) fn composio(
             let answer = answer.clone();
             let tell = tell.clone();
             std::thread::spawn(move || {
-            let mut stream = stream.unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let (mut first, mut length, mut key) = (String::new(), 0, false);
-            reader.read_line(&mut first).unwrap();
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
-                let header = header.trim().to_ascii_lowercase();
-                if header.is_empty() {
-                    break;
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut first, mut length, mut key) = (String::new(), 0, false);
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    let header = header.trim().to_ascii_lowercase();
+                    if header.is_empty() {
+                        break;
+                    }
+                    key |= header == "x-api-key: secret-key";
+                    if let Some(value) = header.strip_prefix("content-length: ") {
+                        length = value.parse().unwrap();
+                    }
                 }
-                key |= header == "x-api-key: secret-key";
-                if let Some(value) = header.strip_prefix("content-length: ") {
-                    length = value.parse().unwrap();
-                }
-            }
-            assert!(key, "every request carries the key");
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            let body = serde_json::from_slice(&body).unwrap_or_default();
-            let first = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
-            let (status, reply) = answer(&first, &body);
-            let _ = tell.send((first, body));
-            let reply = reply.to_string();
-            write!(
-                stream,
-                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
-            )
-            .unwrap();
+                assert!(key, "every request carries the key");
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body = serde_json::from_slice(&body).unwrap_or_default();
+                let first = first.trim_end().trim_end_matches(" HTTP/1.1").to_owned();
+                let (status, reply) = answer(&first, &body);
+                let _ = tell.send((first, body));
+                let reply = reply.to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                )
+                .unwrap();
             });
         }
     });

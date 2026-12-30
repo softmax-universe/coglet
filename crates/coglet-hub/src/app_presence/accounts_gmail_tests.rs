@@ -255,7 +255,10 @@ fn status_preserves_a_missing_default_until_an_explicit_choice() {
 
 #[test]
 fn held_status_cannot_restore_the_previous_default() {
-    use std::{sync::atomic::{AtomicBool, Ordering}, time::Duration};
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        time::Duration,
+    };
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("gmail-accounts.json");
     let (entered, held) = std::sync::mpsc::channel();
@@ -267,14 +270,21 @@ fn held_status_cannot_restore_the_previous_default() {
             && !once.swap(true, Ordering::SeqCst)
         {
             entered.send(()).unwrap();
-            resume.lock().unwrap().recv_timeout(Duration::from_secs(10)).unwrap();
+            resume
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
         }
     });
     let accounts = accounts.kept_at(file.clone());
     ask(&accounts, "status", None);
     world.lock().unwrap()[1]["status"] = json!("EXPIRED");
     world.lock().unwrap().push(connection(
-        "ca_again", "ACTIVE", "2026-03", "home@example.com",
+        "ca_again",
+        "ACTIVE",
+        "2026-03",
+        "home@example.com",
     ));
     std::thread::scope(|scope| {
         let status = scope.spawn(|| ask(&accounts, "status", None));
