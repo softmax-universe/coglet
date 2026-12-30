@@ -6,9 +6,13 @@ export class CompactPlayer {
   #player; #sequence; #voice; #library; #state = "idle"; #since = 0;
   #step; #bear = 1; #attention;
   constructor(legacy) {
+    // Legacy names own both classification and expiry, even when their beat
+    // duration comes from the expression's v2 block rather than from _beats.
+    const addedBeats = Object.fromEntries(Object.entries(behaviors._beats)
+      .filter(([name]) => !Object.hasOwn(legacy, name)));
     this.#library = { ...behaviors, ...legacy,
       _aliases: { ...behaviors._aliases, ...legacy._aliases },
-      _beats: { ...behaviors._beats, ...legacy._beats } };
+      _beats: { ...addedBeats, ...legacy._beats } };
     this.#player = new Player(this.#library);
     this.#sequence = new Player(this.#library);
     this.#voice = new Player(this.#library);
