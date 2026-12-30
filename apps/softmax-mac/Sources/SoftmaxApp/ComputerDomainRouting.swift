@@ -89,9 +89,17 @@ extension ShellModel {
             let result = await AppLaunchDispatch.$observer.withValue(launchObserver) { await agentTools.perform(name, args) }
             if !testing, name == WindowArrangeCore.arrangeTool, result["error"] as? String == "NoAccessibility",
                let turn = call["turn_id"] as? String, turn == faceHost.hubConversation.turn, !Task.isCancelled {
-                blockedNotices.show(.noAccessibility, turn: turn) { [weak self] in
-                    self?.openPrivacy("Privacy_Accessibility")
-                }
+                permissionRecovery.show(.noAccessibility, turn: turn,
+                    request: browserTurnTools.recoveryRequest(for: turn),
+                    eligible: { [weak self] in
+                        guard let self else { return false }
+                        return self.faceHost.hubConversation.turn == turn
+                            && self.hubConnection?.state == .connected
+                            && self.hubConnection?.isLocalManaged == true
+                            && self.runtime.state == .stopped
+                    }, openPermission: { [weak self] in self?.openPrivacy("Privacy_Accessibility") },
+                    isGranted: { AXIsProcessTrusted() },
+                    continueRequest: { [weak self] in self?.continueAfterPermissionGrant($0) })
             }
             return result
         }
