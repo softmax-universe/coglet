@@ -56,11 +56,7 @@ import XCTest
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
-<<<<<<< ef318a708b050609ff790b9d63d075ac8994924b
-                           ClipboardCore.descriptor, WindowArrangeCore.descriptor, ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor) {
-=======
-                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor] + AccountService.allCases.map(\.descriptor) {
->>>>>>> b9e5898e57b021e00c6d7ea5bcb1568d1b3bffa6
+                           ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, ImageGenerationCore.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
@@ -97,15 +93,10 @@ import XCTest
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
-<<<<<<< ef318a708b050609ff790b9d63d075ac8994924b
             "calendar.events from,to;",
             "media.generate_image aspect_ratio,prompt,size;prompt", "media.edit_image aspect_ratio,path,prompt,size;prompt,path",
             "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
-            "clipboard.write text;text", "window.arrange placement;placement"
-=======
-            "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
             "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement"
->>>>>>> b9e5898e57b021e00c6d7ea5bcb1568d1b3bffa6
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }

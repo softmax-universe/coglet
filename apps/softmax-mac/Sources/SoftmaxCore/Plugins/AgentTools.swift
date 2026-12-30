@@ -5,13 +5,8 @@ import Foundation
 /// See docs/design/softmax-mac-plugins.md ("Agent tools").
 public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
-<<<<<<< ef318a708b050609ff790b9d63d075ac8994924b
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + ImageGenerationCore.toolNames + AccountService.allCases.map(\.tool)
-        + [ClipboardCore.writeTool]
-=======
-        + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool, FileFindCore.findTool]
->>>>>>> b9e5898e57b021e00c6d7ea5bcb1568d1b3bffa6
         + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
@@ -43,14 +38,9 @@ public enum AgentToolName {
             MusicControlCore(controller: music, spotify: spotify).toolSet,
             SystemVolumeCore(controller: volume, batteryDisk: batteryDisk).toolSet,
             reminders.toolSet,
-<<<<<<< ef318a708b050609ff790b9d63d075ac8994924b
             calendar.toolSet,
             ImageGenerationCore.toolSet
-        ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
-=======
-            calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet, FileFindCore(searcher: files).toolSet]
->>>>>>> b9e5898e57b021e00c6d7ea5bcb1568d1b3bffa6
         if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
