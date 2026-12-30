@@ -87,6 +87,30 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('scroll.frame.contains(picture.frame)', settings_audit)
         self.assertIn('performAccessibilityAudit(for: .contrast)', settings_audit)
 
+    def test_hands_free_is_catalogued_but_remains_local_only(self):
+        source = (APP / 'HandsFreeSettings.swift').read_text()
+        self.assertIn('SettingsRow(title: Self.title)', source)
+        self.assertIn('LocalSettingsSwitch(Self.title, isOn: $enabled)', source)
+        self.assertIn('settings.audio.hands_free', source)
+        self.assertIn('.localOnlySetting(', source)
+        self.assertIn('role: "toggle"', source)
+        self.assertIn('.disabled(!available)', source)
+        self.assertNotIn('CogletToggle(', source)
+        self.assertNotIn('Toggle("Hands-Free', source)
+        local = (APP / 'LocalOnlySetting.swift').read_text()
+        self.assertIn('sensitive: true', local)
+        self.assertIn('throw ControlRegistryFailure.unsupported', local)
+
+    def test_voice_audit_reveals_the_complete_disclosure_without_exemptions(self):
+        ui = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        audit = ui.split('private func auditOnboardingAndSettings', 1)[1].split('private func resizeSettings', 1)[0]
+        self.assertIn('reveal(disclosure, in: voiceScroll)', audit)
+        self.assertIn('voiceScroll.frame.contains(disclosure.frame)', audit)
+        self.assertIn('self.recordContrastFailure(issue)', audit)
+        census = ui.split('let types: [XCUIElement.ElementType]', 1)[1].split('var actual:', 1)[0]
+        self.assertIn('.menuButton', census)
+        self.assertIn('.popUpButton', census)
+
     def test_permission_labels_use_pixel_aligned_body_text(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
         # Titles flow through SettingsRow (pixel-aligned body text) from the guided plan.
