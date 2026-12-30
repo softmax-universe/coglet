@@ -242,6 +242,22 @@ import XCTest
         }
     }
 
+    func testPreparationRejectsPageLimitWithoutEviction() async throws {
+        let url = try fixture()
+        let document = PDFDocument()
+        let source = try XCTUnwrap(PDFDocument(url: url)?.page(at: 0))
+        for index in 0..<2001 { document.insert(try XCTUnwrap(source.copy() as? PDFPage), at: index) }
+        try XCTUnwrap(document.dataRepresentation()).write(to: url)
+        let host = AppKitDisplaySurfaceHost()
+        let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [url]))
+        for _ in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep")) }
+        defer { manager.closeAll() }
+        let before = manager.list()
+        do { _ = try await manager.openAsync(.pdf(url)); XCTFail("Over-limit PDF admitted") }
+        catch { XCTAssertEqual(error as? DisplaySurfaceError, .invalidPDF) }
+        XCTAssertEqual(manager.list(), before)
+    }
+
     func testPreparedSnapshotStripsActionsAndSurvivesSourceReplacement() async throws {
         let url = try fixture()
         let source = try XCTUnwrap(PDFDocument(url: url))
