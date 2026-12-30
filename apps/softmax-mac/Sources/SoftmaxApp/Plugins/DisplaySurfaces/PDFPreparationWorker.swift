@@ -30,9 +30,12 @@ final class PDFPreparationWorker: @unchecked Sendable {
     private let beforeRead: @Sendable () -> Void
     init(beforeRead: @escaping @Sendable () -> Void = {}) { self.beforeRead = beforeRead }
 
+    // Immediate admission only; never block an executor waiting for queue capacity.
+    private func reserveSlot() -> Bool { Self.slots.wait(timeout: .now()) == .success }
+
     func prepare(url: URL, policy: DisplayURLPolicy) async throws -> Snapshot {
         try Task.checkCancellation()
-        guard Self.slots.wait(timeout: .now()) == .success else { throw DisplaySurfaceError.invalidPDF }
+        guard reserveSlot() else { throw DisplaySurfaceError.invalidPDF }
         let cancellation = PDFSearchWorker.Cancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
