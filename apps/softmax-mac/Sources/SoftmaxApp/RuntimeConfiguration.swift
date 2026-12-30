@@ -8,7 +8,7 @@ extension ShellModel {
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         runtime.onStopOutput = { [weak self] in self?.faceHost.stopRuntimeOutput() }
         runtime.onHelperFault = { [weak self] in
-            self?.ptt.cancel(); self?.mcpSettings.shutdown()
+            self?.handsFree = false; self?.ptt.cancel(); self?.mcpSettings.shutdown()
         }
         runtime.onAction = { [weak self] action in
             guard let self else { return }

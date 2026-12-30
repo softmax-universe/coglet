@@ -218,10 +218,19 @@ public final class SurfaceSession {
     /// This is not a native-thread lock or permission to emit after native stop.
     public private(set) var egressCustody = UUID()
 
+    public convenience init(identity: String, boundCoglets: Set<String>, operations: [SurfaceOperation],
+                store: any SurfaceLedgerStore, backend: any SurfaceNativeBackend,
+                contractProfile: SurfaceContractProfile = .surface01, trustedCatalog: TrustedExtensionCatalog? = nil,
+                initialGrants: [EffectiveSurfaceGrant] = [],
+                clock: @escaping () -> UInt64, correlation: @escaping () -> String = { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }) throws {
+        try self.init(identity: identity, boundCoglets: boundCoglets, operations: operations, store: store,
+            backend: backend, contractProfile: contractProfile, trustedCatalog: trustedCatalog,
+            initialGrants: initialGrants, captureMode: nil, clock: clock, correlation: correlation)
+    }
     public init(identity: String, boundCoglets: Set<String>, operations: [SurfaceOperation],
                 store: any SurfaceLedgerStore, backend: any SurfaceNativeBackend,
                 contractProfile: SurfaceContractProfile = .surface01, trustedCatalog: TrustedExtensionCatalog? = nil,
-                initialGrants: [EffectiveSurfaceGrant] = [], captureMode: SurfaceCaptureMode? = nil,
+                initialGrants: [EffectiveSurfaceGrant] = [], captureMode: SurfaceCaptureMode?,
                 clock: @escaping () -> UInt64, correlation: @escaping () -> String = { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }) throws {
         try CBORCodec.validate("common::surface-id", .text(identity))
         for owner in boundCoglets { try CBORCodec.validate("common::coglet-id", .text(owner)) }
