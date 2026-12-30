@@ -27,7 +27,7 @@ import SoftmaxCore
     private func sendState() {
         guard ready, !closed else { return }
         webView?.callAsyncJavaScript("window.sendState(JSON.parse(value))", arguments: ["value": state.json],
-                                    in: nil, contentWorld: .page, completionHandler: nil)
+                                    in: nil, in: .page, completionHandler: nil)
     }
     func makeWebView() -> WKWebView {
         if let webView { return webView }
@@ -106,7 +106,7 @@ import SoftmaxCore
         handler?(event)
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         // Only the initial local parent and srcdoc frame. No links, downloads, redirects or external schemes.
         let initial = started && action.navigationType == .other &&
             ["about:blank", "about:srcdoc"].contains(action.request.url?.absoluteString ?? "")
@@ -115,12 +115,12 @@ import SoftmaxCore
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
         completionHandler(nil) // HTML file inputs may not import host files.
     }
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
-                 decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
+                 decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
     func release() {
         guard !closed else { return }
         closed = true; handler = nil; ready = false
