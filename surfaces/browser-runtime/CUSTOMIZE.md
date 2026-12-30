@@ -51,7 +51,17 @@ directory as its argument. It covers all 80 bear/scheme combinations, pixels,
 Save/failure/Undo/reload, keyboard, motion and placement retention. This does
 not replace integration with the real appearance service or live acceptance.
 
-After merge, the page operator must build this browser-runtime revision
+**Deployment hold:** the ten-bear choice must not go live with the compact fallback.
+Merge may proceed independently, but delivery waits for the real 3D renderer in
+both the animated stage and all ten still tiles. Replace `Stage` in
+`babybear/stage.js` (used by both construction sites in `customize.js`), retain
+select/show/draw, pause and Reduce Motion semantics, and qualify the 80
+bear/scheme combinations again, including saved corner appearance. The tiles
+must remain draw-once portraits, not ten animation loops. Recheck desktop and
+phone screenshots, keyboard, visibility, CPU and fallback behavior before the
+page deployment. This change supplies only the compact fallback, not that proof.
+
+After that integration merges, the page operator must build that browser-runtime revision
 (`build.sh`, including generated pages and expressions) and serve its
 `build/web` through the page service's `--runtime-web-dir`. If that service
 pins Coglet, raise its pin to a revision containing this change before building.
