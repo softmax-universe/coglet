@@ -8,7 +8,7 @@ impl RuntimeService {
     /// published by a collaborator is checked as strictly as a restart.
     pub(super) fn restore(
         store: &DurableStore,
-        configured: &Runtime,
+        configured_setup: &Value,
         saved: &Value,
         catalog: &TrustedExtensionCatalog,
         configured_reads: &BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
@@ -23,7 +23,7 @@ impl RuntimeService {
 
     pub(super) fn restore_inner(
         store: &DurableStore,
-        configured: &Runtime,
+        configured_setup: &Value,
         saved: &Value,
         catalog: &TrustedExtensionCatalog,
         configured_reads: &BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
