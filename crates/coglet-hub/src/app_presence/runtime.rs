@@ -4,6 +4,7 @@ use super::{
     accounts::{self, Accounts},
     bridge::Bridge,
     cogent::{self, Cogent},
+    media_call::{bind_media_call, media_wait},
     secret_talk::{self, Quiet},
     socket::DomainSocket,
     turn_log::{Logs, TurnLog},
@@ -35,13 +36,9 @@ const DOMAIN_TURN: Duration = Duration::from_secs(120);
 const BROWSER_REPLY: Duration = Duration::from_secs(75);
 /// The same, plus the two minutes a person has to answer the app's card.
 const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
-/// Making a clip takes the app minutes: the key, then up to 180 seconds for Gemini.
-const MEDIA_REPLY: Duration = Duration::from_secs(200);
-/// Less than this is no time to make one, so none is started.
-const SHORTEST_MEDIA: Duration = Duration::from_secs(60);
 /// Kept free so a turn whose card nobody answers still ends with an answer.
 /// Shorter than the planner's own wrap-up time, so it takes no further step.
-const AFTER_BROWSER: Duration = Duration::from_secs(50);
+pub(super) const AFTER_BROWSER: Duration = Duration::from_secs(50);
 /// Less than this is no time to read a card, so none is shown.
 const SHORTEST_CARD: Duration = Duration::from_secs(30);
 /// Left after the coglets' work in Chrome, so that the planner can still answer.
@@ -63,25 +60,6 @@ fn browser_wait(asks: bool, left: Duration) -> Option<Duration> {
     (usable >= shortest).then(|| usable.min(longest))
 }
 
-/// How long to wait for the app to make a clip. `None` means too little time
-/// remains to start one, which would cost money for an answer nobody hears.
-fn media_wait(left: Duration) -> Option<Duration> {
-    let usable = left.saturating_sub(AFTER_BROWSER);
-    (usable >= SHORTEST_MEDIA).then(|| usable.min(MEDIA_REPLY))
-}
-
-/// Give the app the same expiration as the reply wait, including time queued on the socket.
-fn bind_media_call(call: &mut Value, turn: &str, wait: Option<Duration>) {
-    if let Some(wait) = wait {
-        call["turn_id"] = json!(turn);
-        call["expires_at"] = json!(
-            (std::time::SystemTime::now() + wait)
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64()
-        );
-    }
-}
 /// An exchange of the app's own conversation, as long as the person stays with this face.
 struct Remembered {
     said: (String, String),
@@ -919,33 +897,6 @@ mod browser_wait_tests {
         assert!(!app.unanswered, "later calls may still fit");
     }
 }
-#[cfg(test)]
-mod media_wait_tests {
-    use super::{Duration, bind_media_call, media_wait};
-    #[test]
-    fn media_call_carries_the_live_turn_and_exact_reply_budget() {
-        let now = || std::time::UNIX_EPOCH.elapsed().unwrap().as_secs_f64();
-        let mut call = serde_json::json!({"kind": "tool_call"});
-        bind_media_call(&mut call, "live-turn", None);
-        assert!(call.get("turn_id").is_none());
-        let before = now();
-        bind_media_call(&mut call, "live-turn", media_wait(Duration::from_secs(110)));
-        let after = now();
-        assert_eq!(call["turn_id"], "live-turn");
-        let expires = call["expires_at"].as_f64().unwrap();
-        assert!(expires >= before + 60.0 && expires <= after + 60.0);
-    }
-    #[test]
-    fn a_clip_gets_minutes_and_is_not_started_near_the_end_of_a_turn() {
-        let wait = |left| media_wait(Duration::from_secs(left)).map(|wait| wait.as_secs());
-        assert_eq!(wait(300), Some(200));
-        assert_eq!(wait(150), Some(100));
-        assert_eq!(wait(110), Some(60));
-        assert_eq!(wait(109), None);
-        assert_eq!(wait(0), None);
-    }
-}
-
 #[cfg(test)]
 mod cleaner_cancellation_tests {
     use super::*;
