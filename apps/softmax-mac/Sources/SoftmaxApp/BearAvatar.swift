@@ -1,0 +1,145 @@
+import SwiftUI
+import SoftmaxCore
+import SoftmaxAppSurface
+import BabybearFace
+
+/// Everything a bundled bear needs to draw one face.
+struct BearAvatarInput: Equatable {
+    var bear: String
+    var scheme: String
+    var behaviour: String
+    var intensity: Double
+    var mouth: Double
+    /// Draw one still pose (Reduce Motion, captures).
+    var still: Bool
+    /// Off screen: don't animate.
+    var visible: Bool
+}
+
+/// The renderer of the bears other than today's Babybear. Its views follow BabybearFace's
+/// visibility, Low Power Mode, Reduce Motion and frame budget rules.
+@MainActor protocol BearAvatarProvider {
+    var bears: Set<String> { get }
+    var schemes: Set<String> { get }
+    var behaviours: Set<String> { get }
+    /// nil when this bear fails to load; today's Babybear is drawn instead.
+    func view(_ input: BearAvatarInput) -> AnyView?
+}
+
+/// The chosen bear and color scheme. Every face observes this, so a change shows at once
+/// and touches nothing about the turn being spoken.
+@MainActor final class BearLooks: ObservableObject {
+    @Published var bear: String { didSet { preferences.bear = bear } }
+    @Published var scheme: String { didSet { preferences.scheme = scheme } }
+    let provider: (any BearAvatarProvider)?
+    private let preferences: BearPreferences
+
+    /// No build bundles another bear yet, so nothing offers a choice.
+    init(preferences: BearPreferences = BearPreferences(), provider: (any BearAvatarProvider)? = nil) {
+        self.preferences = preferences
+        self.provider = provider
+        let bears = Self.bears(provider), schemes = Self.schemes(provider)
+        bear = BearPreferences.resolve(preferences.bear, offered: bears, fallback: BearCatalog.classic.id)
+        scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
+    }
+
+    private static func bears(_ provider: (any BearAvatarProvider)?) -> [BearChoice] {
+        BearCatalog.bears.filter { $0 == BearCatalog.classic || provider?.bears.contains($0.id) == true }
+    }
+    private static func schemes(_ provider: (any BearAvatarProvider)?) -> [BearChoice] {
+        BearCatalog.schemes.filter { $0.id == BearCatalog.defaultScheme || provider?.schemes.contains($0.id) == true }
+    }
+    var bearChoices: [BearChoice] { Self.bears(provider) }
+    var schemeChoices: [BearChoice] { Self.schemes(provider) }
+    /// Pickers and switching stay hidden until there is something to switch to.
+    var offered: Bool { bearChoices.count > 1 }
+    /// Today's Babybear has its own colors only.
+    var schemeApplies: Bool { bear != BearCatalog.classic.id }
+
+    func nextBear() { bear = Self.following(bear, in: bearChoices) }
+    func nextScheme() { scheme = Self.following(scheme, in: schemeChoices) }
+    private static func following(_ id: String, in choices: [BearChoice]) -> String {
+        let index = choices.firstIndex { $0.id == id } ?? -1
+        return choices.isEmpty ? id : choices[(index + 1) % choices.count].id
+    }
+
+    /// The chosen bear's face, or nil to draw today's Babybear.
+    func avatar(behaviour: String, intensity: Double, mouth: Double, still: Bool, visible: Bool) -> AnyView? {
+        guard let provider, schemeApplies, bearChoices.contains(where: { $0.id == bear }) else { return nil }
+        return provider.view(BearAvatarInput(bear: bear, scheme: scheme,
+            behaviour: BearBehaviour.resolve(behaviour, available: provider.behaviours),
+            intensity: intensity, mouth: mouth, still: still, visible: visible))
+    }
+}
+
+/// The seam where a face is drawn: the chosen bear, else `classic`.
+struct BearAvatarView<Classic: View>: View {
+    @ObservedObject var looks: BearLooks
+    let behaviour: String
+    let intensity: Double
+    let mouth: Double
+    let mode: FloatingBearMode
+    let level: Double
+    let still: Bool
+    let visible: Bool
+    @ViewBuilder var classic: () -> Classic
+
+    var body: some View {
+        if let avatar = looks.avatar(behaviour: behaviour, intensity: intensity, mouth: mouth, still: still, visible: visible) {
+            avatar.overlay(alignment: .bottom) {
+                // Keep the listening and speaking level visible, as on today's Babybear.
+                GeometryReader { geo in
+                    FloatingLevelBars(mode: mode, level: level, time: still ? 0.5 : nil)
+                        .frame(width: geo.size.width * 0.45, height: geo.size.height * 0.12)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+                        .environment(\.faceSceneVisible, visible)
+                }
+            }
+        } else {
+            classic()
+        }
+    }
+}
+
+/// Settings → General, shown only when a build bundles another bear.
+struct BearSettingsSection: View {
+    @ObservedObject var looks: BearLooks
+    let model: ShellModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.softmaxFreezeMotion) private var freezeMotion
+
+    var body: some View {
+        Section("Babybear") {
+            HStack {
+                Spacer()
+                BearAvatarView(looks: looks, behaviour: BearBehaviour.resting, intensity: 1, mouth: 0,
+                    mode: .quiet, level: 0, still: freezeMotion || reduceMotion, visible: true) {
+                    FloatingBear(expression: BearBehaviour.resting, mode: .quiet,
+                        renderer: freezeMotion ? .plush : .automatic,
+                        still: freezeMotion || reduceMotion ? 0.5 : nil)
+                }
+                .frame(width: 120, height: 120)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Bear preview")
+                Spacer()
+            }
+            SettingsRow(title: "Bear") {
+                picker("Bear", id: "settings.general.bear", choices: looks.bearChoices, selection: $looks.bear)
+            }
+            SettingsRow(title: "Colors", subtitle: looks.schemeApplies ? nil : "Babybear keeps its own colors.") {
+                picker("Colors", id: "settings.general.bear_colors", choices: looks.schemeChoices, selection: $looks.scheme)
+                    .disabled(!looks.schemeApplies)
+            }
+        }
+    }
+
+    private func picker(_ title: String, id: String, choices: [BearChoice], selection: Binding<String>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(choices) { Text($0.name).tag($0.id) }
+        }
+        .labelsHidden().fixedSize()
+        .cogletPickerSelection(id: id, registry: model.appControls, window: "settings", route: "general",
+            label: title, selection: selection, choices: choices.map { (value: $0.id, wire: $0.id) },
+            failure: model.appControlFailure)
+    }
+}
