@@ -1,5 +1,6 @@
 import AppKit
 import SoftmaxCore
+import SoftmaxAppSurface
 import SwiftUI
 import XCTest
 @testable import Softmax
