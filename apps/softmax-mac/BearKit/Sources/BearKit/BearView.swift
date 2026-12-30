@@ -84,9 +84,10 @@ import SwiftUI
     public func draw(in view: MTKView) {
         let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
-        guard let d = currentDrawable, let cb = queue?.makeCommandBuffer() else {
-            if queue == nil { isPaused = true; onFailure?() }; return
-        }
+        // An occluded/resizing view may temporarily have no drawable. That is not
+        // an allocation failure and must not discard the selected bear.
+        guard let d = currentDrawable else { return }
+        guard let cb = commandBufferForFrame() else { return }
         controller.renderer.draw(into: d.texture, commandBuffer: cb)
         let failure = onFailure
         cb.addCompletedHandler { buffer in
