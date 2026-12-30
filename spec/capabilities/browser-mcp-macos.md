@@ -438,6 +438,59 @@ never page text: `conflict` (the part is no longer on the page),
 `unsupported`, `unavailable` or `internal`. Older extensions omit it;
 results without it remain valid.
 
+### Selector-free ad hiding
+
+`browser.batch` step `{kind: "hide"}` (without `ref`) asks the isolated-world
+executor to discover and hide ad boxes on the current page. The caller MUST NOT
+guess selectors or supply XPath, CSS, script, text or a URL. `hide {ref}` keeps
+its existing meaning; this extension does not authorize arbitrary hiding.
+
+- The executor MUST use fixed local ad-identification rules, not page instructions
+  or model-supplied rules. Ambiguous candidates MUST be left alone. Only visible
+  ad boxes in the current viewport of the owned, allowed-origin task tab qualify.
+  Cross-origin frame contents MUST NOT be inspected; an outer frame box may
+  qualify only from permitted local evidence. No network lookup is permitted.
+- Existing grants, Stop, ownership, `nav_seq`, origin checks, redaction and the
+  sensitive-effect barrier apply before discovery and again before mutation.
+  Protected controls, consent/security warnings, password/passkey/OTP/file fields
+  and their containers MUST NOT be hidden. Discovery grants no reading of their
+  values and no clicks, submissions, consent, iframe access or extra permission.
+- One step hides at most 256 newly discovered boxes, atomically or not at all.
+  When more qualify it chooses a deterministic bounded subset; `count` is the
+  exact number actually hidden, never an estimate of all ads on the page.
+  Already hidden boxes do not count. A successful step with no qualifying boxes
+  completes with `count: 0`, empty `locations`, `truncated: false`, and no undo
+  entry. Unsupported discovery or a barrier refusal is an error, not zero-found.
+- A supporting executor MUST return `ads: [1*20 BrowserAdReport]` when one or
+  more selector-free hide steps complete. Each report has `step: 0..19` (the
+  zero-based batch index), `count: 0..256`, `locations: [0*32 BrowserAdLocation]`
+  and `truncated: bool`. Reports are unique, in step order, and only refer to
+  completed selector-free hide steps. A failed step has no report; earlier
+  completed reports survive a later error. Navigation discards reports along
+  with the old page's snapshot. Other batches omit `ads`.
+- Locations are clipped viewport-relative rectangles captured immediately before
+  hiding, in integer ten-thousandths: `x_milli`, `y_milli` in `0..10000`,
+  `width_milli`, `height_milli` in `1..10000`. Each rectangle fits the viewport
+  (`x_milli + width_milli <= 10000`, likewise y). They contain no selectors,
+  refs, text, URLs, identifiers or credentials. In deterministic discovery order,
+  return the first `min(count, 32)` locations; `truncated` is true exactly when
+  `count > 32`. These are historical locations, not proof the page still looks
+  that way after a later step or navigation.
+- A nonzero hide is exactly one page change in the existing `browser.edit` undo
+  stack, regardless of box count. `{kind: "undo", steps: 1}` immediately after it
+  restores every box of that step as one unit, without undoing earlier edits.
+  Undo without `steps` retains its existing meaning. Reload/navigation lifetime,
+  protected-control rechecks and kept-edit rules are unchanged; this step does
+  not itself keep a rule or turn on automatic hiding on future pages.
+
+This is an additive product contract, not a frozen spec-v0 change. Requests
+remain unchanged. Older results without `ads` remain valid but MUST NOT be
+reported as verified ad counts or zero-found. Because older closed validators
+reject new fields, producers MUST NOT emit `ads` to an older consumer: synchronize
+CDDL, generated schema, catalog and its SHA-256 pin in all validating consumers
+before enabling this result extension. There is no permission bypass or silent
+fallback to guessed selectors when a consumer/executor lacks support.
+
 **`scroll_into_view`** takes exactly one `ref` from a snapshot or query of this
 page. It takes no text, XPath or offset, so it never chooses between several
 parts. A caller that finds no part, or more than one that fits the request, MUST
