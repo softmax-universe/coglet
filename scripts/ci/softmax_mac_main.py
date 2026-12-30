@@ -1,10 +1,12 @@
 """Conservative main-interval selection; partial runs never advance the full baseline."""
+
 import io
 import json
 import subprocess
 import sys
 import zipfile
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 
 from ci_inputs import (
@@ -35,8 +37,19 @@ def select_interval(repo: Path, base: str, head: str) -> dict[str, bool]:
     # A deleted/renamed input can change the graph. Never infer independence
     # from its former suffix, even for paths that ordinarily skip native work.
     deleted = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", "--no-renames",
-         "--diff-filter=D", base, head], capture_output=True, check=False,
+        [
+            "git",
+            "-C",
+            str(repo),
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--diff-filter=D",
+            base,
+            head,
+        ],
+        capture_output=True,
+        check=False,
     )
     if deleted.returncode or deleted.stdout:
         return full
@@ -44,9 +57,17 @@ def select_interval(repo: Path, base: str, head: str) -> dict[str, bool]:
     for path in paths:
         if not needs_deep_mac([path]):
             continue
-        if path.endswith(".swift") and not path.endswith("/Package.swift") and path.startswith((
-            "apps/softmax-mac/", "surfaces/face-mac/", "sdk/surface-swift/",
-        )):
+        if (
+            path.endswith(".swift")
+            and not path.endswith("/Package.swift")
+            and path.startswith(
+                (
+                    "apps/softmax-mac/",
+                    "surfaces/face-mac/",
+                    "sdk/surface-swift/",
+                )
+            )
+        ):
             selected["macos"] = selected["ui_app"] = True
         elif path in RUNTIME_ONLY_FILES and path.endswith(".rs"):
             selected["macos"] = selected["xcframework"] = True
@@ -58,8 +79,14 @@ def select_interval(repo: Path, base: str, head: str) -> dict[str, bool]:
     return selected
 
 
-def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str,
-                      now: datetime | None = None) -> str:
+def verified_baseline(
+    client,
+    repo: Path,
+    slug: str,
+    head: str,
+    current_run: str,
+    now: datetime | None = None,
+) -> str:
     """Return a recent full verified push ancestor, or refuse optimization.
 
     Check the latest completed push first: a failed/cancelled predecessor is
@@ -74,20 +101,28 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
     for run in runs:
         if str(run["id"]) == current_run:
             continue
-        if (run["status"] != "completed" or run["conclusion"] != "success"
-                or run["path"] != WORKFLOW or run["event"] != "push"
-                or run["head_branch"] != "main"
-                or run["repository"]["full_name"] != slug
-                or run["head_repository"]["full_name"] != slug):
+        if (
+            run["status"] != "completed"
+            or run["conclusion"] != "success"
+            or run["path"] != WORKFLOW
+            or run["event"] != "push"
+            or run["head_branch"] != "main"
+            or run["repository"]["full_name"] != slug
+            or run["head_repository"]["full_name"] != slug
+        ):
             return ""
         age = now - datetime.fromisoformat(run["created_at"])
         if not timedelta(0) <= age <= MAX_AGE:
             return ""
         sha = run["head_sha"]
-        if not HEX_OID_RE.fullmatch(sha) or subprocess.run(
-            ["git", "-C", str(repo), "merge-base", "--is-ancestor", sha, head],
-            capture_output=True, check=False,
-        ).returncode:
+        if (
+            not HEX_OID_RE.fullmatch(sha)
+            or subprocess.run(
+                ["git", "-C", str(repo), "merge-base", "--is-ancestor", sha, head],
+                capture_output=True,
+                check=False,
+            ).returncode
+        ):
             return ""
         run_id = run["id"]
         jobs = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/jobs?per_page=100")
@@ -99,30 +134,46 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
         for job in jobs["jobs"]:
             name = job["name"].replace("softmax-mac-deep-gate", "softmax-mac-gate")
             by_name.setdefault(name, []).append(job)
-        ok, _ = _verify_mac_jobs(by_name, run_id=run_id, require_xcframework=True,
-                                 require_attestation_step=True, require_ui_app=True)
+        ok, _ = _verify_mac_jobs(
+            by_name,
+            run_id=run_id,
+            require_xcframework=True,
+            require_attestation_step=True,
+            require_ui_app=True,
+        )
         if not ok:
             continue  # partial successes are not full native evidence
         tree_hash = compute_suite_tree_hash(repo, "softmax-mac", sha)
-        artifacts = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/artifacts?per_page=100")
+        artifacts = client.get_json(
+            f"/repos/{slug}/actions/runs/{run_id}/artifacts?per_page=100"
+        )
         if artifacts["total_count"] > 100:
             return ""
         for artifact in artifacts["artifacts"]:
-            if (artifact["name"] != f"Verified-ci-softmax-mac-{tree_hash}"
-                    or artifact["expired"]):
+            if (
+                artifact["name"] != f"Verified-ci-softmax-mac-{tree_hash}"
+                or artifact["expired"]
+            ):
                 continue
             raw = client.get_zip_bytes(artifact["archive_download_url"])
             ok, _ = _verify_attestation_zip(
-                raw, expected_suite="softmax-mac", expected_tree_hash=tree_hash,
-                expected_run_id=run_id, require_ui_app=True, require_xcframework=True,
+                raw,
+                expected_suite="softmax-mac",
+                expected_tree_hash=tree_hash,
+                expected_run_id=run_id,
+                require_ui_app=True,
+                require_xcframework=True,
             )
             if not ok:
                 return ""
             with zipfile.ZipFile(io.BytesIO(raw)) as archive:
                 payload = json.loads(archive.read("attestation.json"))
-            if (payload.get("universal") is True and payload["checked_out_sha"] == sha
-                    and payload["event_name"] == "push"
-                    and str(payload["run_attempt"]) == str(run["run_attempt"])):
+            if (
+                payload.get("universal") is True
+                and payload["checked_out_sha"] == sha
+                and payload["event_name"] == "push"
+                and str(payload["run_attempt"]) == str(run["run_attempt"])
+            ):
                 return sha
         return ""  # full jobs without matching evidence cannot seed an interval
     return ""
@@ -130,11 +181,23 @@ def verified_baseline(client, repo: Path, slug: str, head: str, current_run: str
 
 def main_selection(repo: Path, env: dict) -> dict[str, bool]:
     try:
-        client = GitHubActionsClient("https://api.github.com", env["GITHUB_TOKEN"], timeout=5)
-        base = verified_baseline(client, repo, env["REPO_SLUG"], env["GITHUB_SHA"],
-                                 env["CURRENT_RUN_ID"])
+        client = GitHubActionsClient(
+            "https://api.github.com", env["GITHUB_TOKEN"], timeout=5
+        )
+        base = verified_baseline(
+            client, repo, env["REPO_SLUG"], env["GITHUB_SHA"], env["CURRENT_RUN_ID"]
+        )
         if base:
             return select_interval(repo, base, env["GITHUB_SHA"])
-    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+        AttributeError,
+        zipfile.BadZipFile,
+        HTTPException,
+        subprocess.SubprocessError,
+    ) as exc:
         print(f"Cannot verify main baseline: {type(exc).__name__}", file=sys.stderr)
     return dict.fromkeys(FAMILIES, True)
