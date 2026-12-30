@@ -219,7 +219,10 @@ fn status_preserves_a_missing_default_until_an_explicit_choice() {
     let file = dir.path().join("gmail-accounts.json");
     let mut connections = two();
     connections.push(connection(
-        "ca_selected", "ACTIVE", "2026-03", "selected@example.com",
+        "ca_selected",
+        "ACTIVE",
+        "2026-03",
+        "selected@example.com",
     ));
     let (accounts, asked, world) = keeping(connections);
     let accounts = accounts.kept_at(file.clone());
