@@ -91,8 +91,7 @@ def verified_baseline(
 ) -> str:
     """Return a recent full verified main ancestor, or refuse optimization.
 
-    A head that already passed is its own baseline, so nothing runs again. A
-    head that already failed stops this run red without repeating the Mac jobs.
+    A head that already passed is its own baseline, so nothing runs again.
     Failed or partially executed cancelled runs block older green evidence.
     Cancelled runs with no jobs in any attempt may be traversed: the interval
     from the older baseline still covers their commits. Successful partial/docs
@@ -108,7 +107,7 @@ def verified_baseline(
             continue
         if (
             run["status"] != "completed"
-            or run["conclusion"] not in ("success", "failure", "cancelled")
+            or run["conclusion"] not in ("success", "cancelled")
             or run["path"] != WORKFLOW
             or run["head_branch"] != "main"
             or run["repository"]["full_name"] != slug
@@ -128,15 +127,6 @@ def verified_baseline(
             ).returncode
         ):
             return ""
-        if run["conclusion"] == "failure":
-            if sha == head:
-                raise SystemExit(
-                    f"Run {run['id']} already failed on this commit. "
-                    "Re-run its failed jobs or dispatch the workflow."
-                )
-            return ""
-        if sha == head and run["conclusion"] == "success":
-            return sha
         run_id = run["id"]
         if run["conclusion"] == "cancelled":
             # The default jobs endpoint hides previous attempts. A cancelled

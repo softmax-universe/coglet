@@ -274,16 +274,11 @@ class BaselineTests(unittest.TestCase):
         self.run["event"] = self.payload["event_name"] = "workflow_dispatch"
         self.assertEqual(self.baseline(), "a" * 40)
 
-    def test_passed_head_is_its_own_baseline_even_after_a_partial_run(self):
-        self.run["head_sha"] = "c" * 40
-        self.jobs["jobs"][0]["conclusion"] = "skipped"
+    def test_passed_head_is_its_own_verified_baseline(self):
+        self.run["head_sha"] = self.payload["checked_out_sha"] = "c" * 40
         self.assertEqual(self.baseline(), "c" * 40)
-        self.assertFalse(any("/jobs?" in p for p in self.requests))
-
-    def test_failed_head_stops_red_instead_of_running_again(self):
-        self.run.update(head_sha="c" * 40, conclusion="failure")
-        with self.assertRaisesRegex(SystemExit, "already failed"):
-            self.baseline()
+        self.jobs["jobs"][0]["conclusion"] = "skipped"
+        self.assertEqual(self.baseline(), "")
 
     def test_newer_failed_run_does_not_fall_back_to_old_success(self):
         failed = copy.deepcopy(self.run)
