@@ -75,6 +75,31 @@ final class HubConversationLinkTests: XCTestCase {
         return helper
     }
 
+    @MainActor func testV9PlaceSnapshotsArriveWithoutAnActiveTurn() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let place: [String: Any] = ["id": "https://example.com", "name": "Example", "device": String(repeating: "a", count: 64),
+                                  "attribution": "inferred", "icon": NSNull(), "coglets": [], "in_front": true]
+        let object: [String: Any] = ["type": "place_presence", "revision": 1, "places": [place], "pending_updates": []]
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        let padded = json + String(repeating: " ", count: 20_000)
+        let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":9}\n" + padded + "\n" + json + "\n", in: directory)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let received = expectation(description: "two snapshots with the same revision")
+        received.expectedFulfillmentCount = 2
+        link.onConversation = { event in
+            guard case .placePresence(let places, let pending) = event else { return }
+            XCTAssertEqual(places.first?.displayName, "Example (example.com)")
+            XCTAssertTrue(pending.isEmpty)
+            received.fulfill()
+        }
+        try link.start(key: Data(repeating: 3, count: 32)) { _ in }
+        await fulfillment(of: [received], timeout: 3)
+        XCTAssertTrue(link.conversationSupported)
+    }
+
     @MainActor func testLongestLineFollowedByMoreLinesIsDelivered() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
