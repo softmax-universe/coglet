@@ -11,6 +11,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
     case invalidMap
     case invalidScene
+    case unreadableScene
     case invalidText
     case pluginDisabled
     case rejected(DisplayURLRejection)
