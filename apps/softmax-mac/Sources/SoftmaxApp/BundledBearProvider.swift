@@ -9,8 +9,10 @@ import SoftmaxCore
     let schemes = Set(BearCatalog.schemes.map(\.id))
     let behaviours: Set<String> = ["idle", "happy", "sad", "concerned", "thinking", "listening",
                                    "speaking", "working", "long-wait", "disconnected"]
-    private lazy var assets: Result<BearAssets, Error> = Result {
-        try BearAssets(folder: BearKitResources.folder)
+    private let loadAssets: () throws -> BearAssets
+    private lazy var assets: Result<BearAssets, Error> = Result { try loadAssets() }
+    init(loadAssets: @escaping () throws -> BearAssets = { try BearAssets(folder: BearKitResources.folder) }) {
+        self.loadAssets = loadAssets
     }
     func controller(_ id: String, scheme: String) throws -> BearController {
         // Catalog order is the stable file number, not a display-name or palette lookup.
@@ -25,7 +27,7 @@ import SoftmaxCore
     }
 }
 
-@MainActor private final class BundledBearSession: ObservableObject {
+@MainActor final class BundledBearSession: ObservableObject {
     @Published var controller: BearController?
     @Published var failed = false
     private var previous: BearAvatarInput?

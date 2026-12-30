@@ -74,6 +74,55 @@ final class BearLooksTests: XCTestCase {
         XCTAssertEqual(reopened.bear, "bramble")
     }
 
+    func testBundledRegistrySwitchesEveryBearAndEverySchemeWithoutChangingDefaults() throws {
+        defer { forget() }
+        let saved = try preferences()
+        let provider = BundledBearProvider()
+        let looks = BearLooks(preferences: saved, provider: provider)
+        XCTAssertNil(saved.bear); XCTAssertNil(saved.scheme)
+        XCTAssertEqual(looks.bear, "classic")
+        XCTAssertEqual(looks.bearChoices, BearCatalog.bears)
+        XCTAssertEqual(looks.schemeChoices, BearCatalog.schemes)
+        for bear in BearCatalog.bears.dropFirst() {
+            looks.nextBear()
+            XCTAssertEqual(looks.bear, bear.id)
+            for scheme in BearCatalog.schemes {
+                looks.scheme = scheme.id
+                let reopened = BearLooks(preferences: saved, provider: provider)
+                XCTAssertEqual(reopened.bear, bear.id)
+                XCTAssertEqual(reopened.scheme, scheme.id)
+                XCTAssertNotNil(reopened.avatar(behaviour: "unknown", intensity: 1,
+                    mouth: 0, still: true, visible: true))
+            }
+        }
+        looks.bear = "bramble"; looks.scheme = "tuxedo"
+        XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+    }
+
+    func testMetalFailureLeavesTheSavedChoiceAndUsesTheClassicBranch() throws {
+        defer { forget() }
+        let provider = BundledBearProvider(loadAssets: { throw NSError(domain: "NoMetal", code: 1) })
+        let saved = try preferences()
+        saved.bear = "bramble"; saved.scheme = "tuxedo"
+        let looks = BearLooks(preferences: saved, provider: provider)
+        let session = BundledBearSession()
+        session.update(BearAvatarInput(bear: looks.bear, scheme: looks.scheme, behaviour: "idle",
+            intensity: 1, mouth: 0, still: false, visible: true), provider: provider)
+        XCTAssertTrue(session.failed)
+        XCTAssertNil(session.controller, "the view selects its classic branch without a controller")
+        XCTAssertEqual(saved.bear, "bramble"); XCTAssertEqual(saved.scheme, "tuxedo")
+    }
+
+    func testConversationActivityOutranksMood() throws {
+        let driver = LocalFaceDriver()
+        try driver.setExpression("happy", intensity: 1000, durationMS: 60000)
+        for (state, expected) in [(FaceState.thinking, "thinking"), (.listening(level: 0.3), "listening"),
+                                  (.speaking(level: 0.4), "speaking")] {
+            driver.setState(state)
+            XCTAssertEqual(BabybearPresentation(driver: driver).expression, expected)
+        }
+    }
+
     func testSwitchingFromTheMenuWhileSpeakingDoesNotStopTheReply() throws {
         defer { forget() }
         let model = ShellModel(testing: true)
