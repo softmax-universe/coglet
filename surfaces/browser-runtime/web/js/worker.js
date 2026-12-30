@@ -181,11 +181,19 @@ const fromCogora = {
     pollFace();
   },
   face_refused: () => { if (face) endFace(); },
-  face_state({ generation, request, revision, winner_generation, winner_kind, lease_ms }) {
+  face_state(message) {
+    const { generation, request, revision, winner_generation, winner_kind, lease_ms } = message;
+    const fields = ["type", "generation", "request", "revision", "winner_generation", "winner_kind", "lease_ms"];
+    const validGeneration = (value) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+    const positive = (value) => Number.isSafeInteger(value) && value > 0;
+    if (Object.keys(message).length !== fields.length || !fields.every(key => Object.hasOwn(message, key)) ||
+        !validGeneration(generation) || !positive(request) || !positive(revision) ||
+        (winner_generation !== null && !validGeneration(winner_generation)) ||
+        (winner_kind !== null && !["mac_app", "extension", "web"].includes(winner_kind))) return;
     const polled = face?.polled;
     if (!polled || polled.answered || generation !== face.generation || request !== polled.request) return;
     const mine = winner_generation === generation;
-    if (!(revision >= face.revision) || (winner_generation === null) !== (winner_kind === null) ||
+    if (revision < face.revision || (winner_generation === null) !== (winner_kind === null) ||
         lease_ms !== (mine ? LEASE : 0)) return;
     polled.answered = true;
     face.revision = revision;
