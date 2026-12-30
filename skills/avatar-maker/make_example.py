@@ -2,9 +2,10 @@
 """Make an editable pack from bundled assets, without model/service calls."""
 import argparse
 import json
-from pathlib import Path
 import shutil
-from validate import ROLES, bear, validate
+from pathlib import Path
+
+from validate import bear, validate
 
 REPO = Path(__file__).resolve().parents[2]
 ASSETS = REPO / 'apps/softmax-mac/BearKit/Assets'

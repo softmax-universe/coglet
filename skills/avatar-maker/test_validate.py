@@ -1,13 +1,13 @@
 import copy
 import json
-from pathlib import Path
 import struct
 import tempfile
 import unittest
 import zlib
+from pathlib import Path
 
 from make_example import ASSETS, example, fit_sheet
-from validate import Invalid, MAX_RAW, bear, json_data, validate
+from validate import MAX_RAW, Invalid, bear, json_data, validate
 
 
 class PackTests(unittest.TestCase):

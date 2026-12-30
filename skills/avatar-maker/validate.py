@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Offline avatar-pack v1 inspection. Never loads a renderer or executes pack code."""
 import argparse
+import itertools
 import json
 import math
-from pathlib import Path
 import re
 import stat
 import struct
 import zlib
+from pathlib import Path
 
 MAX_JSON = 1 << 20
 MAX_FILE = 16 << 20
@@ -15,12 +16,12 @@ MAX_RAW = 32 << 20
 MAX_PACK = 64 << 20
 ID = re.compile(r"[a-z][a-z0-9-]{0,47}\Z")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
-ROLES = 'main light inner pad belly muzzle ear arm foot outfit trim trim2 stitch nose brow lid lash iris white blush mouth tongue bg'.split()
-NODES = ('world body head earR earL arm1R arm2R arm1L arm2L footR footL muzzle tongue'.split()
-         + [n + side for side in ('R', 'L') for n in 'eye ball lidU lidD lashU lashD glint brow cheek arch arcb'.split()]
+ROLES = ['main', 'light', 'inner', 'pad', 'belly', 'muzzle', 'ear', 'arm', 'foot', 'outfit', 'trim', 'trim2', 'stitch', 'nose', 'brow', 'lid', 'lash', 'iris', 'white', 'blush', 'mouth', 'tongue', 'bg']
+NODES = (['world', 'body', 'head', 'earR', 'earL', 'arm1R', 'arm2R', 'arm1L', 'arm2L', 'footR', 'footL', 'muzzle', 'tongue']
+         + [n + side for side in ('R', 'L') for n in ['eye', 'ball', 'lidU', 'lidD', 'lashU', 'lashD', 'glint', 'brow', 'cheek', 'arch', 'arcb']]
          + ['sway0', 'sway1'])
-CHANNELS = set('b_pitch b_yaw b_tilt b_sq b_z b_x h_pitch h_yaw h_tilt h_fwd h_sq gx gy wide ch hap hapL hapR lid lidL lidR blink eL eR brLz brRz brLa brRa fL fR xmagL xmagR x_look x_mug xeye blep pencil'.split()
-               + ['m_' + x for x in 'open O wide grin flat side oo tiny'.split()]
+CHANNELS = set(['b_pitch', 'b_yaw', 'b_tilt', 'b_sq', 'b_z', 'b_x', 'h_pitch', 'h_yaw', 'h_tilt', 'h_fwd', 'h_sq', 'gx', 'gy', 'wide', 'ch', 'hap', 'hapL', 'hapR', 'lid', 'lidL', 'lidR', 'blink', 'eL', 'eR', 'brLz', 'brRz', 'brLa', 'brRa', 'fL', 'fR', 'xmagL', 'xmagR', 'x_look', 'x_mug', 'xeye', 'blep', 'pencil']
+               + ['m_' + x for x in ['open', 'O', 'wide', 'grin', 'flat', 'side', 'oo', 'tiny']]
                + ['a' + s + x for s in 'RL' for x in ('x', 'y', 'z', 'hx', 'hy', 'hz', 'w')]
                + ['p' + s + x for s in 'RL' for x in 'xyz'])
 
@@ -123,7 +124,7 @@ def bear(path):
         need(len(raw) == rn and dec.eof and not dec.unused_data and not dec.unconsumed_tail, 'deflate length/stream')
     except zlib.error as e:
         raise Invalid('damaged deflate') from e
-    obj(h, 'version num name personality kind roles nodes verts index tex morph palette underEye points sway skipProps rig eye brow arcs mouth cheeks camera look fur blobs'.split())
+    obj(h, ['version', 'num', 'name', 'personality', 'kind', 'roles', 'nodes', 'verts', 'index', 'tex', 'morph', 'palette', 'underEye', 'points', 'sway', 'skipProps', 'rig', 'eye', 'brow', 'arcs', 'mouth', 'cheeks', 'camera', 'look', 'fur', 'blobs'])
     need(h['version'] == 1 and type(h['version']) is int, 'BEA1 version')
     need(h['nodes'] == NODES and h['roles'] == ROLES, 'unsupported rig/roles')
     for k in ('name', 'personality', 'kind'):
@@ -146,7 +147,7 @@ def bear(path):
         spans.append((a, a + n))
     spans.sort()
     need(spans[0][0] == 0 and spans[-1][1] == rn, 'blob coverage')
-    for a, b in zip(spans, spans[1:]):
+    for a, b in itertools.pairwise(spans):
         need(a[1] <= b[0] <= a[1] + 15 and not any(raw[a[1]:b[0]]), 'blob overlap/padding')
     need(len(blobs['vertices']) == nv * 36 and len(blobs['texture']) == w * w * 4, 'mesh/texture layout')
     ni = len(blobs['indices']) // 4
@@ -163,7 +164,7 @@ def bear(path):
         need(all(type(x) is int for x in span) and sum(span) <= ni and all(x % 3 == 0 for x in span), 'draw range')
     m = obj(h['morph'], ['first', 'count', 'keys'])
     first, count = integer(m['first'], 0, nv), integer(m['count'], 0, nv)
-    need(first + count <= nv and m['keys'] == 'open O wide grin flat side oo tiny'.split(), 'morph range/keys')
+    need(first + count <= nv and m['keys'] == ['open', 'O', 'wide', 'grin', 'flat', 'side', 'oo', 'tiny'], 'morph range/keys')
     need(len(blobs['morph']) == count * 8 * 16, 'morph size')
     for (v,) in struct.iter_unpack('<e', blobs['morph']):
         number(v, -1e6, 1e6)
@@ -268,7 +269,7 @@ def validate(root):
                 need(item['kind'] in ('plush', 'clay'), 'style kind')
             else:
                 outfit(item, avatars)
-        catalogs[key] = ids | {dict(styles='original', colors='original', behaviors='idle', outfits='none')[key]}
+        catalogs[key] = ids | {{"styles": 'original', "colors": 'original', "behaviors": 'idle', "outfits": 'none'}[key]}
     choice = obj(m['choice'], ['avatar', 'style', 'colors', 'behavior', 'outfit'])
     for singular, plural in [('avatar', 'avatars'), ('style', 'styles'), ('colors', 'colors'), ('behavior', 'behaviors'), ('outfit', 'outfits')]:
         need(isinstance(choice[singular], str) and choice[singular] in catalogs[plural], 'unresolved choice')

@@ -10,21 +10,21 @@ def check(h, obj, need, vector, number, integer):
             vector(v[k])
 
     r = h['rig']
-    fields(r, 'top bz swing headP fur'.split(),
-           'neck hc earR earL foot headR bodyR muzzleC muzzleR footR footC'.split(), ['arm'])
+    fields(r, ['top', 'bz', 'swing', 'headP', 'fur'],
+           ['neck', 'hc', 'earR', 'earL', 'foot', 'headR', 'bodyR', 'muzzleC', 'muzzleR', 'footR', 'footC'], ['arm'])
     fields(r['arm'], ['len', 'paw'], ['sh'])
     for k in ('headR', 'bodyR', 'muzzleR', 'footR'):
         need(all(v > 0 for v in r[k]), 'positive rig radii')
     need(r['arm']['len'] > 0 and r['arm']['paw'] > 0 and r['headP'] > 0, 'positive arm/head')
     e = h['eye']
-    fields(e, 'x z sink out flat slide roll ri rp'.split(), ['r'], ['grid', 'front'])
+    fields(e, ['x', 'z', 'sink', 'out', 'flat', 'slide', 'roll', 'ri', 'rp'], ['r'], ['grid', 'front'])
     vector(e['grid'], len(e['grid']))
     need(2 <= len(e['grid']) <= 32 and all(a < b for a, b in zip(e['grid'], e['grid'][1:])), 'eye grid')
     step = e['grid'][1] - e['grid'][0]
     need(all(abs(b - a - step) < 1e-6 for a, b in zip(e['grid'], e['grid'][1:])), 'uniform eye grid')
     need(all(v > 0 for v in e['r']), 'eye radii')
     b = h['brow']
-    fields(b, 'h ang out z0 z1'.split(), optional=['front'])
+    fields(b, ['h', 'ang', 'out', 'z0', 'z1'], optional=['front'])
     need(b['z1'] > b['z0'], 'brow extent')
     for table, size in [(e['front'], len(e['grid']) ** 2), (b['front'], None)]:
         need(isinstance(table, list) and len(table) == 2, 'front sides')
@@ -40,7 +40,7 @@ def check(h, obj, need, vector, number, integer):
     fields(h['camera'], ['headroom', 'minw'])
     need(h['camera']['minw'] > 0, 'camera width')
     fields(h['look'], ['bgk', 'ambient', 'light'], optional=['rim', 'fill'])
-    fields(h['fur'], 'len rad bend tone gain'.split(), optional=['n', 'clump'])
+    fields(h['fur'], ['len', 'rad', 'bend', 'tone', 'gain'], optional=['n', 'clump'])
     integer(h['fur']['n'], 0, 200000)
     integer(h['fur']['clump'], 0, 20000)
     need(isinstance(h['cheeks'], list) and len(h['cheeks']) <= 2, 'cheeks')
