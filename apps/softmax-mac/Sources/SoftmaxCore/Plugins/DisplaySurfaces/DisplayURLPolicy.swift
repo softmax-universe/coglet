@@ -11,11 +11,8 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
-<<<<<<< 8371c4e0fa73db1c1d119cb07da020b367c5b7e8
     case scene3d(DisplayScene3D)
-=======
     case liveStream(LiveStreamSurface)
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
     case audio(DisplayAudio)
     case code(DisplayCode)
     case diff(DisplayDiff)
@@ -41,11 +38,8 @@ public enum DisplayContent: Equatable, Sendable {
         case .shelf: return "shelf"
         case .widget: return "widget"
         case .map: return "map"
-<<<<<<< 8371c4e0fa73db1c1d119cb07da020b367c5b7e8
         case .scene3d: return "scene3d"
-=======
         case .liveStream: return "live_stream"
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
         case .audio: return "audio"
         case .code: return "code"
         case .diff: return "diff"
