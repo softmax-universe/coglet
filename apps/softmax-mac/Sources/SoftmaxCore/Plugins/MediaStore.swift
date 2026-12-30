@@ -28,8 +28,17 @@ public struct MediaStore: Sendable {
     func save(_ data: Data, suffix: String) throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        // A link in its place would send clips, and the clean-up, somewhere else.
-        guard try files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else {
+        // Neither a link nor another user's writable folder may redirect clips or cleanup.
+        var directory = folder
+        while directory.path != "/" {
+            var info = stat()
+            guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                  info.st_uid == geteuid() || info.st_uid == 0,
+                  info.st_mode & 0o022 == 0 || info.st_mode & S_ISVTX != 0 else { throw Failure.folder }
+            directory.deleteLastPathComponent()
+        }
+        var info = stat()
+        guard lstat(folder.path, &info) == 0, info.st_uid == geteuid(), info.st_mode & 0o777 == 0o700 else {
             throw Failure.folder
         }
         let url = folder.appendingPathComponent("\(Self.prefix)\(UUID().uuidString.lowercased()).\(suffix)")
