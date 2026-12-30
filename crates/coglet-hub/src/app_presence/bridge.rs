@@ -278,9 +278,11 @@ impl Bridge {
         validate_resources(&reg.docs)?;
         validate_resources(&reg.skills)?;
         // Start the nonblocking credential probe without delaying registration.
-        if reg.catalog.iter().any(|cap| {
-            cap["name"].as_str().is_some_and(super::media::handles)
-        }) {
+        if reg
+            .catalog
+            .iter()
+            .any(|cap| cap["name"].as_str().is_some_and(super::media::handles))
+        {
             self.media.available();
         }
         let (tx, mut rx) = mpsc::channel(32);
