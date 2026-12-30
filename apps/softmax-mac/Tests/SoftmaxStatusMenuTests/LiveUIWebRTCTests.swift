@@ -36,7 +36,18 @@ import SoftmaxCore
                 sendto(sender, &byte, 1, 0, target, length)
             }
         }, 1)
+        // UDP delivery need not finish before sendto returns. Wait for the
+        // positive control before draining it; otherwise its late arrival is
+        // misreported as WebRTC traffic by the final no-network assertion.
+        var readiness = pollfd(fd: receiver, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&readiness, 1, 5_000)
+        XCTAssertEqual(ready, 1, "Positive-control datagram must become readable")
+        guard ready == 1 else { return } // A failed fixture is not a privacy result.
         XCTAssertEqual(recv(receiver, &byte, 1, 0), 1)
+        XCTAssertEqual(byte, 42)
+        XCTAssertEqual(recv(receiver, &byte, 1, 0), -1, "Positive control must be fully drained")
+        let drainedErrno = errno
+        XCTAssertEqual(drainedErrno, EAGAIN)
 
         let session = LiveUISession(ui: DisplayLiveUI(html: """
             <body><script>
