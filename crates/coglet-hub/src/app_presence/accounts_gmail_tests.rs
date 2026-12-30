@@ -29,6 +29,7 @@ fn keeping_with_hook(
     let world = Arc::new(Mutex::new(connections));
     let kept = world.clone();
     let (accounts, asked) = composio(move |asked, body| {
+        before(asked);
         let mut kept = kept.lock().unwrap();
         let found = if asked.contains("/auth_configs") {
             json!({"items":[{"id":"ac_1","name":"softmax-gmail-full-1"}]})
