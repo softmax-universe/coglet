@@ -79,7 +79,8 @@ import SoftmaxCore
         }
         // Stream with a bound: a failed/older server's HTML is not an appearance.
         let (bytes, response) = try await session.bytes(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let status = (response as? HTTPURLResponse)?.statusCode,
+              status == 200 || (change != nil && status == 409) else { return nil }
         var data = Data()
         for try await byte in bytes {
             guard data.count < 65_536 else { return nil }
