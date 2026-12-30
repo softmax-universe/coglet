@@ -77,7 +77,7 @@ show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture
         for config in configs[:6] + configs[7:]:
             self.assertNotIn('cogent', config['app_presence'])
         self.assertEqual(configs[5]['app_presence']['web_presence'],
-                         {'cloudflared': '/Users/test/.local/bin/cloudflared'})
+                         {'cloudflared': '/opt/homebrew/bin/cloudflared'})
         self.assertNotIn('cogent', configs[4]['app_presence'])
         self.assertNotIn('web_presence', configs[7]['app_presence'])
         configs = configs[:6]
