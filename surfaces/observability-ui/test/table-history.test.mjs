@@ -64,7 +64,7 @@ function fixture(t) {
     const request = { ...deferred(), window }; requests.push(request); return request.promise;
   } });
   t.after(() => table.destroy());
-  const render = (n = 0, scope = false) => table.render(createModel({ root: {
+  const render = (n = 0, scope = false) => table.render(createModel({ scope: scope ? 'new' : 's', root: {
     id: 'a', label: 'a', kind: 'coglet', status: 'running',
     stats: { at: at + n * 5000, steps: n * 10, failed: 0, waiting: 0 },
   } }), scope);
