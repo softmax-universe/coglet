@@ -230,6 +230,10 @@ impl Bridge {
                 return Err("unsupported capability".into());
             }
         }
+        // Probe for the credential now, so that the first request can already use it.
+        if caps.iter().any(|name| super::media::handles(name)) {
+            self.media.available();
+        }
         let (tx, mut rx) = mpsc::channel(32);
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
