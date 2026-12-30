@@ -55,11 +55,11 @@ substitutes. Existing authenticated person-only selection remains separate.
 ## Exact activation prerequisites (not done here)
 
 The conversational host must bind its existing producer interface to this code
-under its existing ownership checks and serialize calls/lifetime correctly. The
-host's Rust interface is synchronous and in-process: this Python entry point is
-not by itself a Rust binding. It needs an explicitly reviewed host-local bridge,
-not an arbitrary executable URL or shell invocation. Map validation, quota,
-revision and unavailable outcomes without leaking candidate/store details.
+under its existing ownership checks. The opt-in [local socket adapter](SOCKET.md)
+provides the EOF-delimited JSON bridge for a synchronous Rust caller, including
+bounded serialized lifetime, private namespaces and closed refusal outcomes.
+The stdio entry point alone is not that binding. Neither entry point accepts an
+arbitrary executable URL or shell invocation.
 Register only on the already authorized model dispatcher and deliver private
 results for the same conversation; the browser form does not add an avatar tool
 to the existing Cogent's model prompts or grants.
