@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 extension AgentToolArguments {
     static var imageProperties: [String: Any] {
