@@ -90,7 +90,11 @@ fn normal_page_submit_routes_search_and_renders_correlated_result() {
         "page.submit",
         json!({"target":"babybear","text":page.to_string()}),
     );
-    assert_eq!(ingress.len(), 1);
+    assert_eq!(ingress.len(), 2);
+    assert_eq!(ingress[0].capability, "router.send");
+    assert_eq!(ingress[1].capability, "page.render");
+    let thinking = serde_json::to_value(&ingress[1].args).unwrap();
+    assert!(thinking["text"].as_str().unwrap().contains("thinking"));
     let args = serde_json::to_value(&ingress[0].args).unwrap();
     let mut cogent = attached();
     cogent.hears(
