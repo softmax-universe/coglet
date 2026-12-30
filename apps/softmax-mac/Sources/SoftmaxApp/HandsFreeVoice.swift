@@ -19,6 +19,29 @@ import FaceMac
         stopHandsFreeCapture()
         handsInput.reset(); handsTurnOpen = false
     }
+    /// The one owner of the live-microphone indicators (menu bar and orb).
+    func showHandsFreeLive(_ live: Bool) {
+        shell?.handsFreeLive = live; shell?.faceHost.liveMicrophone = live
+    }
+    /// One echo-cancelled microphone frame from the duplex graph.
+    func handsFreeFrame(_ frame: PCMFrame) {
+        guard let shell, shell.handsFreeLive else { return }
+        guard (shell.ptt.permissionProvider?() ?? shell.permissions).canUseGlobalPushToTalk else { shell.handsFree = false; return }
+        let result = handsInput.accept(frame, operation: handsOperation)
+        if result.started {
+            handsOperation &+= 1
+            handsTurnOpen = true
+            // Barges in on a reply without tearing the socket down, and leaves a
+            // still-connecting session alone so the newer utterance replaces its input.
+            session.replaceTurn(operation: handsOperation)
+        }
+        if handsTurnOpen { session.liveFrame(frame, operation: handsOperation) }
+        if let utterance = result.utterance {
+            session.submit(Utterance(operationID: handsOperation, frames: utterance.frames,
+                startedAt: utterance.startedAt, endedAt: utterance.endedAt))
+            handsTurnOpen = false
+        }
+    }
     func captureModeChanged() {
         guard let shell else { return }
         stopHandsFree()
