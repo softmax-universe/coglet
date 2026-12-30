@@ -111,17 +111,20 @@ private struct ShelfThumbnail: View {
 
 /// Deterministic, bounded edge placement, also used on screen configuration changes.
 @MainActor enum WorkspaceSurfaceLayout {
-    static func frame(size: NSSize, visible: NSRect, index: Int) -> NSRect {
+    static func frame(size: NSSize, visible: NSRect, index: Int, slotSize: NSSize? = nil) -> NSRect {
         let width = min(size.width, max(1, visible.width - 24))
         let height = min(size.height, max(1, visible.height - 24))
-        let columns = max(1, Int((visible.width - 12) / (width + 12)))
-        let fitting = max(1, Int((visible.height - 12) / (height + 12)))
+        // Shared maximum dimensions define every slot, even when individual windows differ in size.
+        let cellWidth = min(slotSize?.width ?? size.width, max(1, visible.width - 24))
+        let cellHeight = min(slotSize?.height ?? size.height, max(1, visible.height - 24))
+        let columns = max(1, Int((visible.width - 12) / (cellWidth + 12)))
+        let fitting = max(1, Int((visible.height - 12) / (cellHeight + 12)))
         // When the grid can't hold every surface, keep one row and cascade: each further layer
         // starts a title bar lower, so no two slots share a frame or hide an earlier title bar.
         let rows = fitting * columns >= DisplaySurfaceManager.maxSurfaces ? fitting : 1
         let cell = index % (rows * columns)
-        let x = visible.maxX - 12 - width - CGFloat(cell / rows) * (width + 12)
-        let top = visible.maxY - 12 - CGFloat(cell % rows) * (height + 12) - CGFloat(index / (rows * columns)) * 32
+        let x = visible.maxX - 12 - width - CGFloat(cell / rows) * (cellWidth + 12)
+        let top = visible.maxY - 12 - CGFloat(cell % rows) * (cellHeight + 12) - CGFloat(index / (rows * columns)) * 32
         let y = max(visible.minY + 12, top - height)
         return NSRect(x: x, y: y, width: width, height: max(1, top - y))
     }

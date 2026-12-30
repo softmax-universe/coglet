@@ -11,6 +11,7 @@ import SwiftUI
     private var mapSession: MapSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
+    var onPlacementChanged: (() -> Void)?
     private var closing = false
     private var widgetModel: LiveWidgetModel?
     private var edgeObserver: NSObjectProtocol?
@@ -29,7 +30,11 @@ import SwiftUI
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
-        if window?.level == .floating { pinToEdge() }
+        if window?.level == .floating { onPlacementChanged?() }
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        if window?.level == .floating { onPlacementChanged?() }
     }
 
     private func stopObserving() {
@@ -95,7 +100,7 @@ import SwiftUI
             edgeObserver = NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.pinToEdge() }
+                Task { @MainActor [weak self] in self?.onPlacementChanged?() }
             }
         }
     }
@@ -150,6 +155,27 @@ import SwiftUI
     /// Oldest first. A closed surface has no window and is dropped on the next open.
     private var opened: [AppKitDisplaySurfaceWindow] = []
 
+    /// All windows on a screen share cell geometry; resizing one must reposition its neighbors too.
+    func reflowCompactWindows() {
+        let compact = opened.filter { $0.window?.level == .floating }
+            .sorted { $0.edgeIndex < $1.edgeIndex }
+        let groups = Dictionary(grouping: compact) { surface in
+            (surface.window?.screen ?? NSScreen.main).map { ObjectIdentifier($0) }
+        }
+        for group in groups.values {
+            guard let screen = group.first?.window?.screen ?? NSScreen.main else { continue }
+            let cell = NSSize(width: group.compactMap { $0.window?.frame.width }.max() ?? 340,
+                              height: group.compactMap { $0.window?.frame.height }.max() ?? 360)
+            for surface in group {
+                guard let window = surface.window else { continue }
+                window.setFrame(WorkspaceSurfaceLayout.frame(size: window.frame.size, visible: screen.visibleFrame,
+                    index: surface.edgeIndex, slotSize: cell), display: true)
+                // Later cascade layers sit below earlier title bars and in front of their content.
+                if !window.isMiniaturized { window.orderFrontRegardless() }
+            }
+        }
+    }
+
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
@@ -159,16 +185,16 @@ import SwiftUI
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
                                                  after: opened.last?.window, edgeIndex: slot, onClosed: onClosed)
-        surface.onWindowClosed = { [weak self] in self?.onWindowsChanged?() }
+        surface.onPlacementChanged = { [weak self] in self?.reflowCompactWindows() }
+        surface.onWindowClosed = { [weak self] in
+            self?.reflowCompactWindows()
+            self?.onWindowsChanged?()
+        }
         opened.append(surface)
         // Promote and install the menu before asking AppKit to make this window key.
         onWindowsChanged?()
         if content.kindName == "widget" || content.kindName == "shelf" {
-            // Front order follows slot order, so a cascaded window never hides an earlier one's title bar.
-            for compact in opened.sorted(by: { $0.edgeIndex < $1.edgeIndex }) {
-                guard let window = compact.window, window.level == .floating, !window.isMiniaturized else { continue }
-                window.orderFrontRegardless()
-            }
+            reflowCompactWindows()
         } else {
             NSApp.activate(ignoringOtherApps: true)
             surface.window?.makeKeyAndOrderFront(nil)
