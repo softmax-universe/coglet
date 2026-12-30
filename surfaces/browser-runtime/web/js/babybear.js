@@ -70,7 +70,7 @@ import { whose } from "./babybear/whose.js";
 import { offer } from "./babybear/stream.js";
 import { follow, offer as offerVoice, speaks, warm } from "./babybear/aloud.js";
 import { canListen, canSpeak, early, hush, listen, soundHeld, speak } from "./babybear/voice.js";
-import { check, cogora, emit, joinFace, watch, watchFace } from "./coglet-runtime.js";
+import { check, cogora, emit, joinFace, leaveFace, watch, watchFace } from "./coglet-runtime.js";
 import "./look.js"; // softmaxLook
 import { watchSoftmaxApp } from "./softmax-app.js";
 
@@ -101,14 +101,18 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 /** Around the floating bear, in the colors that the app has for the same. */
 const GLOWS = { listening: "#f4f2f8cc", speaking: "#ff2d9a80", thinking: "#9c8fc280" };
 
+// Only drawable tab elements retain this page's participation.
+const faces = new Set();
+
 class Babybear extends HTMLElement {
-  static observedAttributes = ["words", "on-device"];
+  static observedAttributes = ["words", "on-device", "arbitration-suspended"];
   #player = new CompactPlayer(expressions);
   #appearance; #visible = () => this.#draw();
   #button; #canvas; #next;
   #appRuns; // undefined until known
   #inWindow; // whether the extension's window shows it; undefined until known
   #elsewhere = false; // whether Cogora chose another face; undefined while it first decides
+  #unwatchFace;
   #leave; // gives up this window's turn
   #own; // the path of the person's own Cogent, once asked
   #tab; // {runtime, path} while connected
@@ -141,7 +145,7 @@ class Babybear extends HTMLElement {
   page; posed; // set by the page
 
   connectedCallback() {
-    if (this.#button) { document.addEventListener("visibilitychange", this.#visible); this.#draw(); return; }
+    if (this.#button) { document.addEventListener("visibilitychange", this.#visible); this.#joinFace(); this.#settle(); return; }
     this.hidden = true;
     // The page's adapter sends clicks on this element to the coglet, and puts
     // what the coglet renders in its text.
@@ -224,8 +228,7 @@ class Babybear extends HTMLElement {
     else {
       watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
       // That window goes before every tab, so only tabs take part in Cogora's choice.
-      joinFace("web");
-      watchFace(({ theirs }) => { this.#elsewhere = theirs; this.#settle(); });
+      this.#joinFace();
     }
     watchSoftmaxApp((runs, yours) => {
       const changed = yours !== this.#yours;
@@ -234,6 +237,13 @@ class Babybear extends HTMLElement {
       this.#settle();
       if (changed) this.dispatchEvent(new CustomEvent("cogent-turn"));
     }, { answer: (message) => this.#lend(message) });
+  }
+
+  #joinFace() {
+    if (this.hasAttribute("always") || this.hasAttribute("window") || this.#unwatchFace) return;
+    if (!faces.size) joinFace("web");
+    faces.add(this);
+    this.#unwatchFace = watchFace(({ theirs }) => { this.#elsewhere = theirs; this.#settle(); });
   }
 
   attributeChangedCallback() {
@@ -304,7 +314,7 @@ class Babybear extends HTMLElement {
     });
   }
 
-  get #onlyWords() { return this.hasAttribute("words"); }
+  get #onlyWords() { return this.hasAttribute("words") || this.hasAttribute("arbitration-suspended"); }
 
   #converse() {
     this.#button.addEventListener("click", () => {
@@ -423,6 +433,7 @@ class Babybear extends HTMLElement {
   /** For the first `slip` milliseconds an answer goes on being read, in case that nobody
    *  means to talk. */
   #listen(held, slip = 0) {
+    if (this.#onlyWords || !this.isConnected) return;
     if (!slip) this.#quiet();
     const before = this.#bubble.textContent;
     this.#meanwhile = undefined;
@@ -661,7 +672,7 @@ class Babybear extends HTMLElement {
     }
     const all = this.#with(text);
     this.#bubble.textContent = all;
-    if (told.say !== undefined && speech?.write(all, true)) return; // It goes on, unless somebody stopped it.
+    if (told.say !== undefined && this.#aloud && speech?.write(all, true)) return; // It goes on, unless somebody stopped it.
     hush();
     this.#show(told.say === undefined ? "oops" : "idle");
     if (told.say !== undefined && all && this.#aloud) this.#speak()?.write(all, true);
@@ -812,7 +823,7 @@ class Babybear extends HTMLElement {
     if (url) await fetch(url, { method: "DELETE", credentials: "include" }).catch(() => {});
   }
 
-  #mayShow() { return this.theirs === false; }
+  #mayShow() { return this.isConnected && this.theirs === false; }
 
   #reveal() {
     this.hidden = !(this.#coglet?.id || this.#waiting || this.#faulted || this.hasAttribute("early")) || !this.#mayShow();
@@ -823,6 +834,10 @@ class Babybear extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.#unwatchFace?.(); this.#unwatchFace = undefined;
+    if (faces.delete(this) && !faces.size) leaveFace();
+    this.#drop(); this.#quiet();
+    this.#settle();
     document.removeEventListener("visibilitychange", this.#visible);
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
   }

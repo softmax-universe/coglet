@@ -212,6 +212,7 @@
     const { watch, reportPage, joinFace, watchFace } = await import("./js/coglet-runtime.js");
     watchFace(({ theirs }) => {
       // Nothing is drawn, and the talk key is left alone, while Cogora decides.
+      bear.toggleAttribute("arbitration-suspended", theirs === undefined);
       bear.toggleAttribute("no-key", theirs === undefined);
       bear.style.visibility = theirs === undefined ? "hidden" : "";
       elsewhere = theirs === true;

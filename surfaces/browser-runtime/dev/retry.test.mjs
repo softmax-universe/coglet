@@ -14,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const from = (path) => readFileSync(new URL(path, import.meta.url));
 const stands = {
   "/js/babybear.js": "customElements.define('coglet-babybear', class extends HTMLElement { connectedCallback() { this.textContent = 'bear'; } talk() {} });",
-  "/js/coglet-runtime.js": "export const watch = () => {}, joinFace = () => {}, watchFace = () => {};",
+  "/js/coglet-runtime.js": "export const watch = () => {}, leaveFace = () => {}, joinFace = () => {}, watchFace = () => {};",
   // As build.sh makes it.
   "/js/babybear/expressions.js": `export default ${from("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json")}`,
 };

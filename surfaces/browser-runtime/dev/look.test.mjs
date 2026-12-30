@@ -18,7 +18,7 @@ const faces = new URL("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFa
 const RUNTIME = `
   export const cogora = location.origin;
   window.submitted = [];
-  export const check = () => {}, reportPage = () => {}, joinFace = () => {}, watchFace = () => {};
+  export const check = () => {}, reportPage = () => {}, leaveFace = () => {}, joinFace = () => {}, watchFace = () => {};
   export const watch = (tell) => setTimeout(tell, 0, { event: "connected", runtime: "r", path: "/user/u/x" });
   export function emit(_, { text }) {
     const question = JSON.parse(text);
