@@ -38,13 +38,10 @@ pub const CAPABILITIES: &[&str] = &[
     "media.edit_image",
     "display.close",
     "display.list",
-<<<<<<< 674249d1d7b63132f690c0c6b8f0bd8669cef25d
     "display.show_audio",
     "display.seek_audio",
-=======
     "display.annotate_screen",
     "display.clear_annotations",
->>>>>>> 51a4c8ebeaf4b534b12b78719afe0c828bfd85f0
     "apps.launch",
     "apps.quit",
     "screen_share.connect",
