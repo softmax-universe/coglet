@@ -137,6 +137,18 @@ import XCTest
             XCTAssertThrowsError(try WhiteboardNotation.math(source))
         }
     }
+    func testWideUnicodeWrappingAndExportExtents() {
+        let text = String(repeating: "漢", count: 24)
+        let layout = WhiteboardExport.textLayout(text)
+        XCTAssertGreaterThan(layout.count, 1)
+        XCTAssertEqual(layout.map(\.text).joined(), text)
+        XCTAssertTrue(layout.allSatisfy { $0.width <= 256 })
+        let element = DisplayWhiteboard.Element(kind: .label, points: [.init(0, 0)], text: text)
+        XCTAssertEqual(WhiteboardExport.textBounds(element).height, layout.reduce(24) { $0 + $1.height })
+        let svg = String(decoding: WhiteboardExport.svg(DisplayWhiteboard(elements: [element])), as: UTF8.self)
+        XCTAssertEqual(svg.components(separatedBy: "<tspan ").count - 1, layout.count)
+        for line in layout { XCTAssertTrue(svg.contains(">\(line.text)</tspan>")) }
+    }
     func testTextNeverResizesShapes() throws {
         let box = DisplayWhiteboard.Element(id: "box", kind: .box, points: [.init(0, 0), .init(200, 80)], text: "Client")
         XCTAssertEqual(WhiteboardExport.shape(box), CGRect(x: 0, y: 0, width: 200, height: 80))
