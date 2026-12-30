@@ -57,8 +57,12 @@ import XCTest
 
     private actor RenderGate {
         var continuation: CheckedContinuation<Data?, Never>?
-        func hold() async -> Data? { await withCheckedContinuation { continuation = $0 } }
-        func finish() { continuation?.resume(returning: Data([1])); continuation = nil }
+        var finished = false
+        func hold() async -> Data? {
+            if finished { return Data([1]) }
+            return await withCheckedContinuation { continuation = $0 }
+        }
+        func finish() { finished = true; continuation?.resume(returning: Data([1])); continuation = nil }
     }
 
     func testClosingDuringHeldRenderPreventsWriteAndReport() async {
