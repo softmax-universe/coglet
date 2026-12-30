@@ -446,12 +446,10 @@ let encoded = () => 100;
 let pixels = { width: 800, height: 600 };
 const drawn = [];
 globalThis.createImageBitmap = async () => ({ ...pixels, close() {} });
-globalThis.document = {
-  createElement: () => ({
+globalThis.document.createElement = (name) => name !== "canvas" ? new Node() : ({
     getContext: () => ({ fillRect() {}, drawImage() {} }),
     toDataURL(type, quality) { drawn.push([this.width, this.height, quality]); return `data:${type};base64,${"A".repeat(encoded(this.width))}`; },
-  }),
-};
+  });
 const file = (type = "image/png", size = 1000) => ({ type, size, name: "shot.png" });
 
 /** Pastes into the field, and returns whether the browser was kept from pasting by itself. */
