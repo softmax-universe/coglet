@@ -1,0 +1,69 @@
+import AppKit
+import SoftmaxCore
+import SwiftUI
+import XCTest
+@testable import Softmax
+
+@MainActor final class WorkspaceSurfaceLayoutTests: XCTestCase {
+    func testEdgePlacementFitsVisibleFramesIncludingSecondaryScreen() {
+        for visible in [NSRect(x: 0, y: 24, width: 1440, height: 850),
+                        NSRect(x: -1280, y: 24, width: 1280, height: 700)] {
+            for index in 0..<8 {
+                let frame = WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: index)
+                XCTAssertTrue(visible.contains(frame))
+            }
+            let first = WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: 0)
+            let second = WorkspaceSurfaceLayout.frame(size: NSSize(width: 340, height: 360), visible: visible, index: 1)
+            XCTAssertFalse(first.intersects(second))
+        }
+    }
+
+    func testBothSurfacesFloatAndReleaseExclusionOnClose() throws {
+        let policy = DisplayURLPolicy(allowedFolders: [])
+        for content: DisplayContent in [.shelf([URL(fileURLWithPath: "/tmp/missing")]),
+                                       .widget(DisplayWidget(title: "CI", progress: 0.5))] {
+            let surface = AppKitDisplaySurfaceWindow(id: UUID(), content: content, title: "Workspace",
+                                                     policy: policy, after: nil, onClosed: { _ in })
+            let window = try XCTUnwrap(surface.window)
+            let number = window.windowNumber
+            XCTAssertEqual(window.level, .floating)
+            XCTAssertTrue(window.collectionBehavior.contains(.canJoinAllSpaces))
+            XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(
+                appWindows: []).contains(number))
+            if case .widget = content {
+                XCTAssertTrue(surface.updateWidget(DisplayWidget(title: "Updated", progress: 1)))
+                XCTAssertTrue(surface.window === window)
+            }
+            surface.close(); surface.close()
+            XCTAssertNil(surface.window)
+            XCTAssertNil(window.contentView)
+            XCTAssertFalse(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(
+                appWindows: []).contains(number))
+        }
+    }
+
+    func testCompactLayoutsAtEveryTextScaleAndAppearance() throws {
+        let widget = LiveWidgetModel(DisplayWidget(title: String(repeating: "Build status ", count: 12),
+            detail: String(repeating: "Long tracker details ", count: 30), progress: 0.75,
+            metrics: [.init(key: "Build", value: String(repeating: "Result ", count: 20))]))
+        for scale in [0.85, 1.0, 1.3, 1.6] {
+            for scheme in [ColorScheme.light, .dark] {
+                let root = AnyView(SoftmaxWindowRoot {
+                    LiveWidgetSurfaceView(model: widget).environment(\.softmaxTextScale, scale)
+                        .environment(\.colorScheme, scheme)
+                })
+                let host = NSHostingView(rootView: root)
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 160),
+                                      styleMask: [.titled], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                XCTAssertEqual(host.bounds.width, 280, accuracy: 1)
+                XCTAssertTrue(host.fittingSize.width.isFinite)
+                XCTAssertLessThanOrEqual(host.fittingSize.width, 280)
+                window.contentView = nil; window.close()
+            }
+        }
+    }
+}
