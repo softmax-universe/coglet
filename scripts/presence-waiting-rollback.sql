@@ -1,5 +1,5 @@
 -- Offline only: stop all database users, back up the database, then run with
--- sqlite3 DATABASE < scripts/presence-waiting-rollback.sql before an older binary.
+-- sqlite3 -bail DATABASE < scripts/presence-waiting-rollback.sql before an older binary.
 -- The older initializer creates an index on domain_unread_updates and SQLite
 -- rejects that on a view, even if an index of that name already exists.
 BEGIN IMMEDIATE;
