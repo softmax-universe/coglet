@@ -4,7 +4,7 @@ import Foundation
 public struct OptionDoubleTap {
     public static let maximumTapDuration: TimeInterval = 0.250
     public static let maximumTapGap: TimeInterval = 0.350
-    public enum Action { case none, secondPress, hide, resume }
+    public enum Action: Equatable { case none, secondPress, hide, resume }
     private var code: Int?
     private var pressedAt: TimeInterval?
     private var releasedAt: TimeInterval?
