@@ -198,8 +198,10 @@ impl Cogent {
     ) -> Result<Value, &'static str> {
         let mut retried = false;
         loop {
+            if !current() { return Err("stopped"); }
             let (request, number) = {
                 let mut state = self.state.lock().unwrap();
+                if !current() { return Err("stopped"); }
                 let to = match self.signed_in(&mut state) {
                     Err("signed_out") if !retried && state.token.take().is_some() => {
                         retried = true;
