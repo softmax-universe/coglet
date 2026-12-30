@@ -3,6 +3,44 @@ import CogletSurface
 @testable import SoftmaxRuntime
 
 final class CaptureModeLifecycleTests: XCTestCase {
+    @MainActor func testHelperExitWithHandsFreeDoesNotAutomaticallyRelaunch() async throws {
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("capture-fault-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        try RuntimeHostTests.provision(root, from: source)
+        let host = RuntimeHost(directory: root)
+        host.automaticallyPolls = false
+        addTeardownBlock { @MainActor in host.onHelperFault = nil; await host.stop() }
+        _ = await host.selectCaptureMode(.handsFree)
+        await host.start()
+        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        var mute: Task<Bool, Never>?
+        // The app's fault callback synchronously mutes capture, then schedules
+        // this mode selection. Join that exact task rather than sleeping past it.
+        host.onHelperFault = { mute = Task { @MainActor in await host.selectCaptureMode(.pushToTalk) } }
+        let killed = await host.killHelperForTesting()
+        XCTAssertNotNil(killed)
+        try await RuntimeHostTests.waitForState(host, .error)
+        let selection = try XCTUnwrap(mute)
+        let selected = await selection.value
+        XCTAssertFalse(selected)
+        XCTAssertEqual(host.state, .error, "mute must not clear a helper fault")
+        XCTAssertNotNil(host.errorMessage)
+        let pid = await host.helperPIDForTesting()
+        XCTAssertNil(pid, "only explicit Restart may launch a replacement child")
+        let mode = await host.captureModeForTesting()
+        XCTAssertEqual(mode, .pushToTalk)
+        await host.restart()
+        XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
+        let replacement = await host.helperPIDForTesting()
+        XCTAssertNotNil(replacement)
+        XCTAssertNotEqual(replacement, killed)
+        #else
+        XCTFail("Native acceptance must enable COGLET_RUNTIME_TEST_HOOKS")
+        #endif
+    }
+
     @MainActor func testStoppedSelectionOnlyRecordsMode() async throws {
         #if COGLET_RUNTIME_TEST_HOOKS
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("capture-stopped-" + UUID().uuidString)
