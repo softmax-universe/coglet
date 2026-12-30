@@ -201,6 +201,51 @@ import SwiftUI
         return root
     }
 
+    /// Bounded Wavefront geometry; material libraries, textures and unsupported statements are never followed.
+    private static func obj(_ data: Data) -> SCNNode? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        var vertices: [SCNVector3] = [], indices: [Int32] = []
+        let root = SCNNode()
+        var name = "model"
+        func flush() {
+            guard !indices.isEmpty else { return }
+            let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)], elements: [element])
+            geometry.materials = [material(nil)]
+            let node = SCNNode(geometry: geometry); node.name = name
+            root.addChildNode(node); indices = []
+        }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard let command = fields.first else { continue }
+            switch command {
+            case "v":
+                guard fields.count >= 4, vertices.count < 200_000 else { return nil }
+                let xyz = fields[1...3].compactMap { Double($0) }
+                guard xyz.count == 3, xyz.allSatisfy({ $0.isFinite && abs($0) <= 10_000 }) else { return nil }
+                vertices.append(vector(SIMD3(xyz[0], xyz[1], xyz[2])))
+            case "o", "g":
+                flush()
+                guard root.childNodes.count < DisplayScene3D.maxParts else { return nil }
+                let label = fields.dropFirst().joined(separator: " ")
+                name = DisplayScene3D.validName(label) ? label : "part-\(root.childNodes.count + 1)"
+            case "f":
+                guard (4...257).contains(fields.count), indices.count < 600_000 else { return nil }
+                var face: [Int32] = []
+                for field in fields.dropFirst() {
+                    guard let token = field.split(separator: "/", omittingEmptySubsequences: false).first,
+                          let raw = Int(token), raw != 0, raw >= -vertices.count, raw <= vertices.count else { return nil }
+                    let index = raw > 0 ? raw - 1 : vertices.count + raw
+                    face.append(Int32(index))
+                }
+                for i in 1..<(face.count - 1) { indices += [face[0], face[i], face[i + 1]] }
+            default: break
+            }
+        }
+        flush()
+        return root.childNodes.isEmpty ? nil : root
+    }
+
     private static func material(_ hex: String?) -> SCNMaterial {
         let value = hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x9AA5B1
         let material = SCNMaterial()
