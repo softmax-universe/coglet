@@ -112,7 +112,16 @@
     };
     image.src = icon;
   });
+  let icon, description;
+  const describe = () => ({
+    name: facts().name,
+    // Base changes can change a relative configured choice as well.
+    icon: JSON.stringify([script.dataset?.icon, script.dataset?.icon ? document.baseURI : undefined,
+      document.querySelector('link[rel~="icon"]')?.href]),
+  });
   const publish = async () => {
+    description = describe();
+    icon = undefined;
     const mine = ++generation;
     frame.contentWindow?.postMessage(facts(), page.origin);
     // Read on the same public events, never on a private listener interval edge.
