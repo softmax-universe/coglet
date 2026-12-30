@@ -175,7 +175,12 @@ struct SourceTextView: NSViewRepresentable {
             let selection = view.selectedRange(), origin = scroll.contentView.bounds.origin
             view.textStorage?.setAttributedString(SourceSurfaceStyle.render(text, language: language, runs: runs,
                 scale: scale, dark: dark, highContrast: high))
-            view.setSelectedRange(NSRange(location: min(selection.location, view.string.utf16.count), length: 0))
+            // NSTextView ranges address UTF-16, not Swift characters. Clamp the
+            // start first, then the remaining length without adding (and risking
+            // overflow in) the old range's location and length.
+            let count = view.string.utf16.count
+            let location = min(selection.location, count)
+            view.setSelectedRange(NSRange(location: location, length: min(selection.length, count - location)))
             scroll.contentView.scroll(to: origin)
             c.text = text; c.runs = runs; c.scale = scale; c.dark = dark; c.high = high
         }
