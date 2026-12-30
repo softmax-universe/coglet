@@ -121,7 +121,9 @@ import FaceMac
             if let self, silentReply { silentReply = false; session.playbackEnded(cancelled: false) }
             shell?.faceHost.finishRealtime()
         }
-        session.onStopAudio = { [weak self, weak shell] in self?.silentReply = false; shell?.faceHost.stopRealtime() }
+        session.onStopAudio = { [weak self, weak shell] in
+            self?.audioReplyStarted = false; self?.silentReply = false; shell?.faceHost.stopRealtime()
+        }
         session.onReplyText = { [weak self, weak shell] text, operation in
             guard let self else { return }
             // Capture operations restart at one for every Hands-Free lifetime and
