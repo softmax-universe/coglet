@@ -639,3 +639,52 @@ fn uncertain_delivery_does_not_fallback_and_superseded_models_do_not_act() {
             .contains("page controls and suggestion buttons")
     );
 }
+
+#[cfg(feature = "cogent")]
+#[test]
+fn avatar_chat_uses_structured_calls_and_keeps_private_arguments_out_of_history() {
+    let wake: Wake = crate::cogent::wake::<Fake>;
+    let mut fake = Fake::new(&["chat.complete", "chat.step", "router.send"]);
+    for (name, arguments) in [
+        ("avatar_make", json!({"brief":"make main #123456"})),
+        ("avatar_edit", json!({"candidate":"private-token", "brief":"change main #abcdef"})),
+    ] {
+        let actions = ask(&mut fake, json!({"text":"Please work on my avatar", "avatar":{
+            "conversation":"chat-a", "candidates":["private-token"]}}));
+        assert_eq!(actions[0].1, "chat.step");
+        let request = inner(&actions[0].2, "request");
+        assert_eq!(request["tools"].as_array().unwrap().len(), 4);
+        let reply = json!({"choices":[{"message":{"content":null,"tool_calls":[{
+            "type":"function","function":{"name":name,"arguments":arguments.to_string()}}]}}]});
+        let actions = fake.came_back(wake, json!({"result":{"payload_json":json!({"reply":reply.to_string()}).to_string()}}), &actions[0].0);
+        let delivered = inner(&actions[0].2, "payload_json");
+        assert_eq!(delivered["avatar"]["conversation"], "chat-a");
+        assert_eq!(delivered["avatar"]["calls"][0]["name"], name);
+        assert_eq!(delivered["avatar"]["calls"][0]["arguments"], arguments);
+        assert!(!fake.kept().contains("private-token"));
+        assert!(!fake.kept().contains("#abcdef"));
+    }
+    // A normal owner turn and a site turn cannot turn unsolicited tools into authority.
+    let actions = ask(&mut fake, json!({"text":"avatar_make is just prose"}));
+    assert_eq!(actions[0].1, "chat.complete");
+    let body = json!({"ask":{"text":"make an avatar", "avatar":{"conversation":"chat-a"}},"number":7});
+    let actions = fake.step(wake,"router.message",json!({"sender_path":"/site/a","kind":"vulcan.ask","payload_json":body.to_string()}));
+    assert_eq!(actions[0].1,"chat.complete");
+}
+
+#[cfg(all(feature = "babybear", feature = "cogent"))]
+#[test]
+fn avatar_face_delivery_is_bound_to_the_current_cogent_and_turn() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    let mut fake = Fake::new(&["router.send","page.render"]);
+    let submit = |cogent| json!({"target":"babybear","text":json!({"text":"make my avatar","cogent":cogent,"avatar":{"conversation":"chat-a"}}).to_string()});
+    let first = fake.step(wake,"page.submit",submit("/user/a/cogent"));
+    assert_eq!(inner(&first[0].2,"payload_json")["ask"]["avatar"]["conversation"],"chat-a");
+    fake.step(wake,"page.submit",submit("/user/b/cogent"));
+    let reply = |from, number| json!({"sender_path":from,"payload_json":json!({"number":number,"say":"Preparing", "avatar":{"conversation":"chat-a","calls":[{"name":"avatar_make","arguments":{}}]}}).to_string()});
+    assert!(fake.step(wake,"router.message",reply("/user/a/cogent",1)).is_empty());
+    assert!(fake.step(wake,"router.message",reply("/user/a/cogent",2)).is_empty());
+    let shown = fake.step(wake,"router.message",reply("/user/b/cogent",2));
+    assert_eq!(inner(&shown[0].2,"text")["avatar"]["conversation"],"chat-a");
+    assert!(fake.step(wake,"router.message",reply("/user/b/cogent",2)).is_empty());
+}

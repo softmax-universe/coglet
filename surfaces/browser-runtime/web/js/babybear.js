@@ -663,6 +663,7 @@ class Babybear extends HTMLElement {
       catch { text = "I could not check the result. Please try again."; }
     }
     // Direct private callback, never an externally dispatchable DOM event.
+    if (answer !== this.#answer) return;
     if (!told.late && told.avatar) this.avatarSession?.deliver(told.avatar);
     const { avatar: privateAvatar, ...publicTold } = told;
     this.dispatchEvent(new CustomEvent("cogent-answer", { detail: { ...publicTold, do: actions } }));
