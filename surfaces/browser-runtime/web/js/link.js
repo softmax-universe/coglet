@@ -121,7 +121,9 @@ export function openStream(cogora, register, { frame, closed }) {
       const count = list.length;
       list.length = 0; // Only the bounded Blob is retained during the write.
       let taken;
+      overload = setTimeout(end, WRITE, "lost");
       // Cogora answers 503 when it is busy, before it looks at the list.
+      // Keep the original deadline across retries, including a held response.
       while (true) {
         taken = await post(`/v1/runtimes/${id}/frames`, body);
         if (gone.signal.aborted) return;
