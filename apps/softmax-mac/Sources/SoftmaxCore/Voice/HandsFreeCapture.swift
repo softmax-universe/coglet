@@ -5,7 +5,7 @@ import FaceMac
 /// their existing manual-turn protocol and SDK admission gate. No audio is saved.
 @MainActor public final class HandsFreeCapture {
     /// A cancelled consumer ends an adapter's `frames` for good, so each start makes a new one.
-    private let makeAudio: () -> any AudioCapture
+    private let makeAudio: @MainActor () -> any AudioCapture
     private var audio: (any AudioCapture)?
     public private(set) var isOpen = false
     public private(set) var operation: UInt64 = 0
@@ -22,7 +22,7 @@ import FaceMac
     private var health: Task<Void, Never>?
     private var openedAt = 0.0
     public var level: Float { isOpen ? audio?.inputLevel ?? 0 : 0 }
-    public init(makeAudio: @escaping () -> any AudioCapture) { self.makeAudio = makeAudio }
+    public init(makeAudio: @escaping @MainActor () -> any AudioCapture) { self.makeAudio = makeAudio }
     /// The caller must check native consent/route and finish the mode/epoch
     /// transition before calling. Warming a socket never calls this method.
     public func start() throws {
