@@ -62,7 +62,7 @@ try {
     const ms = await page.evaluate(async ([size, frames]) => {
       const times = [];
       for (const bear of [1, 5, 6, 7]) {
-        const stage = new m.Stage3D(canvas(size)); await stage.select({ bear, scheme: "original" });
+        const stage = new m.Stage3D(canvas(size)); stage.select({ bear, scheme: "original" }); await stage.load(); if (!stage.solid) throw Error("not 3D");
         stage.draw(stage.since, false);
         const start = performance.now();
         for (let i = 1; i <= frames; i++) { stage.draw(stage.since + i / 60, false); stage.canvas.getContext("2d").getImageData(0, 0, 1, 1); }
@@ -90,7 +90,7 @@ try {
   await page.evaluate(async () => {
     document.body.replaceChildren();
     for (const bear of [5, 10]) for (const name of ["idle", "sleepy", "laughing"]) {
-      const stage = new m.Stage3D(canvas(230)); await stage.select({ bear, scheme: "original" });
+      const stage = new m.Stage3D(canvas(230)); stage.select({ bear, scheme: "original" }); await stage.load(); if (!stage.solid) throw Error("not 3D");
       stage.show(name); stage.draw(stage.since, true); stage.canvas.style.float = "left"; stage.dispose();
     }
   });
@@ -99,7 +99,7 @@ try {
   const lost = await page.evaluate(async () => {
     const get = HTMLCanvasElement.prototype.getContext; let gl;
     HTMLCanvasElement.prototype.getContext = function (kind, o) { const c = get.call(this, kind, o); if (kind === "webgl2") gl = c; return c; };
-    const stage = new m.Stage3D(canvas()); await stage.select({ bear: 2, scheme: "mint" });
+    const stage = new m.Stage3D(canvas()); stage.select({ bear: 2, scheme: "mint" }); await stage.load(); if (!stage.solid) throw Error("not 3D");
     stage.draw(stage.since, true); const solid = stage.solid;
     gl.getExtension("WEBGL_lose_context").loseContext(); stage.draw(stage.since, true);
     const now = painted(stage.canvas);
