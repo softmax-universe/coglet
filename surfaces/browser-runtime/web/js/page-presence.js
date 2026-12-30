@@ -30,10 +30,10 @@ export function pagePresence(send, ownDocument = document) {
   return {
     enable() {
       if (enabled) return;
-      enabled = true;
       if (parent === globalThis && /^https?:$/.test(location.protocol)) {
         localPage((facts) => { latest = facts; report(); }, ownDocument);
       }
+      enabled = true;
       send({ type: "page-ready" }); report();
     },
     interval(value) { session = typeof value === "string" && value.length > 0 && value.length <= 128 ? value : undefined; report(); },
