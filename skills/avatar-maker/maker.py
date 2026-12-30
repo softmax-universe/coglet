@@ -296,9 +296,24 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--store', required=True, type=Path, help='host-provisioned private store')
     parser.add_argument('--owner', required=True, help='host-authenticated opaque owner binding')
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument('--select', metavar='CANDIDATE', help='person-facing explicit selection, never a model tool')
+    actions.add_argument('--undo', action='store_true', help='person-facing explicit undo')
+    actions.add_argument('--export', type=Path, help='materialize selected pack in a new private directory')
+    parser.add_argument('--expected-revision', type=int, help='revision shown to the person before selection/undo')
     args = parser.parse_args()
+    if (args.select or args.undo) and args.expected_revision is None:
+        parser.error('selection/undo requires --expected-revision')
     instance = Maker(args.store, args.owner)
     try:
-        serve(instance, sys.stdin, sys.stdout)
+        if args.select:
+            print(json.dumps(instance.select(args.select, args.expected_revision)))
+        elif args.undo:
+            print(json.dumps(instance.undo(args.expected_revision)))
+        elif args.export:
+            instance.selected_pack(args.export)
+            print('Exported validated selected data; not installed in a renderer.')
+        else:
+            serve(instance, sys.stdin, sys.stdout)
     finally:
         instance.close()
