@@ -1,0 +1,120 @@
+import AppKit
+import SoftmaxCore
+import SwiftUI
+import XCTest
+@testable import Softmax
+
+@MainActor final class AudioSurfaceLayoutTests: XCTestCase {
+    private let transcript = [DisplayAudio.Span(start: 0, end: 1, text: String(repeating: "Long sentence ", count: 20)),
+                              DisplayAudio.Span(start: 1, end: 2, text: "Next")]
+
+    /// Two seconds of 8 kHz mono 16-bit silence with one loud sample.
+    private var wave: Data {
+        func le(_ value: Int, _ bytes: Int) -> [UInt8] { (0..<bytes).map { UInt8((value >> ($0 * 8)) & 255) } }
+        var samples = [UInt8](repeating: 0, count: 32_000)
+        samples[1] = 0x40
+        var data = Data("RIFF".utf8)
+        data.append(contentsOf: le(36 + samples.count, 4))
+        data.append(contentsOf: Array("WAVEfmt ".utf8))
+        data.append(contentsOf: le(16, 4) + le(1, 2) + le(1, 2) + le(8000, 4) + le(16_000, 4) + le(2, 2) + le(16, 2))
+        data.append(contentsOf: Array("data".utf8) + le(samples.count, 4))
+        data.append(contentsOf: samples)
+        return data
+    }
+
+    private func session(_ data: Data) -> AudioSurfaceSession {
+        AudioSurfaceSession(audio: DisplayAudio(url: URL(string: "https://example.com/a.wav")!, transcript: transcript),
+                            policy: .standard(), load: { _, _ in data })
+    }
+
+    func testSeekSpeedHighlightAndRelease() async throws {
+        let session = session(wave)
+        // Before the audio is there: applied once it is.
+        XCTAssertTrue(session.seek(to: 1.5))
+        await session.loading?.value
+        XCTAssertEqual(session.phase, .ready)
+        XCTAssertEqual(session.duration, 2, accuracy: 0.05)
+        XCTAssertEqual(session.time, 1.5, accuracy: 0.05)
+        XCTAssertEqual(session.peaks.count, AudioWaveform.buckets)
+        XCTAssertEqual(session.peaks.max(), 1)
+        XCTAssertEqual(session.activeSpan, 1)
+        XCTAssertTrue(session.seek(to: 1.5, span: 0))
+        XCTAssertEqual(session.activeSpan, 0)
+        session.skip(-10)
+        XCTAssertEqual(session.time, 0)
+        session.skip(10)
+        XCTAssertLessThan(session.time, 2)
+        session.setRate(2); session.setRate(3)
+        XCTAssertEqual(session.rate, 2)
+        XCTAssertEqual(session.player?.rate, 2)
+        session.stopAndRelease(); session.stopAndRelease()
+        XCTAssertNil(session.player)
+        XCTAssertTrue(session.peaks.isEmpty)
+        XCTAssertFalse(session.seek(to: 0))
+    }
+
+    func testBadDataFailsAndRefusesSeek() async {
+        let session = session(Data("not audio".utf8))
+        await session.loading?.value
+        XCTAssertEqual(session.phase, .failed)
+        XCTAssertFalse(session.seek(to: 1))
+    }
+
+    func testWindowCloseReleasesAudio() throws {
+        let window = AppKitDisplaySurfaceWindow(id: UUID(), content: .audio(DisplayAudio(
+            url: FileManager.default.temporaryDirectory.appendingPathComponent("missing.wav"))),
+            title: "Audio", policy: .standard(), after: nil, onClosed: { _ in })
+        let session = try XCTUnwrap(window.audioSession)
+        window.close()
+        XCTAssertTrue(session.released)
+        XCTAssertNil(window.audioSession)
+        XCTAssertFalse(window.seekAudio(seconds: 0, span: nil))
+    }
+
+    func testControlsStayInsideTheWindowAtEveryTextSize() async throws {
+        let session = session(wave)
+        defer { session.stopAndRelease() }
+        await session.loading?.value
+        let controls: [AudioSurfaceElement] = [.back, .play, .forward] + AudioSurfaceSession.rates.map { .speed($0) }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            for size in [NSSize(width: 320, height: 240), NSSize(width: 960, height: 640)] {
+                for scale in [1.0, 1.3, 1.6] {
+                    let label = "\(appearance.rawValue) \(size) \(scale)"
+                    var frames: [AudioSurfaceElement: CGRect] = [:]
+                    let host = NSHostingView(rootView: AudioSurfaceView(session: session, onFrame: { frames[$0] = $1 })
+                        .softmaxFont(SoftmaxDesignTokens.fontBody)
+                        .environment(\.softmaxTextScale, scale))
+                    host.sizingOptions = []
+                    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                          styleMask: [.borderless], backing: .buffered, defer: false)
+                    window.isReleasedWhenClosed = false
+                    window.appearance = NSAppearance(named: appearance)
+                    window.contentView = host
+                    defer { window.contentView = nil; window.close() }
+                    host.frame = NSRect(origin: .zero, size: size)
+                    window.orderBack(nil)
+                    for _ in 0..<100 where frames.count < controls.count + 2 {
+                        host.layoutSubtreeIfNeeded()
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    try await Task.sleep(for: .milliseconds(100))
+                    for element in controls + [.waveform] {
+                        let frame = try XCTUnwrap(frames[element], "\(label) \(element)")
+                        XCTAssertGreaterThan(frame.width, 0, "\(label) \(element)")
+                        XCTAssertGreaterThanOrEqual(frame.minX, -0.5, "\(label) \(element)")
+                        XCTAssertLessThanOrEqual(frame.maxX, size.width + 0.5, "\(label) \(element)")
+                    }
+                    for (index, first) in controls.enumerated() {
+                        for second in controls.dropFirst(index + 1) {
+                            let overlap = try XCTUnwrap(frames[first]).insetBy(dx: 0.5, dy: 0.5)
+                                .intersection(try XCTUnwrap(frames[second]))
+                            XCTAssertTrue(overlap.isEmpty, "\(label): \(first) overlaps \(second)")
+                        }
+                    }
+                    let transcript = try XCTUnwrap(frames[.transcript], label)
+                    XCTAssertGreaterThanOrEqual(transcript.height, 90, label)
+                }
+            }
+        }
+    }
+}
