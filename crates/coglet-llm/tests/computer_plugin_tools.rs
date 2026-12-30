@@ -590,7 +590,10 @@ fn ui_tools_are_offered_and_relayed() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     for (cap, args) in [
         ("display.show_ui", json!({"html":"<p>Hello</p>"})),
-        ("display.update_ui", json!({"id":"ui-1","state":{"count":2}})),
+        (
+            "display.update_ui",
+            json!({"id":"ui-1","state":{"count":2}}),
+        ),
     ] {
         let alias = cap.replace('.', "_");
         let expected_alias = alias.clone();
@@ -601,22 +604,30 @@ fn ui_tools_are_offered_and_relayed() {
                 json!({"role":"assistant","content":"done"}),
             ],
             move |index, req| {
-                assert!(req["tools"].as_array().unwrap().iter().any(|t|
-                    t["function"]["name"] == expected_alias));
+                assert!(
+                    req["tools"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|t| t["function"]["name"] == expected_alias)
+                );
                 if index == 1 {
                     let messages = req["messages"].as_array().unwrap();
                     let message = messages.iter().rfind(|m| m["role"] == "tool").unwrap();
-                    let result: Value = serde_json::from_str(message["content"].as_str().unwrap()).unwrap();
+                    let result: Value =
+                        serde_json::from_str(message["content"].as_str().unwrap()).unwrap();
                     assert_eq!(result["id"], "ui-1");
                 }
             },
         );
         let mut seen = Vec::new();
-        Planner::with_endpoint("fixture".into(), endpoint).unwrap()
+        Planner::with_endpoint("fixture".into(), endpoint)
+            .unwrap()
             .run("k", "show a counter", &[tool(cap)], |name, input| {
                 seen.push((name.to_owned(), input));
                 Ok(json!({"id":"ui-1"}))
-            }).unwrap();
+            })
+            .unwrap();
         assert_eq!(seen, vec![(cap.to_owned(), args)]);
         server.join().unwrap();
     }
