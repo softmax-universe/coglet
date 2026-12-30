@@ -44,10 +44,32 @@ public struct DisplayDiff: Equatable, Sendable {
     /// unified diff, never an inferred diff or a patch application.
     public var columns: (String, String) {
         var left: [String] = [], right: [String] = []
+        var oldRemaining = 0, newRemaining = 0
         for line in text.components(separatedBy: "\n") {
-            if line.hasPrefix("-") && !line.hasPrefix("---") { left.append(line); right.append("") }
-            else if line.hasPrefix("+") && !line.hasPrefix("+++") { left.append(""); right.append(line) }
-            else { left.append(line); right.append(line) }
+            if line.hasPrefix("@@ ") {
+                let fields = line.split(separator: " ")
+                func count(_ range: Substring) -> Int {
+                    let parts = range.dropFirst().split(separator: ",", omittingEmptySubsequences: false)
+                    return parts.count == 2 ? max(0, Int(parts[1]) ?? 0) : 1
+                }
+                oldRemaining = fields.count > 2 ? count(fields[1]) : 0
+                newRemaining = fields.count > 2 ? count(fields[2]) : 0
+            } else if oldRemaining > 0 || newRemaining > 0 {
+                // Inside a hunk even --- / +++ are content, not file headers.
+                if line.hasPrefix("-") {
+                    left.append(line); right.append("")
+                    oldRemaining = max(0, oldRemaining - 1)
+                    continue
+                } else if line.hasPrefix("+") {
+                    left.append(""); right.append(line)
+                    newRemaining = max(0, newRemaining - 1)
+                    continue
+                } else if line.hasPrefix(" ") {
+                    oldRemaining = max(0, oldRemaining - 1)
+                    newRemaining = max(0, newRemaining - 1)
+                }
+            }
+            left.append(line); right.append(line)
         }
         return (left.joined(separator: "\n"), right.joined(separator: "\n"))
     }
