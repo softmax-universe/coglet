@@ -13,7 +13,7 @@ if (parent !== window && parent === top) {
       const response = await fetch("/v1/connect", { cache: "no-store", credentials: "include" });
       if (!response.ok || (await response.json()).state !== "account" || stopped) return;
       runtime = await import("./coglet-runtime.js");
-      if (stopped) return;
+      if (stopped) { runtime.close(); return; }
       runtime.reportPage();
       runtime.watch(({ event }) => {
         if (event === "signed-out") location.reload();
