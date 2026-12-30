@@ -50,7 +50,7 @@ public enum WhiteboardExport {
         }
         var body = ""
         for e in board.elements where e.step <= board.step {
-            let r = bounds(e), color = "#202124"
+            let r = shape(e), painted = bounds(e), color = "#202124"
             body += "<g stroke=\"\(color)\" stroke-width=\"2\">"
             if board.highlighted.contains(e.id) {
                 body += "<rect x=\"\(r.minX - 5)\" y=\"\(r.minY - 5)\" width=\"\(r.width + 10)\" height=\"\(r.height + 10)\" fill=\"#fff0a6\" stroke=\"none\"/>"
