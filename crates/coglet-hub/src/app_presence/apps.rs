@@ -109,7 +109,6 @@ async fn request(
     if said.is_none() {
         let _ = backend.runtime_app_silent(&destination).await;
     }
-    // Recheck after readiness publication: cancellation and session changes fence fallback too.
     if *cancelled.borrow() || !current() {
         return AppReply::Stopped;
     }
@@ -406,7 +405,6 @@ mod tests {
             probed.try_iter().collect::<Vec<_>>(),
             ["/user/a/runtimes/here"]
         );
-        // A successful probe followed by a failed question keeps the turn open for computer use.
         let app = backend.runtime_app_at(None).unwrap();
         let (cancel, cancelled) = signal::channel(false);
         for (current, stop, expected) in [
