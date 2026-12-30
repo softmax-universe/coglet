@@ -26,6 +26,7 @@ import FoundationNetworking
     public var onTurnLost: (() -> Void)?
     /// Transcription-only mode: the provider's final transcript for the operation.
     public var onTranscript: ((String, UInt64) -> Void)?
+    public var onPartialTranscript: ((String, UInt64) -> Void)?
     /// The provider socket was retired or closed by the session itself (not an owner close).
     public var onSocketClosed: (() -> Void)?
     /// Redacted one-line milestone diagnostics (names and millisecond offsets only).
