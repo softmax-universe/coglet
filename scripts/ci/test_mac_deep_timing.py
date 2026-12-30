@@ -1,0 +1,65 @@
+import copy
+import unittest
+from pathlib import Path
+
+from mac_deep_timing import summarize
+
+
+class TimingTests(unittest.TestCase):
+    def setUp(self):
+        self.run = dict(status='completed', html_url='https://example.test/run',
+                        head_sha='abc', run_attempt=1, conclusion='failure',
+                        created_at='2026-12-30T00:00:00Z', updated_at='2026-12-30T00:03:00Z')
+        self.jobs = {'total_count': 2, 'jobs': [
+            dict(id=1, name='macos-snapshots', status='completed', conclusion='failure',
+                 started_at='2026-12-30T00:01:00Z', completed_at='2026-12-30T00:03:00Z',
+                 steps=[dict(name='UI', conclusion='failure',
+                             started_at='2026-12-30T00:02:00Z', completed_at='2026-12-30T00:03:00Z')]),
+            dict(id=2, name='changes', status='completed', conclusion='success',
+                 started_at='2026-12-30T00:00:00Z', completed_at='2026-12-30T00:00:30Z')]}
+
+    def test_wall_includes_queue_but_mac_minutes_do_not(self):
+        result = summarize(self.run, self.jobs)
+        self.assertEqual(result['wall_seconds'], 180)
+        self.assertEqual(result['mac_runner_minutes'], 2)
+        self.assertEqual(result['longest_mac_job_seconds'], 120)
+        self.assertEqual(result['jobs'][0]['steps'][0]['seconds'], 60)
+        self.assertEqual(result['conclusion'], 'failure')
+
+    def test_parallel_mac_jobs_sum_occupancy_not_wall(self):
+        job = copy.deepcopy(self.jobs['jobs'][0])
+        job.update(id=3, name='macos-ui-tests-2')
+        self.jobs['jobs'].append(job)
+        self.jobs['total_count'] = 3
+        self.assertEqual(summarize(self.run, self.jobs)['mac_runner_minutes'], 4)
+
+    def test_incomplete_duplicate_and_running_jobs_refused(self):
+        for change in ('page', 'duplicate', 'running', 'negative'):
+            with self.subTest(change=change):
+                jobs = copy.deepcopy(self.jobs)
+                if change == 'page': jobs['total_count'] += 1
+                if change == 'duplicate': jobs['jobs'][1]['id'] = 1
+                if change == 'running': jobs['jobs'][0]['status'] = 'in_progress'
+                if change == 'negative': jobs['jobs'][0]['completed_at'] = '2026-12-29T00:00:00Z'
+                with self.assertRaises(ValueError): summarize(self.run, jobs)
+        self.run['status'] = 'in_progress'
+        with self.assertRaises(ValueError): summarize(self.run, self.jobs)
+
+    def test_build_cache_save_precedes_tests_not_producers(self):
+        workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/softmax-mac-deep.yml').read_text()
+        for job, producer, test in (
+            ('macos-runtime-conformance', 'Install real compiled speech and trap guests',
+             'RuntimeHostTests + HelperCrashRecoveryTests'),
+            ('macos-snapshots', 'Prebuild all 5 Rust helpers once', 'Build and test app (UI smoke)')):
+            section = workflow.split('  ' + job + ':\n', 1)[1].split('\n  macos-', 1)[0]
+            save = section.index('      - name: Save prebuilt Rust binaries\n')
+            self.assertLess(section.index('      - name: ' + producer), save)
+            self.assertLess(save, section.index('      - name: ' + test))
+            step = section[save:].split('      - name:', 2)[1]
+            self.assertNotIn('always()', step)
+            self.assertNotIn('!cancelled()', step)
+            self.assertIn("github.event_name != 'pull_request'", step)
+
+
+if __name__ == '__main__':
+    unittest.main()
