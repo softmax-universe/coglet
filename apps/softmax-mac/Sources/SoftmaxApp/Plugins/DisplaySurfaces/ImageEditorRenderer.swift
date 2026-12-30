@@ -92,6 +92,30 @@ enum ImageEditorRenderer {
     }
 }
 
+// Shared serial executor bounds bitmap work across editor windows. Each session keeps
+// only one active request and one replaceable pending request, not a task per edit.
+private enum ImageEditorExecutor {
+    static let queue = DispatchQueue(label: "softmax.image-editor", qos: .userInitiated)
+    static func run(_ request: ImageEditorSession.Request,
+                    render: @escaping ImageEditorSession.Render) async -> Result<ImageEditorSession.Output, Error> {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: Result {
+                    try autoreleasepool {
+                        switch request {
+                        case .decode(let data, _): return .decoded(try ImageEditorRenderer.decode(data))
+                        case .render(let image, let recipe, _, _):
+                            let preview = try render(image, recipe)
+                            guard let png = ImageEditorRenderer.png(preview) else { throw URLError(.cannotDecodeContentData) }
+                            return .rendered(preview, png)
+                        }
+                    }
+                })
+            }
+        }
+    }
+}
+
 @MainActor final class ImageEditorSession: ObservableObject {
     @Published private(set) var recipe: DisplayImageEdit
     @Published private(set) var preview: NSImage?
