@@ -21,7 +21,6 @@ use std::{
 use tokio::sync::watch;
 
 mod apps_state;
-use apps_state::front_app;
 
 type Result<T> = crate::face_presence::Result<T>;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
