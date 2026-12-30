@@ -594,7 +594,9 @@ impl<P: Policy> Group<P> {
                 if full && self.contract.cancels(&m.kind) {
                     // Cancellation must survive a lost member even at capacity. Keep
                     // only the contract fields, bounded to the two moved variants.
-                    let cancel = self.contract.cancel(&request.name(*key), body["moved"] == true);
+                    let cancel = self
+                        .contract
+                        .cancel(&request.name(*key), body["moved"] == true);
                     if let Some((kind, body)) = cancel {
                         let follow = (kind.to_owned(), body);
                         if !request.follows.contains(&follow) {
