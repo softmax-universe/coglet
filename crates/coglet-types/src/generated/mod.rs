@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "schema")]
 include!("schema.rs");
 include!("schema_rules.rs");
+include!("literal_fields.rs");
 include!("types_abi.rs");
 include!("types_browser.rs");
 include!("types_common.rs");

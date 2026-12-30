@@ -69,6 +69,7 @@ impl AbiBudgets {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct AbiCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 48>")]
     pub op: String,
     pub argument: AbiTimerRequest,
     pub result: u64,
@@ -85,6 +86,7 @@ impl AbiCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct AbiCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 19>")]
     pub op: String,
     pub argument: CommonAction,
     pub result: u64,
@@ -101,6 +103,7 @@ impl AbiCall2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct AbiCall3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 32>")]
     pub op: String,
     pub argument: AbiLlmRequest,
     pub result: u64,
@@ -117,6 +120,7 @@ impl AbiCall3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct AbiCall4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 33>")]
     pub op: String,
     pub argument: AbiLogEntry,
     pub result: u64,
@@ -273,6 +277,7 @@ impl AbiInboxMessage {
 #[allow(non_snake_case)]
 pub struct AbiLlmReply1 {
     pub request_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub output: CommonProfileMap,
 }
@@ -289,6 +294,7 @@ impl AbiLlmReply1 {
 #[allow(non_snake_case)]
 pub struct AbiLlmReply2 {
     pub request_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 22>")]
     pub status: String,
     pub error: CommonError,
 }
@@ -365,6 +371,7 @@ pub type AbiSnapshot = std::collections::BTreeMap<String, ciborium::Value>;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct AbiStepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -391,6 +398,7 @@ pub struct AbiStepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl AbiStepRecord1 {
@@ -405,6 +413,7 @@ impl AbiStepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct AbiStepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -431,6 +440,7 @@ pub struct AbiStepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
@@ -577,6 +587,7 @@ impl Budgets {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Call1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 48>")]
     pub op: String,
     pub argument: AbiTimerRequest,
     pub result: u64,
@@ -593,6 +604,7 @@ impl Call1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Call2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 19>")]
     pub op: String,
     pub argument: CommonAction,
     pub result: u64,
@@ -609,6 +621,7 @@ impl Call2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Call3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 32>")]
     pub op: String,
     pub argument: AbiLlmRequest,
     pub result: u64,
@@ -625,6 +638,7 @@ impl Call3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Call4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 33>")]
     pub op: String,
     pub argument: AbiLogEntry,
     pub result: u64,
@@ -781,6 +795,7 @@ impl InboxMessage {
 #[allow(non_snake_case)]
 pub struct LlmReply1 {
     pub request_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub output: CommonProfileMap,
 }
@@ -797,6 +812,7 @@ impl LlmReply1 {
 #[allow(non_snake_case)]
 pub struct LlmReply2 {
     pub request_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 22>")]
     pub status: String,
     pub error: CommonError,
 }
@@ -873,6 +889,7 @@ pub type Snapshot = std::collections::BTreeMap<String, ciborium::Value>;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -899,6 +916,7 @@ pub struct StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl StepRecord1 {
@@ -913,6 +931,7 @@ impl StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -939,6 +958,7 @@ pub struct StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
