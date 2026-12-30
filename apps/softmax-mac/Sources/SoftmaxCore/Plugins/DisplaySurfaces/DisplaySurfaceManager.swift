@@ -107,7 +107,8 @@ extension DisplaySurfaceWindow {
     /// Only an open audio window, and only a transcript entry it has.
     public func seekAudio(_ id: SurfaceID, seconds: Double, span: Int?) throws -> Bool {
         guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
-        guard let info = surfaces.first(where: { $0.id == id }), case .audio(let audio) = info.content,
+        guard seconds.isFinite, (0...3600).contains(seconds),
+              let info = surfaces.first(where: { $0.id == id }), case .audio(let audio) = info.content,
               span.map({ audio.transcript.indices.contains($0) }) ?? true else { return false }
         return windows[id]?.seekAudio(seconds: seconds, span: span) == true
     }
