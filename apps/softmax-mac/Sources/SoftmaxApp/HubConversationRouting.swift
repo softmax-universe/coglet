@@ -184,7 +184,7 @@ extension ShellModel {
     func continueAfterExtensionEnable(_ request: String) {
         do {
             guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
-            try startRouterTurn(Self.restartText(request), request: request, source: .text, on: connection)
+            try startRouterTurn(Self.restartText(request), request: request, restarted: true, source: .text, on: connection)
         } catch {
             recordVoiceTurnFailed("Chrome access is on, but the request could not be sent. Please ask again.")
         }
