@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 
-async function fixture() {
+async function fixture({ realConversation = false } = {}) {
   const html = await readFile(new URL('../web/connect.html', import.meta.url), 'utf8');
   let source = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
   source = source.replace(/^\s*import .*;$/gm, '').replace(/import\(/g, 'load(');
