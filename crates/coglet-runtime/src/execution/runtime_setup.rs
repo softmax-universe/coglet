@@ -157,7 +157,7 @@ impl Runtime {
             initial_setup: json!({"manifest":setup["manifest"],"initial_files":setup["initial_files"],
                 "initial_effect_ids":setup["initial_effect_ids"],"initial_actions":setup.get("initial_actions").unwrap_or(&empty_actions),
                 "initial_inbox_wakes":setup["initial_inbox_wakes"],"initial_timers":setup["initial_timers"],
-                "initial_llm_requests":setup["initial_llm_requests"]}),
+                "initial_llm_requests":setup["initial_llm_requests"]}).into(),
             retained_blobs: serde_json::Map::new(),
             files,
             manifest: setup["manifest"].clone(),
