@@ -13,6 +13,10 @@ struct LiveWidgetSurfaceView: View {
     @ObservedObject var model: LiveWidgetModel
 
     var body: some View {
+        // Propose the actual viewport width to wrapping text. A vertical
+        // scroller otherwise exports the longest label's unconstrained ideal
+        // width to NSHostingView and can widen a compact workspace window.
+        GeometryReader { viewport in
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(verbatim: model.value.title)
