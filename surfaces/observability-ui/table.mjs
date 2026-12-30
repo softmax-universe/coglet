@@ -111,7 +111,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   lines.append(windows, columnsBtn);
   activeBtn.classList.add('tp-active');
   toggles.append(filter, lines, shape, activeBtn);
-  let bar = null;
+  let bar = null, fleetMedia = null, onFleetResize = null;
   summary.append(chips, sums);
 
   const grid = el('div', 'tp-grid');
