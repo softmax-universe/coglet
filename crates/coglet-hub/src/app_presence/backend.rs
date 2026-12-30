@@ -303,8 +303,9 @@ impl AppPresenceBackend {
                 l.ring.pop_front();
             }
             let name = l.foreground_name.clone();
-            let bundle = l.foreground.clone();
-            l.ring.push_back((seq, target, name, bundle));
+            let app = apps_state::front_app(&l, &l.foreground)
+                .filter(|a| l.ready.contains(&a.runtime_id)).cloned();
+            l.ring.push_back((seq, target, name, app));
         }
         self.transition("foreground changed").await?;
         Ok(())
