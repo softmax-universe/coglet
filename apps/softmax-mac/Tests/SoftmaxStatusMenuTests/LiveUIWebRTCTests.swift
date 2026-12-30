@@ -22,6 +22,7 @@ import SoftmaxCore
             }
         }
         XCTAssertEqual(bound, 0)
+        guard bound == 0 else { return }
         var length = socklen_t(MemoryLayout<sockaddr_in>.size)
         XCTAssertEqual(withUnsafeMutablePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(receiver, $0, &length) }
