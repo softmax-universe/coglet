@@ -43,13 +43,11 @@ import XCTest
         bitmap.size = view.bounds.size
         view.cacheDisplay(in: view.bounds, to: bitmap)
         var hasInk = false
-        // NSBitmapImageRep and view coordinates can have opposite vertical origins.
-        for y in [Int(preview.y), 479 - Int(preview.y)] {
-            for dx in -2...2 {
-                for dy in -2...2 {
-                    let color = try XCTUnwrap(bitmap.colorAt(x: Int(preview.x) + dx, y: y + dy)?.usingColorSpace(.sRGB))
-                    hasInk = hasInk || max(color.redComponent, color.greenComponent, color.blueComponent) < 0.4
-                }
+        for dx in -2...2 {
+            for dy in -2...2 {
+                let color = try XCTUnwrap(bitmap.colorAt(x: Int(preview.x) + dx, y: Int(preview.y) + dy)?
+                    .usingColorSpace(.sRGB))
+                hasInk = hasInk || max(color.redComponent, color.greenComponent, color.blueComponent) < 0.4
             }
         }
         XCTAssertTrue(hasInk, "The native preview must draw the tail at the current pointer")
