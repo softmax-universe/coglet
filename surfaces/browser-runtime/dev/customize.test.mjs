@@ -297,7 +297,7 @@ try {
     await three.evaluate(async () => {
       const { BearRenderer } = await import('/runtime/js/babybear/bear-renderer.js'), draw = BearRenderer.prototype.draw;
       window.portraits = 0;
-      BearRenderer.prototype.draw = function(size, ...args) { if (size === 160) window.portraits++; return draw.call(this, size, ...args); };
+      BearRenderer.prototype.draw = function(size, ...args) { if (size === 160) window.portraits++; else window.previewGL = this.canvas.getContext('webgl2'); return draw.call(this, size, ...args); };
     });
     await three.getByRole('tab', { name: 'Customize', exact: true }).click(); await started;
     const hide = value => three.evaluate(value => {
