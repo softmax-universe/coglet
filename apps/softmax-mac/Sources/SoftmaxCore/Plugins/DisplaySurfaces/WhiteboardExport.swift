@@ -10,19 +10,25 @@ public enum WhiteboardExport {
             }
         }
     }
-    /// Identical text wrapping and geometry for native rendering and SVG export.
-    public static func bounds(_ e: DisplayWhiteboard.Element) -> CGRect {
-        let p = e.points[0]
+    /// The shape as supplied. Text never resizes it, so diagram connections stay attached.
+    /// Labels, sticky notes and math have one anchor point, so their shape is the text block.
+    public static func shape(_ e: DisplayWhiteboard.Element) -> CGRect {
         switch e.kind {
-        case .label, .sticky, .math:
-            return CGRect(x: p.x, y: p.y, width: 280, height: Double(lines(e.text).count) * 22 + 24)
+        case .label, .sticky, .math: return textBounds(e)
         default:
             let xs = e.points.map(\.x), ys = e.points.map(\.y)
             let x = xs.min() ?? 0, y = ys.min() ?? 0
-            let geometry = CGRect(x: x, y: y, width: max(1, (xs.max() ?? x) - x), height: max(1, (ys.max() ?? y) - y))
-            guard !e.text.isEmpty else { return geometry }
-            return geometry.union(CGRect(x: x, y: y, width: 280, height: Double(lines(e.text).count) * 22 + 24))
+            return CGRect(x: x, y: y, width: max(1, (xs.max() ?? x) - x), height: max(1, (ys.max() ?? y) - y))
         }
+    }
+    /// Identical text wrapping and placement for native rendering and SVG export.
+    public static func textBounds(_ e: DisplayWhiteboard.Element) -> CGRect {
+        let x = e.points.map(\.x).min() ?? 0, y = e.points.map(\.y).min() ?? 0
+        return CGRect(x: x, y: y, width: 280, height: Double(lines(e.text).count) * 22 + 24)
+    }
+    /// Everything an element paints, for highlights and export extents. Not the shape to draw.
+    public static func bounds(_ e: DisplayWhiteboard.Element) -> CGRect {
+        e.text.isEmpty ? shape(e) : shape(e).union(textBounds(e))
     }
     public static func bounds(_ board: DisplayWhiteboard) -> CGRect {
         let rect = board.elements.filter { $0.step <= board.step }.map(bounds).reduce(CGRect.null) { $0.union($1) }
