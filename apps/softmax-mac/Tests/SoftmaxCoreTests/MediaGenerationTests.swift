@@ -122,6 +122,48 @@ import FoundationNetworking
         XCTAssertFalse(FileManager.default.fileExists(atPath: surfaces.appendingPathComponent("media").path))
     }
 
+    private func save(_ store: MediaStore, _ data: Data) throws -> URL {
+        let url = try store.stage(data, suffix: "mp4")
+        store.commit(url)
+        return url
+    }
+
+    func testRejectedOrCancelledCandidateDoesNotEvictRetainedClips() async throws {
+        let wire = Wire(), surfaces = try folder()
+        let store = MediaStore(surfaces: surfaces)
+        let retained = try (0..<20).map { _ in try save(store, mp4) }
+        wire.body = try reply("video", mp4)
+        for invalid: Double? in [nil, .nan, 0, 90] {
+            let media = MediaGenerationCore(key: { "fixture" }, send: { wire.send($0) },
+                                            store: store, duration: { _ in invalid })
+            let result = try await media.generateVideo(["prompt": "a boat"])
+            XCTAssertEqual(result["error"] as? String, "Unavailable")
+            XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: store.folder.path)),
+                           Set(retained.map(\.lastPathComponent)))
+            for url in retained { XCTAssertEqual(try Data(contentsOf: url), mp4) }
+        }
+        let media = MediaGenerationCore(key: { "fixture" }, send: { wire.send($0) }, store: store,
+                                        duration: { _ in
+                                            withUnsafeCurrentTask { $0?.cancel() }
+                                            return 4
+                                        })
+        let task = Task { @MainActor in
+            let result = try await media.generateVideo(["prompt": "a boat"])
+            return result["error"] as? String
+        }
+        let error = try await task.value
+        XCTAssertEqual(error, "Unavailable")
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: store.folder.path)),
+                       Set(retained.map(\.lastPathComponent)))
+        for url in retained { XCTAssertEqual(try Data(contentsOf: url), mp4) }
+
+        // A successful replacement still enforces the cap after validation.
+        let result = try await core(wire, surfaces).generateVideo(["prompt": "a boat"])
+        let url = try XCTUnwrap(URL(string: try XCTUnwrap(result["url"] as? String)))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.folder.path).count, 20)
+        XCTAssertEqual(try Data(contentsOf: url), mp4)
+    }
+
     func testOldAndSurplusClipsAreRemovedAndOtherFilesStay() throws {
         let surfaces = try folder()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
