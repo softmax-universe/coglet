@@ -141,11 +141,11 @@ extension ShellModel {
     /// current one, so the caller delivers it to the model.
     func finishLocalAction(_ operation: LocalBrowserScroll) async -> Bool {
         await operation.task?.value
-        guard operation.handsOver, localBrowserScroll === operation, !Task.isCancelled else { return false }
+        guard operation.handsOver, localBrowserScroll === operation else { return false }
         localBrowserScroll = nil
         operation.mark("lifecycle_retired", "handed_over")
         faceHost.hubConversation.stop()
-        return true
+        return !Task.isCancelled
     }
 
     func retireLocalScroll() {

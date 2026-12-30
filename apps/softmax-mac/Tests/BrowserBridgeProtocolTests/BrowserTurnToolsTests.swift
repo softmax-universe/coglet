@@ -40,7 +40,6 @@ final class BrowserTurnToolsTests: XCTestCase {
         let badBatch = LockedBox(false)
         /// What a named action reads back, and how its one batch ends.
         let batch = LockedBox<[String: BrowserJSON]?>(nil)
-        let joinNav = LockedBox<Int64>(1)
         let editChanged = LockedBox<Int64>(1)
         /// Prepares a script like any step it does not know, as extensions did before ADR-0073.
         let oldScripts = LockedBox(false)
@@ -94,7 +93,7 @@ final class BrowserTurnToolsTests: XCTestCase {
             case "browser.commit":
                 return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps")]
             case "task.join_active", "task.join_earlier":
-                return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(joinNav.value), "title": .string("Open"), "truncated": .bool(false),
+                return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"), "truncated": .bool(false),
                                               "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
             case "browser.edit":
                 return badBatch.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1),
