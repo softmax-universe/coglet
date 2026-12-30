@@ -29,8 +29,18 @@ struct BearAvatarInput: Equatable {
 /// The chosen bear and color scheme. Every face observes this, so a change shows at once
 /// and touches nothing about the turn being spoken.
 @MainActor final class BearLooks: ObservableObject {
-    @Published var bear: String { didSet { preferences.bear = bear } }
-    @Published var scheme: String { didSet { preferences.scheme = scheme } }
+    @Published var bear: String { didSet {
+        guard !receiving else { return }
+        appearanceCache.choseLocally()
+        preferences.bear = bear
+    } }
+    @Published var scheme: String { didSet {
+        guard !receiving else { return }
+        appearanceCache.choseLocally()
+        preferences.scheme = scheme
+    } }
+    private var receiving = false
+    private let appearanceCache: BearAppearanceCache
     let provider: (any BearAvatarProvider)?
     private let preferences: BearPreferences
 
