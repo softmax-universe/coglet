@@ -100,6 +100,49 @@ test("gestures preserve thinking signatures and the original long-wait clock", (
   }
 });
 
+test("legacy persistent expressions keep their classification and poses", () => {
+  const names = Object.keys(legacy).filter(name => !name.startsWith('_') &&
+    !Object.hasOwn(legacy._beats, name) && !legacy._v2_beats.includes(name));
+  assert.ok(names.includes('quiet') && names.includes('surprised'));
+  for (const name of names) {
+    const player = new CompactPlayer(legacy), reference = new Player(legacy);
+    for (const p of [player, reference]) { p.show('happy', 0); p.show(name, 1); }
+    for (const clock of [1.1, 4, 9, 14]) {
+      const actual = player.pose(clock, true), expected = reference.pose(clock, true);
+      assert.equal(actual.name, expected.name, `${name} remains persistent at ${clock}`);
+      // Thinking/work intentionally gain signatures and sequences, not other legacy states.
+      if (!['thinking', 'working'].includes(name)) assert.deepEqual(actual, expected, name);
+    }
+  }
+});
+
+test("legacy beats retain explicit and v2 expression-duration expiry", () => {
+  const names = [...new Set([...Object.keys(legacy._beats), ...legacy._v2_beats])];
+  assert.ok(names.includes('blep'));
+  for (const name of names) {
+    const player = new CompactPlayer(legacy), reference = new Player(legacy);
+    const expression = { ...legacy[name], ...legacy[name].v2 };
+    const end = 1 + (legacy._beats[name] ?? (expression.dur || 1));
+    for (const p of [player, reference]) { p.show('happy', 0); p.show(name, 1); }
+    for (const clock of [1.1, end - .001, end, end + .3, end + 4]) {
+      assert.deepEqual(player.pose(clock), reference.pose(clock), `${name} at ${clock}`);
+      assert.equal(player.showing, reference.showing);
+    }
+    assert.equal(player.showing, 'happy', `${name} returns to the persistent state`);
+  }
+});
+
+test("catalog-only beats still expire back to the persistent state", () => {
+  const names = Object.keys(behaviors._beats).filter(name => !Object.hasOwn(legacy, name));
+  assert.ok(names.includes('clap'));
+  for (const name of names) {
+    const player = new CompactPlayer(legacy);
+    player.show('happy', 0); player.show(name, 1);
+    assert.equal(player.pose(1.1).name, name);
+    assert.equal(player.pose(1 + behaviors._beats[name]).name, 'happy');
+  }
+});
+
 test("bounded pose CPU and payload budget (no meshes or gallery)", () => {
   const file = readFileSync(new URL('../web/js/babybear/catalog.js', import.meta.url));
   assert.ok(file.length < 100_000, `${file.length} bytes`);
