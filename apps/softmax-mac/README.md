@@ -535,3 +535,27 @@ Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 `swift test --package-path apps/softmax-mac --filter HubConversation`
 (on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
 tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.
+
+### Hands-Free (opt-in)
+
+Audio Settings offers a session-only **Hands-Free** switch on the existing
+OpenAI Realtime and Gemini Live routes. Push-to-talk remains the launch default.
+The microphone stays open through replies; local energy segmentation commits
+utterances using the existing provider protocol. VoiceProcessingIO must be
+available: unsupported routes/devices fail closed rather than capturing without
+AEC. Reply audio and the microphone share the same AEC graph.
+
+A persistent microphone badge on Babybear/the floating orb and a menu-bar dot
+identify live capture. Press the configured talk key or Escape, or choose **Stop
+Hands-Free** in the menu, to close the microphone immediately. Input Monitoring
+is required so the global stop key is available. Sleep, route changes, disconnects,
+errors and hiding the app stop the mode; they never silently resume it.
+
+Capture-mode transitions orderly-close/reopen the installed speech runtime,
+retiring its old work/grant epoch and sibling adapter custody before publishing
+exactly one ADR-0010 marker and new grants. This is not a history reset. The
+separately installed browser-work provider mode is not changed or supported by
+this switch. A router using transcription-only text turns (rather than delegating
+live voice to the Face runtime) currently refuses this opt-in: its stopped local
+runtime cannot publish the required capture marker. No new vendor routes, cloud
+fallback, entitlements or permissions are introduced.
