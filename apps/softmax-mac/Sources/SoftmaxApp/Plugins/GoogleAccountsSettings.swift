@@ -153,6 +153,10 @@ struct GoogleAccountCard: View {
                 VStack(alignment: .leading, spacing: 8) { actions }
             }
             .disabled(busy)
+            // Keep the shared-Mac consequence beside every Disconnect, independent of
+            // connection state and the initially collapsed Privacy and access section.
+            SettingsSectionFooter(AccountRow.disconnectReach)
+                .pluginSettingsFrame("disconnect-warning", report: frameChanged)
         }
     }
 
