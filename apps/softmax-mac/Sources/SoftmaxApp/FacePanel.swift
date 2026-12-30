@@ -369,20 +369,17 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         else { endEscapeSequence(); stopCurrentTurn() }
         return addressed
     }
-<<<<<<< 4aac2b674d8da0139bfab5fee97a9095701fc665
-    private func stopCurrentTurn() {
-        guard shell.handsFree || shell.sendingText || host.hubConversation.turn != nil || host.speech.active
-=======
     private func dismissOneLayer() {
         beginEscapeSequence()
+        // An open microphone must mute even when a reply layer consumes Escape.
+        if shell.handsFree { host.cancel(); return }
         if onEscape?() == true { return }
         if turnRunning { host.cancel(); return }
         // The floating orb remains a summon control. Never change its setting.
         hide()
     }
     private var turnRunning: Bool {
-        shell.sendingText || host.hubConversation.turn != nil || host.speech.active
->>>>>>> b941983edf1abc449da62df853e046c86d2c4f31
+        shell.handsFree || shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
             || [.listening, .thinking, .speaking].contains(shell.ptt.state)
     }
