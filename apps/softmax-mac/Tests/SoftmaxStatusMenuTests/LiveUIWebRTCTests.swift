@@ -54,6 +54,7 @@ import SoftmaxCore
                 try { Peer = realm[name]; }
                 catch (error) {
                   if (error.name !== 'SecurityError') throw error;
+                  denied++;
                   continue;
                 }
                 if (typeof Peer !== 'function') continue;
