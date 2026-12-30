@@ -1,7 +1,0 @@
-100644 5f3835d4ba0d0aeffbf25b67faa3b9f838dd87a2 1	surfaces/browser-runtime/guests/cogent.rs
-100644 bd8a94181613f872f84fbd7a6b8d0f3fb0488209 2	surfaces/browser-runtime/guests/cogent.rs
-100644 874db300bb45b1d7b68ab28f33b2db4ead930e15 3	surfaces/browser-runtime/guests/cogent.rs
-
-Auto-merging surfaces/browser-runtime/guests/cogent.rs
-CONFLICT (content): Merge conflict in surfaces/browser-runtime/guests/cogent.rs
-Auto-merging surfaces/browser-runtime/guests/lib.rs
