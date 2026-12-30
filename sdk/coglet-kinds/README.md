@@ -31,6 +31,41 @@ larger. `coglet build` itself accepts up to 4 MiB, so it does not catch this.
 The [workspace README](../../README.md) explains `--source-tree`, `--recipe` and
 `--policy`. A host that names the coglet itself replaces the manifest's `id`.
 
+## Keep a large state in several files
+
+[`run`](src/step.rs) rewrites the whole state in `/data/state.json` on every wake. A coglet
+with many jobs can implement `Split` and call `run_split` instead:
+
+```rust
+impl Split for Desk {
+    /// Stays in the state file, so it names the files and no more.
+    type Index = BTreeSet<u64>;
+    fn splits(&self) -> bool {
+        self.config.split
+    }
+    fn save(&self, state: &State, files: &mut Files) -> Result<BTreeSet<u64>, HostError> {
+        for (id, job) in &state.jobs {
+            let bytes = serde_json::to_vec(job).map_err(|e| HostError::Encoding(e.to_string()))?;
+            files.put(&format!("jobs/{id}.json"), &bytes)?; // Skips a job that did not change.
+        }
+        Ok(state.jobs.keys().copied().collect())
+    }
+    // `load` reads the files the index names, and fails if one is missing.
+}
+```
+
+- The files live under `/data/state/` and commit together with the state file and the
+  effects. A wake that fails leaves all of them as they were.
+- A state saved whole is read as it is, and the first save that splits writes all of it.
+  That wake writes as much as one wake did before.
+- Remove the files of what is gone with `files.remove`. Nothing lists them.
+- Every wake still reads all that `load` reads. Only writing gets smaller.
+- The state file also holds what is on its way out, such as messages that wait to be sent
+  again. Its size follows those and the index, not the files.
+- Code that uses `run` cannot read a split state: every wake of it fails and changes
+  nothing. Roll out code with `splits` off first. From split, such code writes the state
+  whole again. Go no further back than that.
+
 ## Show how it is doing
 
 A coglet that implements `Coglet::panel` decides what its details show:
