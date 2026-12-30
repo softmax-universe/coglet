@@ -21,6 +21,18 @@ use tokio::{
     time::timeout,
 };
 
+/// Context is a user data message, separate from the dynamic system prompt.
+fn screen_facts(request: &Value) -> &str {
+    request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["content"].as_str())
+        .find(|s| s.starts_with("Screen facts for the next request"))
+        .expect("planner request must carry screen facts")
+}
+
 async fn endpoint(alpns: Vec<Vec<u8>>) -> Endpoint {
     Endpoint::builder(presets::Minimal)
         .alpns(alpns)
