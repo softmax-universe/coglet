@@ -10,6 +10,7 @@ struct WhiteboardSurfaceView: View {
     @State private var note = ""
     @State private var message = ""
     @State private var zoom = 1.0
+    @StateObject private var saver = WhiteboardSaveController()
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
