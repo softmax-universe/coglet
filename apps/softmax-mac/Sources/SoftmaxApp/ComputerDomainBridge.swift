@@ -127,10 +127,11 @@ final class ComputerDomainBridge: @unchecked Sendable {
         onRegistrationChanged?(false)
     }
     /// Best-effort bounded observations on the existing authenticated domain connection.
-    /// Never reconnects or replays an interaction into a new session.
+    /// Never reconnects or replays an interaction into a new session. A write that fails may
+    /// have left part of a frame behind, so it ends that session and the worker reconnects.
     func sendUIEvent(surface: SurfaceID, event: DisplayUIEvent) {
         lock.lock()
-        guard descriptor >= 0, pendingUIEvents < 32 else { lock.unlock(); return }
+        guard descriptor >= 0, acknowledged, pendingUIEvents < 32 else { lock.unlock(); return }
         let fd = dup(descriptor), ticket = epoch
         guard fd >= 0 else { lock.unlock(); return }
         pendingUIEvents += 1
