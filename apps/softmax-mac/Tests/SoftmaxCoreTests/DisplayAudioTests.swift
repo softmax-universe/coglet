@@ -80,6 +80,22 @@ import XCTest
         XCTAssertEqual(stale["error"] as? String, "Denied")
     }
 
+    func testDisableEvictionAndUserChosenFileAdmission() throws {
+        let host = Host()
+        let folder = URL(fileURLWithPath: "/tmp/display-audio-tests", isDirectory: true)
+        let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
+        let local = DisplayAudio(url: folder.appendingPathComponent("note.wav"))
+        XCTAssertThrowsError(try manager.open(.audio(local)))
+        manager.allowUserChosen(folder)
+        _ = try manager.open(.audio(local))
+        for _ in 0..<DisplaySurfaceManager.maxSurfaces { _ = try manager.open(.audio(DisplayAudio(url: url))) }
+        XCTAssertTrue(host.windows[0].closed)
+        manager.setEnabled(false)
+        XCTAssertTrue(host.windows.allSatisfy(\.closed))
+        XCTAssertThrowsError(try manager.seekAudio(UUID(), seconds: 1, span: nil))
+        XCTAssertThrowsError(try manager.open(.audio(local)))
+    }
+
     /// The router refuses a whole Computer registration that holds one name it does not know.
     func testRouterKnowsEveryDisplayTool() throws {
         var root = URL(fileURLWithPath: #filePath)

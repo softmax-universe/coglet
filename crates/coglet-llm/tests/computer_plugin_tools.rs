@@ -551,6 +551,32 @@ fn model_calls_display_show_and_result_is_relayed() {
     server.join().unwrap();
 }
 
+#[test]
+fn audio_tools_are_relayed_and_not_allowed_after_page_or_private_words() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for (cap, args) in [
+        ("display.show_audio", json!({"url":"https://example.com/note.wav"})),
+        ("display.seek_audio", json!({"id":"audio-1","seconds":1.5,"span":0})),
+    ] {
+        assert!(!browser::allowed_after_page(cap));
+        assert!(!private::allowed_after(cap));
+        let call = json!({"role":"assistant","content":null,"tool_calls":[{"id":"audio-call","type":"function",
+            "function":{"name":cap.replace('.', "_"),"arguments":args.to_string()}}]});
+        let (endpoint, server) = fixture(
+            vec![call, json!({"role":"assistant","content":"done"})],
+            |_, _| {},
+        );
+        let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+        let mut seen = Vec::new();
+        assert_eq!(planner.run("k", "open the recording", &[tool(cap)], |name, input| {
+            seen.push((name.to_owned(), input));
+            Ok(json!({"id":"audio-1","kind":"audio"}))
+        }).unwrap(), "done");
+        assert_eq!(seen, vec![(cap.to_owned(), args)]);
+        server.join().unwrap();
+    }
+}
+
 // A truncated inline payload must never reach the app (in particular replace_id).
 #[test]
 fn truncated_display_gets_room_for_near_limit_text_and_table() {
