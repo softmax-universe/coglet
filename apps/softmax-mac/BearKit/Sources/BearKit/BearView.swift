@@ -135,9 +135,7 @@ import SwiftUI
             guard start.isFinite, end.isFinite, start > 0, end > start else { return }
             let seconds = end - start
             Task { @MainActor [weak self] in
-                // Ignore queued measurements made at an obsolete resolution.
-                guard let self, self.renderScale.scale == frameScale else { return }
-                self.renderScale.record(gpuSeconds: seconds)
+                self?.recordGPUTime(seconds, frameScale: frameScale)
             }
         }
         cb.present(d); cb.commit()
