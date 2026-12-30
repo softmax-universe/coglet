@@ -106,7 +106,10 @@ fn vulcan_answer_does_not_drain_owner_helper_news() {
         "vulcan.ask",
         json!({"ask": {"text": "Hello", "news": true}, "number": 3}),
     );
-    let (site, _) = f.model();
+    let (site, request) = f.model();
+    for private in ["Lanes: garden.", "Which lanes are there?", "Hold that news", HELPER] {
+        assert!(!request.contains(private), "site request contained {private}");
+    }
     f.model_says(&site, "Hello.");
     let sent = f.sent();
     assert_eq!(sent[0].3, json!({"say": "Hello.", "do": [], "number": 3}));
