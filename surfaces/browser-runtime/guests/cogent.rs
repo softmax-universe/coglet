@@ -593,8 +593,11 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 json!({"_helper": {"words": words, "path": path, "request": request}})
             }
             None => {
-                talk.past.push((asked.said, cut(&text).to_owned()));
-                forget(&mut talk.past);
+                // Site words must never be remembered as the owner's instructions.
+                if !asked.scoped {
+                    talk.past.push((asked.said, cut(&text).to_owned()));
+                    forget(&mut talk.past);
+                }
                 let (say, done) = split(&text);
                 json!({"say": say, "do": done})
             }
