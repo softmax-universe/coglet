@@ -89,9 +89,10 @@ def verified_baseline(
 ) -> str:
     """Return a recent full verified push ancestor, or refuse optimization.
 
-    Check the latest completed push first: a failed/cancelled predecessor is
-    not replaced with older green evidence. Successful partial/docs runs can
-    be traversed, but cannot become the baseline themselves. Bound API work.
+    Failed or partially executed cancelled pushes block older green evidence.
+    Cancelled pushes with no jobs in any attempt may be traversed: the interval
+    from the older baseline still covers their commits. Successful partial/docs
+    runs can also be traversed, but never become the baseline. Bound API work.
     """
     now = now or datetime.now(UTC)
     runs = client.get_json(
@@ -103,7 +104,7 @@ def verified_baseline(
             continue
         if (
             run["status"] != "completed"
-            or run["conclusion"] != "success"
+            or run["conclusion"] not in ("success", "cancelled")
             or run["path"] != WORKFLOW
             or run["event"] != "push"
             or run["head_branch"] != "main"
@@ -125,6 +126,15 @@ def verified_baseline(
         ):
             return ""
         run_id = run["id"]
+        if run["conclusion"] == "cancelled":
+            # The default jobs endpoint hides previous attempts. A cancelled
+            # rerun must not conceal native work (or failures) from an earlier one.
+            jobs = client.get_json(
+                f"/repos/{slug}/actions/runs/{run_id}/jobs?filter=all&per_page=100"
+            )
+            if jobs["total_count"] == 0 and jobs["jobs"] == []:
+                continue
+            return ""
         jobs = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/jobs?per_page=100")
         if jobs["total_count"] > 100:
             return ""

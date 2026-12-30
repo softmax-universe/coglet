@@ -191,12 +191,17 @@ class BaselineTests(unittest.TestCase):
         }
         self.runs = [self.run]
         self.partial_jobs = False
+        self.cancelled_jobs = {"total_count": 0, "jobs": []}
+        self.requests = []
 
     def baseline(self):
         outer = self
 
         class Client:
             def get_json(self, path):
+                outer.requests.append(path)
+                if "/jobs?filter=all&" in path:
+                    return outer.cancelled_jobs
                 if "/workflows/" in path:
                     return {"workflow_runs": outer.runs}
                 if "/jobs?" in path:
@@ -269,6 +274,62 @@ class BaselineTests(unittest.TestCase):
         failed.update(id=2, conclusion="failure")
         self.runs.insert(0, failed)
         self.assertEqual(self.baseline(), "")
+
+    def test_jobless_cancellations_walk_to_verified_ancestor(self):
+        for run_id in (2, 3, 4):
+            cancelled = copy.deepcopy(self.run)
+            cancelled.update(id=run_id, conclusion="cancelled", head_sha="d" * 40)
+            self.runs.insert(0, cancelled)
+        self.assertEqual(self.baseline(), "a" * 40)
+        for run_id in (2, 3, 4):
+            self.assertIn(
+                f"/repos/owner/repo/actions/runs/{run_id}/jobs?filter=all&per_page=100",
+                self.requests,
+            )
+        self.assertFalse(any("/runs/2/artifacts" in p for p in self.requests))
+
+    def test_cancelled_run_with_any_job_blocks_older_success(self):
+        cancelled = copy.deepcopy(self.run)
+        cancelled.update(id=2, conclusion="cancelled", run_attempt=2)
+        self.runs.insert(0, cancelled)
+        for status in ("success", "failure", "cancelled", "skipped"):
+            with self.subTest(status=status):
+                # Even a skipped job, or work from a previous attempt, is not
+                # the no-jobs pending cancellation that we may traverse.
+                self.cancelled_jobs = {
+                    "total_count": 1,
+                    "jobs": [{"run_attempt": 1, "conclusion": status}],
+                }
+                self.assertEqual(self.baseline(), "")
+
+    def test_inconsistent_or_paginated_cancelled_jobs_block_baseline(self):
+        cancelled = copy.deepcopy(self.run)
+        cancelled.update(id=2, conclusion="cancelled")
+        self.runs.insert(0, cancelled)
+        for jobs in (
+            {"total_count": 1, "jobs": []},
+            {"total_count": 101, "jobs": []},
+            {"total_count": 0, "jobs": [{}]},
+        ):
+            with self.subTest(jobs=jobs):
+                self.cancelled_jobs = jobs
+                self.assertEqual(self.baseline(), "")
+
+    def test_jobless_cancel_does_not_hide_a_failure_or_seed_baseline(self):
+        cancelled = copy.deepcopy(self.run)
+        cancelled.update(id=2, conclusion="cancelled")
+        self.runs.insert(0, cancelled)
+        self.run["conclusion"] = "failure"
+        self.assertEqual(self.baseline(), "")
+        self.runs = [cancelled]
+        self.assertEqual(self.baseline(), "")
+
+    def test_jobless_cancel_still_requires_valid_run_metadata(self):
+        cancelled = copy.deepcopy(self.run)
+        cancelled.update(id=2, conclusion="cancelled", head_branch="feature")
+        self.runs.insert(0, cancelled)
+        self.assertEqual(self.baseline(), "")
+        self.assertFalse(any("/runs/2/jobs?" in p for p in self.requests))
 
     def test_wrong_attempt_or_missing_steps_is_not_evidence(self):
         self.jobs["jobs"][0]["run_attempt"] = 2
