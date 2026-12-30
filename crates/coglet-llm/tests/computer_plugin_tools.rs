@@ -586,6 +586,43 @@ fn model_calls_display_show_and_result_is_relayed() {
 }
 
 #[test]
+fn ui_tools_are_offered_and_relayed() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for (cap, args) in [
+        ("display.show_ui", json!({"html":"<p>Hello</p>"})),
+        ("display.update_ui", json!({"id":"ui-1","state":{"count":2}})),
+    ] {
+        let alias = cap.replace('.', "_");
+        let expected_alias = alias.clone();
+        let (endpoint, server) = fixture(
+            vec![
+                json!({"role":"assistant","tool_calls":[{"id":"ui-call","type":"function",
+                    "function":{"name":alias,"arguments":args.to_string()}}]}),
+                json!({"role":"assistant","content":"done"}),
+            ],
+            move |index, req| {
+                assert!(req["tools"].as_array().unwrap().iter().any(|t|
+                    t["function"]["name"] == expected_alias));
+                if index == 1 {
+                    let messages = req["messages"].as_array().unwrap();
+                    let message = messages.iter().rfind(|m| m["role"] == "tool").unwrap();
+                    let result: Value = serde_json::from_str(message["content"].as_str().unwrap()).unwrap();
+                    assert_eq!(result["id"], "ui-1");
+                }
+            },
+        );
+        let mut seen = Vec::new();
+        Planner::with_endpoint("fixture".into(), endpoint).unwrap()
+            .run("k", "show a counter", &[tool(cap)], |name, input| {
+                seen.push((name.to_owned(), input));
+                Ok(json!({"id":"ui-1"}))
+            }).unwrap();
+        assert_eq!(seen, vec![(cap.to_owned(), args)]);
+        server.join().unwrap();
+    }
+}
+
+#[test]
 fn audio_tools_are_relayed_and_not_allowed_after_page_or_private_words() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     for (cap, args) in [
