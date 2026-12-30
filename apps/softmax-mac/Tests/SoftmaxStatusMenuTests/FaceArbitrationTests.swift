@@ -1,4 +1,5 @@
 import XCTest
+import FaceMac
 import SoftmaxCore
 @testable import Softmax
 
@@ -19,6 +20,25 @@ final class FaceArbitrationTests: XCTestCase {
         XCTAssertEqual(face.panel.contentView?.isHidden, false)
         XCTAssertFalse(model.ptt.suppressed)
         XCTAssertFalse(face.panel.ignoresMouseEvents)
+    }
+
+    func testLeaseLossStopsPlaybackAndAllowsANewReplyAfterRecovery() throws {
+        let model = ShellModel(testing: true)
+        let device = ArbitrationPlayback()
+        let host = FaceHost(shell: model, playbackDevice: device)
+        model.faceHost = host
+        let frame = PCMFrame(samples: [0.1, 0.2], sampleRate: 24000, timestamp: 0)
+        try host.enqueueRealtime([frame])
+        XCTAssertTrue(host.speech.active)
+        let stops = device.stops
+        host.setElsewhere(true)
+        XCTAssertFalse(host.speech.active)
+        XCTAssertGreaterThan(device.stops, stops)
+        XCTAssertFalse(host.hubConversation.speaks())
+        host.setElsewhere(false)
+        try host.enqueueRealtime([frame])
+        XCTAssertTrue(host.speech.active)
+        host.stopRealtime()
     }
 
     func testTheBundledHubReportsTheFaceBeforeAndAfterItsPairing() async throws {
@@ -51,4 +71,12 @@ final class FaceArbitrationTests: XCTestCase {
         supervisor.stop()
         XCTAssertEqual(told.last, false, "a stopped hub holds nobody quiet")
     }
+}
+
+@MainActor private final class ArbitrationPlayback: FacePlaybackDevice {
+    var renderedFrames: Int64 = 0
+    var stops = 0
+    var onOutputChange: (@MainActor () -> Void)?
+    func schedule(_ frame: PCMFrame, completion: @escaping @MainActor () -> Void) throws {}
+    func stop() { stops += 1 }
 }
