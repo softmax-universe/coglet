@@ -70,7 +70,7 @@ final class BlockedNoticeTests: XCTestCase {
                 .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }
             XCTAssertTrue(labels.contains { $0.stringValue == notice.title })
             XCTAssertTrue(labels.contains { $0.stringValue == notice.text })
-            for view in labels as [NSView] + buttons(window) {
+            for view in (labels as [NSView]) + buttons(window) {
                 let frame = view.convert(view.bounds, to: content)
                 XCTAssertTrue(content.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(notice.id): \(frame)")
             }
@@ -87,7 +87,7 @@ final class BlockedNoticeTests: XCTestCase {
 
     /// WCAG contrast of a text colour over the window background.
     private func contrast(_ text: NSColor, in name: NSAppearance.Name) throws -> CGFloat {
-        var colors: (NSColor?, NSColor?)
+        var colors: (NSColor?, NSColor?) = (nil, nil)
         try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
             colors = (text.usingColorSpace(.sRGB), NSColor.windowBackgroundColor.usingColorSpace(.sRGB))
         }
