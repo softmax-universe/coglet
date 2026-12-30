@@ -32,6 +32,11 @@ import SoftmaxCore
             };
             setInterval(() => {
               if (softmax.state.count !== 7) return;
+              const draft = document.querySelector('#draft');
+              draft.scrollIntoView({block:'center'});
+              const d = draft.getBoundingClientRect();
+              const draftReachable = d.left >= 0 && d.right <= innerWidth && d.top >= 0 && d.bottom <= innerHeight
+                && document.elementFromPoint(d.left+d.width/2,d.top+d.height/2) === draft;
               const button = document.querySelector('#go');
               button.scrollIntoView({block:'end'});
               const b = button.getBoundingClientRect();
