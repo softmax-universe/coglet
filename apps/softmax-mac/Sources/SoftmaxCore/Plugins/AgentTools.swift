@@ -40,7 +40,6 @@ public enum AgentToolName {
             reminders.toolSet,
             calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
-        if let web { builtIn.append(WebTools.toolSet(reader: web)) }
         if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }
@@ -50,6 +49,9 @@ public enum AgentToolName {
         }
         if let windows {
             do { try register(WindowArrangeCore(controller: windows).toolSet) } catch { assertionFailure("\(error)") }
+        }
+        if let web {
+            do { try register(WebTools.toolSet(reader: web)) } catch { assertionFailure("\(error)") }
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }

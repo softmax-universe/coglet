@@ -56,14 +56,14 @@ import XCTest
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
-                           ClipboardCore.descriptor, WindowArrangeCore.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           ClipboardCore.descriptor, WindowArrangeCore.descriptor, WebTools.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
                                         reminders: RemindersCore(defaults: defaults, isEnabled: { registry.isEnabled(RemindersCore.pluginID) }),
                                         calendar: CalendarCore(reader: FakeCalendar()), volume: volume, batteryDisk: FakeBatteryDisk(),
                                         clipboard: clipboard,
-                                        appleScript: FakeAppleScripts(), windows: FakeWindows(),
+                                        appleScript: FakeAppleScripts(), windows: FakeWindows(), web: FixtureWeb(),
                                         computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
@@ -95,7 +95,9 @@ import XCTest
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
             "reminders.set at,in_seconds,text;text", "reminders.list ;", "reminders.cancel id;id",
             "calendar.events from,to;", "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
-            "clipboard.write text;text", "window.arrange placement;placement"
+            "clipboard.write text;text", "window.arrange placement;placement",
+            "web.search limit,query;query", "web.search_images limit,query;query",
+            "web.search_videos limit,query;query", "web.fetch url;url"
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
@@ -103,7 +105,7 @@ import XCTest
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
-                        ClipboardCore.pluginID, WindowArrangeCore.pluginID]
+                        ClipboardCore.pluginID, WindowArrangeCore.pluginID, WebTools.pluginID]
         XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "window.arrange"] + AppleScriptTools.toolNames),
                        "volume, calendar, accounts, AppleScript, the clipboard and windows are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
@@ -481,4 +483,9 @@ import XCTest
         let result = await rig.tools.perform("display.explode", [:])
         XCTAssertEqual(result["error"] as? String, "Unsupported")
     }
+}
+
+@MainActor private final class FixtureWeb: WebReading {
+    func search(_ query: String, kind: String, limit: Int) async throws -> [[String: Any]] { [] }
+    func fetch(_ url: URL) async throws -> [String: Any] { ["untrusted_text": "fixture"] }
 }
