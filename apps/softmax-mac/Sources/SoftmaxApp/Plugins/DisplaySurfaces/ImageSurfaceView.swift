@@ -339,8 +339,8 @@ private struct ImageGalleryPane: View {
     @GestureState private var pinch: CGFloat = 1
 
     init(item: DisplayImageItem, policy: DisplayURLPolicy, zoom: Binding<ImageGalleryState>,
-         showsInfo: Bool, load: ImageSurfaceRecovery.Load?) {
-        self.item = item; self.policy = policy; _zoom = zoom; self.showsInfo = showsInfo
+         showsInfo: Bool, load: ImageSurfaceRecovery.Load?, onLoaded: @escaping (Bool) -> Void) {
+        self.item = item; self.policy = policy; _zoom = zoom; self.showsInfo = showsInfo; self.onLoaded = onLoaded
         _recovery = StateObject(wrappedValue: ImageSurfaceRecovery(load: load))
     }
 
