@@ -233,18 +233,18 @@ final class BearLooksTests: XCTestCase {
             + Array(repeating: Float(0), count: 480)
         try host.speech.enqueue(PCMFrame(samples: samples, sampleRate: 24000, timestamp: 0), token: token)
         defer { host.speech.stop() }
-        // Exercise the actual sink cursor/onChange path, without the 30 Hz timer.
+        // Exercise the actual playback clock/cursor/onChange path, without waiting for a timer.
         device.renderedFrames = 1
-        host.speech.tick()
+        host.stepSpeechClock()
         var state = BabybearPresentation(driver: host.driver)
         XCTAssertGreaterThan(state.mouth, 0)
         for calm in [false, true] {
-            XCTAssertGreaterThan(state.voicePose(cues: host.speech.cues, calm: calm).apply(to: BearPose()).mo, 0)
+            XCTAssertGreaterThan(state.voicePose(cues: host.voiceCues, calm: calm).apply(to: BearPose()).mo, 0)
         }
         device.renderedFrames = 481
-        host.speech.tick()
+        host.stepSpeechClock()
         state = BabybearPresentation(driver: host.driver)
-        XCTAssertEqual(state.voicePose(cues: host.speech.cues, calm: false).apply(to: BearPose()).mo, 0)
+        XCTAssertEqual(state.voicePose(cues: host.voiceCues, calm: false).apply(to: BearPose()).mo, 0)
         // An explicit closed acoustic shape stays authoritative, even if the
         // driver still has a nonzero RMS level (for example at the noise floor).
         host.driver.setState(.speaking(level: 0.4))
