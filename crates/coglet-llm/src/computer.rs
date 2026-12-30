@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 pub mod browser;
 pub mod context;
 pub mod private;
+pub mod progress;
 pub mod skills;
 /// Puts text on the Mac's clipboard. Like every tool that changes something on the Mac, it is
 /// refused once a turn has read a page or private things.
@@ -179,6 +180,7 @@ pub struct Planner {
     language: Option<String>,
     shared_history: bool,
     trace: Option<Trace>,
+    steps: Option<Box<dyn Fn(progress::Step) + Send + Sync>>,
 }
 impl Planner {
     pub fn new(model: String) -> Result<Self> {
@@ -201,6 +203,7 @@ impl Planner {
             language: None,
             shared_history: false,
             trace: None,
+            steps: None,
             client: client()?,
         })
     }
@@ -255,6 +258,16 @@ impl Planner {
     pub fn with_trace(mut self, trace: impl Fn(&str, Value) + Send + Sync + 'static) -> Self {
         self.trace = Some(Box::new(trace));
         self
+    }
+    /// Hears the kind of each step as it starts, and nothing of what it holds.
+    pub fn with_steps(mut self, steps: impl Fn(progress::Step) + Send + Sync + 'static) -> Self {
+        self.steps = Some(Box::new(steps));
+        self
+    }
+    fn starts(&self, step: progress::Step) {
+        if let Some(steps) = &self.steps {
+            steps(step);
+        }
     }
     fn trace(&self, step: &str, value: impl FnOnce() -> Value) {
         if let Some(trace) = &self.trace {
@@ -351,6 +364,7 @@ impl Planner {
             &active,
             |cap, args| {
                 used = true;
+                self.starts(progress::Step::of(cap));
                 execute(cap, args)
             },
             &mut set_aside,
@@ -594,6 +608,7 @@ impl Planner {
             if !active() {
                 return Err("planner cancelled".into());
             }
+            self.starts(progress::Step::Thinking);
             let asked = Instant::now();
             let response = self
                 .client

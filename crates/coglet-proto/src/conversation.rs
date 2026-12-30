@@ -15,6 +15,8 @@
 //! v7 adds `ConversationImageTurn`. Its frame length sets bit 31; the remaining
 //! bits hold the JSON length (at most 192 KiB). Ordinary frames retain 16 KiB.
 //! Send image turns only after negotiating v7. Images live for one model turn.
+//! v10 adds `TurnProgress`, the kind of step a turn without words is in, and
+//! `FaceMood` names from `MOODS` beyond the six that older devices have.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
@@ -39,6 +41,12 @@ pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 pub const VERSION_V8: u32 = 8;
 /// v9 unifies application, game and page display records.
 pub const VERSION_V9: u32 = 9;
+/// v10 adds `TurnProgress` and the longer mood list.
+pub const VERSION_V10: u32 = 10;
+/// Everything the server speaks.
+pub const SUPPORTED_V10: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+// Within the eight-entry bound: a v3-only router negotiates text v1.
+pub const OFFER_V10: [u32; 8] = [1, 4, 5, 6, 7, 8, 9, 10];
 /// Server support is not constrained by the Hello array bound.
 pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 // Keep Hello within the eight-entry bound understood by older routers.
@@ -123,6 +131,12 @@ pub enum Message {
         intensity: u32,
         duration_ms: u32,
     },
+    /// v10, hub -> device: what an open turn without words is doing now. It holds
+    /// until the next one, words, `TurnDone` or `ConversationError`.
+    TurnProgress {
+        turn_id: String,
+        step: ProgressStep,
+    },
     /// v2: the hub has nothing more to say for this turn.
     TurnDone {
         turn_id: String,
@@ -185,6 +199,9 @@ pub enum Message {
         site: Option<PresenceSite>,
     },
 }
+#[path = "conversation_expression.rs"]
+mod expression;
+pub use expression::{MOODS, ProgressStep, older_mood};
 #[path = "conversation_site.rs"]
 mod site;
 pub use site::PresenceSite;
@@ -291,7 +308,7 @@ impl Message {
         let id = valid_id;
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V9).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V10).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -366,7 +383,8 @@ impl Message {
             } => id(turn_id) && !text.trim().is_empty() && text.len() <= 4096 && image.valid(),
             Self::ConversationCancel { turn_id }
             | Self::ConversationError { turn_id }
-            | Self::TurnDone { turn_id } => id(turn_id),
+            | Self::TurnDone { turn_id }
+            | Self::TurnProgress { turn_id, .. } => id(turn_id),
             Self::ReplyMode { .. } => true,
             Self::SpeechReply {
                 turn_id,
@@ -485,7 +503,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=9).
+    /// Negotiated version (1..=10).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -654,7 +672,17 @@ mod tests {
         assert!(Message::Selected { version: 7 }.valid());
         assert!(Message::Selected { version: 8 }.valid());
         assert!(Message::Selected { version: 9 }.valid());
-        assert!(!Message::Selected { version: 10 }.valid());
+        assert!(Message::Selected { version: 10 }.valid());
+        assert!(!Message::Selected { version: 11 }.valid());
+        let progress = Message::TurnProgress {
+            turn_id: "t".into(),
+            step: ProgressStep::Searching,
+        };
+        assert!(progress.valid());
+        assert_eq!(
+            serde_json::to_string(&progress).unwrap(),
+            r#"{"type":"turn_progress","turn_id":"t","step":"searching"}"#
+        );
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);

@@ -17,7 +17,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{SUPPORTED_V9, Source, valid_companion_domain};
+use coglet_proto::conversation::{ProgressStep, SUPPORTED_V10, Source, valid_companion_domain};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -157,7 +157,7 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &SUPPORTED_V9,
+            &SUPPORTED_V10,
         )
         .await?;
         backend.set_handle(face.handle());
@@ -572,6 +572,15 @@ async fn screen_context(bridge: Arc<Bridge>) -> Value {
         _ => Value::Null,
     }
 }
+fn progress_step(step: coglet_llm::computer::progress::Step) -> ProgressStep {
+    use coglet_llm::computer::progress::Step;
+    match step {
+        Step::Thinking => ProgressStep::Thinking,
+        Step::Searching => ProgressStep::Searching,
+        Step::Reading => ProgressStep::Reading,
+        Step::Working => ProgressStep::Working,
+    }
+}
 async fn run_turn(
     backend: &AppPresenceBackend,
     bridge: &Arc<Bridge>,
@@ -613,6 +622,8 @@ async fn run_turn(
         let runtime = tokio::runtime::Handle::current();
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let app_turn = turn.to_owned();
+        face.track_progress(turn);
+        let (shown, shown_turn) = (face.clone(), turn.to_owned());
         let mut app = AppCalls::default();
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
@@ -652,7 +663,8 @@ async fn run_turn(
                 .with_shared_history(shared)
                 .with_language(language)
                 .with_deadline(deadline)
-                .with_trace(move |step, value| steps.step(step, value));
+                .with_trace(move |step, value| steps.step(step, value))
+                .with_steps(move |step| shown.progress(&shown_turn, progress_step(step)));
             let active = |spare: Duration| {
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
@@ -788,6 +800,9 @@ async fn run_turn(
                 json!({"kind":"conversation_turn","turn_id":turn,"text":text}),
             )
             .await?;
+        // All the hub knows of another coglet's turn: it is at work on it.
+        face.track_progress(turn);
+        face.progress(turn, ProgressStep::Working);
         let mut done = false;
         let mut speech = Vec::new();
         for _ in 0..64 {
