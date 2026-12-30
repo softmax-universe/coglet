@@ -369,6 +369,9 @@ private struct ImageGalleryPane: View {
                 } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             }.clipped()
         }
+        .onReceive(recovery.$phase) { phase in
+            if case .loaded = phase { onLoaded(true) } else { onLoaded(false) }
+        }
         .task(id: item.url) { recovery.open(item.url, policy: policy) }
         .onDisappear { recovery.close() }
     }
