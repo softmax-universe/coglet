@@ -110,6 +110,21 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testInterruptedGesturesNeverHide() throws {
+        for interruption in [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged] {
+            let talk = Talk()
+            var hides = 0
+            talk.keys.key.onHide = { hides += 1 }
+            try talk.option(down: true, at: 10)
+            try talk.option(down: false, at: 10.1)
+            try talk.send(55, interruption, at: 10.15, flags: CGEventFlags.maskCommand.rawValue | 0x8)
+            try talk.option(down: true, at: 10.2)
+            try talk.option(down: false, at: 10.3)
+            XCTAssertEqual(hides, 0)
+            talk.ptt.shutdown()
+        }
+    }
+
     func testGestureWithNonOptionTalkKeyAndRecordingSuppression() throws {
         let talk = Talk()
         talk.keys.key.keyCode = 96
