@@ -64,8 +64,8 @@ import SwiftUI
             root = builtIn.view; player = builtIn.player
         } else {
             switch content {
-            case .pdf(let url):
-                let session = preparedPDF ?? PDFSurfaceSession(url: url, policy: policy)
+            case .pdf:
+                guard let session = preparedPDF else { preconditionFailure("PDF requires asynchronous preparation") }
                 pdfSession = session
                 root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
             case .presentation(let value):
@@ -321,8 +321,10 @@ import SwiftUI
         makeWindow(id: id, content: content, title: title, preparedPDF: nil, onClosed: onClosed)
     }
 
-    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
-        let session = PDFSurfaceSession(url: url, policy: policy)
+    var pdfPreparation = PDFPreparationWorker()
+
+    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) async throws -> any DisplayPreparedPDF {
+        let session = try await PDFSurfaceSession.prepare(url: url, policy: policy, preparation: pdfPreparation)
         guard session.apply(update) != nil else { session.dispose(); throw DisplaySurfaceError.invalidPDF }
         return session
     }

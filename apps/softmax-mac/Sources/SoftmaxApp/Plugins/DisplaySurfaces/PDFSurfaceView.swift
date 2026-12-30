@@ -45,42 +45,24 @@ import SwiftUI
     }
     private(set) var outline: [Entry] = []
 
-    init(url: URL, policy: DisplayURLPolicy, worker: PDFSearchWorker = PDFSearchWorker()) {
+    static func prepare(url: URL, policy: DisplayURLPolicy, worker: PDFSearchWorker = PDFSearchWorker(),
+                        preparation: PDFPreparationWorker = PDFPreparationWorker()) async throws -> PDFSurfaceSession {
+        let snapshot = try await preparation.prepare(url: url, policy: policy)
+        try Task.checkCancellation()
+        return PDFSurfaceSession(snapshot: snapshot, worker: worker)
+    }
+
+    init(snapshot: PDFPreparationWorker.Snapshot, worker: PDFSearchWorker = PDFSearchWorker()) {
         self.worker = worker
         super.init()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.delegate = self
         view.setAccessibilityLabel("PDF document")
-        do {
-            let data = try DisplayPDFFile.read(url, policy: policy)
-            guard let document = PDFDocument(data: data), !document.isLocked, !document.isEncrypted,
-                  (1...2000).contains(document.pageCount) else { throw DisplaySurfaceError.invalidPDF }
-            // PDFKit link/widget actions are not part of this viewer. Strip them from
-            // the private snapshot, including remote/file links and submit actions.
-            for index in 0..<document.pageCount {
-                guard let page = document.page(at: index) else { continue }
-                for annotation in page.annotations where annotation.type == "Link" || annotation.type == "Widget" {
-                    page.removeAnnotation(annotation)
-                }
-            }
-            searchData = data
-            self.document = document
-            view.document = document
-            func visit(_ node: PDFOutline, depth: Int) {
-                guard depth < 16, outline.count < 500 else { return }
-                if let destination = node.destination, let page = destination.page {
-                    let index = document.index(for: page)
-                    if index < document.pageCount {
-                        outline.append(Entry(id: outline.count, title: String((node.label ?? "Page \(index + 1)").prefix(200)), page: index + 1))
-                    }
-                }
-                for index in 0..<min(node.numberOfChildren, 500) {
-                    if let child = node.child(at: index) { visit(child, depth: depth + 1) }
-                }
-            }
-            if let root = document.outlineRoot { visit(root, depth: 0) }
-        } catch { self.error = "This PDF could not be opened. Choose an admitted local PDF up to 32 MiB and 2000 pages." }
+        searchData = snapshot.data
+        document = snapshot.takeDocument()
+        outline = snapshot.outline.enumerated().map { Entry(id: $0.offset, title: $0.element.title, page: $0.element.page) }
+        view.document = document
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .PDFViewPageChanged, object: view)
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .PDFViewSelectionChanged, object: view)
     }

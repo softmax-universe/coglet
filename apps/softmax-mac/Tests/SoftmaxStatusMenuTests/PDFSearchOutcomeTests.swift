@@ -34,7 +34,7 @@ import XCTest
             }
         }
         defer { gate.signal() }
-        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+        let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]), worker: worker)
         defer { session.dispose() }
         XCTAssertNil(session.error)
         XCTAssertEqual(session.searchOutcome, .idle)
@@ -83,7 +83,7 @@ import XCTest
             }
         }
         defer { gate.signal() }
-        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+        let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]), worker: worker)
         defer { session.dispose() }
         _ = session.apply(.init(search: "Hello"))
         await fulfillment(of: [entered], timeout: 2)
@@ -111,7 +111,7 @@ import XCTest
         for scale in [1.0, 1.3, 1.6] {
             for dark in [false, true] {
                 for query in ["absent", "Hello"] {
-                    let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
+                    let session = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]))
                     defer { session.dispose() }
                     _ = session.apply(.init(search: query, sidebar: .thumbnails))
                     _ = await session.finishSearch()

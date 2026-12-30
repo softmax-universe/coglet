@@ -91,15 +91,17 @@ enum ImageSurfaceLoader {
 /// One admitted URL per presentation; retirement fences even a loader that ignores cancellation.
 @MainActor
 final class ImageSurfaceRecovery: ObservableObject {
-    enum Phase { case idle, loading, loaded(NSImage), failed }
+    enum Phase { case idle, loading, loaded(ImageGalleryRaster), failed }
     typealias Load = @MainActor (URL, DisplayURLPolicy) async throws -> Data
     @Published private(set) var phase: Phase = .idle
     private(set) var task: Task<Void, Never>?
     private var attempt = UUID()
     private var source: (URL, DisplayURLPolicy)?
     private let load: Load
+    private let decode: ImageGalleryDecode.Decode
 
-    init(load: Load? = nil) {
+    init(load: Load? = nil, decode: @escaping ImageGalleryDecode.Decode = { try ImageGalleryDecode.raster($0) }) {
+        self.decode = decode
         if let load { self.load = load }
         else { self.load = { try await ImageSurfaceLoader.load($0, policy: $1) } }
     }
@@ -133,12 +135,13 @@ final class ImageSurfaceRecovery: ObservableObject {
         attempt = token
         phase = .loading
         let load = self.load
+        let decode = self.decode
         task = Task { [weak self] in
             do {
                 try Task.checkCancellation()
                 let data = try await load(url, policy)
                 try Task.checkCancellation()
-                guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                let decoded = try await ImageGalleryDecode.decode(data, using: decode)
                 guard let self, self.attempt == token, !Task.isCancelled else { return }
                 self.task = nil
                 self.phase = .loaded(decoded)
@@ -384,7 +387,8 @@ private struct ImageGalleryPane: View {
                 Color(nsColor: .underPageBackgroundColor)
                 if case .loaded(let image) = recovery.phase {
                     ScrollView([.horizontal, .vertical]) {
-                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                        Image(image.image, scale: 1, label: Text(item.title ?? item.url.lastPathComponent))
+                            .resizable().aspectRatio(contentMode: .fit)
                             .frame(width: proxy.size.width * ImageSurfaceView.clamp(zoom.zoom * pinch),
                                    height: proxy.size.height * ImageSurfaceView.clamp(zoom.zoom * pinch))
                             .accessibilityLabel(item.title ?? item.url.lastPathComponent)
@@ -393,7 +397,7 @@ private struct ImageGalleryPane: View {
                     .gesture(MagnificationGesture().updating($pinch) { value, state, _ in state = value }
                         .onEnded { zoom.setZoom(zoom.zoom * $0) })
                     if showsInfo {
-                        ImageInfoOverlay(item: item, dimensions: Self.dimensions(image))
+                        ImageInfoOverlay(item: item, dimensions: image.dimensions)
                             .frame(maxWidth: max(0, proxy.size.width - 16),
                                    maxHeight: max(0, proxy.size.height * 0.45), alignment: .topLeading)
                             .padding(8)
@@ -410,9 +414,4 @@ private struct ImageGalleryPane: View {
         .onDisappear { recovery.close() }
     }
 
-    static func dimensions(_ image: NSImage) -> String {
-        guard let rep = image.representations.max(by: { $0.pixelsWide < $1.pixelsWide }) else { return "Unknown dimensions" }
-        return "\(rep.pixelsWide) × \(rep.pixelsHigh) pixels"
-    }
 }
-
