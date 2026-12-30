@@ -168,6 +168,7 @@ mod backend;
 mod expression;
 mod pending;
 mod reply_mode;
+#[allow(deprecated)]
 pub use backend::{KernelPresenceBackend, StorePresenceBackend};
 
 /// Blocking secret lookup used by platform TTS.

@@ -203,10 +203,12 @@ impl PresenceBackend for StorePresenceBackend {
 
 /// Shared `Kernel` backend: leaves `presence_outbox` for the router's dispatcher so
 /// `presence.check_in`, `presence.request` and remote `presence.changed` still flow.
+#[deprecated(note = "use AppPresenceBackend for shared Kernel presence")]
 pub struct KernelPresenceBackend {
     core: Arc<Core>,
     kernel: Kernel,
 }
+#[allow(deprecated)]
 impl KernelPresenceBackend {
     pub fn new(kernel: Kernel, face_coglet: &str) -> Result<Self> {
         let hub = kernel
@@ -246,6 +248,7 @@ impl KernelPresenceBackend {
         .await
     }
 }
+#[allow(deprecated)]
 impl PresenceBackend for KernelPresenceBackend {
     fn init_or_upsert_face(
         &self,

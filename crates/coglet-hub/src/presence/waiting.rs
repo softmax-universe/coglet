@@ -33,7 +33,8 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     // CREATE TABLE IF NOT EXISTS in the preceding version is a no-op for these
     // names too. Its inserts/deletes still work, with no mirrored payload table.
     db.execute_batch(
-        "CREATE VIEW IF NOT EXISTS presence_holds AS
+        "CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain ON presence_waiting(cogent,domain,unread_order);
+         CREATE VIEW IF NOT EXISTS presence_holds AS
          SELECT hold_order AS id,cogent,coglet,cbor_bytes,delivery_json
          FROM presence_waiting WHERE hold_order IS NOT NULL;
          CREATE VIEW IF NOT EXISTS domain_unread_updates AS

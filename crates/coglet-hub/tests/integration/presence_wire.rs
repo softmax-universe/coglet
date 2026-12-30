@@ -548,6 +548,7 @@ fn presence_correlation_bypass_retirement_handoff_and_present_delivery() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn presence_size_caps_frame_splitting_oversized_status_and_clock_continuity() {
     let (dir, mut store, cogent, _owner, members) = setup_store(PresenceConfig {
         hold_cap: 64,

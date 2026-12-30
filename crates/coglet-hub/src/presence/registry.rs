@@ -190,6 +190,7 @@ impl Store {
     }
 
     /// Register an authorized `presence.changed` subscriber device routing entry.
+    #[deprecated(note = "embedding-only subscription; app adapters use the watch stream")]
     pub fn presence_subscribe_changed(
         &mut self,
         cogent: &str,
