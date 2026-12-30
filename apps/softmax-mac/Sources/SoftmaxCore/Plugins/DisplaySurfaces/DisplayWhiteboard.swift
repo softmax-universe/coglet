@@ -89,6 +89,13 @@ public enum WhiteboardError: Error { case invalid, unsupportedDiagram, unsupport
         board = next; history = past; revision += 1
         if user { userRevision = revision }
     }
+    private static func put(_ element: DisplayWhiteboard.Element, into board: inout DisplayWhiteboard, user: Bool) throws {
+        var element = element
+        element.author = user ? "user" : "cogent"
+        try element.validate()
+        if let index = board.elements.firstIndex(where: { $0.id == element.id }) { board.elements[index] = element }
+        else { board.elements.append(element) }
+    }
     public func release() {
         released = true; history.removeAll(); board = DisplayWhiteboard()
     }
