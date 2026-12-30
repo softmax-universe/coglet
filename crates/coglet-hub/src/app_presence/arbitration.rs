@@ -255,7 +255,6 @@ async fn session(
             break Err(());
         }
         tokio::select! {
-            biased;
             _ = &mut *stop => break Ok(()),
             v = events.next() => {
                 let Ok(v) = v else { break Err(()) };
