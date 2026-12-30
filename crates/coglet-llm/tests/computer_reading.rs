@@ -167,26 +167,31 @@ fn paginated_look_after_navigation_preserves_old_refs_navigation() {
     });
     let mut reads = 0;
     let mut edits = 0;
-    planner.run("k", "annotate this Chrome page", &catalog(), |cap, args| {
-        Ok(match cap {
-            "browser.use_open_tab" => page(7, 3, "Original article"),
-            "browser.extract" => {
-                // The tab navigated after its ref-bearing snapshot; extraction
-                // exposes text from navigation 4, but no refs from that page.
-                reads += 1;
-                json!({"tab_id":7,"nav_seq":4,"text":"b".repeat(12001),"truncated":false})
-            }
-            "browser.edit" => {
-                assert_eq!(reads, 2);
-                assert_eq!(args["edits"][0]["refs"], json!(["e1"]));
-                assert_eq!(args["nav_seq"], 3, "text-only look must not rebind old refs to navigation 4");
-                edits += 1;
-                // The extension rejects navigation 3 on the now-current page 4.
-                json!({"error":"conflict"})
-            }
-            _ => panic!("unexpected {cap}"),
+    planner
+        .run("k", "annotate this Chrome page", &catalog(), |cap, args| {
+            Ok(match cap {
+                "browser.use_open_tab" => page(7, 3, "Original article"),
+                "browser.extract" => {
+                    // The tab navigated after its ref-bearing snapshot; extraction
+                    // exposes text from navigation 4, but no refs from that page.
+                    reads += 1;
+                    json!({"tab_id":7,"nav_seq":4,"text":"b".repeat(12001),"truncated":false})
+                }
+                "browser.edit" => {
+                    assert_eq!(reads, 2);
+                    assert_eq!(args["edits"][0]["refs"], json!(["e1"]));
+                    assert_eq!(
+                        args["nav_seq"], 3,
+                        "text-only look must not rebind old refs to navigation 4"
+                    );
+                    edits += 1;
+                    // The extension rejects navigation 3 on the now-current page 4.
+                    json!({"error":"conflict"})
+                }
+                _ => panic!("unexpected {cap}"),
+            })
         })
-    }).unwrap();
+        .unwrap();
     server.join().unwrap();
     assert_eq!(edits, 1);
 }
