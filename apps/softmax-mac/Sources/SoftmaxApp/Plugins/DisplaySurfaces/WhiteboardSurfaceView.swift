@@ -84,7 +84,7 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
 }
 
 @MainActor final class WhiteboardSaveController: NSObject, ObservableObject {
-    typealias Present = (NSSavePanel, NSWindow, @escaping @MainActor (URL?) -> Void) -> Void
+    typealias Present = @MainActor (NSSavePanel, NSWindow, @escaping @MainActor (URL?) -> Void) -> Void
     typealias Render = @Sendable (DisplayWhiteboard, Bool) async -> Data?
     typealias Write = @Sendable (Data, URL) async throws -> Void
     weak var window: NSWindow?
