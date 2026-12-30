@@ -935,7 +935,6 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
 }
 
 #[test]
-<<<<<<< 5fe585cc2431bd720b2f4ca1acee3d7ed016fc4d
 fn annotations_are_dispatched_and_refused_after_private_or_page_reads() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     for read in [None, Some("applescript.search_notes"), Some("web.fetch")] {
@@ -991,7 +990,10 @@ fn annotations_are_dispatched_and_refused_after_private_or_page_reads() {
             ])
         );
         server.join().unwrap();
-=======
+    }
+}
+
+#[test]
 fn source_display_tools_keep_untrusted_content_fences() {
     for name in [
         "display.show_code",
@@ -1005,6 +1007,5 @@ fn source_display_tools_keep_untrusted_content_fences() {
         let mut read = coglet_llm::computer::web::Read::default();
         read.record("web.fetch", &json!({"text":"untrusted"}));
         assert!(!read.allows(name, &json!({"text":"payload"})));
->>>>>>> d9cf4c731d26431f7625d64e301676557b582738
     }
 }

@@ -43,7 +43,6 @@ transfer the supplied route as navigation directions. Selected markers show
 wrapping, scrollable callout text using Settings Text size and Appearance.
 Closing a window clears delegates, annotations, overlays and the view hierarchy.
 
-<<<<<<< 5fe585cc2431bd720b2f4ca1acee3d7ed016fc4d
 # Screen annotations
 
 `display.annotate_screen` draws temporary marks (`highlight`, `circle`, `arrow`,
@@ -65,7 +64,6 @@ capture. Marks go away after `ttl` seconds (default 10, 1-60), from **Dismiss
 Overlay** in the status menu, on Escape, when the displays change, or when Display
 surfaces is switched off. Escape pressed in another app is seen only where macOS
 already trusts Softmax for Accessibility; nothing prompts for it.
-=======
 # Code, diff and terminal output
 
 `display.show_code`, `display.show_diff` and `display.append_log` open read-only
@@ -78,4 +76,3 @@ pass, not a parser. Line numbers in a diff count lines of the diff text.
 A diff opened with `review: true` has Approve and Reject per hunk. The choice is
 final, is read with `display.diff_decisions` until the window closes, and applies
 no patch. Copy and Export take the whole text or the retained log tail.
->>>>>>> d9cf4c731d26431f7625d64e301676557b582738
