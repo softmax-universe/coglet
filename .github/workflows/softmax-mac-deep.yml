@@ -77,7 +77,9 @@ jobs:
             # on PRs/merge_groups only when FFI/xcframework inputs change.
             universal=false
             xcframework=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --xcframework)
-            if [[ "$EVENT_NAME" == merge_group && "$build" == true ]]; then
+            # Repeated label requests may reuse a fully qualified identical tree.
+            # Main interval qualification and explicit dispatch still execute.
+            if [[ "$EVENT_NAME" == pull_request && "$build" == true ]]; then
               reuse_args=(check-reuse --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
               if [[ "$xcframework" == true ]]; then
                 reuse_args+=(--require-xcframework)
