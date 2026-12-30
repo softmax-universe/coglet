@@ -29,7 +29,10 @@ pub fn read(capability: &str, result: &Value) -> bool {
     }
     // Scene part names, like PDF selections, can contain private sender-controlled text.
     TOOLS.contains(&capability)
-        || matches!(capability, "display.show_3d" | "display.update_3d" | "display.read_whiteboard")
+        || matches!(
+            capability,
+            "display.show_3d" | "display.update_3d" | "display.read_whiteboard"
+        )
         || match capability {
             "display.show_pdf" | "display.update_pdf" => has_pdf_selection(result),
             "display.list" => result
