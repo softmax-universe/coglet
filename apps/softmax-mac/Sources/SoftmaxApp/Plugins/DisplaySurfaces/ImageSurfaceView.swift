@@ -387,7 +387,8 @@ private struct ImageGalleryPane: View {
                 Color(nsColor: .underPageBackgroundColor)
                 if case .loaded(let image) = recovery.phase {
                     ScrollView([.horizontal, .vertical]) {
-                        Image(decorative: image.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+                        Image(image.image, scale: 1, label: Text(item.title ?? item.url.lastPathComponent))
+                            .resizable().aspectRatio(contentMode: .fit)
                             .frame(width: proxy.size.width * ImageSurfaceView.clamp(zoom.zoom * pinch),
                                    height: proxy.size.height * ImageSurfaceView.clamp(zoom.zoom * pinch))
                             .accessibilityLabel(item.title ?? item.url.lastPathComponent)
