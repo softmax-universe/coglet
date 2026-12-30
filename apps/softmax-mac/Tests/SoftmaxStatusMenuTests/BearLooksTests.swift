@@ -79,6 +79,8 @@ final class BearLooksTests: XCTestCase {
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
         let device = BearTestDevice()
         let host = FaceHost(shell: model, playbackDevice: device)
+        model.faceHost = host
+        model.replies.voice = true
         let frame = PCMFrame(samples: Array(repeating: 0.1, count: 2400), sampleRate: 24000, timestamp: 0)
         host.hubConversation.begin("one")
         host.hubConversation.receive(.audio(turn: "one", chunk: 0, seq: 0, frames: [frame], finalAudio: false, final: false))

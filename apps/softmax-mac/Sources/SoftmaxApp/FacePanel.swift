@@ -382,10 +382,10 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         if looks.offered {
             menu.addItem(choiceMenu("Bear", id: "face.menu.bear", choices: looks.bearChoices,
                                     chosen: looks.bear, action: #selector(chooseBearItem(_:))))
-            let colors = choiceMenu("Colors", id: "face.menu.bear_colors", choices: looks.schemeChoices,
-                                    chosen: looks.scheme, action: #selector(chooseBearColorsItem(_:)))
-            colors.isEnabled = looks.schemeApplies
-            menu.addItem(colors)
+            if looks.schemeApplies {
+                menu.addItem(choiceMenu("Colors", id: "face.menu.bear_colors", choices: looks.schemeChoices,
+                                        chosen: looks.scheme, action: #selector(chooseBearColorsItem(_:))))
+            }
         }
         return menu
     }
