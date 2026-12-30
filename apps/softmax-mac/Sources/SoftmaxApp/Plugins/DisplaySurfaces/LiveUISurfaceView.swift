@@ -57,6 +57,10 @@ import SoftmaxCore
         let bootstrap = """
         <script>
         (() => {
+          // WebRTC does not use fetch and is not reliably covered by CSP connect-src.
+          for (const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport']) {
+            Object.defineProperty(window, key, {value: undefined, writable: false, configurable: false});
+          }
           let state = {};
           Object.defineProperty(window, 'softmax', {value: Object.freeze({
             get state() { return state; },

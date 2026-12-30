@@ -95,6 +95,7 @@ import XCTest
             "display.stage_files urls;urls",
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
+            "display.show_ui html,state,title;html", "display.update_ui id,patch,state;id,state",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
             "display.show_audio title,transcript,url;url", "display.seek_audio id,seconds,span;id,seconds",
             "display.annotate_screen marks,targetFrame,ttl;marks", "display.clear_annotations ;",
