@@ -275,7 +275,7 @@ async fn session(
                     _ => {}
                 }
             }
-            () = tokio::time::sleep(Duration::from_millis(50)) => {
+            _ = cadence.tick() => {
                 if let Some(g) = &generation
                     && lease.pending.is_none() && Instant::now() >= next {
                     let sent = Instant::now();
