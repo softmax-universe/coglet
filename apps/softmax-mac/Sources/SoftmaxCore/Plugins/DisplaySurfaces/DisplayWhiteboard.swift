@@ -145,8 +145,8 @@ public enum WhiteboardNotation {
         for (index, edge) in edges.enumerated() {
             let a = point(edge.0), b = point(edge.1)
             result.append(.init(id: prefix + ".edge\(index)", kind: .arrow,
-                points: [.init(a.x + (horizontal ? 280 : 140), a.y + (horizontal ? 40 : 80)),
-                         .init(b.x + (horizontal ? 0 : 140), b.y + (horizontal ? 40 : 0))], step: step))
+                points: [.init(a.x + (horizontal ? 280 : 140), a.y + (horizontal ? height / 2 : height)),
+                         .init(b.x + (horizontal ? 0 : 140), b.y + (horizontal ? height / 2 : 0))], step: step))
         }
         try result.forEach { try $0.validate() }
         return result
