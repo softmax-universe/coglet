@@ -11,7 +11,7 @@ class TimingTests(unittest.TestCase):
                         'head_sha': 'abc', 'run_attempt': 1, 'conclusion': 'failure',
                         'created_at': '2026-12-30T00:00:00Z', 'updated_at': '2026-12-30T00:03:00Z'}
         self.jobs = {'total_count': 2, 'jobs': [
-            {'id': 1, 'name': 'macos-snapshots', 'status': 'completed', 'conclusion': 'failure',
+            {'id': 1, 'run_attempt': 1, 'name': 'macos-snapshots', 'status': 'completed', 'conclusion': 'failure',
                  'started_at': '2026-12-30T00:01:00Z', 'completed_at': '2026-12-30T00:03:00Z',
                  'steps': [{'name': 'UI', 'conclusion': 'failure',
                              'started_at': '2026-12-30T00:02:00Z', 'completed_at': '2026-12-30T00:03:00Z'}]},
