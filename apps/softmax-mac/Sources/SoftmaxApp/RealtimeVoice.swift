@@ -414,7 +414,7 @@ import FaceMac
     /// Losing the face or switching voice off silences this reply through recovery,
     /// even when no provider audio arrives while suppressed. Audio end/stop resets it.
     func silenceReply() {
-        if session.hasReplyInFlight || shell?.faceHost.speech.active == true { silentReply = true }
+        if audioReplyStarted || session.hasReplyInFlight { silentReply = true }
     }
     /// Stops only an in-flight spoken reply without disturbing an active mic capture.
     func interruptReply() {
