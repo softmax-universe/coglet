@@ -68,8 +68,6 @@ struct Remembered {
     withheld: bool,
 }
 
-/// The app answers a turn's calls one at a time. Once one goes unanswered, any
-/// later call would only queue behind it and use up the turn.
 #[derive(Default)]
 struct AppCalls {
     unanswered: bool,
