@@ -8,7 +8,7 @@ import { poseOf } from './babybear/pose.js';
  * model tool, and return the authoritative {revision, selected} on success.
  */
 export function avatarOptions(host, { person }) {
-  let state, busy = false;
+  let state, busy = false, epoch = 0;
   const status = document.createElement('p'); status.role = 'status';
   const cards = document.createElement('div');
   const undo = document.createElement('button'); undo.type = 'button'; undo.textContent = 'Undo avatar selection';
