@@ -5,9 +5,10 @@ import XCTest
 
 /// Native SwiftUI measurements of the same label and Layout used by Scene3DPins.
 @MainActor final class Scene3DCalloutLayoutTests: XCTestCase {
+    private final class ProbeView: NSView {}
     private struct BoundsProbe: NSViewRepresentable {
-        func makeNSView(context: Context) -> NSView { NSView() }
-        func updateNSView(_ nsView: NSView, context: Context) {}
+        func makeNSView(context: Context) -> ProbeView { ProbeView() }
+        func updateNSView(_ nsView: ProbeView, context: Context) {}
     }
 
     func testTwoLineBackgroundAndInkStayInsideEveryEdgeAtEveryTextSize() throws {
