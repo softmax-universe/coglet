@@ -42,10 +42,16 @@ class BrowserAdsContractTests(unittest.TestCase):
         self.assertEqual(request['edits'], [{'kind': 'undo', 'steps': 1}])
         # Normative temporal obligations cannot be expressed by structural CDDL.
         # Keep their explicit contract, without pretending this is a DOM undo proof.
-        prose = (ROOT / 'spec/capabilities/browser-mcp-macos.md').read_text()
+        text = (ROOT / 'spec/capabilities/browser-mcp-macos.md').read_text()
+        section = ' '.join(text.split('### Selector-free ad hiding')[1].split())
         for obligation in ('exactly one page change', 'restores every box of that step',
-                           'no undo\n  entry', 'without undoing earlier edits'):
-            self.assertIn(obligation, prose)
+                           'adds no undo entry', 'without undoing earlier edits'):
+            self.assertIn(obligation, section)
+
+    def test_only_a_report_step_asks_for_the_new_field(self):
+        self.valid('browser-batch', self.cases['batch-hide-ads'])
+        self.valid('browser-batch', self.cases['batch-hide-ads-report'])
+        self.assertNotIn('report', self.cases['batch-hide-ads']['steps'][0])
 
     def test_legacy_results_remain_valid(self):
         legacy = self.cases['batch-ads-legacy']
