@@ -53,8 +53,10 @@ import SoftmaxCore
         },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
     init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
-         deliver: (@MainActor (String) async throws -> Void)? = nil) {
+         deliver: (@MainActor (String) async throws -> Void)? = nil,
+         session: RealtimeVoiceSession? = nil, stopHandsFreeCapture: (() -> Void)? = nil) {
         self.shell = shell
+        self.stopHandsFreeCapture = stopHandsFreeCapture ?? { [weak shell] in shell?.captureModePlayback.duplex.stopCapture() }
         self.deliver = deliver ?? { [weak shell] text in
             guard let shell else { throw CancellationError() }
             try await shell.deliverConversation(text, source: .voice, generation: shell.runtime.generation)
