@@ -215,6 +215,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         lock.lock(); registeredPluginTools = plugin.compactMap { $0["name"] as? String }; lock.unlock()
         let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
+        lock.lock(); if epoch == ticket { acknowledged = true }; lock.unlock()
     }
     private func session(root: URL, device: String, ticket: UInt64) async throws -> Bool {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
