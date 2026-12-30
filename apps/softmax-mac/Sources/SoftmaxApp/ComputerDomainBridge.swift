@@ -145,7 +145,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
                 lock.lock(); pendingUIEvents -= 1; lock.unlock()
             }
             guard current(ticket) else { return }
-            try? Self.write(payload.value, fd: fd)
+            // Shut down before the next queued frame can follow a partial one.
+            do { try writeEvent(payload, fd) } catch { _ = shutdown(fd, SHUT_RDWR) }
         }
     }
 
