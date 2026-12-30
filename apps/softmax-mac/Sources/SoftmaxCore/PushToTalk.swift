@@ -109,9 +109,9 @@ public struct Utterance: Sendable, Equatable {
                 // frames produced by this held press.
                 guard startedAt != nil, state == .listening, frame.timestamp >= captureOpenedAt else { continue }
                 if !keys.allowsLiveFrames {
-                    // Gesture recognition intentionally withholds these frames. Give
-                    // forwarding its normal startup window after that wait, not
-                    // from microphone open (a single toggle tap can wait >0.5s).
+                    // Gesture recognition intentionally withholds these frames.
+                    // Let the first eligible frame start forwarding even after
+                    // the startup deadline; never replay provisional audio.
                     liveStartDeferred = true
                     continue
                 }
