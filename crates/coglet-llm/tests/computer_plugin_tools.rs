@@ -811,8 +811,55 @@ fn a_turn_that_found_files_cannot_open_the_web_cards_apps_or_files() {
     server.join().unwrap();
 }
 
+/// Each step is told as it starts, and only its kind.
+#[test]
+fn a_turn_tells_the_kind_of_each_step() {
+    use coglet_llm::computer::progress::Step;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |name: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":name,"type":"function","function":{"name":name,"arguments":"{}"}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call("apps_launch"),
+            call("files_find"),
+            // Refused after a file search, so it starts no step.
+            call("apps_launch"),
+            json!({"role":"assistant","content":"ok"}),
+        ],
+        |_, _| {},
+    );
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
+    planner
+        .run(
+            "k",
+            "find it and open it",
+            &[tool("files.find"), tool("apps.launch")],
+            |_, _| Ok(json!({"done":true})),
+        )
+        .unwrap();
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Working,
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Thinking
+        ]
+    );
+    server.join().unwrap();
+}
+
 #[test]
 fn web_search_pairs_media_and_blocks_injected_actions() {
+    use coglet_llm::computer::progress::Step;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let call = |id: &str, name: &str, args: Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
     let (endpoint, server) = fixture(
@@ -838,7 +885,11 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
             }
         },
     );
-    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
     let mut seen = Vec::new();
     let answer = planner.run("k", "show a cat", &[
         tool("web.search_images"), tool("display.show"), tool("clipboard.write"), tool("web.fetch")
@@ -850,5 +901,16 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
     }).unwrap();
     assert_eq!(answer, "Shown.");
     assert_eq!(seen, ["web.search_images", "display.show", "web.fetch"]);
+    assert_eq!(
+        *told.lock().unwrap(),
+        [
+            Step::Thinking,
+            Step::Searching,
+            Step::Thinking,
+            Step::Working,
+            Step::Reading,
+            Step::Thinking
+        ]
+    );
     server.join().unwrap();
 }

@@ -13,6 +13,8 @@ mod hermetic;
 mod place_wire;
 #[path = "app_presence/places.rs"]
 mod places;
+#[path = "app_presence/progress.rs"]
+mod progress;
 #[path = "app_presence/retention.rs"]
 mod retention;
 #[path = "app_presence/web.rs"]

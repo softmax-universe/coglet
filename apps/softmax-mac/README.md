@@ -484,6 +484,14 @@ may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 
 (`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
 router answers with a new `presence_update`.
 
+Version 10 adds what a turn is doing before it has words. `turn_progress` (`turn_id`,
+`step`: `thinking`, `searching`, `reading` or `working`) is sent when the router's runtime
+starts such a step, at most every 250 ms, and carries nothing else. It holds until the next
+one, words, `turn_done` or `conversation_error`. A turn that another coglet answers is only
+known to be `working`. `face_mood` names then come from `MOODS` in
+`coglet_proto::conversation` (emotions and gestures, any number of them in one reply). For
+older versions the router sends the listed name's fallback among the six above.
+
 With a version 9 router the icon of the place in front carries a small Softmax mark while
 the router lists a live connection there: a registered app or game, or a connected page. An
 ordinary app keeps its own icon without the mark, and older routers show no mark. The mark
