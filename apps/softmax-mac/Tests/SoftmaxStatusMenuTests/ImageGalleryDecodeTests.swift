@@ -44,28 +44,15 @@ final class ImageGalleryDecodeTests: XCTestCase {
     }
 
     func testExtremeSourcePixelsAreRefusedBeforeCodecDecode() throws {
-        // Keep a real TIFF's complete IFD and payload, changing only its dimension metadata.
-        var data = try fixture()
-        let little = data[0] == 0x49
-        func integer(_ offset: Int, _ count: Int) -> Int {
-            (0..<count).reduce(0) { $0 | Int(data[offset + $1]) << (8 * (little ? $1 : count - 1 - $1)) }
-        }
-        let directory = integer(4, 4)
-        let count = integer(directory, 2)
-        var patched = 0
-        for index in 0..<count {
-            let offset = directory + 2 + index * 12
-            guard [256, 257].contains(integer(offset, 2)) else { continue }
-            let type = integer(offset + 2, 2)
-            XCTAssertTrue([3, 4].contains(type))
-            let size = type == 3 ? 2 : 4
-            for byte in 0..<size {
-                let shift = 8 * (little ? byte : size - 1 - byte)
-                data[offset + 8 + byte] = UInt8((65535 >> shift) & 255)
-            }
-            patched += 1
-        }
-        XCTAssertEqual(patched, 2)
+        // A patched small TIFF has inconsistent strip dimensions: ImageIO can reject
+        // it before returning metadata. Supply complete, valid compressed scanlines.
+        let data = packBitsTIFF(width: 10_001, height: 10_000)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData,
+            [kCGImageSourceShouldCache: false] as CFDictionary))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual((properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 10_001)
+        XCTAssertEqual((properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 10_000)
+        XCTAssertGreaterThan(10_001 * 10_000, ImageGalleryDecode.maxSourcePixels)
         XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
             XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
         }
