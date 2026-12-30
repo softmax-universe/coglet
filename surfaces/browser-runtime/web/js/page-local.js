@@ -49,8 +49,16 @@ export function localPage(publish, ownDocument = document) {
   };
   for (const type of ["focus", "blur", "pageshow"]) addEventListener(type, update);
   ownDocument.addEventListener("visibilitychange", update);
-  new MutationObserver(update).observe(ownDocument.head, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ["content", "href", "rel"],
+  new MutationObserver((records) => {
+    const next = describe();
+    if (!records || !description || next.icon !== description.icon) return update();
+    if (next.name !== description.name) {
+      description = next;
+      publish({ ...facts(), icon: cachedIcon });
+    }
+  }).observe(ownDocument.head, {
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ["content", "href", "rel", "name", "property"],
   });
   update();
 }
