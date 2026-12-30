@@ -199,6 +199,9 @@ class BaselineTests(unittest.TestCase):
 
         class Client:
             def get_json(self, path):
+                outer.requests.append(path)
+                if "/jobs?filter=all&" in path:
+                    return outer.cancelled_jobs
                 if "/workflows/" in path:
                     return {"workflow_runs": outer.runs}
                 if "/jobs?" in path:
