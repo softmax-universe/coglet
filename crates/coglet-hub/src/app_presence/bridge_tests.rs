@@ -129,6 +129,9 @@ fn manifests_are_bounded_and_computer_stays_allowlisted() {
         r["catalog"][0]["name"] = json!(name);
         assert!(check(r).is_err());
     }
+    let mut duplicated = registration();
+    duplicated["catalog"] = json!([duplicated["catalog"][0], duplicated["catalog"][0]]);
+    assert!(check(duplicated).is_err());
     let mut r = registration();
     r["catalog"][0]["parameters"]["type"] = json!("array");
     assert!(check(r).is_err());
