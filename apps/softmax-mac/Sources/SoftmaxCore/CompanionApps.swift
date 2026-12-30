@@ -48,13 +48,17 @@ public struct CompanionAppContext: Equatable, Sendable {
     /// last in front, so that stands until the app comes forward again.
     public mutating func routerReported(activeApp: String, pending: [HubPendingDomainUpdate] = []) {
         domains.formUnion(pending.map(\.domain))
+        // A report about some other app says nothing about the one shown in front.
+        let described = routerBundleID == nil || routerBundleID == foreground?.bundleID ? foreground : nil
         if activeApp != CompanionApps.computerID {
             domains.insert(activeApp)
-            if let foreground { domainByBundleID[foreground.bundleID] = activeApp }
-        } else if let foreground {
-            let domain = domainByBundleID.removeValue(forKey: foreground.bundleID)
-                ?? CompanionApps.domain(bundleID: foreground.bundleID)
-            if let domain { domains.remove(domain) }
+            if let described { domainByBundleID[described.bundleID] = activeApp }
+        } else if let described {
+            let domain = domainByBundleID.removeValue(forKey: described.bundleID)
+                ?? CompanionApps.domain(bundleID: described.bundleID)
+            // A late report can tie a domain to a second app. Detaching that one keeps
+            // the domain for the app that still owns it.
+            if let domain, !domainByBundleID.values.contains(domain) { domains.remove(domain) }
         }
     }
     public mutating func routerDisconnected() {
