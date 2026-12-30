@@ -5,14 +5,24 @@ import SoftmaxCore
 
 /// A read-only, click-through panel: holding Option never takes focus from another app.
 @MainActor final class ListeningThoughtBubble {
-    private let panel: BabybearBubblePanel
+    private let model: ShellModel
+    /// Made on the first press, not for every overlay that never hears one.
+    private var panel: BabybearBubblePanel?
     private var subscription: AnyCancellable?
     private let anchor: () -> CGRect?
     private var size = CGSize(width: 280, height: 100)
     init(model: ShellModel, anchor: @escaping () -> CGRect?) {
-        self.anchor = anchor
-        panel = BabybearBubblePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                    backing: .buffered, defer: false)
+        self.model = model; self.anchor = anchor
+        subscription = model.$liveTranscript.sink { [weak self] transcript in
+            guard let self else { return }
+            guard transcript.isVisible, anchor() != nil else { hide(); return }
+            let panel = panel ?? makePanel()
+            position(); panel.orderFrontRegardless()
+        }
+    }
+    private func makePanel() -> BabybearBubblePanel {
+        let panel = BabybearBubblePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                        backing: .buffered, defer: false)
         panel.allowsKeyboardFocus = { false }
         panel.title = "Baby Bear is listening"
         panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false
@@ -27,15 +37,12 @@ import SoftmaxCore
         view.sizingOptions = []
         panel.contentView = view
         SoftmaxWindowExclusionRegistry.shared.register(panel)
-        subscription = model.$liveTranscript.sink { [weak self] transcript in
-            guard let self else { return }
-            if transcript.isVisible, anchor() != nil { position(); panel.orderFrontRegardless() }
-            else { panel.orderOut(nil) }
-        }
+        self.panel = panel
+        return panel
     }
-    func hide() { panel.orderOut(nil) }
+    func hide() { panel?.orderOut(nil) }
     func position() {
-        guard let anchor = anchor(),
+        guard let panel, let anchor = anchor(),
               let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }) ?? NSScreen.main else { return }
         panel.setFrame(OrbGeometry.overheadFrame(anchor: anchor, size: size, in: screen.visibleFrame), display: false)
     }
