@@ -140,7 +140,7 @@ impl RuntimeService {
         store: &DurableStore,
     ) -> Result<usize> {
         let heads = store.record_heads();
-        let mut expected = root.clone();
+        let mut expected: std::sync::Arc<Value> = root.clone().into();
         let mut offset = 0;
         let base = state.checkpoint.as_ref();
         let mut time_floor = base.map_or(0, |b| b.time);
