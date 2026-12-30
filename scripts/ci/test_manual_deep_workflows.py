@@ -5,7 +5,7 @@ from test_ci_budget import ROOT, budgeted_jobs, parse_jobs, triggers
 
 
 class ManualDeepWorkflowTests(unittest.TestCase):
-    def test_deep_workflows_preserve_main_mac_but_not_pr_entry_points(self):
+    def test_deep_workflows_preserve_main_mac_and_explicit_requests(self):
         expected = {
             "docs-browser.yml": {"workflow_dispatch"},
             # Required newest-main qualification is separate from fast PR CI.
