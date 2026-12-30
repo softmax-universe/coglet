@@ -68,7 +68,7 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
         assert_eq!(bridge.catalog().unwrap(), [json!({"name": "display.list"})]);
         assert!(!bridge.offers_browser());
     }
-    assert!(asked.elapsed() < Duration::from_secs(5));
+    assert!(since.elapsed() < Duration::from_secs(5));
     drop(release);
     offer(&[]);
     // Settings can ask about the account. That offers nothing.
