@@ -76,6 +76,9 @@ extension DisplaySurfaceWindow {
         windows[id] = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
             self?.windowClosedByUser(closed)
         }
+        if case .whiteboard(let board) = content {
+            whiteboards[id] = windows[id]?.whiteboardSession ?? WhiteboardSession(board)
+        }
         surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
         return id
     }
