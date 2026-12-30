@@ -250,7 +250,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   `number`, and answers with `cogent.answer` and that number. Other top-level operations are
   ignored, as are Chrome and helper controls inside `ask`. It is not an owner face: it cannot
   keep or recall a place, catch up app history, return Chrome task results, start helpers or
-  Chrome tasks, or receive queued helper news. Page action lines still work.
+  Chrome tasks, or receive queued helper news. Its model request has no owner conversation,
+  Primer notes, or app-context hint, and its exchanges are not added to the owner's history.
+  Each site question stands alone; page action lines still work.
 
   Updating the source alone does not refresh stored templates. After building with `build.sh`,
   an authorized operator must store the adopted Connect template again with
