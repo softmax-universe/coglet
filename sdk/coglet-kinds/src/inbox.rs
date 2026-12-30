@@ -10,7 +10,10 @@ pub enum Inbox {
     #[serde(rename = "inbox.ask")]
     Ask { id: String, query: InboxQuery },
     #[serde(rename = "inbox.answer")]
-    Answer { id: String, result: Outcome<InboxReply> },
+    Answer {
+        id: String,
+        result: Outcome<InboxReply>,
+    },
 }
 
 /// An item id is local to the inbox, not the enclosing request id.
@@ -34,7 +37,9 @@ fn empty_rules() -> Value {
 }
 impl Default for InboxRules {
     fn default() -> Self {
-        Self { content: empty_rules() }
+        Self {
+            content: empty_rules(),
+        }
     }
 }
 fn default_limit() -> u32 {
@@ -45,8 +50,12 @@ fn default_limit() -> u32 {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum InboxQuery {
     /// Insert or replace one entry; returns the committed entry.
-    Put { entry: InboxEntry },
-    Get { entry_id: String },
+    Put {
+        entry: InboxEntry,
+    },
+    Get {
+        entry_id: String,
+    },
     /// Ascending entry-id order, exclusive `after`; limit must be 1..=100.
     List {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -54,10 +63,14 @@ pub enum InboxQuery {
         #[serde(default = "default_limit")]
         limit: u32,
     },
-    Remove { entry_id: String },
+    Remove {
+        entry_id: String,
+    },
     GetRules,
     /// Validate and atomically replace rules; invalid rules leave old rules intact.
-    SetRules { rules: InboxRules },
+    SetRules {
+        rules: InboxRules,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,19 +120,89 @@ pub mod conformance {
             labels: vec![],
         };
         let cases = [
-            ("put", InboxQuery::Put { entry: entry.clone() }, InboxReply::Entry { entry: Some(entry.clone()) }),
-            ("put", InboxQuery::Put { entry: entry.clone() }, InboxReply::Entry { entry: Some(entry.clone()) }),
-            ("get", InboxQuery::Get { entry_id: entry.id.clone() }, InboxReply::Entry { entry: Some(entry.clone()) }),
-            ("list", InboxQuery::List { after: None, limit: 100 }, InboxReply::Entries { entries: vec![entry.clone()] }),
-            ("set-rules", InboxQuery::SetRules { rules: InboxRules::default() }, InboxReply::Rules { rules: InboxRules::default() }),
-            ("get-rules", InboxQuery::GetRules, InboxReply::Rules { rules: InboxRules::default() }),
-            ("remove", InboxQuery::Remove { entry_id: entry.id.clone() }, InboxReply::Removed { existed: true }),
-            ("remove-again", InboxQuery::Remove { entry_id: entry.id.clone() }, InboxReply::Removed { existed: false }),
-            ("missing", InboxQuery::Get { entry_id: entry.id }, InboxReply::Entry { entry: None }),
+            (
+                "put",
+                InboxQuery::Put {
+                    entry: entry.clone(),
+                },
+                InboxReply::Entry {
+                    entry: Some(entry.clone()),
+                },
+            ),
+            (
+                "put",
+                InboxQuery::Put {
+                    entry: entry.clone(),
+                },
+                InboxReply::Entry {
+                    entry: Some(entry.clone()),
+                },
+            ),
+            (
+                "get",
+                InboxQuery::Get {
+                    entry_id: entry.id.clone(),
+                },
+                InboxReply::Entry {
+                    entry: Some(entry.clone()),
+                },
+            ),
+            (
+                "list",
+                InboxQuery::List {
+                    after: None,
+                    limit: 100,
+                },
+                InboxReply::Entries {
+                    entries: vec![entry.clone()],
+                },
+            ),
+            (
+                "set-rules",
+                InboxQuery::SetRules {
+                    rules: InboxRules::default(),
+                },
+                InboxReply::Rules {
+                    rules: InboxRules::default(),
+                },
+            ),
+            (
+                "get-rules",
+                InboxQuery::GetRules,
+                InboxReply::Rules {
+                    rules: InboxRules::default(),
+                },
+            ),
+            (
+                "remove",
+                InboxQuery::Remove {
+                    entry_id: entry.id.clone(),
+                },
+                InboxReply::Removed { existed: true },
+            ),
+            (
+                "remove-again",
+                InboxQuery::Remove {
+                    entry_id: entry.id.clone(),
+                },
+                InboxReply::Removed { existed: false },
+            ),
+            (
+                "missing",
+                InboxQuery::Get { entry_id: entry.id },
+                InboxReply::Entry { entry: None },
+            ),
         ];
         for (id, query, reply) in cases {
-            let expected = Inbox::Answer { id: id.into(), result: Outcome::Ok(reply) };
-            if exchange(Inbox::Ask { id: id.into(), query }) != expected {
+            let expected = Inbox::Answer {
+                id: id.into(),
+                result: Outcome::Ok(reply),
+            };
+            if exchange(Inbox::Ask {
+                id: id.into(),
+                query,
+            }) != expected
+            {
                 return Err(format!("inbox contract case {id} failed"));
             }
         }
