@@ -22,6 +22,19 @@ installer = fixture.installer
 
 
 class NativeBrowserProvisioningSchemaTests(unittest.TestCase):
+    def test_all_browser_pin_consumers_match_distribution(self):
+        pin = (ROOT / "spec/catalogs/browser.catalog.v1.sha256").read_text().strip()
+        self.assertEqual(hashlib.sha256((ROOT / "spec/catalogs/browser.catalog.v1.json").read_bytes()).hexdigest(), pin)
+        for path in [
+            "crates/coglet-types/src/browser_work.rs",
+            "apps/softmax-mac/Runtime/Sources/SoftmaxRuntime/BrowserSurfaceProvisioning.swift",
+            "apps/softmax-mac/Surface/Sources/SoftmaxAppSurface/FaceWorkProvisioning.swift",
+            "apps/softmax-mac/tools/install_speech_echo.py",
+            "apps/softmax-mac/tools/runtime-config.schema.json",
+        ]:
+            with self.subTest(path=path):
+                self.assertIn('"' + pin + '"', (ROOT / path).read_text())
+
     def test_independent_consumer_schema_and_tampering(self):
         case = fixture.BrowserWorkProvisioningTests("test_install_serializes_only_independent_consumer_selections")
         case.setUp()
