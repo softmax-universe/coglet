@@ -22,11 +22,15 @@ struct simd_quatd {
     init(ix: Double, iy: Double, iz: Double, r: Double) { vector = SIMD4(ix, iy, iz, r) }
     init(angle: Double, axis: V) { vector = SIMD4(axis * sin(angle / 2), cos(angle / 2)) }
     init(_ m: simd_double3x3) {
-        let (x, y, z) = m.columns, w = max(0, 1 + x.x + y.y + z.z).squareRoot() / 2
-        func s(_ v: Double, _ sign: Double) -> Double { copysign(max(0, v).squareRoot() / 2, sign) }
-        if w > 0.1 { vector = SIMD4((y.z - z.y) / (4 * w), (z.x - x.z) / (4 * w), (x.y - y.x) / (4 * w), w); return }
-        let qx = s(1 + x.x - y.y - z.z, 1), qy = s(1 - x.x + y.y - z.z, x.y + y.x), qz = s(1 - x.x - y.y + z.z, x.z + z.x)
-        vector = SIMD4(qx, qy, qz, w)
+        // Divide by the largest of the four components, which keeps the signs right.
+        let (x, y, z) = m.columns, t = [x.x - y.y - z.z, y.y - x.x - z.z, z.z - x.x - y.y, x.x + y.y + z.z]
+        let k = (0..<4).max { t[$0] < t[$1] }!, s = 2 * (1 + t[k]).squareRoot()
+        switch k {
+        case 0: vector = SIMD4(s / 4, (x.y + y.x) / s, (z.x + x.z) / s, (y.z - z.y) / s)
+        case 1: vector = SIMD4((x.y + y.x) / s, s / 4, (y.z + z.y) / s, (z.x - x.z) / s)
+        case 2: vector = SIMD4((z.x + x.z) / s, (y.z + z.y) / s, s / 4, (x.y - y.x) / s)
+        default: vector = SIMD4((y.z - z.y) / s, (z.x - x.z) / s, (x.y - y.x) / s, s / 4)
+        }
     }
     var xyz: V { V(vector.x, vector.y, vector.z) }
     var inverse: simd_quatd { .init(vector: SIMD4(-xyz, vector.w)) }
