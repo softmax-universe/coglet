@@ -93,6 +93,41 @@ private struct MuteTokens: RealtimeTokenSource {
         XCTAssertEqual(truncations.first?["audio_end_ms"] as? Int, 600)
     }
 
+    func testSecondUtteranceWhileProviderConnectsReplacesInputAndStaysLive() async throws {
+        let shell = ShellModel(testing: true), socket = MuteSocket()
+        shell.handsFree = true
+        var receive: (@MainActor (String) -> Void)?
+        let session = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: MuteTokens()),
+            sockets: { _, handler, _ in receive = handler; return socket })
+        let voice = AppRealtimeVoice(shell: shell, session: session, stopHandsFreeCapture: {})
+        shell.realtimeVoice = voice
+        defer { voice.close() }
+        shell.ptt.permissionProvider = {
+            PermissionSnapshot(microphone: .granted, inputMonitoring: true, accessibility: true)
+        }
+        voice.showHandsFreeLive(true)
+        var time = 0.0
+        func speak(_ level: Float) {
+            for value in [level] + Array(repeating: Float(0), count: 6) {
+                voice.handsFreeFrame(PCMFrame(samples: Array(repeating: value, count: 2400), sampleRate: 24000, timestamp: time))
+                time += 0.1
+            }
+        }
+        speak(0.2) // the token is still being minted
+        for _ in 0..<1000 { if receive != nil { break }; await Task.yield() }
+        XCTAssertNotNil(receive)
+        speak(0.3) // the provider handshake is still pending
+        XCTAssertTrue(shell.handsFree); XCTAssertTrue(shell.handsFreeLive)
+        receive?("{\"type\":\"session.updated\"}")
+        session.openSpeechSession(id: String(repeating: "d", count: 32), route: VoiceRoute.openaiRealtime.rawValue) { XCTAssertTrue($0) }
+        XCTAssertEqual(socket.sent.filter { $0["type"] as? String == "input_audio_buffer.commit" }.count, 1)
+        let uploaded = socket.sent.reduce(0) { total, event in
+            guard event["type"] as? String == "input_audio_buffer.append", let audio = event["audio"] as? String else { return total }
+            return total + (Data(base64Encoded: audio)?.count ?? 0)
+        }
+        XCTAssertEqual(Double(uploaded), 24_000 * 2 * 0.7, accuracy: 8, "only the newer utterance is delivered")
+    }
+
     func testCaptureFailureTruncatesAtDuplexPositionBeforeReleasingTheGraph() async throws {
         try await assertFailureTruncates { $0.captureFailed = true }
     }
