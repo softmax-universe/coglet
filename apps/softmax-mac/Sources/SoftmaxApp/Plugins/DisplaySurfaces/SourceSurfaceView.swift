@@ -35,6 +35,7 @@ struct SourceSurfaceView: View {
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
+        GeometryReader { geometry in
         VStack(spacing: 0) {
             // Two rows keep toolbar actions accessible at the 320-point minimum,
             // even with the largest Settings text. No fixed-height clipping.
@@ -95,8 +96,9 @@ struct SourceSurfaceView: View {
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
-                }.frame(maxHeight: 120 * scale)
+                }.frame(maxHeight: min(120 * scale, geometry.size.height / 4))
             }
+        }
         }
         .onAppear {
             if case .code(let code) = session.content { line = code.line; jump = String(line); jumpRevision += 1 }

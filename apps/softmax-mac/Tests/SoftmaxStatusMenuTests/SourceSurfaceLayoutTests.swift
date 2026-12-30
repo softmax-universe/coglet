@@ -15,13 +15,13 @@ import XCTest
                     let host = NSHostingView(rootView: SourceSurfaceView(session: session)
                         .modifier(SoftmaxTheme()).environment(\.softmaxTextScale, scale)
                         .environment(\.colorScheme, dark ? .dark : .light))
-                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 360),
+                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
                                           styleMask: [.borderless], backing: .buffered, defer: false)
                     window.isReleasedWhenClosed = false
                     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     window.contentView = host; window.orderBack(nil)
                     defer { window.contentView = nil; window.close() }
-                    host.frame = NSRect(x: 0, y: 0, width: 320, height: 360)
+                    host.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
                     host.layoutSubtreeIfNeeded()
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
                     let textViews = descendants(host).compactMap { $0 as? NSTextView }
