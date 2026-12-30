@@ -6,6 +6,7 @@ fn png() -> Vec<u8> {
 }
 #[test]
 fn mocked_generation_and_edit_return_displayable_files_without_overwrite() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     use std::net::TcpListener;
     let tmp = tempfile::tempdir().unwrap();
     let surfaces = tmp.path().join("surfaces");
