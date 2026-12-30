@@ -121,7 +121,7 @@ import XCTest
                     host.sizingOptions = []
                     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     host.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                    try await Task.sleep(for: .milliseconds(50))
                     let frame = session.view.convert(session.view.bounds, to: host)
                     XCTAssertGreaterThan(frame.height, 40); XCTAssertGreaterThan(frame.width, 100)
                     XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(frame), "PDF clipped: \(frame)")

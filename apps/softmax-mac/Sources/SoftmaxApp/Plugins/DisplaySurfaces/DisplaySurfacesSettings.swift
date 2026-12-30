@@ -75,10 +75,10 @@ struct DisplaySurfacesSettings: View {
 
     private func open(_ action: @escaping @MainActor () async throws -> SurfaceID) {
         Task { @MainActor in
-        do { _ = try await action(); failure = nil }
-        catch DisplaySurfaceError.pluginDisabled { failure = "Display surfaces are turned off." }
-        catch DisplaySurfaceError.rejected { failure = "That URL is not allowed." }
-        catch { failure = "Unable to open the surface." }
+            do { _ = try await action(); failure = nil }
+            catch DisplaySurfaceError.pluginDisabled { failure = "Display surfaces are turned off." }
+            catch DisplaySurfaceError.rejected { failure = "That URL is not allowed." }
+            catch { failure = "Unable to open the surface." }
         }
     }
 }
