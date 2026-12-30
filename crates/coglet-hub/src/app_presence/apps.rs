@@ -433,10 +433,20 @@ mod tests {
         ] {
             backend.runtime_app_ready(&app).await.unwrap();
             cancel.send(stop).unwrap();
-            let reply = request(&backend, cogent.clone(), app.clone(), "hello", false,
-                || current, cancelled.clone()).await;
+            let reply = request(
+                &backend,
+                cogent.clone(),
+                app.clone(),
+                "hello",
+                false,
+                || current,
+                cancelled.clone(),
+            )
+            .await;
             assert_eq!(reply, expected);
-            if !stop { assert!(backend.runtime_app_at(None).is_none()); }
+            if !stop {
+                assert!(backend.runtime_app_at(None).is_none());
+            }
         }
         // Losing the face forgets it.
         backend.set_face_present(false, "test").await.unwrap();
