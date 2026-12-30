@@ -53,16 +53,26 @@ struct AccountRow: View {
         let enabled = plugins.isEnabled(service.pluginID)
         let state = Self.shown(accounts.state(service), enabled: enabled)
         let text = PluginPresentation(service.descriptor)
+        let linked = enabled ? accounts.accounts(service) : []
         PluginRow(symbol: text.symbol, title: text.title, summary: text.line, notes: Self.notes(service, state)) {
-            Button(Self.button(state)) { press(state, enabled: enabled) }
-                .disabled(state == .asking)
-                .accessibilityLabel("\(Self.button(state)) \(service.name)")
-                .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
-                    route: "plugins", label: "\(service.name) account", failure: failure)
+            // With accounts listed, each has its own buttons below.
+            if Self.hasButton(state, listed: !linked.isEmpty) {
+                Button(Self.button(state)) {
+                    if state == .signingIn, !linked.isEmpty { accounts.openAgain(service) } else { press(state, enabled: enabled) }
+                }
+                    .disabled(state == .asking)
+                    .accessibilityLabel("\(Self.button(state)) \(service.name)")
+                    .localOnlySetting(id: "settings.plugins.\(service.pluginID).account", registry: registry,
+                        route: "plugins", label: "\(service.name) account", failure: failure)
+            }
         }
         // Nothing is asked about a plugin that is off.
         .onAppear { if enabled { accounts.look(service) } }
         .onChange(of: enabled) { _, on in if on { accounts.look(service) } }
+        if !linked.isEmpty {
+            LinkedAccountRows(accounts: accounts, service: service, linked: linked, state: state,
+                              registry: registry, failure: failure)
+        }
     }
 
     private func press(_ state: ConnectedAccounts.State, enabled: Bool) {
@@ -81,6 +91,10 @@ struct AccountRow: View {
     /// A plugin that is off offers to connect. `forgotten` stays on show.
     static func shown(_ state: ConnectedAccounts.State, enabled: Bool) -> ConnectedAccounts.State {
         enabled || state == .forgotten ? state : .notConnected
+    }
+
+    static func hasButton(_ state: ConnectedAccounts.State, listed: Bool) -> Bool {
+        !listed || [.signingIn, .failed, .noKey, .unknown].contains(state)
     }
 
     static func button(_ state: ConnectedAccounts.State) -> String {

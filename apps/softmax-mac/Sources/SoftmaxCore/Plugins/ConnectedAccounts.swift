@@ -94,6 +94,7 @@ public enum AccountAnswer: Equatable, Sendable {
     @Published public private(set) var states: [AccountService: State] = [:]
     @Published public private(set) var linked: [AccountService: [LinkedAccount]] = [:]
     private var work: [AccountService: Task<Void, Never>] = [:]
+    private var pages: [AccountService: URL] = [:]
     private let ask: Ask
     private let open: @MainActor (URL) -> Void
     private let pause: Duration
@@ -115,6 +116,8 @@ public enum AccountAnswer: Equatable, Sendable {
     public func connect(_ service: AccountService) { start(service, .connect) }
     public func disconnect(_ service: AccountService, account: String? = nil) { start(service, .disconnect, account) }
     public func add(_ service: AccountService) { start(service, .add) }
+    /// The same page again, without asking for another sign-in.
+    public func openAgain(_ service: AccountService) { if let page = pages[service] { open(page) } }
     public func signInAgain(_ service: AccountService, account: String) { start(service, .again, account) }
     public func makeDefault(_ service: AccountService, account: String) { start(service, .makeDefault, account) }
 
@@ -131,6 +134,7 @@ public enum AccountAnswer: Equatable, Sendable {
         states[service] = .signingIn
         // With another account already working, only a new one ends the wait.
         let before = working(accounts(service))
+        pages[service] = page
         open(page)
         for _ in 0..<Self.looks {
             try? await Task.sleep(for: pause)
