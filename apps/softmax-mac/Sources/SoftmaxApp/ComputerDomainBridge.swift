@@ -318,7 +318,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
         }
         return data
     }
-    static func write(_ object: [String: Any], fd: Int32) throws {
+    // Per-send flags, never O_NONBLOCK/SO_SNDTIMEO: dup shares the socket with
+    // tool results. An observation must fail promptly on backpressure without
+    // changing their blocking policy. The caller shuts down on any partial frame.
+    static func write(_ object: [String: Any], fd: Int32, nonblocking: Bool = false) throws {
         let body = try JSONSerialization.data(withJSONObject: object)
         guard (1...maximumFrame).contains(body.count) else { throw WireError.invalid }
         let size = UInt32(body.count)
