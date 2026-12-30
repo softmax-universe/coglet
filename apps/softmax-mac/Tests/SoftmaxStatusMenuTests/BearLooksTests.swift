@@ -28,16 +28,14 @@ import SoftmaxCore
 
 @MainActor
 final class BearLooksTests: XCTestCase {
-    private var suite = ""
+    private let suite = "BearLooksTests.\(UUID().uuidString)"
     private func preferences() throws -> BearPreferences {
-        if suite.isEmpty {
-            let name = "BearLooksTests.\(UUID().uuidString)"
-            suite = name
-            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
-        }
-        return BearPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        BearPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
     }
+    private func forget() { UserDefaults.standard.removePersistentDomain(forName: suite) }
+
     func testNothingIsOfferedOrChangedUntilABearIsBundled() throws {
+        defer { forget() }
         let saved = try preferences()
         saved.bear = "bramble"; saved.scheme = "panda"
         let looks = BearLooks(preferences: saved)
@@ -56,6 +54,7 @@ final class BearLooksTests: XCTestCase {
     }
 
     func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {
+        defer { forget() }
         let provider = FakeBears()
         let looks = BearLooks(preferences: try preferences(), provider: provider)
         XCTAssertTrue(looks.offered)
@@ -75,6 +74,7 @@ final class BearLooksTests: XCTestCase {
     }
 
     func testSwitchingFromTheMenuWhileSpeakingDoesNotStopTheReply() throws {
+        defer { forget() }
         let model = ShellModel(testing: true)
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
         let device = BearTestDevice()
