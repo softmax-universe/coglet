@@ -23,9 +23,11 @@ export function avatarOptions(host, { person }) {
     // independently segregate person ingress; this is not an auth credential.
     if (!event.isTrusted || busy || !state) return;
     busy = true; enable();
-    const revision = state.revision;
+    const revision = state.revision, started = epoch;
     try {
-      state = await person(action, { ...(candidate ? { candidate } : {}), expected_revision: revision });
+      const next = await person(action, { ...(candidate ? { candidate } : {}), expected_revision: revision });
+      if (started !== epoch) return;
+      state = next;
       status.textContent = state.selected ? 'Selected this private authoring choice. Not installed.' : 'No authoring choice selected.';
     } catch { status.textContent = 'Not changed. Refresh this conversation before trying again.'; }
     finally { busy = false; enable(); }
