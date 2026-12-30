@@ -13,7 +13,8 @@
 //
 // Then, when the visitor asks something, the frame asks for a look at the page, and this
 // script gives it one (look.js). Without the attribute nothing of the page goes into the
-// frame. The site learns when a look is asked for, and nothing of what is said.
+// frame as page content. Current presence display facts still go to the frame
+// locally (below). The site learns when a look is asked for, not what is said.
 //
 // Presence facts go only to the frame, on a schedule independent of listeners.
 (() => {
