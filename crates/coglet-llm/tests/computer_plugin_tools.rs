@@ -847,7 +847,11 @@ fn web_search_pairs_media_and_blocks_injected_actions() {
             }
         },
     );
-    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = told.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_steps(move |step| steps.lock().unwrap().push(step));
     let mut seen = Vec::new();
     let answer = planner.run("k", "show a cat", &[
         tool("web.search_images"), tool("display.show"), tool("clipboard.write"), tool("web.fetch")
