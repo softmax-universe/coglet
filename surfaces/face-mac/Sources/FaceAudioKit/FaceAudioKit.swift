@@ -17,6 +17,7 @@ public struct AudioConfiguration: Equatable, Sendable {
         self.inputUID = inputUID; self.outputUID = outputUID
         self.echoCancellation = echoCancellation
         self.captureOnly = captureOnly
+        self.requireEchoCancellation = requireEchoCancellation
     }
 }
 
