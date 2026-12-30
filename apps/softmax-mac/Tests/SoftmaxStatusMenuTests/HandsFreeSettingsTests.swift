@@ -32,6 +32,42 @@ import SoftmaxAppSurface
         XCTAssertFalse(shell.handsFreeLive)
         XCTAssertFalse(shell.faceHost.liveMicrophone)
     }
+    func testHandsFreeCatalogNeverGrantsMicrophoneOptIn() throws {
+        for available in [false, true] {
+            let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "hotkey" }
+            var enabled = false
+            let view = HandsFreeSettings(enabled: Binding(get: { enabled }, set: { enabled = $0 }),
+                available: available, shortcut: "Right Option", registry: registry,
+                failure: { XCTFail("Registration failed: \($0)") })
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 579, height: 500),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: view)
+            window.orderBack(nil)
+            defer { window.contentView = nil; window.close() }
+            let deadline = Date().addingTimeInterval(2)
+            while registry.registrationInventory().isEmpty && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            }
+            XCTAssertEqual(registry.registrationInventory().map(\.id), [HandsFreeSettings.controlID])
+            let args: CBORValue = .map([.init("control", .text(HandsFreeSettings.controlID)),
+                .init("verb", .text("toggle")), .init("window", .text("settings")),
+                .init("value", .boolean(true))])
+            XCTAssertThrowsError(try registry.prepare(args, sensitive: false))
+            // Even with sensitive authority, an available control refuses the
+            // adapter invocation before touching the local microphone binding.
+            if available {
+                let prepared = try registry.prepare(args, sensitive: true)
+                XCTAssertThrowsError(try registry.perform(prepared, authorized: { true })) {
+                    XCTAssertEqual($0 as? ControlRegistryFailure, .unsupported)
+                }
+            } else {
+                XCTAssertThrowsError(try registry.prepare(args, sensitive: true))
+            }
+            XCTAssertFalse(enabled)
+        }
+    }
+
     func testHandsFreeSettingsWrapAtMinimumDetailWidthInBothSchemes() throws {
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1.0, 1.6] {
