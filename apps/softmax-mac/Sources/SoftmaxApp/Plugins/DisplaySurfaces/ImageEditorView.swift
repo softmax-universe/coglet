@@ -192,13 +192,24 @@ struct ImageEditorExportControls: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .windowBackgroundColor))
-        .coordinateSpace(name: "image-editor.exports")
-        .onPreferenceChange(ImageEditorControlFrames.self, perform: onFrames)
+        .overlayPreferenceValue(ImageEditorControlFrames.self) { anchors in
+            GeometryReader { proxy in
+                let frames = anchors.mapValues { proxy[$0] }
+                // Resolve a whole layout snapshot, then deliver outside the bound
+                // preference update. A fast busy -> ready turn must not lose its
+                // final geometry to SwiftUI's per-frame preference update limit.
+                Color.clear.task(id: frames.mapValues { [$0.minX, $0.minY, $0.width, $0.height] }) {
+                    guard !Task.isCancelled else { return }
+                    onFrames(frames)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
     private func measure(_ name: String) -> some View {
-        GeometryReader { proxy in
-            Color.clear.preference(key: ImageEditorControlFrames.self,
-                value: [name: proxy.frame(in: .named("image-editor.exports"))])
+        Color.clear.anchorPreference(key: ImageEditorControlFrames.self, value: .bounds) {
+            [name: $0]
         }
     }
     @ViewBuilder private var buttons: some View {
@@ -216,8 +227,8 @@ struct ImageEditorExportControls: View {
 }
 
 private struct ImageEditorControlFrames: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }

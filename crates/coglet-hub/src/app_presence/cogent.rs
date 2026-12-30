@@ -4,6 +4,8 @@
 //!
 //! The sign-in is the one that `cloudflared` keeps. Nothing here opens a browser to get one,
 //! and the token stays in memory.
+mod upload;
+
 use super::turn_log::scrub;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -41,6 +43,9 @@ pub struct Settings {
     pub cloudflared: PathBuf,
     #[serde(default = "default_url")]
     pub url: String,
+    /// Upload bounded, content-free turn summaries. Off unless explicitly enabled.
+    #[serde(default)]
+    pub stream_turn_logs: bool,
 }
 fn default_url() -> String {
     COGORA.into()
@@ -541,7 +546,7 @@ mod tests {
     }
 
     /// Answers each request with the next reply, and passes on what was asked.
-    fn cogora(replies: Vec<(u16, String)>) -> (String, mpsc::Receiver<(String, Value)>) {
+    pub(super) fn cogora(replies: Vec<(u16, String)>) -> (String, mpsc::Receiver<(String, Value)>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tell, told) = mpsc::channel();
@@ -572,7 +577,7 @@ mod tests {
         });
         (url, told)
     }
-    fn tool(dir: &tempfile::TempDir, script: &str) -> PathBuf {
+    pub(super) fn tool(dir: &tempfile::TempDir, script: &str) -> PathBuf {
         let path = dir.path().join("cloudflared");
         std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -593,7 +598,7 @@ mod tests {
             ),
         )
     }
-    fn whose() -> (u16, String) {
+    pub(super) fn whose() -> (u16, String) {
         (200, json!({"path": "/user/dana/cogent-web"}).to_string())
     }
 
@@ -606,6 +611,7 @@ mod tests {
             past(json!([["Hi", "Hello."]])),
         ]);
         let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
         });
@@ -650,6 +656,7 @@ mod tests {
             (302, String::new()),
         ]);
         let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
         });
@@ -676,12 +683,14 @@ mod tests {
             ":",
         ] {
             let cogent = Cogent::new(Settings {
+                stream_turn_logs: false,
                 cloudflared: tool(&dir, script),
                 url: "http://127.0.0.1:9".into(),
             });
             assert_eq!(cogent.catch_up(), Err("signed_out"));
         }
         let missing = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: "/nowhere/cloudflared".into(),
             url: "http://127.0.0.1:9".into(),
         });
@@ -698,6 +707,7 @@ mod tests {
         let ready = dir.path().join("signed-in");
         let script = format!("test -f '{}' && echo aa.bb.cc", ready.display());
         let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: tool(&dir, &script),
             url,
         });
@@ -714,6 +724,7 @@ mod tests {
     /// A cogent that said `known`, and has not heard `waiting` yet.
     fn cogent(known: Past, waiting: &[(&str, &str)]) -> Cogent {
         let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: "/nowhere".into(),
             url: COGORA.into(),
         });
@@ -811,6 +822,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (url, _told) = cogora(vec![whose(), (200, "event: end\ndata: {}\n\n".into())]);
         let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
         });
@@ -822,6 +834,7 @@ mod tests {
         // One that has answered before is asked again soon.
         let (url, _told) = cogora(vec![whose(), past(json!([])), (409, String::new())]);
         let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
             cloudflared: tool(&dir, "echo aa.bb.cc"),
             url,
         });
@@ -837,7 +850,14 @@ mod tests {
         let start = |replies| {
             let (url, told) = cogora(replies);
             let cloudflared = tool(&dir, "echo aa.bb.cc");
-            (Cogent::new(Settings { cloudflared, url }), told)
+            (
+                Cogent::new(Settings {
+                    cloudflared,
+                    url,
+                    stream_turn_logs: false,
+                }),
+                told,
+            )
         };
         // One without that route, and a pick that is asked for again after a while.
         let home = (200, json!({"cwd": "/user/dana"}).to_string());
@@ -951,7 +971,11 @@ mod tests {
         ];
         let (url, told) = cogora(replies);
         let cloudflared = tool(&dir, "echo aa.bb.cc");
-        let cogent = Cogent::new(Settings { cloudflared, url });
+        let cogent = Cogent::new(Settings {
+            cloudflared,
+            url,
+            stream_turn_logs: false,
+        });
         cogent.warm().unwrap();
         let ago = Instant::now().checked_sub(WHOSE).unwrap();
         cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
@@ -975,7 +999,14 @@ mod tests {
         let start = |replies| {
             let (url, told) = cogora(replies);
             let cloudflared = tool(&dir, "echo aa.bb.cc");
-            (Cogent::new(Settings { cloudflared, url }), told)
+            (
+                Cogent::new(Settings {
+                    cloudflared,
+                    url,
+                    stream_turn_logs: false,
+                }),
+                told,
+            )
         };
         let (cogent, _told) = start(vec![whose(), past(json!([["Earlier", "Done."]]))]);
         cogent.warm().unwrap();

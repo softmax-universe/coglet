@@ -1,0 +1,7 @@
+100644 2308404a79ae1af3679dfb7ae1ed67a28d2157b1 1	crates/coglet-hub/src/app_presence/runtime.rs
+100644 56b013b677b89f304cedc39328cf6103436aefcc 2	crates/coglet-hub/src/app_presence/runtime.rs
+100644 b04b51fa463c5de0e2afc5021bf7756614ae7b76 3	crates/coglet-hub/src/app_presence/runtime.rs
+
+Auto-merging crates/coglet-hub/src/app_presence/cogent.rs
+Auto-merging crates/coglet-hub/src/app_presence/runtime.rs
+CONFLICT (content): Merge conflict in crates/coglet-hub/src/app_presence/runtime.rs
