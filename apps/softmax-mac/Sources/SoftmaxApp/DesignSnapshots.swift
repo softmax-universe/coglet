@@ -203,6 +203,21 @@ import SoftmaxCore
         .frame(maxWidth: .infinity)
     }
 
+    /// The place in front at its real size: a connected page, or an ordinary one.
+    private static func placeIcon(host: FaceHost, connected: Bool) -> some View {
+        let state = DomainUpdateBubblesState()
+        state.icons = [.init(id: "https://example.com", label: "Example (example.com)", symbol: "E",
+                             app: nil, pending: nil, isForeground: true, isConnected: connected)]
+        let size = DomainUpdateBubblesLayout.panelSize(icons: state.icons, bubblesHeight: 0)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, actions: .init())
+                .frame(width: size.width, height: size.height)
+            FacePanelView(host: host, hide: {}, resize: {}).frame(width: 120, height: 120)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     /// Keep each state in light, representative dark enum layouts, and one
     /// contrast/large-text representative per surface. Mirrors expected_keys().
     static func includes(_ name: String, dark: Bool, increasedContrast: Bool) -> Bool {
