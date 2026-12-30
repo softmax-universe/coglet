@@ -301,6 +301,26 @@ test("a tab's bear joins as web, shows while it wins, and goes while another fac
   delete globalThis.joined;
 });
 
+test("a tab notifies winner, no-winner and same-winner transitions exactly once", async (t) => {
+  const it = await bear({ tab: true });
+  t.after(async () => {
+    it.element.isConnected = false; it.element.disconnectedCallback();
+    await settle();
+  });
+  globalThis.app(false, false); globalThis.turn(false);
+  const turns = [];
+  it.element.addEventListener("cogent-turn", () => { turns.push(it.element.theirs); });
+  for (const theirs of [false, undefined, false]) {
+    globalThis.face({ theirs });
+    assert.equal(it.element.theirs, theirs);
+    assert.equal(turns.length, theirs === undefined ? 2 : turns.includes(undefined) ? 3 : 1,
+      "each change is announced synchronously");
+    globalThis.face({ theirs }); // An unchanged snapshot is not a turn.
+    await settle();
+  }
+  assert.deepEqual(turns, [false, undefined, false]);
+});
+
 test("a bear that is always there joins nothing", async () => {
   globalThis.joined = [];
   await bear();
