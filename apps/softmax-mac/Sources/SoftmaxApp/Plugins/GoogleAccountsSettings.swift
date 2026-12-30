@@ -141,13 +141,16 @@ struct GoogleAccountCard: View {
     let disconnect: () -> Void
     var frameChanged: ((String, CGRect) -> Void)? = nil
 
-    var body: some View {
+    var identity: PluginRow<EmptyView> {
         let name = LinkedAccountRows.name(account, number: number)
+        return PluginRow(symbol: "", title: "Google account \(number)",
+                         summary: name, notes: LinkedAccountRows.notes(account),
+                         initial: String(name.prefix(1)).uppercased()) { EmptyView() }
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            PluginRow(symbol: "", title: "Google account \(number)",
-                      summary: account.expired ? "" : name, notes: LinkedAccountRows.notes(account),
-                      initial: String(name.prefix(1)).uppercased()) { EmptyView() }
-                .pluginSettingsFrame("identity", report: frameChanged)
+            identity.pluginSettingsFrame("identity", report: frameChanged)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { actions }
                 VStack(alignment: .leading, spacing: 8) { actions }
