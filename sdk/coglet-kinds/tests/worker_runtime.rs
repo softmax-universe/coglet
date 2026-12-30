@@ -96,6 +96,7 @@ fn split_state_migrates_and_save_failure_leaves_no_files_or_effects() {
             ("broken", code(true, !crash, crash)),
         ]);
         host.restarts = true;
+        host.check_wal = true;
         let id = host.create("/w", "whole", None);
         host.start(&id);
         ask(&mut host, "1", "job");
