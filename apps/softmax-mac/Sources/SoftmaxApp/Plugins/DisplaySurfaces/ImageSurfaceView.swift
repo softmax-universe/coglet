@@ -261,7 +261,7 @@ struct ImageSurfaceView: View {
                 if gallery.comparing { pane(gallery.comparisonIndex) }
             }
             if collection.images.count > 1 { strip }
-            controls
+            if hasLoaded || collection.images.count > 1 { controls }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
