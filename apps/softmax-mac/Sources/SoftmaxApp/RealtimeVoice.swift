@@ -67,7 +67,7 @@ import SoftmaxCore
         }
         let manager = RealtimeSessionManager(preferred: shell.preferredVoiceRoute, tokens: AppRealtimeTokens(shell: shell))
         manager.localSpeechAvailable = LocalSpeechInput.recognizer()?.supportsOnDeviceRecognition == true
-        session = RealtimeVoiceSession(manager: manager)
+        session = injectedSession ?? RealtimeVoiceSession(manager: manager)
         session.requiresSessionAdmission = true
         session.transcriptionOnly = false
         browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
