@@ -10,6 +10,7 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
+    case whiteboard(DisplayWhiteboard)
 
     public var url: URL? {
         switch self {
