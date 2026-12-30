@@ -95,12 +95,9 @@ fn check_turn(cap: &str, result: Value, private_text: bool) {
     if private_text {
         assert_eq!(seen, [cap]);
     } else {
-        // Search/fetch have their own argument validation. Clipboard dispatch is
-        // independent and proves the private fence stayed open for metadata only.
-        assert!(
-            seen.iter().any(|name| name == "clipboard.write"),
-            "{seen:?}"
-        );
+        // The search is dispatched after metadata-only readback. Its result
+        // then activates the independent web fence for subsequent outward calls.
+        assert_eq!(seen, [cap, "web.search"]);
     }
 }
 
