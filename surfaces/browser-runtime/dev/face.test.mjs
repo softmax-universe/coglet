@@ -813,6 +813,35 @@ for (const tab of [true, false]) {
   });
 }
 
+test("moving a running tab preserves its coglet and outstanding question; removal tears down", async (t) => {
+  const fetch = globalThis.fetch, requests = [];
+  globalThis.fetch = async (...args) => { requests.push(args); return fetch(...args); };
+  t.after(() => { globalThis.fetch = fetch; });
+  const it = await bear({ tab: true });
+  globalThis.app(false, false); globalThis.turn(false); globalThis.face({ theirs: false });
+  await settle();
+  assert.equal(requests.filter(([, options]) => options.method === "POST").length, 1);
+  it.element.ask("keep my place");
+  assert.ok(it.element.engaged);
+  const pending = [...timers];
+  globalThis.stopped = undefined;
+  it.element.isConnected = false; it.element.disconnectedCallback();
+  assert.equal(requests.length, 1, "disconnect quiesces without deleting the coglet");
+  assert.ok(it.element.engaged, "the question remains outstanding while detached");
+  it.element.isConnected = true; it.element.connectedCallback();
+  await settle();
+  assert.equal(requests.length, 1, "a move neither DELETEs nor relaunches the coglet");
+  assert.ok(it.element.engaged);
+  for (const timer of pending) assert.ok(timers.includes(timer), "the original question timeout remains tracked");
+  it.told({ say: "Here is your answer." });
+  assert.ok(pending.some(timer => !timers.includes(timer)), "the answer settles the original question");
+  it.element.isConnected = false; it.element.disconnectedCallback();
+  assert.equal(requests.length, 1, "real removal also waits for the checkpoint");
+  await settle();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1][1].method, "DELETE", "confirmed removal tears down the coglet");
+});
+
 test("removing the last tab element leaves and unwatches; reattachment retains one participation", async () => {
   globalThis.joined = []; globalThis.left = 0;
   const a = new Babybear(), b = new Babybear();
