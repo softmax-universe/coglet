@@ -433,6 +433,15 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   after that press.
 - **The hub does the reading** (`app_presence/accounts.rs`). The Mac registers the tool so that the switch decides,
   but the hub never passes the call on. It checks the switch again before each read.
+- **Several Gmail accounts.** **Add** asks Composio for another sign-in under the same setting and permission, through
+  the same link request (Composio's SDKs only guard a second one on their own side). Each account has its own
+  **Make default**, **Disconnect** and, once its sign-in ends, **Sign in again**; the hub accepts only an account ID that
+  Composio lists for this login name and setting. Searches read the default account, never one the model picks, and
+  never another mailbox in place of an expired default. The hub asks Gmail for each account's address to label it, and
+  keeps the addresses and the choice on this Mac only (`gmail-accounts.json`, mode 0600), so another Mac has its own
+  default and doesn't list a sign-in that expired before it saw it. Disconnect only forgets a sign-in, without revoking
+  it at Google, when another one may be for the same mailbox. That a second live sign-in leaves the first working is
+  not yet verified.
 - **Composio** keeps the sign-ins, and what is read passes through it. The hub takes the key of the person's own
   Composio project from `token-broker` (`user/composio-softmax-acceptance`). The sign-ins
   belong to the login name on the Mac (`softmax-<name>`), so a person's Macs with one login name share them, and
