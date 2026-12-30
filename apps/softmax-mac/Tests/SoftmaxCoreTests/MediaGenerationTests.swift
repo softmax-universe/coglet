@@ -177,7 +177,7 @@ import FoundationNetworking
         let third = try save(store(20), mp4)
         func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
         XCTAssertEqual([first, second, third, own].map(exists), [false, true, true, true])
-        let later = try store(500).save(mp4, suffix: "mp4")
+        let later = try save(store(500), mp4)
         XCTAssertEqual([second, third, later, own].map(exists), [false, false, true, true])
     }
 
