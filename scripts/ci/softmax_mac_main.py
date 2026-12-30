@@ -10,7 +10,7 @@ from ci_inputs import (
     GitHubActionsClient, HEX_OID_RE, RUNTIME_ONLY_FILES, changed_paths_from_git,
     needs_deep_mac, needs_ui_app,
 )
-from ci_tree_hash import _verify_mac_jobs, compute_tree_hash, _verify_attestation_zip
+from ci_tree_hash import _verify_mac_jobs, compute_suite_tree_hash, _verify_attestation_zip
 
 WORKFLOW = ".github/workflows/softmax-mac-deep.yml"
 FAMILIES = ("macos", "ui_app", "universal", "xcframework")
