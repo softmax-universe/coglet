@@ -319,6 +319,11 @@ import FoundationNetworking
         }
     }
     private func receive(_ text: String) {
+        if staleTurnComplete, let message = jsonObject(text) {
+            let content = message["serverContent"] as? [String: Any]
+            if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
+            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
+        }
         // Cancelled response fragments are drained before any item-overlap checks.
         if discardingResponse {
             let output = openai?.receive(text) ?? gemini?.receive(text) ?? ProviderOutput()
@@ -329,11 +334,6 @@ import FoundationNetworking
                 beginProviderTurn(); flushLive(); sendPending(); flushInjections()
             }
             return
-        }
-        if staleTurnComplete, let message = jsonObject(text) {
-            let content = message["serverContent"] as? [String: Any]
-            if content?["modelTurn"] != nil || message["toolCall"] != nil { staleTurnComplete = false }
-            else if content?["turnComplete"] as? Bool == true { staleTurnComplete = false; return }
         }
         // Do not attribute a previous item's queued audio to a new item.
         // This bounded S1 renderer supports one provider item at a time.
