@@ -75,7 +75,7 @@ final class HubConversationLinkTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let output = """
         {"state":"connected","conversation_version":10}
-        {"type":"presence_update","revision":42,"active_app":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"items":[{"id":"a","text":"Iron smelted"}]}]}
+        {"type":"place_presence","revision":42,"places":[],"pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"items":[{"id":"a","text":"Iron smelted"}]}]}
 
         """
         let helper = try replayHelper(output, in: directory)
