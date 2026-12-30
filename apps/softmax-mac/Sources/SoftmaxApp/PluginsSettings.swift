@@ -19,7 +19,11 @@ enum BuiltInPlugins {
         ImageGenerationPlugin.descriptor,
         ClipboardCore.descriptor,
         FileFindCore.descriptor,
+<<<<<<< 4725384584b3bd197a9b5a28875e2cc18daa785d
         MediaGenerationCore.descriptor
+=======
+        WebTools.descriptor
+>>>>>>> 9d214e330a47f057e785ded336228a29e2c1bb3a
     ] + AccountService.allCases.map(\.descriptor)
 }
 

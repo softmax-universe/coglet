@@ -349,7 +349,11 @@ final class ShellModel: ObservableObject {
         files: SpotlightFileSearch(),
         appleScript: appleScript,
         windows: AXWindowArranger(),
+<<<<<<< 4725384584b3bd197a9b5a28875e2cc18daa785d
         media: GeminiMedia.live(testing: testing),
+=======
+        web: WebSearchPlugin(),
+>>>>>>> 9d214e330a47f057e785ded336228a29e2c1bb3a
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
@@ -457,6 +461,7 @@ final class ShellModel: ObservableObject {
     var isInUse: Bool {
         updateAudioIsActive || turnIsActive || menuBarOpen || NSApp.keyWindow?.isVisible == true
     }
+    @Published var liveTranscript = LiveTranscript()
     var onTalkChange: (() -> Void)?
     /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
     var onProactiveFaceActivity: (() -> Void)?

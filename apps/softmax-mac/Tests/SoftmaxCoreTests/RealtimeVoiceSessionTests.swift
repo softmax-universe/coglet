@@ -515,6 +515,17 @@ import FoundationNetworking
         h.receive?("{\"type\":\"session.updated\"}")
         return voice
     }
+    func testInputTranscriptionDeltasArePublishedForTheCurrentTurn() async {
+        let h = SessionSocketHarness()
+        let voice = await readyTranscriptionSession(h)
+        var partials: [(String, UInt64)] = []
+        voice.onPartialTranscript = { partials.append(($0, $1)) }
+        h.receive?("{\"type\":\"conversation.item.input_audio_transcription.delta\",\"delta\":\"hello\"}")
+        h.receive?("{\"type\":\"conversation.item.input_audio_transcription.delta\",\"delta\":\" bear\"}")
+        XCTAssertEqual(partials.map(\.0), ["hello", "hello bear"])
+        XCTAssertEqual(partials.map(\.1), [1, 1])
+        voice.close()
+    }
     func testTranscriptionOnlyDeliversTranscriptWithoutResponse() async {
         let h = SessionSocketHarness()
         let voice = await readyTranscriptionSession(h)

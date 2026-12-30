@@ -570,7 +570,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
            !model.faceHost.visible, !model.orbEnabled {
             showFace()
         }
-        replyShowing = showing
+        replyShowing = showing; if showing, model.ptt.state != .listening { model.liveTranscript.clear() }
         syncReplyBubble()
     }
 

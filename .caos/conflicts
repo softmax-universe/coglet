@@ -1,0 +1,28 @@
+100644 23eafab049e16e900da1ee4e67efc2a637b0b628 1	apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+100644 ee780a47de0cb11b4f5ed4122b067ac00888421c 2	apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+100644 e11a3b1450a8bc1ec6fe197d847f69b6e764076a 3	apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+100644 868d1832a7a67c2c6ee5f0889794629486932673 1	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 783ba537fdb2ef24ef5e9890e894ffd1095ee25f 2	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 da2851f25771b8d0159407c081e95af981c87ebc 3	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 fcb8789fd856bda582a16394f1d28882ea2fdee8 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+100644 45deff5dbf2c3bcf1f688084fec4950187453294 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+100644 9b6303caa9438c483bff880223d6b3e65da37546 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+100644 24cfa5fa1c2896a0cc5a479e92d4b16c70d0623a 1	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 70a2f7c8548240cca4e3879c4c1005cda932481d 2	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 94d1e5414c0708ab98ac0cd02db2ee50f7c7a21b 3	apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+100644 d3c9f14682f89ca014bdf744f7621c22bb519309 1	crates/coglet-llm/src/computer.rs
+100644 48bfb0de194ec8854231ca2d207ba49f6a7c08f0 2	crates/coglet-llm/src/computer.rs
+100644 a43830228166ee3e374b84b5da8e066d4800deda 3	crates/coglet-llm/src/computer.rs
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/AgentTools.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/PluginPresentation.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift
+Auto-merging crates/coglet-llm/src/computer.rs
+CONFLICT (content): Merge conflict in crates/coglet-llm/src/computer.rs
+Auto-merging crates/coglet-llm/tests/computer_plugin_tools.rs
