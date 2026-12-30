@@ -1,14 +1,22 @@
 //! The person's own apps that run a runtime on this computer (ADR-0072, "Apps with a
 //! runtime"). Cogora lists them on an event stream. An app is shown, and asked, only after a
 //! probe went through the person's cogent to it and back. A claim grants nothing.
-use super::{AppPresenceBackend, cogent::Cogent, web};
+use super::{AppPresenceBackend, cogent::Cogent, turn_log::TurnLog, web};
+use crate::face_presence::FaceHandle;
 use serde::Deserialize;
+use serde_json::json;
 use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc, time::Duration};
-use tokio::{task::JoinSet, time::Instant};
+use tokio::{
+    sync::watch as signal,
+    task::{JoinHandle, JoinSet},
+    time::Instant,
+};
 
 /// How long a probe waits, and how long until one that failed is tried again.
 const PROBE: Duration = Duration::from_secs(10);
 const AGAIN: Duration = Duration::from_secs(60);
+/// An app's own coglet answers with one model call.
+const APP_TURN: Duration = Duration::from_secs(60);
 
 /// One window of an app, as Cogora lists it. The names and ids are the app's own claims.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -53,6 +61,67 @@ pub fn computer_id(home: &Path) -> Option<String> {
     let id = id.trim();
     let fits = |b: u8| b.is_ascii_alphanumeric() || b".-_".contains(&b);
     ((1..=128).contains(&id.len()) && id.bytes().all(fits)).then(|| id.to_owned())
+}
+
+/// Watches the person's apps. They are asked through their cogent, so only while they share
+/// the conversation.
+pub(super) fn start(
+    backend: Arc<AppPresenceBackend>,
+    cogent: Option<Arc<Cogent>>,
+    shares: bool,
+) -> Option<JoinHandle<()>> {
+    let cogent = cogent.filter(|_| shares)?;
+    let id = computer_id(Path::new(&std::env::var_os("HOME")?))?;
+    Some(tokio::spawn(watch(backend, cogent, id)))
+}
+
+/// Asks `app` the question of `turn` and speaks what it answers, unless the turn is cancelled
+/// or no longer `current`.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn answer(
+    backend: &AppPresenceBackend,
+    handle: &FaceHandle,
+    cogent: Arc<Cogent>,
+    app: RuntimeApp,
+    turn: &str,
+    text: &str,
+    voice: bool,
+    current: impl Fn() -> bool,
+    mut cancelled: signal::Receiver<bool>,
+    log: &TurnLog,
+) {
+    let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
+    let runtime = app.runtime_id;
+    let asking = tokio::task::spawn_blocking(move || {
+        cogent.ask_app(&app.path, Some(&question), voice, APP_TURN)
+    });
+    let answer = tokio::select! {
+        biased;
+        _ = cancelled.wait_for(|v| *v) => None,
+        answer = asking => Some(answer.ok().and_then(|a| a.ok()).unwrap_or_default()),
+    };
+    if answer.as_ref().is_some_and(|a| !a["say"].is_string()) {
+        let _ = backend.runtime_app_silent(&runtime).await;
+    }
+    let said = answer
+        .as_ref()
+        .and_then(|a| a["say"].as_str().or_else(|| a["trouble"].as_str()));
+    let spoken = current()
+        && answer.is_some()
+        && handle
+            .speak(turn, said.unwrap_or("I could not reach that app."), true)
+            .await
+            .unwrap_or(false);
+    let answered = answer.as_ref().is_some_and(|a| a["say"].is_string());
+    let outcome = if spoken && answered {
+        "done"
+    } else {
+        "failed"
+    };
+    log.set("outcome", json!(outcome));
+    if !(spoken && handle.finish_turn(turn).await.unwrap_or(false)) {
+        let _ = handle.fail_turn(turn).await;
+    }
 }
 
 /// Keeps the backend's apps current while a face is present. Never returns otherwise.
