@@ -151,9 +151,7 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
         if tool == .pan {
             offset.x += position.x - previous.x; offset.y += position.y - previous.y
         } else if !points.isEmpty, tool != .sticky {
-            let p = canvasPoint(position)
-            if tool == .circle { points = [points[0], p] }
-            else if points.count < 512 { points.append(p) }
+            sample(canvasPoint(position))
         }
         previous = position; needsDisplay = true
     }
