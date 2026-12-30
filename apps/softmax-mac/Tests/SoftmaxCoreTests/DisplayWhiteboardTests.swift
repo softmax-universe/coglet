@@ -93,6 +93,11 @@ import XCTest
         let session = try XCTUnwrap(manager.whiteboard(id))
         _ = try await draw.perform(["id": id.uuidString, "commands": [["op": "undo"]]])
         XCTAssertEqual(session.board.elements.map(\.id), ["first"])
+        let diagram: [String: Any] = ["op": "mermaid", "id": "d", "points": [["x": 0, "y": 0]], "text": "graph TD\nA --> B"]
+        _ = try await draw.perform(["id": id.uuidString, "commands": [diagram]])
+        XCTAssertEqual(session.board.elements.count, 4)
+        _ = try await draw.perform(["id": id.uuidString, "commands": [["op": "undo"]]])
+        XCTAssertEqual(session.board.elements.map(\.id), ["first"])
     }
     func testToolOwnershipSnapshotUserEditsAndTeardown() async throws {
         let host = Host(), manager = DisplaySurfaceManager(host: Host())
