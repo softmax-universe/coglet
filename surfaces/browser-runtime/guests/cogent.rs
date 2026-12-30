@@ -624,16 +624,17 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
     let asked = talk.waiting.remove(at);
     if let Some(conversation) = asked.avatar {
         // Never retain authoring arguments or candidates in shared conversation history.
-        let body = match crate::avatar_chat::requests(outcome) {
-            Ok(calls) if !calls.is_empty() => json!({"say":"Preparing private avatar options.",
-                "avatar":{"conversation":conversation,"calls":calls}}),
-            Ok(_) => match answer(outcome) {
-                Ok(text) => json!({"say":text}),
-                Err(why) => json!({"trouble":why}),
-            },
-            Err(()) => json!({"trouble":"Avatar request unavailable. Nothing was retried."}),
+        let private = match crate::avatar_chat::requests(outcome) {
+            Ok(calls) if !calls.is_empty() => Some(json!({"say":"Preparing private avatar options.",
+                "avatar":{"conversation":conversation,"calls":calls}})),
+            // Availability of tools does not turn an ordinary answer into an
+            // authoring exchange. Preserve its history, actions and helpers below.
+            Ok(_) => None,
+            Err(()) => Some(json!({"trouble":"Avatar request unavailable. Nothing was retried."})),
         };
-        return Some((asked.from, asked.number, body));
+        if let Some(body) = private {
+            return Some((asked.from, asked.number, body));
+        }
     }
     let mut body = match answer(outcome) {
         Ok(text) => match handed_over(&text).filter(|_| asked.chrome) {
