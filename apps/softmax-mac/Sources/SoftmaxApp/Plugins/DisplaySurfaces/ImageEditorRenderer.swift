@@ -117,30 +117,49 @@ private enum ImageEditorExecutor {
 }
 
 @MainActor final class ImageEditorSession: ObservableObject {
+    typealias Render = (CGImage, DisplayImageEdit) throws -> NSImage
+    enum Request {
+        case decode(Data, UUID)
+        case render(CGImage, DisplayImageEdit, UUID, UUID)
+        var generation: UUID {
+            switch self { case .decode(_, let g), .render(_, _, let g, _): return g }
+        }
+    }
+    enum Output { case decoded(CGImage), rendered(NSImage, Data) }
     @Published private(set) var recipe: DisplayImageEdit
     @Published private(set) var preview: NSImage?
     @Published private(set) var original: CGImage?
     @Published private(set) var failed = false
     @Published private(set) var busy = false
+    private(set) var previewPNG: Data?
+    private(set) var revision = UUID()
+    private var publishedRevision: UUID?
     private var history: [DisplayImageEdit] = []
     private var task: Task<Void, Never>?
     private var generation = UUID()
-    init(recipe: DisplayImageEdit = .init(), original: CGImage? = nil) {
-        self.recipe = recipe; self.original = original
+    private var pending: Request?
+    private var working = false
+    private let render: Render
+    init(recipe: DisplayImageEdit = .init(), original: CGImage? = nil,
+         render: @escaping Render = ImageEditorRenderer.render) {
+        self.recipe = recipe; self.original = original; self.render = render
         if original != nil { refresh() }
     }
     deinit { task?.cancel() }
+    var canExport: Bool { !busy && !failed && publishedRevision == revision && previewPNG != nil }
+    func exportPNG(for token: UUID) -> Data? { canExport && token == revision ? previewPNG : nil }
 
     func open(_ url: URL, policy: DisplayURLPolicy) {
         task?.cancel(); let token = UUID(); generation = token
+        revision = UUID(); pending = nil; original = nil; history.removeAll()
+        busy = false; failed = false
         guard policy.allowsNavigation(to: url) else { failed = true; return }
-        busy = true; failed = false
+        busy = true
         task = Task { [weak self] in
             do {
                 let data = try await ImageSurfaceLoader.load(url, policy: policy)
-                let decoded = try ImageEditorRenderer.decode(data)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.original = decoded; self.busy = false; self.refresh()
+                self.enqueue(.decode(data, token))
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.failed = true; self.busy = false
@@ -155,12 +174,48 @@ private enum ImageEditorExecutor {
     func undo() { if let prior = history.popLast() { recipe = prior; refresh() } }
     var canUndo: Bool { !history.isEmpty }
     func release() {
-        generation = UUID(); task?.cancel(); task = nil
-        original = nil; preview = nil; history.removeAll()
+        generation = UUID(); revision = UUID(); task?.cancel(); task = nil; pending = nil
+        original = nil; preview = nil; previewPNG = nil; publishedRevision = nil
+        history.removeAll(); busy = false; failed = false
     }
+    func retry() { refresh() }
     private func refresh() {
+        revision = UUID(); failed = false
         guard let original else { return }
-        do { preview = try ImageEditorRenderer.render(original, recipe: recipe); failed = false }
-        catch { preview = nil; failed = true }
+        busy = true
+        enqueue(.render(original, recipe, generation, revision))
+    }
+    private func enqueue(_ request: Request) {
+        pending = request
+        startNext()
+    }
+    private func startNext() {
+        guard !working, let request = pending else { return }
+        pending = nil; working = true
+        let render = render
+        Task { [weak self] in
+            let result = await ImageEditorExecutor.run(request, render: render)
+            guard let self else { return }
+            self.working = false
+            if request.generation == self.generation {
+                switch request {
+                case .decode:
+                    switch result {
+                    case .success(.decoded(let image)): self.original = image; self.refresh()
+                    default: self.failed = true; self.busy = false
+                    }
+                case .render(_, _, _, let revision) where revision == self.revision:
+                    switch result {
+                    case .success(.rendered(let image, let png)):
+                        self.preview = image; self.previewPNG = png; self.publishedRevision = revision
+                        self.failed = false
+                    default: self.failed = true
+                    }
+                    self.busy = false
+                default: break
+                }
+            }
+            self.startNext()
+        }
     }
 }
