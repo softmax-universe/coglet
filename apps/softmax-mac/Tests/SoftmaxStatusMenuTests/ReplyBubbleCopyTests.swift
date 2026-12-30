@@ -56,4 +56,16 @@ final class ReplyBubbleCopyTests: XCTestCase {
         menu.performActionForItem(at: 0)
         XCTAssertNil(pasteboard.string(forType: .string))
     }
+
+    func testDismissingReplyBubbleInvokesOnDismissToStopSpeech() throws {
+        let presenter = ReplyPresenter()
+        var stopped = 0
+        let overlay = ReplyBubbleOverlay(presenter: presenter, isSpeaking: { true }, onDismiss: { stopped += 1 })
+        defer { overlay.shutdown() }
+        presenter.set("Reading a long reply out loud.", chunk: 0, turn: "spoken-1")
+        XCTAssertNotNil(presenter.visibleText)
+        overlay.dismiss()
+        XCTAssertNil(presenter.visibleText)
+        XCTAssertEqual(stopped, 1)
+    }
 }

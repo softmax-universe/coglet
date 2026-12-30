@@ -575,6 +575,13 @@ final class ShellModel: ObservableObject {
         talkState == .idle ? machine.state : talkState
     }
 
+    /// Closing the reply bubble silences any active spoken playback without disturbing mic capture.
+    func stopSpeakingReply() {
+        realtimeVoice?.interruptReply()
+        faceHost.silenceReply()
+        if ptt.state == .speaking { _ = ptt.complete(operation: ptt.operationID, state: .speaking) }
+    }
+
     /// Install the capture fence even in isolated shells, without starting audio or hotkeys.
     private func configurePlaybackInterruption() {
         ptt.stopPlayback = { [weak self] in

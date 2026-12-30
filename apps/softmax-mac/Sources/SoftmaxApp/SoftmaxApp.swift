@@ -70,7 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     lazy var orbOverlay = OrbOverlay(model: model)
     private lazy var updateBubbles = DomainUpdateBubblesOverlay(model: model)
     private lazy var replyBubble = ReplyBubbleOverlay(presenter: model.replies.presenter,
-        isSpeaking: { [weak model] in model?.faceHost.speech.active == true })
+        isSpeaking: { [weak model] in model?.faceHost.speech.active == true },
+        onDismiss: { [weak model] in model?.stopSpeakingReply() })
     private var replyShowing = false
     private var orbSubscription: AnyCancellable?
     private var pendingUpdatesSubscription: AnyCancellable?

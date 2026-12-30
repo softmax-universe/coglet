@@ -58,6 +58,7 @@ final class ReplyBubbleState: ObservableObject {
 final class ReplyBubbleOverlay {
     private let presenter: ReplyPresenter
     private let isSpeaking: () -> Bool
+    private let onDismiss: (() -> Void)?
     private let pasteboard: NSPasteboard
     private let state = ReplyBubbleState()
     private var panel: NSPanel?
@@ -67,9 +68,11 @@ final class ReplyBubbleOverlay {
     private var hovered = false
     private var timer: Timer?
 
-    init(presenter: ReplyPresenter, isSpeaking: @escaping () -> Bool, pasteboard: NSPasteboard = .general) {
+    init(presenter: ReplyPresenter, isSpeaking: @escaping () -> Bool,
+         onDismiss: (() -> Void)? = nil, pasteboard: NSPasteboard = .general) {
         self.presenter = presenter
         self.isSpeaking = isSpeaking
+        self.onDismiss = onDismiss
         self.pasteboard = pasteboard
         presenter.held = { [weak self] in
             self?.hovered == true || self?.menu?.isOpen == true || self?.isSpeaking() == true
@@ -128,6 +131,12 @@ final class ReplyBubbleOverlay {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
+    /// Dismisses the bubble and notifies the owner so any active speech playback stops too.
+    func dismiss() {
+        presenter.dismiss()
+        onDismiss?()
+    }
+
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
         let created = ReplyBubblePanel(contentRect: CGRect(origin: .zero, size: size),
@@ -141,10 +150,10 @@ final class ReplyBubbleOverlay {
         created.hidesOnDeactivate = false
         created.isReleasedWhenClosed = false
         created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let state = state, presenter = presenter
+        let state = state
         let hosting = FirstMouseHostingView(rootView: SoftmaxWindowRoot(paintsBackground: false) {
             ReplyBubbleView(state: state, copy: { [weak self] in self?.copyReply() },
-                            dismiss: { presenter.dismiss() },
+                            dismiss: { [weak self] in self?.dismiss() },
                             hover: { [weak self] in self?.hovered = $0 },
                             resize: { [weak self] size in
                                 self?.size = size
