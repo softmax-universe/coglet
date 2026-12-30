@@ -99,14 +99,25 @@ pub mod conformance {
         rules: InboxRules,
     ) -> Result<(), String> {
         for (id, query) in [
-            ("live-set-rules", InboxQuery::SetRules { rules: rules.clone() }),
+            (
+                "live-set-rules",
+                InboxQuery::SetRules {
+                    rules: rules.clone(),
+                },
+            ),
             ("live-get-rules", InboxQuery::GetRules),
         ] {
             let expected = Inbox::Answer {
                 id: id.into(),
-                result: Outcome::Ok(InboxReply::Rules { rules: rules.clone() }),
+                result: Outcome::Ok(InboxReply::Rules {
+                    rules: rules.clone(),
+                }),
             };
-            if exchange(Inbox::Ask { id: id.into(), query }) != expected {
+            if exchange(Inbox::Ask {
+                id: id.into(),
+                query,
+            }) != expected
+            {
                 return Err(format!("inbox contract case {id} failed"));
             }
         }
