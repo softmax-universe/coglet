@@ -124,12 +124,15 @@ impl Accounts {
             }
             // Without a name, only where there is nothing to choose between.
             (Some("disconnect"), None) => {
-                if let Some(config) = self.config(service)?
-                    && self.listed(&config)?.len() > 1
-                {
-                    return Err("which_account");
+                let listed = match self.config(service)? {
+                    Some(config) => self.listed(&config)?,
+                    None => Vec::new(),
+                };
+                match listed.as_slice() {
+                    [] => self.gmail_list(service),
+                    [only] => self.disconnect_one(service, &only.id),
+                    _ => Err("which_account"),
                 }
-                self.disconnect_last(service)
             }
             (Some("disconnect"), Some(id)) => self.disconnect_one(service, id),
             _ => Err("unknown_request"),
@@ -257,23 +260,10 @@ impl Accounts {
         Ok(json!({"state": state, "accounts": accounts}))
     }
 
-    /// The only account, with whatever sign-ins were never finished.
-    fn disconnect_last(&self, service: &Service) -> Outcome<Value> {
-        let mut answer = self.disconnect(service)?;
-        let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
-        memory.kept = Kept::default();
-        memory.save()?;
-        answer["accounts"] = json!([]);
-        Ok(answer)
-    }
-
     fn disconnect_one(&self, service: &Service, id: &str) -> Outcome<Value> {
         let (config, listed) = self.listed_of(service)?;
         let target = listed.iter().find(|a| a.id == id);
         let target = target.ok_or("unknown_account")?;
-        if listed.len() == 1 {
-            return self.disconnect_last(service);
-        }
         // Ending a sign-in at Google ends every sign-in of that mailbox. So it is only done
         // when no other account that works can be the same one.
         let others = || listed.iter().filter(|a| a.id != id && a.works());
