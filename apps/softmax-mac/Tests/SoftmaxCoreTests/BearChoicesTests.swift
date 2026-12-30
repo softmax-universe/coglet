@@ -80,6 +80,22 @@ final class BearChoicesTests: XCTestCase {
         XCTAssertEqual(driver.behaviour, "neutral")
     }
 
+    @MainActor func testMoodReplacementAndExpiryUnderGesture() throws {
+        var time = 0.0
+        let driver = LocalFaceDriver(now: { time })
+        try driver.setExpression("happy", intensity: 500, durationMS: 100)
+        try driver.setExpression("wave", intensity: 1000, durationMS: 60000)
+        time = 0.2; driver.tick()
+        XCTAssertEqual(driver.behaviour, "wave")
+        try driver.setExpression("shy", intensity: 600, durationMS: 5000)
+        XCTAssertEqual(driver.behaviour, "wave")
+        time = 2.81; driver.tick()
+        XCTAssertEqual(driver.behaviour, "shy")
+        XCTAssertEqual(driver.intensity, 0.6)
+        driver.reset()
+        XCTAssertEqual(driver.behaviour, "neutral")
+    }
+
     @MainActor func testAnUnknownMoodShowsANearFaceAndTheReplyKeepsPlaying() throws {
         let ptt = PushToTalk(keys: BearKeys(), audio: BearCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
