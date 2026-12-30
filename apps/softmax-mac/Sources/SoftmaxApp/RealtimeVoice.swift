@@ -126,11 +126,9 @@ import FaceMac
             session.cancelTurn()
             finishWarmTurn()
         }
-        session.onTurnFinished = { [weak self, weak shell] in
-            if self?.handsFreeCapture?.isOpen == true { return }
-            self?.finishWarmTurn()
-            if let turn = self?.replyTurn { shell?.replies.presenter.finish(turn) }
-            if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
+        session.onTurnFinished = { [weak self] in
+            guard let self else { return }
+            finishProviderTurn(continuousCaptureOpen: handsFreeCapture?.isOpen == true)
         }
         session.onTurnLost = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.provider) }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }
