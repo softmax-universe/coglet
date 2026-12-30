@@ -133,6 +133,7 @@ function writeNumbers(dl, lines) {
 }
 
 export function createPanel(rootEl, callbacks, options = {}) {
+  const hostTabs = createHostTabs(options.inspectorTabs);
   const state = {
     tab: 'overview',
     selectionKey: '',
@@ -186,8 +187,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
 
   const body = el('div', { class: 'sp-body' });
   const tabbar = el('div', { class: 'obs-pill-group inspector-tabs', role: 'tablist', 'aria-label': 'Inspector view' });
-  const tabs = ['overview', 'patches', 'memories'].map(key => {
-    const button = el('button', { type: 'button', role: 'tab', 'data-tab': key }, key[0].toUpperCase() + key.slice(1));
+  const tabs = [...['overview', 'patches', 'memories'].map(key => ({ key, label: key[0].toUpperCase() + key.slice(1) })), ...hostTabs.entries].map(({ key, label }) => {
+    const button = el('button', { type: 'button', role: 'tab', 'data-tab': key }, label);
     button.addEventListener('click', () => { state.tab = key; rerender(); });
     button.addEventListener('keydown', e => {
       const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
@@ -599,18 +600,25 @@ export function createPanel(rootEl, callbacks, options = {}) {
   /** An update that changes nothing here leaves the panel alone, with its focus, its selected text and what is typed in it. */
   function update(model, selectedIds) {
     const content = model && selectedIds.size ? contentOf(model, selectedIds) : '';
-    if (content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
+    // Availability and host dependencies are checked even when built-in content is unchanged.
+    const retiredFocus = within(body.getRootNode?.().activeElement, body.querySelector('.host-inspector-tab'));
+    const prior = hostTabs.run();
+    const offered = hostTabs.offer(model, model ? [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean) : [], JSON.stringify([model?.scope, ...selectedIds]));
+    const hostState = JSON.stringify(offered.map(d => d.key));
+    const hostSame = hostState === state.hostState && prior === hostTabs.run();
+    state.hostState = hostState;
+    if (hostSame && content && content === state.content && !aside.hidden && JSON.stringify([model.scope, ...selectedIds]) === state.selectionKey) {
       state.lastModel = model;
       if (state.summary?.section) updateNumbers([...selectedIds].map(id => model.nodes.get(id)).filter(Boolean));
       return;
     }
     state.content = content;
-    render(model, selectedIds);
+    render(model, selectedIds, retiredFocus);
   }
 
   // Drawing replaces the elements of the panel. A reader of the same node keeps the patches they
   // opened, the log filter they are typing in, their event draft and their memory query.
-  function render(model, selectedIds) {
+  function render(model, selectedIds, retiredFocus = false) {
     const key = JSON.stringify([model?.scope, ...selectedIds]);
     const same = key === state.selectionKey, tab = state.tab;
     const filter = body.querySelector('.log-filter-input');
@@ -618,12 +626,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
     // Kept elements are put back into new sections, which takes the focus from them.
     const active = body.getRootNode?.().activeElement;
     const focusKey = within(active, aside) ? active.getAttribute?.('data-focus') : null; // names a control that is made anew
-    const held = [logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
+    const hostHeld = within(active, body.querySelector('.host-inspector-tab'));
+    const held = hostHeld || [logsEdge, state.kept.send?.drawer, state.kept.memories?.form].some(part => within(active, part));
     const range = held && typeof active.selectionStart === 'number'
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const scrolled = held ? active.scrollTop : 0;
     const opened = new Set([...body.querySelectorAll('details[data-key]')].filter(d => d.open).map(d => d.dataset.key));
-    const inside = within(active, aside);
+    const inside = retiredFocus || within(active, aside);
     draw(model, selectedIds, key);
     if (!same || aside.hidden) return;
     // The update took away the chosen tab, or the tab that has the focus.
@@ -632,8 +641,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     const again = focusKey ? [...aside.querySelectorAll('[data-focus]')].find(n => n.getAttribute('data-focus') === focusKey) : null;
     again?.focus({ preventScroll: true });
     // What had the focus may have gone with the tab: it must not fall to the page.
-    if (gone && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs[0]).focus({ preventScroll: true });
-    if (held) {
+    if ((gone || hostHeld || retiredFocus) && inside && !again && !shown(active)) (tabbar.hidden ? titleEl : tabs.find(b => !b.hidden && b.dataset.tab === state.tab)).focus({ preventScroll: true });
+    if (held && shown(active)) {
       active.focus({ preventScroll: true });
       if (range) active.setSelectionRange(...range);
       active.scrollTop = scrolled;
@@ -654,12 +663,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
   function draw(model, selectedIds, key) {
     // Another selection or scope drops the draft and the query, also an answer still under way.
     if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; state.generation++; state.kept = {}; state.toTop = true; }
+    const selNodes = model ? [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean) : [];
+    const hostOffered = hostTabs.offer(model, selNodes, key);
     state.summary = null;
     state.lastModel = model;
     state.lastSelectedIds = new Set(selectedIds);
     if (!model || selectedIds.size === 0) { aside.hidden = true; return; }
     aside.hidden = false;
-    const selNodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     if (!selNodes.length) { aside.hidden = true; return; }
     // It is read from the top. Only now: a hidden element takes no scroll position, and the node may come later.
     if (state.toTop) { body.scrollTop = 0; state.toTop = false; }
@@ -676,9 +686,11 @@ export function createPanel(rootEl, callbacks, options = {}) {
       patches: telemetry.patches !== undefined,
       memories: telemetry.memories !== undefined || (selNodes.length === 1 && typeof options.onQueryMemories === 'function'),
     };
-    if (!offered[state.tab]) state.tab = 'overview';
-    tabs.forEach(b => { b.hidden = !offered[b.dataset.tab]; });
-    tabbar.hidden = !offered.patches && !offered.memories;
+    for (const def of hostOffered) offered[def.key] = true;
+    if (!Object.hasOwn(offered, state.tab) || !offered[state.tab]) state.tab = 'overview';
+    tabs.forEach(b => { b.hidden = !Object.hasOwn(offered, b.dataset.tab) || !offered[b.dataset.tab]; });
+    tabbar.hidden = !offered.patches && !offered.memories && !hostOffered.length;
+    if (!hostOffered.some(d => d.key === state.tab)) hostTabs.stop();
     toolbar.hidden = state.tab !== 'overview' || rangeGroup.hidden;
     tabs.forEach(b => { b.setAttribute('aria-selected', String(b.dataset.tab === state.tab)); b.tabIndex = b.dataset.tab === state.tab ? 0 : -1; b.classList.toggle('active', b.dataset.tab === state.tab); });
     actionsEl.replaceChildren();
@@ -736,6 +748,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       if (state.tab === 'overview') body.append(sec, betweenSection(model, wiresBetween(model, selectedIds)));
     }
 
+    if (hostOffered.some(d => d.key === state.tab)) { body.append(hostTabs.show(state.tab, options)); return; }
     if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
     if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     state.summary = renderSummary(selNodes, telemetry, numberLists(selNodes, views), views);
@@ -812,6 +825,7 @@ export function createPanel(rootEl, callbacks, options = {}) {
       searchInput.focus();
     },
     dropAnswers() {
+      hostTabs.stop();
       state.generation++; // an answer still under way is not shown
       if (state.kept.memories) { state.kept.memories.asked = false; state.kept.memories.result.replaceChildren(); }
       state.content = null; // so that the next update draws again, even one that brings the same patches back
@@ -820,8 +834,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
     setTimeRange(r) { state.timeRange = r; syncToolbar(); rerender(); },
     closeSearch() { if (searchDlg.open) searchDlg.close(); },
     searchOpen: () => searchDlg.open,
-    resetState() { state.tab = 'overview'; state.selectionKey = ''; state.generation++; if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
-    destroy() { state.generation++; if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
+    resetState() { hostTabs.stop(); state.tab = 'overview'; state.selectionKey = ''; state.generation++; if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
+    destroy() { hostTabs.destroy(); state.generation++; if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
   };
 }
 
@@ -852,4 +866,79 @@ function interactiveGraph(pts, color, unit, onHover) {
   }
   wrap.append(svg);
   return wrap;
+}
+
+function createHostTabs(definitions = []) {
+  if (!Array.isArray(definitions)) throw new TypeError('inspectorTabs must be an array');
+  const keys = new Set(['overview', 'patches', 'memories']);
+  const entries = definitions.map(def => {
+    if (!def || typeof def.key !== 'string' || !/^[a-z][a-z0-9_-]*$/.test(def.key)
+      || keys.has(def.key) || typeof def.label !== 'string' || !def.label.trim()
+      || typeof def.render !== 'function' || (def.available !== undefined && typeof def.available !== 'function')
+      || (def.revision !== undefined && typeof def.revision !== 'function')) {
+      throw new TypeError('Invalid or duplicate inspector tab');
+    }
+    keys.add(def.key);
+    return { ...def };
+  });
+  let active = null, context = null, destroyed = false;
+  function stop() {
+    const old = active;
+    active = null;
+    if (!old) return;
+    old.controller.abort();
+    old.box.replaceChildren();
+    for (const cleanup of old.cleanups) { try { cleanup(); } catch { /* Cleanup cannot break the inspector. */ } }
+    old.cleanups.clear();
+  }
+  function offer(model, nodes, selectionKey) {
+    if (destroyed) return [];
+    if (!context || context.selectionKey !== selectionKey) stop();
+    context = Object.freeze({ model, nodes: Object.freeze([...nodes]), scope: model?.scope, selectionKey });
+    const offered = entries.filter(def => {
+      if (!nodes.length) return false;
+      try { return !def.available || def.available(context) === true; } catch { return false; }
+    });
+    if (active && (!offered.some(def => def.key === active.key)
+      || !Object.is(active.revision, revision(entries.find(def => def.key === active.key))))) stop();
+    return offered;
+  }
+  // Default dependencies are selected node data, not normalization/layout object identities.
+  function revision(def) {
+    try {
+      const value = def.revision ? def.revision(context)
+        : JSON.stringify(context.nodes.map(({ x, y, w, h, ...node }) => node));
+      if (value !== null && !['string', 'number', 'boolean', 'undefined'].includes(typeof value)) throw new TypeError('Invalid revision');
+      return value;
+    } catch { return Symbol('uncomparable'); }
+  }
+  function show(key, options) {
+    const def = entries.find(d => d.key === key);
+    if (!def || destroyed) { stop(); return null; }
+    if (active?.key === key) return active.box;
+    stop();
+    const captured = context;
+    const run = { key, revision: revision(def), box: el('div', { class: 'host-inspector-tab', role: 'tabpanel' }), controller: new AbortController(), cleanups: new Set() };
+    active = run;
+    run.box.textContent = 'Loading…';
+    const current = () => active === run && !destroyed;
+    const onCleanup = cleanup => {
+      if (typeof cleanup !== 'function') throw new TypeError('Cleanup must be a function');
+      if (current()) run.cleanups.add(cleanup);
+      else { try { cleanup(); } catch { /* A late registration is disposed immediately. */ } }
+    };
+    const fail = () => { if (current()) run.box.textContent = 'Host tab failed'; };
+    try {
+      Promise.resolve(def.render(Object.freeze({ ...captured, signal: run.controller.signal, onCleanup })))
+        .then(sections => {
+          if (!current()) return;
+          if (!Array.isArray(sections)) throw new TypeError('Host tab must return descriptors');
+          const single = captured.nodes.length === 1;
+          run.box.replaceChildren(renderDescriptors(sections, single ? captured.nodes[0] : { address: '', id: '' },
+            single ? options : { ...options, onViewAction: undefined }));
+        }).catch(fail);
+    } catch { fail(); }
+    return run.box;
+  }
+  return { entries, offer, show, stop, run: () => active, destroy() { destroyed = true; stop(); context = null; } };
 }

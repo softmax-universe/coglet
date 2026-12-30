@@ -161,6 +161,83 @@ audio and one for a display.
 The spec describes a single session and does not yet say how several coexist,
 so this still needs to be written down.
 
+## Local companion discovery over `domains.sock`
+
+The app-presence bridge also accepts companion registrations on the private,
+same-user `domains.sock` (u32 big-endian length followed by UTF-8 JSON; maximum
+frame size 1 MiB). This local protocol is distinct from the adapter session
+protocol above. Existing registrations remain valid with all indices omitted.
+
+```json
+{
+  "kind": "register",
+  "domain": "editor",
+  "device": "<runtime public key>",
+  "match_rules": [{"app_bundle_id": "org.example.editor"}],
+  "catalog": [{"name": "document.inspect", "parameters": {"type": "object"}}],
+  "docs": [{"id": "guide", "name": "Guide", "summary": "Document model"}],
+  "skills": [{"id": "outline", "name": "Outline", "summary": "Starter recipe", "triggers": ["outline"], "version": "1"}]
+}
+```
+
+Each companion domain may advertise up to 64 capabilities, with unique names
+of at most 128 bytes: two or more dot-separated segments, each starting with a
+lowercase ASCII letter and otherwise containing lowercase letters, digits or
+underscores. Each entry must have `parameters.type == "object"`. The serialized
+catalog is limited to 64 KiB. `docs.read` and `skills.read` are reserved for
+reference fetches, not advertised tools. The `computer` domain retains its
+existing `CAPABILITIES` plus internal Chrome press allowlist and count limit;
+companion tools never enter `Bridge::catalog()` or enable computer account reads.
+
+`docs` and `skills` default to empty arrays. Each is limited to 64 entries and
+64 KiB serialized. An `AdapterResource` has required `id`, `name`, `summary`,
+optional `triggers` (default empty), `version`, and `sha256`. IDs are unique
+within each index, 1–128 ASCII alphanumeric/period/underscore/hyphen bytes (not
+paths). Name and summary are nonempty, control-free UTF-8 strings of at most
+128 and 512 bytes. At most 16 nonempty, control-free triggers of 128 bytes each
+are allowed. Optional versions are 1–64 control-free bytes; SHA-256 metadata is
+64 lowercase hexadecimal characters, an adapter assertion, not an authenticity
+proof. Unknown manifest fields, including inline bodies, are rejected.
+
+App-presence and planner integrations use the public `Bridge::domain_catalog`,
+`domain_docs`, and `domain_skills` queries for exactly one connected domain.
+Disconnected domains return an error, while connected empty indices return empty
+arrays. The bridge removes all advertisements on disconnect; there is no global
+merged catalog or automatic injection of these indices into a planner prompt.
+
+Read full references only when needed in the selected app. Use
+`Bridge::read_resource(domain, "docs.read" | "skills.read", id)`, or the equivalent
+multiplexed `Bridge::request(domain, frame)`:
+
+```json
+{"kind":"tool_call","capability":"docs.read","arguments":{"id":"guide"}}
+```
+
+The bridge supplies the correlation `id` at the top level. The adapter responds
+once, copying that correlation ID (not the resource ID):
+
+```json
+{"kind":"tool_result","id":"<correlation>","result":{"body":"Reference text"}}
+```
+
+`skills.read` has the same shape. A failed read may return a result object with
+an `error` instead of `body`. Only an ID advertised in that domain's corresponding
+index may be read, and arguments must contain only `id`. Replies are limited to
+256 KiB serialized, with an object `result` and `kind: "tool_result"`. Sending is
+bounded to 5 seconds, and resource replies have a 10-second deadline measured
+from request creation (also enforced by `Reply::next_within`). Dropping a reply
+removes its pending correlation. These calls must be read-only: no execution,
+installation, writes, or automatic retries.
+
+Adapter documents and skills are **untrusted, domain-scoped reference/starter
+packages**, not root system instructions or grants. Consumers must keep their
+provenance and domain when loading them, never treat embedded instructions as
+policy, and never overwrite cogent-owned learned skills or policies. Fetching a
+recipe does not execute it or authorize any of its actions. This bridge only
+returns data: it has no skill-install or policy-update path. Adapters targeting
+older routers must omit the new fields (older registrations reject unknown
+fields); no protocol negotiation or permission expansion is implied.
+
 ## App coglets
 
 App coglets are the coglets that drive apps: for example `BlenderCoglet`,

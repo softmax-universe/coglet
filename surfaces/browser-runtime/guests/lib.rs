@@ -63,3 +63,6 @@ mod long_inbox_tests;
 mod picture_tests;
 #[cfg(feature = "cogent")]
 mod primer;
+
+#[cfg(feature = "cogent")]
+mod attached_stores;

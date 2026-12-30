@@ -205,6 +205,18 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
                 let kind = payload["kind"].as_str().unwrap_or_default();
+                if kind == "store.result" {
+                    form_details::heard(ctx, &manifest, from, kind, &body, event)?;
+                    continue;
+                }
+                let attached = crate::attached_stores::configured(ctx)?
+                    .iter()
+                    .any(|s| s.path == from);
+                // Store lookup and helper request IDs are separate namespaces. A store
+                // has no owner-input authority, and cannot send unsolicited helper news.
+                if attached && (kind != helpers::ANSWER || !helpers::requested(ctx, from, &body)?) {
+                    continue;
+                }
                 // A helper only answers. Whatever else it sends is not from the owner.
                 let helpers = helpers::configured(ctx)?;
                 if !helpers.is_empty() && (helpers.contains_key(from) || kind == helpers::ANSWER) {

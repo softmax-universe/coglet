@@ -129,6 +129,8 @@ impl Drop for CancelOnDrop {
 }
 
 pub struct Runtime {
+    /// Domain-scoped reference discovery for host planners; never merged into root policy.
+    pub bridge: Arc<Bridge>,
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
@@ -196,6 +198,7 @@ impl Runtime {
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
         let turn_logs = logs.clone();
+        let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
@@ -483,6 +486,7 @@ impl Runtime {
         Ok(Self {
             face,
             stop: Some(stop),
+            bridge: runtime_bridge,
             tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
         })

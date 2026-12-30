@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod apps;
+mod attention;
 pub mod grounding;
 pub mod projection;
 pub mod room;
@@ -37,6 +38,8 @@ struct State {
     projection: projection::Projection,
     #[serde(default, skip_serializing_if = "work::WorkState::is_empty")]
     work: work::WorkState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attention: Option<attention::Latest>,
     sources: BTreeMap<String, Capture>,
     last_step: Option<u64>,
     /// Last router presence verdict (shared-room mode only).
@@ -69,6 +72,11 @@ struct ProviderSession {
     session: String,
     pending: bool,
     closing: bool,
+    /// Open tuple and injection, kept only with attention projection installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    correlation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attention_action: Option<String>,
 }
 /// Legacy state shape only; it confers no report or execution authority.
 #[derive(Serialize, Deserialize)]
@@ -232,6 +240,7 @@ fn say_from_router<H: Host>(
             return Err(HostError::InvalidArgument);
         }
         if index >= state.inbox_cursor && index < end {
+            attention::observe(&mut state.attention, &row);
             if row["event"]["kind"] == room::PRESENCE_KIND
                 && row["event"]["source"].as_str().is_some_and(router_source)
                 && let Some(cfg) = &state.room_cfg
@@ -465,6 +474,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::Conflict);
     }
     state.last_step = Some(ctx.step);
+    let projects_attention = attention::configure(ctx, &mut state.attention, &mut state.sessions)?;
     state.room_cfg = room_config(ctx)?;
     if state.room_cfg.is_none() {
         state.room = room::RoomState::default();
@@ -484,6 +494,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     {
         return Err(HostError::InvalidArgument);
     }
+    attention::retire(&mut state.sessions, &mut state.sources, events);
+    let mut admitted = Vec::new();
     for dead in state.projection.dead_sessions(events) {
         state.sessions.retain(|_, live| live.session != dead);
     }
@@ -492,14 +504,42 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         .filter(|event| event.kind == "action.outcome" && valid_source(&event.source))
     {
         if let Some(action) = event.payload.get("id").and_then(Value::as_text) {
+            // Validate the open tuple once, before mutating either representation.
+            if !matches!(
+                event.payload.get("status").and_then(Value::as_text),
+                Some("succeeded" | "failed" | "cancelled" | "expired")
+            ) || !state
+                .sessions
+                .get(action)
+                .is_some_and(|s| attention::owns(s, event))
+            {
+                continue;
+            }
+            for capture in state.sources.values_mut() {
+                if capture.open_action.as_deref() == Some(action) {
+                    capture.provider =
+                        event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
+                    capture.open_action = None;
+                }
+            }
             match event.payload.get("status").and_then(Value::as_text) {
                 Some("succeeded") => {
-                    if let Some(session) = state.sessions.get_mut(action) {
+                    if let Some(session) = state.sessions.get_mut(action)
+                        && attention::owns(session, event)
+                    {
+                        if session.pending {
+                            admitted.push(action.to_owned());
+                        }
                         session.pending = false;
                         session.closing = false;
                     }
                 }
-                Some("failed" | "cancelled" | "expired") => {
+                Some("failed" | "cancelled" | "expired")
+                    if state
+                        .sessions
+                        .get(action)
+                        .is_some_and(|session| attention::owns(session, event)) =>
+                {
                     state.sessions.remove(action);
                 }
                 _ => {}
@@ -518,21 +558,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         .as_deref()
                         .is_some_and(|source| source != event.source)
             });
-        }
-    }
-    for event in events
-        .iter()
-        .filter(|e| e.kind == "action.outcome" && valid_source(&e.source))
-    {
-        for capture in state.sources.values_mut() {
-            if capture.open_action.is_some()
-                && capture.open_action.as_deref()
-                    == event.payload.get("id").and_then(Value::as_text)
-            {
-                capture.provider =
-                    event.payload.get("status").and_then(Value::as_text) == Some("succeeded");
-                capture.open_action = None;
-            }
         }
     }
     let mut work_events = events.to_vec();
@@ -661,6 +686,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             session: session.clone(),
                             pending: true,
                             closing: false,
+                            correlation: projects_attention.then(|| event.correlation_id.clone()),
+                            attention_action: None,
                         },
                     );
                     ctx.emit(&Action {
@@ -756,6 +783,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             apps::reply(ctx, &own, cfg, &mut state.asks, row)?;
         }
     }
+    attention::inject(ctx, &own, &state.attention, &mut state.sessions, &admitted)?;
     let conversational = state.room_cfg.is_none() || (awake && state.room.addressed != Some(false));
     let live_session = state
         .sessions
