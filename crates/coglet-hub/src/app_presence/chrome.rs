@@ -467,7 +467,7 @@ mod graph {
                 key: "fixture",
                 task: "Send it on https://a.example/",
                 words: "send it",
-                public_search_queries: &PublicSearchQueries(Vec::new()),
+                public_search_queries: &NO_SEARCH,
                 spoken: false,
                 facts: Some(json!({"app_in_front": "Chrome"})),
                 language: Some("en-US"),
