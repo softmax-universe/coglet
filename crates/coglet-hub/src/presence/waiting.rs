@@ -48,11 +48,6 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
              WHERE cogent=NEW.cogent AND delivery_id=NEW.delivery_id;
            SELECT RAISE(IGNORE);
          END;
-         CREATE TRIGGER IF NOT EXISTS unread_detach BEFORE DELETE ON domain_unread_updates
-         WHEN OLD.hold_order IS NOT NULL AND OLD.domain!='' BEGIN
-           UPDATE domain_unread_updates SET domain='',text='' WHERE id=OLD.id;
-           SELECT RAISE(IGNORE);
-         END;
          CREATE VIEW IF NOT EXISTS presence_holds AS
          SELECT hold_order AS id,cogent,coglet,cbor_bytes,delivery_json
          FROM domain_unread_updates WHERE hold_order IS NOT NULL;
