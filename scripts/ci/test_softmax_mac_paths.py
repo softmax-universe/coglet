@@ -188,10 +188,10 @@ class MacPathsTests(unittest.TestCase):
             ('success', 'true', 'false', 'false', 'pull_request', 'success', 'failure', False),
             ('success', 'true', 'false', 'false', 'pull_request', 'success', 'success', False),
             ('success', 'true', '', 'false', 'pull_request', 'success', 'skipped', False),
-            # Reuse is limited to explicit PR labels, never push or dispatch.
+            # Reuse is limited to explicit labels or full exact-commit dispatches.
             ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'skipped', False),
             ('success', 'true', 'true', 'true', 'push', 'skipped', 'skipped', False),
-            ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', True),
             ('success', 'true', 'true', 'true', 'pull_request', 'failure', 'skipped', False),
             ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'failure', False),
             ('success', 'true', 'true', 'true', 'pull_request', 'success', 'skipped', False),
@@ -275,8 +275,11 @@ class MacPathsTests(unittest.TestCase):
         prefix = workflow.split('          if [[ "$EVENT_NAME" == push ]]; then', 1)[0]
         for flag in ('build', 'ui_app', 'universal', 'xcframework'):
             self.assertIn(flag + '=true', prefix)
-        # Dispatch has no narrowing branch; PR policy is still separate.
-        self.assertNotIn('EVENT_NAME" == workflow_dispatch', workflow)
+        # Dispatch keeps full selection; reuse needs full exact-commit proof.
+        dispatch = workflow.split('          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then', 1)[1].split('          fi', 1)[0]
+        self.assertIn('--require-ui-app true --require-xcframework --require-universal', dispatch)
+        self.assertIn('--expected-sha "$(git rev-parse HEAD)"', dispatch)
+        self.assertNotIn('build=false', dispatch)
         self.assertIn('softmax_mac_paths.py --ui-app', workflow)
 
     def test_xcframework_selector_matches_only_ffi_boundary_inputs(self):

@@ -334,6 +334,7 @@ def _verify_attestation_zip(
     require_xcframework: bool = False,
     require_ui_app: bool = True,
     expected_sha: str = "",
+    require_universal: bool = False,
 ) -> tuple[bool, str]:
     _validate_suite(expected_suite)
     try:
@@ -372,6 +373,8 @@ def _verify_attestation_zip(
             return False, f"invalid attestation ui_app value: {ui_app_val!r}"
         if require_ui_app and ui_app_val is not True:
             return False, "attestation ui_app=false when ui_app is required"
+        if require_universal and payload.get("universal") is not True:
+            return False, "attestation universal=false when universal is required"
         if require_xcframework and payload.get("xcframework") is not True:
             return False, "attestation xcframework=false when xcframework is required"
     return True, "attestation payload verified"
@@ -389,6 +392,7 @@ def check_reuse(
     require_xcframework: bool = False,
     require_ui_app: bool = True,
     expected_sha: str = "",
+    require_universal: bool = False,
 ) -> tuple[bool, str]:
     """Check whether `tree_hash` was already verified by a successful `suite` CI run."""
     try:
@@ -456,6 +460,7 @@ def check_reuse(
                     expected_tree_hash=tree_hash,
                     expected_run_id=run_id,
                     expected_sha=expected_sha,
+                    require_universal=require_universal,
                     **mac_opts,
                 )
                 if not ok_zip:
@@ -465,6 +470,10 @@ def check_reuse(
                     continue
 
                 return True, f"reusing verified {suite} artifact from run {run_id} (tree {tree_hash[:16]})"
+
+        # Universal qualification needs the explicit attestation field.
+        if require_universal:
+            return False, "no full universal attestation found"
 
         # Strategy 2: Fallback to recent successful non-PR runs whose exact checked-out
         # commit (`head_sha`) is present in local Git history with the same suite tree digest.
@@ -542,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     p_reuse.add_argument("--current-run-id", default="")
     p_reuse.add_argument("--expected-sha", default="")
     p_reuse.add_argument("--require-xcframework", action="store_true")
+    p_reuse.add_argument("--require-universal", action="store_true")
     p_reuse.add_argument("--require-ui-app", type=_parse_bool, default=True)
     p_reuse.add_argument("--api-base", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
 
@@ -567,6 +577,7 @@ def main(argv: list[str] | None = None) -> int:
         token = os.environ.get("GITHUB_TOKEN", "")
         ok, message = check_reuse(
             expected_sha=args.expected_sha,
+            require_universal=args.require_universal,
             suite=args.suite,
             repo_slug=args.repo,
             tree_hash=args.tree_hash,
