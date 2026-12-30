@@ -1,0 +1,69 @@
+// Offline Chromium fixture: real Connect embedding script and frame runtime.
+// NODE_PATH=/tmp/page-test/node_modules node dev/page-browser.test.mjs
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+try {
+  async function trace(listening) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const icons = [], errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await context.route("https://**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/icon.png") {
+        icons.push(url.href);
+        return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1kAAAAASUVORK5CYII=", "base64") });
+      }
+      if (url.hostname === "shop.test") return route.fulfill({ contentType: "text/html", body: `
+        <meta name="application-name" content="Shop"><link rel="icon" href="/icon.png">
+        <script>window.messages=[];addEventListener('message', e=>messages.push(e.data));</script>
+        <script src="https://cogora.test/runtime/js/connect.js"></script>` });
+      if (url.pathname.endsWith("connect.html")) return route.fulfill({ contentType: "text/html", body: `
+        <script type="module">
+          import './js/page-presence.js';
+          window.workers=[];
+          window.Worker=class {
+            constructor(){workers.push(this);this.sent=[];}
+            postMessage(m){this.sent.push(m);} terminate(){}
+          };
+          const runtime=await import('./js/coglet-runtime.js');
+          runtime.reportPage(); window.runtime=runtime;
+          window.signal=session=>workers.at(-1).onmessage({data:{type:'page-reporting',session}});
+        </script>` });
+      const name = url.pathname.split("/").at(-1);
+      return route.fulfill({ contentType: "text/javascript", body: await readFile(new URL(`../web/js/${name}`, import.meta.url)) });
+    });
+    await page.goto("https://shop.test/private?not-reported", { waitUntil: "load" });
+    const frame = page.frames().find((f) => f.url().includes("connect.html"));
+    await frame.waitForFunction(() => window.runtime);
+    await page.waitForTimeout(100);
+    const focusAt = await frame.evaluate(() => {
+      signal("probe"); const m = workers.at(-1).sent.at(-1); signal(); return m.page.focused_ms;
+    });
+    await frame.evaluate((listening) => {
+      workers[0].sent=[];
+      if (listening) { signal("first"); signal(); signal("second"); }
+    }, listening);
+    const during = await frame.evaluate(() => workers.flatMap((w) => w.sent));
+    if (listening) {
+      assert.equal(during.length, 2);
+      assert.equal(during[0].page.site, "https://shop.test");
+      assert.equal(during[0].page.name, "Shop");
+      assert.ok(during[0].page.focused_ms >= focusAt);
+      assert.equal("url" in during[0].page, false);
+    } else assert.deepEqual(during, [], "no listener means nothing leaves the frame");
+    await frame.evaluate(() => { signal(); runtime.reconnect(); });
+    await page.evaluate(() => document.querySelector('meta').content = 'Updated');
+    await page.waitForTimeout(100);
+    assert.deepEqual(await frame.evaluate(() => workers.at(-1).sent), [], "late icon/change after stop and restart stays local");
+    const messages = await page.evaluate(() => window.messages);
+    assert.deepEqual(errors, []);
+    await context.close();
+    return { messages, icons };
+  }
+  assert.deepEqual(await trace(true), await trace(false), "identical parent-visible messages and icon requests");
+  console.log("Connect browser presence: passed");
+} finally { await browser.close(); }
