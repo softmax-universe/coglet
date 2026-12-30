@@ -24,7 +24,10 @@ public enum WebText {
         let scriptEnd = Array("</script".utf8), styleEnd = Array("</style".utf8)
         func rawTextEnd(_ token: [UInt8], at offset: Int) -> Bool {
             guard offset + token.count < bytes.count,
-                  token.indices.allSatisfy({ (bytes[offset + $0] | 32) == (token[$0] | 32) }) else { return false }
+                  token.indices.allSatisfy({
+                      let byte = bytes[offset + $0]
+                      return ((65...90).contains(byte) ? byte | 32 : byte) == token[$0]
+                  }) else { return false }
             let next = bytes[offset + token.count]
             return next == 62 || next == 47 || [9, 10, 12, 13, 32].contains(next)
         }
