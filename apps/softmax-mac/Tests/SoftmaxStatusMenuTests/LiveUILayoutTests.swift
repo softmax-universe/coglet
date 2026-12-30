@@ -102,6 +102,7 @@ import SoftmaxCore
                 XCTAssertEqual(report["draft"] as? String, "unsent edit")
                 XCTAssertEqual(report["clicks"] as? Int, 1)
                 XCTAssertEqual(report["reachable"] as? Bool, true)
+                XCTAssertEqual(report["draftReachable"] as? Bool, true)
                 XCTAssertEqual(report["horizontalOverflow"] as? Bool, false)
                 let parentMarker = try await view.evaluateJavaScript("window.layoutMarker")
                 XCTAssertEqual(parentMarker as? String, "same-document")
