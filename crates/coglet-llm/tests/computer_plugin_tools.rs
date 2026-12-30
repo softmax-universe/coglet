@@ -555,8 +555,14 @@ fn model_calls_display_show_and_result_is_relayed() {
 fn audio_tools_are_relayed_and_not_allowed_after_page_or_private_words() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     for (cap, args) in [
-        ("display.show_audio", json!({"url":"https://example.com/note.wav"})),
-        ("display.seek_audio", json!({"id":"audio-1","seconds":1.5,"span":0})),
+        (
+            "display.show_audio",
+            json!({"url":"https://example.com/note.wav"}),
+        ),
+        (
+            "display.seek_audio",
+            json!({"id":"audio-1","seconds":1.5,"span":0}),
+        ),
     ] {
         assert!(!browser::allowed_after_page(cap));
         assert!(!private::allowed_after(cap));
@@ -568,10 +574,15 @@ fn audio_tools_are_relayed_and_not_allowed_after_page_or_private_words() {
         );
         let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
         let mut seen = Vec::new();
-        assert_eq!(planner.run("k", "open the recording", &[tool(cap)], |name, input| {
-            seen.push((name.to_owned(), input));
-            Ok(json!({"id":"audio-1","kind":"audio"}))
-        }).unwrap(), "done");
+        assert_eq!(
+            planner
+                .run("k", "open the recording", &[tool(cap)], |name, input| {
+                    seen.push((name.to_owned(), input));
+                    Ok(json!({"id":"audio-1","kind":"audio"}))
+                })
+                .unwrap(),
+            "done"
+        );
         assert_eq!(seen, vec![(cap.to_owned(), args)]);
         server.join().unwrap();
     }
