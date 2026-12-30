@@ -128,6 +128,7 @@ export async function pictures(scheme, size, picture, active = () => !document.h
     renderer = new BearRenderer(document.createElement("canvas"), assets.props);
   } catch { /* Compact pictures. */ }
   for (let id = 1; id <= 10; id++) {
+    if (!active()) break;
     const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
     let solid = false;
     try {
