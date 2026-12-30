@@ -435,7 +435,7 @@ Swift builder; the consent/transport tests still need native XCTest.
 - What is switched off stays apart up to the reply: the whole extension (`extension_off`), one
   thing it may use (`bookmarks_off`, `history_off`, `cookies_off`, `scripts_off`; unknown/older refusals keep `turned_off`) and "Let Softmax finish tasks in Chrome" (`press_off`). For the
   first, and for a window that can't be moved without Accessibility access, a floating card tells
-  the person once per turn (`BlockedNotice.swift`). No card enables anything; the Accessibility one
+  the person once per turn (`BlockedNotice.swift`). The Accessibility card now waits up to 120 seconds after its native button is clicked for macOS to confirm the grant, then resubmits only the person's original words as a fresh request. Stop, a new turn, disconnect and timeout discard that continuation. No tool call is replayed. The Accessibility one
   opens System Settings when its button is pressed. The app can't turn the extension on or continue
   the refused request yet. Existing action consent cards are unchanged.
 - `browser.history` and `browser.cookies` each ask with one card per task. The app sends the private `browser.prepare_read` first, so
