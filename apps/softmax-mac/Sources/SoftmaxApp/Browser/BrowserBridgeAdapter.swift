@@ -815,6 +815,7 @@ public actor BrowserBridgeAdapter {
             return
         }
         let cleanup = pendingOperation[id] == "task.end"
+        let enableTimedOut = pendingOperation[id] == "extension.enable"
         // Revoke subsequent steps before reporting timeout. An already dispatched effect
         // cannot be undone; cancellation is not a rollback guarantee.
         if let transport, let data = try? BrowserEnvelope.encodeKill(reason: "runtime_kill") { try? transport.send(data) }
