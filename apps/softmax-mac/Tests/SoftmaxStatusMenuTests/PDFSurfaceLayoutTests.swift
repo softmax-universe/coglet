@@ -7,14 +7,14 @@ import XCTest
 @testable import Softmax
 
 @MainActor final class PDFSurfaceLayoutTests: XCTestCase {
-    private func fixture() throws -> URL {
+    private func fixture(text content: String = "Hello PDF world") throws -> URL {
         let data = NSMutableData()
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))
         var box = CGRect(x: 0, y: 0, width: 400, height: 500)
         let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
         for _ in 0..<2 {
             context.beginPDFPage(nil)
-            let text = NSAttributedString(string: "Hello PDF world", attributes: [.font: NSFont.systemFont(ofSize: 18)])
+            let text = NSAttributedString(string: content, attributes: [.font: NSFont.systemFont(ofSize: 18)])
             let line = CTLineCreateWithAttributedString(text)
             context.textPosition = CGPoint(x: 30, y: 400)
             CTLineDraw(line, context)
@@ -189,6 +189,19 @@ import XCTest
         for index in 0..<2 {
             XCTAssertEqual(session.document?.page(at: index)?.annotations.map(\.contents), ["New"])
         }
+        session.dispose()
+    }
+
+    func testMatchLimitAndEmptySearchRetainReporting() async throws {
+        let url = try fixture(text: String(repeating: "x ", count: 250))
+        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
+        _ = session.apply(.init(search: "x", callout: "Bounded"))
+        let state = await session.finishSearch()
+        XCTAssertEqual(state?.matches, 200); XCTAssertEqual(state?.truncated, true)
+        XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 200)
+        let cleared = session.apply(.init(search: ""))
+        XCTAssertEqual(cleared?.matches, 0); XCTAssertEqual(cleared?.truncated, false)
+        XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 0)
         session.dispose()
     }
 
