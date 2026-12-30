@@ -45,7 +45,12 @@ fn keeping_with_hook(
                 .iter()
                 .filter(|c| !active || c["status"] == "ACTIVE")
                 .collect();
-            json!({"items":items})
+            let offset = asked.split("cursor=").nth(1)
+                .and_then(|s| s.split('&').next().unwrap().parse::<usize>().ok())
+                .unwrap_or(0);
+            let next = (offset + 50 < items.len()).then(|| (offset + 50).to_string());
+            let page: Vec<_> = items.into_iter().skip(offset).take(50).collect();
+            json!({"items":page,"next_cursor":next})
         } else if body["endpoint"] == PROFILE {
             let of = kept
                 .iter()
