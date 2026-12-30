@@ -4,6 +4,10 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+#[cfg(feature = "cogent")]
+#[path = "avatar_conversation_tests.rs"]
+mod avatar_conversation_tests;
+
 type Wake = fn(&mut Context<'_, Fake>, &[Event]) -> Result<(), HostError>;
 
 #[derive(Default)]
