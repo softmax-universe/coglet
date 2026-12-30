@@ -144,7 +144,7 @@ extension ShellModel {
         switch routeLocalScroll(localScrollRequest ?? text, source: source) {
         case .handled:
             guard let operation = localBrowserScroll, operation.action != nil else { return }
-            guard await finishLocalAction(operation, request: text) else { return }
+            guard await finishLocalAction(operation) else { return }
         case .notApplicable: break
         }
         // Supersede a local operation even when the replacement is another local intent.

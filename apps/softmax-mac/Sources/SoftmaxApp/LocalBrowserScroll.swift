@@ -79,8 +79,9 @@ extension ShellModel {
         operation.mark("admission")
         faceHost.hubConversation.begin(operation.turn)
         localBrowserScroll = operation
-        // A named action may still go to the model, so it is recorded once that is decided.
-        if action == nil { recordLocalRequest(text) }
+        conversationTurns.append(text)
+        if conversationTurns.count > 100 { conversationTurns.removeFirst() }
+        localTurnRecorded = true
         operation.mark("local_begin")
         operation.task = Task { [weak self, weak operation] in
             guard let self, let operation else { return }
@@ -116,7 +117,6 @@ extension ShellModel {
                 switch outcome {
                 case "changed", "returned": reply = "Done."
                 case "unchanged": reply = "Already set."
-                case "cancelled": reply = "I stopped before that was confirmed. Please check the page."
                 default:
                     self.unconfirmedPageAction = action
                     reply = "That was not confirmed. Please check the page. If you ask again, your router will handle it."
@@ -137,20 +137,11 @@ extension ShellModel {
         return .handled
     }
 
-    private func recordLocalRequest(_ text: String) {
-        conversationTurns.append(text)
-        if conversationTurns.count > 100 { conversationTurns.removeFirst() }
-        localTurnRecorded = true
-    }
-
     /// Waits for a named action. True when it sent no input and the request is still the
     /// current one, so the caller delivers it to the model.
-    func finishLocalAction(_ operation: LocalBrowserScroll, request: String) async -> Bool {
+    func finishLocalAction(_ operation: LocalBrowserScroll) async -> Bool {
         await operation.task?.value
-        guard operation.handsOver, localBrowserScroll === operation, !Task.isCancelled else {
-            recordLocalRequest(request)
-            return false
-        }
+        guard operation.handsOver, localBrowserScroll === operation, !Task.isCancelled else { return false }
         localBrowserScroll = nil
         operation.mark("lifecycle_retired", "handed_over")
         faceHost.hubConversation.stop()

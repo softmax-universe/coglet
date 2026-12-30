@@ -261,7 +261,7 @@ final class ConversationTests: XCTestCase {
         guard case .handled = model.routeLocalScroll("tick News", source: .text) else { return XCTFail("not admitted") }
         let stopped = try XCTUnwrap(model.localBrowserScroll)
         model.cancelHubConversation()
-        let handsOver = await model.finishLocalAction(stopped, request: "tick News")
+        let handsOver = await model.finishLocalAction(stopped)
         XCTAssertFalse(handsOver)
         XCTAssertEqual(link.turns, 1)
     }
