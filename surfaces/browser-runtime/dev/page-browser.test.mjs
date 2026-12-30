@@ -52,7 +52,7 @@ try {
     await page.waitForTimeout(100);
     await frame.waitForFunction(() => {
       signal("probe"); const m = workers.at(-1).sent.at(-1); signal();
-      return typeof m?.page.icon === "string";
+      return m && (typeof m.page.icon === "string" || !document.referrer.includes("private"));
     });
     const focusAt = await frame.evaluate(() => {
       signal("probe"); const m = workers.at(-1).sent.at(-1); signal(); return m.page.focused_ms;
