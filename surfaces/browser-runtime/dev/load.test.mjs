@@ -51,7 +51,7 @@ globalThis.Worker = class {
 const connected = { type: "status", event: "connected", runtime: "r1", path: "/user/someone/runtimes/tab" };
 
 test("only joinFace joins, a new Worker joins again, and no answer means no other face", async () => {
-  const { runtime } = await page();
+  const runtime = await page();
   const joins = (worker) => worker.sent.filter(({ type }) => type === "face-join").map(({ kind }) => kind);
   const told = [];
   runtime.watchFace(({ theirs }) => told.push(theirs));

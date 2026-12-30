@@ -20,7 +20,7 @@ stand("package.json", '{"type":"module"}');
 // As build.sh makes it.
 stand("babybear/expressions.js", `export default ${readFileSync(from("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json"), "utf8")}`);
 stand("babybear/draw.js", "export const draw = (_, pose) => { globalThis.drawn = pose; };");
-stand("babybear/turn.js", "export const takeTurn = () => () => {}, watchTurn = () => {};");
+stand("babybear/turn.js", "export const takeTurn = () => () => {}, watchTurn = (tell) => { globalThis.turn = tell; };");
 // What Cogora offers. A check changes it and then `tell`s the page.
 globalThis.cogora = { speaks: true, hears: true };
 const tell = () => globalThis.dispatchEvent(new Event("babybear-voice"));
@@ -36,7 +36,7 @@ stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogo
   watch = (tell) => { globalThis.runtime = tell; },
   joinFace = (kind) => { globalThis.joined?.push(kind); },
   watchFace = (tell) => { globalThis.face = tell; };`);
-stand("softmax-app.js", "export const watchSoftmaxApp = () => {};");
+stand("softmax-app.js", "export const watchSoftmaxApp = (tell) => { globalThis.app = tell; };");
 
 // The clock and the timers go on only when a check says so.
 let now = 0, timers = [], frame;
@@ -274,6 +274,8 @@ test("a tab's bear joins as web, shows while it wins, and goes while another fac
   element.addEventListener("cogent-turn", () => { turns += 1; });
   element.connectedCallback();
   assert.deepEqual(globalThis.joined, ["web"]);
+  globalThis.app(null); // No app, and no window of the extension.
+  globalThis.turn(false);
   globalThis.face({ active: false, theirs: undefined, winner_kind: null });
   globalThis.runtime({ event: "connected", runtime: "r1", path: "/user/someone/runtimes/tab" });
   await settle();
