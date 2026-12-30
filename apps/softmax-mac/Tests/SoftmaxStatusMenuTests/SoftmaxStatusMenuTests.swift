@@ -630,7 +630,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testEscapeNeverHidesBabybearAndReachesOtherWindows() {
+    func testEscapeDismissesOneLayerAndReachesOtherWindows() {
         let model = ShellModel(testing: true)
         let face = FacePanelController(shell: model)
         face.show()
@@ -643,16 +643,67 @@ final class SoftmaxStatusMenuTests: XCTestCase {
 
         XCTAssertFalse(face.handleLocalEscape(keyWindow: settings), "Settings keeps its own Escape")
         XCTAssertTrue(bubbleOpen)
+        model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
         XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
         XCTAssertFalse(bubbleOpen, "the first Escape closes the bubble")
-        XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
+        XCTAssertNotNil(model.faceHost.hubConversation.turn, "closing the bubble does not stop the turn")
+        // The nonactivating bubble can return the keyboard to the previous app.
         face.handleGlobalEscape()
-        XCTAssertTrue(model.faceHost.visible)
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        XCTAssertTrue(model.faceHost.visible, "the second Escape stops only the turn")
+        face.handleGlobalEscape()
+        XCTAssertFalse(model.faceHost.visible, "the third Escape hides Babybear")
+        XCTAssertFalse(face.watchesEscape)
+        face.show()
+        XCTAssertTrue(model.faceHost.visible, "Show Babybear brings him back")
+        XCTAssertTrue(face.watchesEscape)
 
         model.faceHost.hubConversation.begin("cccccccc-cccc-cccc-cccc-cccccccccccc")
         face.handleGlobalEscape()
-        XCTAssertNil(model.faceHost.hubConversation.turn, "Escape in another app still stops a reply")
-        XCTAssertTrue(model.faceHost.visible)
+        XCTAssertNil(model.faceHost.hubConversation.turn, "a stray Escape still stops a reply")
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "a stray Escape must not hide Babybear")
+        XCTAssertTrue(face.handleLocalEscape(keyWindow: nil))
+        XCTAssertFalse(model.faceHost.visible)
+    }
+
+    @MainActor
+    func testEscapeSequenceExpiresAndUnrelatedInputDisarmsIt() {
+        let model = ShellModel(testing: true)
+        let face = FacePanelController(shell: model)
+        face.show()
+        defer { face.hide() }
+        var now: TimeInterval = 10
+        face.escapeClock = { now }
+        face.beginEscapeSequence()
+        now += 4
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "old interaction is not dismissal intent")
+        face.beginEscapeSequence()
+        face.endEscapeSequence()
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "typing or clicking elsewhere ends the sequence")
+        let otherWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        otherWindow.isReleasedWhenClosed = false
+        face.beginEscapeSequence()
+        XCTAssertFalse(face.handleLocalEscape(keyWindow: otherWindow))
+        face.handleGlobalEscape()
+        XCTAssertTrue(model.faceHost.visible, "another Softmax window keeps Escape")
+    }
+
+    @MainActor
+    func testEscapeLeavesFloatingOrbEnabled() {
+        let model = ShellModel(testing: true)
+        model.orbEnabled = true
+        let face = FacePanelController(shell: model)
+        face.place {}
+        face.beginEscapeSequence()
+        face.handleGlobalEscape()
+        XCTAssertFalse(model.faceHost.visible)
+        XCTAssertTrue(model.orbEnabled, "the orb remains available for summoning")
+        XCTAssertTrue(face.watchesEscape)
+        model.orbEnabled = false
+        face.place {}
     }
 
     @MainActor

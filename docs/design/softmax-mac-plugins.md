@@ -167,7 +167,8 @@ Off until switched on in Settings, because it spends money on the person's Gemin
 | `media.generate_video` | `prompt` (<= 2000 B), `duration_seconds` 3-8 (default 5), `aspect_ratio` `16:9`\|`9:16`, `image_url` | `gemini-omni-1.2-flash` |
 | `media.generate_audio` | `kind` `speech`\|`music`, `prompt` (speech <= 1500 B), `voice` (speech only) | `gemini-3.8-flash-tts`, `lyria-3-clip-preview` (30 s) |
 
-Both answer `{url, kind, bytes}` for `display.show` kind `movie`.
+Both answer `{url, kind, bytes}`; play a video with `display.show` kind `movie`,
+and audio with `display.show_audio`.
 
 - **Credential.** `token-broker exec --scope user/coglet-gemini-api-key` once for each request. The key stays
   in memory and goes only in a header to `generativelanguage.googleapis.com`; redirects are refused.
@@ -334,6 +335,9 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
+| `display.show_map`, `display.update_map` | see the adapter's [README](../../apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md) | `{id, kind}` |
+| `display.show_audio` | `url` (same policy as `display.show`), optional `title`, `transcript` (<= 150 ordered `{start, end, text}`, 8192 UTF-8 B of text; all arguments <= 16 KiB) | `{id, kind}`; opens paused |
+| `display.seek_audio` | `id`, `seconds` (0-3600), optional `span` (transcript index) | `{id, seconds}`; only windows these tools opened |
 | `display.show_code` | `text`, `language?`, `line?`, `title?` | `{id, kind}`; read-only, line numbers, jump-to-line |
 | `display.show_diff` | `text` (unified diff), `layout?` (`unified`\|`side_by_side`), `review?`, `title?` | `{id, kind}`; no patch is applied |
 | `display.append_log` | `text`, `id?`, `title?` (new window only) | `{id, kind}`; keeps the newest 64 KiB / 2000 lines |

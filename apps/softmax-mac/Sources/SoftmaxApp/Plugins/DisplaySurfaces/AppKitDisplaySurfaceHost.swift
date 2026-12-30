@@ -10,7 +10,11 @@ import SwiftUI
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
+<<<<<<< 69c10fcfa3ff0c029fa50edfaf248af2d19b7a1a
     private(set) var whiteboardSession: WhiteboardSession?
+=======
+    private(set) var audioSession: AudioSurfaceSession?
+>>>>>>> 790b2a9eb90c9ba2eb843c4f13033dc4a9ac7547
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
@@ -70,6 +74,10 @@ import SwiftUI
             let session = MapSurfaceSession(map: map)
             mapSession = session
             root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+        case .audio(let audio):
+            let session = AudioSurfaceSession(audio: audio, policy: policy)
+            audioSession = session
+            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -132,12 +140,18 @@ import SwiftUI
         return true
     }
 
+    func seekAudio(seconds: Double, span: Int?) -> Bool {
+        guard !closing, let audioSession else { return false }
+        return audioSession.seek(to: seconds, span: span)
+    }
+
     func close() {
         guard !closing else { return }
         closing = true
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -155,6 +169,7 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         if let win = window {
             window = nil
