@@ -176,7 +176,7 @@ struct ImageEditorExportControls: View {
                     .background(measure("busy"))
             } else if session.failed {
                 Text("Unable to render latest edit. Export unavailable.")
-                Button("Retry render") { session.retry() }
+                if session.original != nil { Button("Retry render") { session.retry() } }
             }
             ViewThatFits(in: .horizontal) {
                 HStack { buttons }
