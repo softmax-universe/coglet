@@ -175,6 +175,7 @@ impl Runtime {
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
         let turn_logs = logs.clone();
+        let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
             // Serialize each domain through history commit so immediate follow-ups
