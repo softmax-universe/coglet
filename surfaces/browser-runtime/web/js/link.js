@@ -67,7 +67,7 @@ const LARGEST_LIST = 256 * 1024; // Characters. A longer frame goes alone.
 // not wire limits: exhausting one gives up the whole connection, never a result.
 const QUEUED_FRAMES = 1024;
 const QUEUED_BYTES = 4 * 1024 * 1024; // UTF-8 serialized frames.
-const OVERLOAD = 15_000; // Pings must not keep a busy writer alive forever.
+const WRITE = 15_000; // One batch, including 503 retries; independent of inbound pings.
 // Local per-event budget, including `data: ` and the terminating empty line.
 const EVENT_BYTES = 4 * 1024 * 1024;
 
