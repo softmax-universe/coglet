@@ -129,8 +129,15 @@ extension DisplaySurfaceHost {
         try validate(content)
         let id = SurfaceID()
         let resolved = Self.title(title, for: content)
-        let window = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
-            self?.windowClosedByUser(closed)
+        let onClosed: @MainActor (SurfaceID) -> Void = { [weak self] closed in self?.windowClosedByUser(closed) }
+        let window: any DisplaySurfaceWindow
+        if case .pdf(let url) = content {
+            try pdfUpdate.validate()
+            let prepared = try host.preparePDF(url: url, policy: policy, update: pdfUpdate)
+            guard prepared.snapshot() != nil else { prepared.release(); throw DisplaySurfaceError.invalidPDF }
+            window = host.makePDFWindow(id: id, content: content, title: resolved, prepared: prepared, onClosed: onClosed)
+        } else {
+            window = host.makeWindow(id: id, content: content, title: resolved, onClosed: onClosed)
         }
         // Scene decoding can fail even after URL admission. Commit capacity eviction only once
         // the replacement is ready; failure must leave every existing surface untouched.
