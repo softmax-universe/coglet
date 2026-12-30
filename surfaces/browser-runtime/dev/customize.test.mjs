@@ -84,8 +84,7 @@ try {
     await page.waitForTimeout(100);
     assert.equal(await canvas.evaluate((c) => c.toDataURL()), ours, "another face allows only a still picture");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "no horizontal overflow");
-    // Exercise the WebGL renderer too. It refuses software rendering in production;
-    // for this one proof only, allow SwiftShader so the shader really compiles here.
+    // Exercise the WebGL renderer too if this worker can draw it.
     if (width === 1280) {
       const solid = await page.evaluate(async () => {
         const { clay } = await import('/runtime/js/babybear/clay.js');
