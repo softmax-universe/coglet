@@ -230,7 +230,7 @@ public actor BrowserBridgeAdapter {
     public func receive(_ data: Data, generation: UInt64) async {
         guard generation == transportGeneration else { return }
         let message: BrowserInbound
-        do { message = try BrowserEnvelope.decodeInbound(data) } catch { return }   // drop malformed
+        do { message = try BrowserEnvelope.decodeInbound(data, disabledReasons: true) } catch { return }   // drop malformed
         switch message {
         case .response(let id, let result):
             resume(id, .success(result))
@@ -408,6 +408,7 @@ public actor BrowserBridgeAdapter {
     /// tabs on sites that Softmax may not use.
     func hostOnly(_ operation: String, args: BrowserJSON, cogletID: String, taskLabel: String?, taskID: String,
                   unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard !BrowserExtensionControl.operations.contains(operation) else { throw BrowserBridgeError.unsupported("native setup only") }
         guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
         guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
@@ -635,7 +636,7 @@ public actor BrowserBridgeAdapter {
                          taskID: String? = nil, observationScope: String? = nil) -> BrowserTaskContext {
         let snap = snapshot ?? policy()
         if taskID == nil, localTaskIDs[cogletID] == nil { localTaskIDs[cogletID] = UUID().uuidString.lowercased() }
-        return BrowserTaskContext(
+        var asking = BrowserTaskContext(
             taskID: taskID ?? localTaskIDs[cogletID]!,
             taskLabel: label.map { BrowserLimits.truncate($0, maxBytes: 64) },
             allSites: snap.allSites,
@@ -643,6 +644,8 @@ public actor BrowserBridgeAdapter {
             blockedOrigins: Array(snap.blockedOrigins.prefix(BrowserLimits.maxOriginsPerList)),
             sensitiveOrigins: Array(snap.sensitiveOrigins.prefix(BrowserLimits.maxOriginsPerList)),
             observationScope: observationScope)
+        asking.disabledReasons = true
+        return asking
     }
 
     func checkOriginAllowed(_ origin: String, _ snapshot: BrowserPolicySnapshot) throws {
