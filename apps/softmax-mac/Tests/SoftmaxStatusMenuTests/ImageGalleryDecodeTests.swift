@@ -44,32 +44,58 @@ final class ImageGalleryDecodeTests: XCTestCase {
     }
 
     func testExtremeSourcePixelsAreRefusedBeforeCodecDecode() throws {
-        // Keep a real TIFF's complete IFD and payload, changing only its dimension metadata.
-        var data = try fixture()
-        let little = data[0] == 0x49
-        func integer(_ offset: Int, _ count: Int) -> Int {
-            (0..<count).reduce(0) { $0 | Int(data[offset + $1]) << (8 * (little ? $1 : count - 1 - $1)) }
-        }
-        let directory = integer(4, 4)
-        let count = integer(directory, 2)
-        var patched = 0
-        for index in 0..<count {
-            let offset = directory + 2 + index * 12
-            guard [256, 257].contains(integer(offset, 2)) else { continue }
-            let type = integer(offset + 2, 2)
-            XCTAssertTrue([3, 4].contains(type))
-            let size = type == 3 ? 2 : 4
-            for byte in 0..<size {
-                let shift = 8 * (little ? byte : size - 1 - byte)
-                data[offset + 8 + byte] = UInt8((65535 >> shift) & 255)
-            }
-            patched += 1
-        }
-        XCTAssertEqual(patched, 2)
+        // A patched small TIFF has inconsistent strip dimensions: ImageIO can reject
+        // it before returning metadata. Supply complete, valid compressed scanlines.
+        let data = packBitsTIFF(width: 10_001, height: 10_000)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData,
+            [kCGImageSourceShouldCache: false] as CFDictionary))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual((properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 10_001)
+        XCTAssertEqual((properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 10_000)
+        XCTAssertGreaterThan(10_001 * 10_000, ImageGalleryDecode.maxSourcePixels)
         XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
             XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
         }
         XCTAssertThrowsError(try ImageGalleryDecode.raster(Data("not an image".utf8)))
+    }
+
+    // Baseline little-endian grayscale TIFF, one PackBits strip with row-local runs.
+    // Its 100-million-pixel body stays compressed; constructing it allocates ~1.6 MiB.
+    private func packBitsTIFF(width: Int, height: Int) -> Data {
+        var row: [UInt8] = []
+        var remaining = width
+        while remaining > 0 {
+            let run = min(128, remaining)
+            row.append(run == 1 ? 0 : UInt8(257 - run)); row.append(127)
+            remaining -= run
+        }
+        let entries = 10
+        let payloadOffset = 8 + 2 + entries * 12 + 4
+        var data = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0])
+        func append(_ value: Int, bytes: Int) {
+            for byte in 0..<bytes { data.append(UInt8((value >> (8 * byte)) & 255)) }
+        }
+        append(entries, bytes: 2)
+        for (tag, type, value) in [
+            (256, 4, width), (257, 4, height), (258, 3, 8),
+            (259, 3, 32773), (262, 3, 1), (273, 4, payloadOffset),
+            (277, 3, 1), (278, 4, height), (279, 4, row.count * height), (284, 3, 1)
+        ] {
+            append(tag, bytes: 2); append(type, bytes: 2)
+            append(1, bytes: 4); append(value, bytes: 4)
+        }
+        append(0, bytes: 4)
+        for _ in 0..<height { data.append(contentsOf: row) }
+        return data
+    }
+
+    func testOversizedFixtureEncodingAlsoDecodesAtOrdinaryDimensions() throws {
+        let raster = try ImageGalleryDecode.raster(packBitsTIFF(width: 257, height: 3))
+        XCTAssertEqual(raster.dimensions, "257 × 3 pixels")
+        XCTAssertEqual(raster.image.width, 257)
+        XCTAssertEqual(raster.image.height, 3)
+        let bytes = try XCTUnwrap(raster.image.dataProvider?.data)
+        XCTAssertEqual(CFDataGetLength(bytes), raster.image.bytesPerRow * raster.image.height)
     }
 
     private final class HeldDecode: @unchecked Sendable {

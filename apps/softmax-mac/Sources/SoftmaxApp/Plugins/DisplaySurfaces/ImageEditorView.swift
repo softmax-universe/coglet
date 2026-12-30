@@ -185,10 +185,7 @@ struct ImageEditorExportControls: View {
                 Text("Unable to render latest edit. Export unavailable.")
                 if session.original != nil { Button("Retry render") { session.retry() } }
             }
-            ViewThatFits(in: .horizontal) {
-                HStack { buttons }
-                VStack(alignment: .leading) { buttons }
-            }
+            ImageEditorExportLayout { buttons }
         }
         .font(.system(size: 13 * textScale))
         .foregroundStyle(.primary)
