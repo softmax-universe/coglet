@@ -83,15 +83,7 @@ struct ImageEditorView: View {
                 }
                 Text("Crop and marks use original coordinates. Blur/pixelation may leave information recoverable; do not rely on them to remove secrets.")
                     .font(.system(size: 11 * textScale)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
-                ScrollView(.horizontal) {
-                    HStack {
-                        Button("Copy PNG") { copy(preview) }
-                        Button("Save as…") { save(preview) }
-                        Text("Drag edited PNG").padding(6).background(.regularMaterial)
-                            .onDrag { provider(preview) }
-                        Text("\(session.recipe.annotations.count) marks")
-                    }.padding(8)
-                }.fixedSize(horizontal: false, vertical: true)
+                Text("\(session.recipe.annotations.count) marks").padding(.horizontal, 8)
             } else if session.failed {
                 SurfaceFailureView(source: "image-editor", message: "Unable to load or render image") { session.open(url, policy: policy) }
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
