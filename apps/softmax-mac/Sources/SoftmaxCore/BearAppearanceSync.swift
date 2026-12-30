@@ -91,8 +91,8 @@ public struct BearAppearanceSync {
             } ?? [:]
             s.cached = cache.saved
             s.localChoice = cache.hasRecordedLocalChoice
-            if s.dirtyBear || s.localChoice { s.chosenBear = preferences.bear }
-            if s.dirtyColors || s.localChoice { s.chosenColors = preferences.scheme }
+            s.chosenBear = preferences.bear
+            s.chosenColors = preferences.scheme
             accounts[s.owner!] = s
             let nextGeneration = s.generation &+ 1
             s = accounts[owner] ?? State()
