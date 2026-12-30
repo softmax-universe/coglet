@@ -33,6 +33,10 @@ import SoftmaxCore
         if let webView { return webView }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // WebKit disables PeerConnection at the page/process boundary in Lockdown Mode,
+        // including initial about:blank realms created synchronously by caller script.
+        // Global constructor overrides and document CSP cannot enforce this denial.
+        config.defaultWebpagePreferences.isLockdownModeEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.userContentController.add(self, name: "liveUI")
