@@ -12,6 +12,7 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
+    case scene3d(DisplayScene3D)
     case liveStream(LiveStreamSurface)
     case audio(DisplayAudio)
     case code(DisplayCode)
@@ -24,7 +25,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .liveStream: return nil // Companion admission, not generic media URL admission.
         case .imageCollection(let collection): return collection.images.first?.url
         case .audio(let audio): return audio.url
-        case .text, .table, .shelf, .widget, .map, .code, .diff, .log: return nil
+        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log: return nil
         }
     }
 
@@ -39,6 +40,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .shelf: return "shelf"
         case .widget: return "widget"
         case .map: return "map"
+        case .scene3d: return "scene3d"
         case .liveStream: return "live_stream"
         case .audio: return "audio"
         case .code: return "code"

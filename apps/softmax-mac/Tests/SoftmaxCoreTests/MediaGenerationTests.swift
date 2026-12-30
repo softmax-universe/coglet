@@ -31,8 +31,16 @@ import FoundationNetworking
     }
 
     private func folder() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("media-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // MediaStore validates every ancestor; Darwin's per-user temp tree
+        // includes writable non-sticky directories. Use private home ancestry.
+        #if canImport(Darwin)
+        let parent = FileManager.default.homeDirectoryForCurrentUser
+        #else
+        let parent = FileManager.default.temporaryDirectory
+        #endif
+        let url = parent.appendingPathComponent("media-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
@@ -243,6 +251,19 @@ import FoundationNetworking
         let result = try await media.generateVideo(["prompt": "a boat"])
         XCTAssertEqual(result["error"] as? String, "Unavailable")
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: surfaces.appendingPathComponent("media").path).isEmpty)
+    }
+
+    func testPrivateFixtureSavesButWritableAncestorIsStillRefused() throws {
+        let surfaces = try folder()
+        let store = MediaStore(surfaces: surfaces)
+        let url = try store.stage(mp4, suffix: "mp4")
+        XCTAssertEqual(try Data(contentsOf: url), mp4)
+        try FileManager.default.setAttributes([.posixPermissions: 0o770], ofItemAtPath: surfaces.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: surfaces.path) }
+        XCTAssertThrowsError(try store.stage(mp4, suffix: "mp4")) { error in
+            guard case MediaStore.Failure.folder = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(try Data(contentsOf: url), mp4)
     }
 
     func testSymlinksCannotRedirectSavingOrReferencePictures() throws {

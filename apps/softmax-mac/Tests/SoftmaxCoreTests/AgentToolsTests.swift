@@ -96,7 +96,11 @@ import XCTest
             "display.pin_widget deadline,detail,metrics,progress,title;title",
             "display.update_widget deadline,detail,id,metrics,progress,title;id,title",
             "display.show_map map,title;map", "display.update_map id,map;id,map",
+<<<<<<< abd0dcc3f4cc719e475af3e2989b872302d4db4d
             "display.show_pdf callout,page,search,sidebar,title,url;url", "display.update_pdf callout,id,page,search,sidebar;id",
+=======
+            "display.show_3d scene,title;scene", "display.update_3d id,scene;id,scene",
+>>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
             "display.show_audio title,transcript,url;url", "display.seek_audio id,seconds,span;id,seconds",
             "display.annotate_screen marks,targetFrame,ttl;marks", "display.clear_annotations ;",
             "display.show_code language,line,text,title;text", "display.show_diff layout,review,text,title;text",
