@@ -4,6 +4,7 @@ import CogletTypes
 import SoftmaxCore
 import SoftmaxRuntime
 import CoreFoundation
+import ApplicationServices
 
 extension ShellModel {
     func startLocalHubIfReady() {
