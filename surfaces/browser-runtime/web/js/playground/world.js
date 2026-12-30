@@ -307,13 +307,13 @@ export class World extends EventTarget {
       if (placements[p.target]) restore(p.target);
       if (!placements[id]) return;
       resting[id] = true; this.#lay(id, true);
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 6; i++) {
         const to = this.#geometry.goal(id, p.relation, p.target);
         if (!this.#fits(to)) { clear(); break; }
         this.state.things[id] = to; this.#lay(id, true);
         const checked = this.#geometry.goal(id, p.relation, p.target);
         if (checked && Math.hypot(...checked.map((n, j) => n - to[j])) < 0.15) break;
-        if (i === 2) clear();
+        if (i === 5) clear();
       }
       visiting.delete(id); done.add(id);
     };
@@ -673,7 +673,7 @@ export class World extends EventTarget {
       // Measure at execution, not when the request was made. A resize or earlier action
       // may have changed both the target and the thing's depth-dependent dimensions.
       const { thing, relation, target } = step;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
         const to = this.#geometry.goal(thing, relation, target);
         if (!this.#fits(to)) throw new Error("placement does not fit");
         await this.#perform({ what: "move", thing, to }, pace);
