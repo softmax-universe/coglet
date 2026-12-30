@@ -84,6 +84,7 @@ impl Accounts {
             gmail: Mutex::new(Memory {
                 file,
                 kept,
+                load_failed,
                 revision: 0,
             }),
             ..self
