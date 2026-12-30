@@ -267,6 +267,48 @@ fn cancellation_at_capacity_is_bounded_and_steering_is_not_retained() {
 }
 
 #[test]
+fn cancellation_at_capacity_stays_bounded_across_reassignments() {
+    let mut state = up();
+    feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
+    let mut group = group();
+    group.config.max_bytes = state.bytes();
+    let mut replay = Vec::new();
+    for _ in 0..4 {
+        for moved in [false, true] {
+            let cancel = json!({"id": "x", "moved": moved});
+            let input = message("/me", "worker.cancel", cancel);
+            group
+                .handle(&mut state, input, &mut Cx::at(SECOND))
+                .unwrap();
+        }
+        // The other member takes over, under another id.
+        let (with, _) = state.requests[&0].member.clone().unwrap();
+        for (name, member) in &mut state.members {
+            member.status = match *name == with {
+                true => Status::Starting,
+                false => Status::Up,
+            };
+        }
+        state.repeat(&with, |_| true);
+        let mut cx = Cx::at(SECOND);
+        group.refresh(&mut state, &mut cx);
+        replay = sent(cx.effects);
+    }
+    assert_eq!(state.requests[&0].follows.len(), 2);
+    let id = json!("0.4");
+    let replay: Vec<_> = replay.iter().filter(|m| m.2["id"] == id).collect();
+    let kinds: Vec<_> = replay.iter().map(|m| (&*m.1, &m.2["moved"])).collect();
+    assert_eq!(
+        kinds,
+        [
+            ("worker.job", &Value::Null),
+            ("worker.cancel", &Value::Null),
+            ("worker.cancel", &json!(true)),
+        ]
+    );
+}
+
+#[test]
 fn an_untold_request_is_cancelled_at_capacity() {
     let mut state = State::default();
     feed(&mut state, message("/me", "worker.job", json!({"id": "x"})));
