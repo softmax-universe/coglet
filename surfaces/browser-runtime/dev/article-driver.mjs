@@ -27,7 +27,7 @@ if (endpoint.protocol !== 'http:' || endpoint.hostname !== '127.0.0.1') {
 const server = createServer(({url}, response) => {
   try {
     if (url === '/') return response.end('<!doctype html>');
-    if (!/^\/js\/[a-zA-Z0-9/_.-]+\.js$/.test(url) && url !== '/core.wasm' && url !== '/coglets.wasm') {
+    if (url.includes('..') || (!/^\/js\/[a-zA-Z0-9/_.-]+\.js$/.test(url) && url !== '/core.wasm' && url !== '/coglets.wasm')) {
       return response.writeHead(404).end();
     }
     const file = url === '/coglets.wasm' ? new URL('coglets.wasm', bundle) : new URL(`.${url}`, web);
