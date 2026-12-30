@@ -37,7 +37,10 @@ import XCTest
         XCTAssertEqual(session.snapshot()?.selection, "Hello")
         XCTAssertEqual(session.apply(.init(search: ""))?.matches, 0)
         XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 0)
-        session.dispose(); session.dispose()
+        // Exercise the protocol witness on NSObject, not just the concrete method.
+        let prepared: any DisplayPreparedPDF = session
+        XCTAssertNotNil(prepared.snapshot())
+        prepared.dispose(); prepared.dispose()
         XCTAssertNil(session.document); XCTAssertNil(session.view.document)
         XCTAssertNil(session.snapshot()); XCTAssertNil(session.apply(.init(page: 1)))
     }
