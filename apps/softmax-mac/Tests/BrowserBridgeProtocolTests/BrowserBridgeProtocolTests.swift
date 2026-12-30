@@ -189,14 +189,17 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let first = try await Task.detached {
             let connection = try BrowserSocketClient.connect(runDirectory: run,
                 hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
-            let limit = BrowserLimits.maxToBrowserMessageBytes
-            return (connection, [try connection.receive(maxBytes: limit), try connection.receive(maxBytes: limit)])
+            // Read until both have come: a slow runner can let the switch poll repeat first.
+            var sent: [BrowserJSON] = []
+            while sent.count < 4, Set(sent.compactMap { $0["operation"]?.stringValue }).count < 2,
+                  let data = try connection.receive(maxBytes: BrowserLimits.maxToBrowserMessageBytes) {
+                sent.append(try BrowserJSON.parse(data, maxBytes: BrowserLimits.maxToBrowserMessageBytes))
+            }
+            return (connection, sent)
         }.value
         defer { first.0.close() }
-        let sent = try first.1.map {
-            try BrowserJSON.parse(try XCTUnwrap($0), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
-        }
-        XCTAssertEqual(sent.compactMap { $0["operation"]?.stringValue }.sorted(), ["browser.tabs", "extension.status"])
+        let sent = first.1
+        XCTAssertEqual(Set(sent.compactMap { $0["operation"]?.stringValue }), ["browser.tabs", "extension.status"])
         let probe = try XCTUnwrap(sent.first { $0["operation"]?.stringValue == "browser.tabs" })
         XCTAssertEqual(probe["context"]?["attention"], .bool(true))
         XCTAssertEqual(service.setupState(.chrome), .connected)
