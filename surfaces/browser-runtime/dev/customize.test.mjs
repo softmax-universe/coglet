@@ -293,7 +293,7 @@ try {
     assert.deepEqual(loaded, []);
     let release, requested;
     const held = new Promise(r => { release = r; }), started = new Promise(r => { requested = r; });
-    await three.route('**/models/bear-2.js', async route => { requested(); await held; await route.continue(); });
+    await three.route('**/models/02-mochi.js', async route => { requested(); await held; await route.continue(); });
     await three.evaluate(async () => {
       const { BearRenderer } = await import('/runtime/js/babybear/bear-renderer.js'), draw = BearRenderer.prototype.draw;
       window.portraits = 0;
