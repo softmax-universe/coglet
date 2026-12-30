@@ -45,28 +45,28 @@ final class ImageGalleryDecodeTests: XCTestCase {
     }
 
     func testExtremeSourcePixelsAreRefusedBeforeCodecDecode() throws {
-        // Keep a real TIFF's complete IFD and payload, changing only its dimension metadata.
-        var data = try fixture()
-        let little = data[0] == 0x49
-        func integer(_ offset: Int, _ count: Int) -> Int {
-            (0..<count).reduce(0) { $0 | Int(data[offset + $1]) << (8 * (little ? $1 : count - 1 - $1)) }
+        // TIFF readers can reject inconsistent strip sizes before exposing metadata,
+        // which tests the codec's refusal rather than our pixel limit. PNG exposes
+        // IHDR dimensions independently of IDAT; keep a real payload and valid CRC.
+        var data = try fixture(format: "public.png" as CFString)
+        XCTAssertEqual(String(data: data[12..<16], encoding: .ascii), "IHDR")
+        func store(_ value: UInt32, at offset: Int) {
+            for byte in 0..<4 { data[offset + byte] = UInt8((value >> (8 * (3 - byte))) & 255) }
         }
-        let directory = integer(4, 4)
-        let count = integer(directory, 2)
-        var patched = 0
-        for index in 0..<count {
-            let offset = directory + 2 + index * 12
-            guard [256, 257].contains(integer(offset, 2)) else { continue }
-            let type = integer(offset + 2, 2)
-            XCTAssertTrue([3, 4].contains(type))
-            let size = type == 3 ? 2 : 4
-            for byte in 0..<size {
-                let shift = 8 * (little ? byte : size - 1 - byte)
-                data[offset + 8 + byte] = UInt8((65535 >> shift) & 255)
-            }
-            patched += 1
+        store(16384, at: 16)
+        store(8192, at: 20)
+        var crc: UInt32 = 0xffff_ffff
+        for byte in data[12..<29] {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 { crc = (crc >> 1) ^ (crc & 1 == 1 ? 0xedb8_8320 : 0) }
         }
-        XCTAssertEqual(patched, 2)
+        store(crc ^ 0xffff_ffff, at: 29)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData,
+            [kCGImageSourceShouldCache: false] as CFDictionary))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual((properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue, 16384)
+        XCTAssertEqual((properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, 8192)
+        XCTAssertGreaterThan(16384 * 8192, ImageGalleryDecode.maxSourcePixels)
         XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
             XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
         }
