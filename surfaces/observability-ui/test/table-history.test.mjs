@@ -71,7 +71,8 @@ function fixture(t) {
   const bars = () => root.querySelector('.tp-body').querySelector('.tp-line.rate').dataset.d;
   const window = w => table.toolbar.querySelectorAll('button').find(b => b.dataset.window === w).listeners.get('click')();
   render(); table.show(true);
-  return { requests, render, bars, window, advance: ms => { now += ms; } };
+  const total = () => root.querySelector('.tp-sums').querySelector('.tp-line.rate').dataset.d;
+  return { table, requests, render, bars, total, window, advance: ms => { now += ms; } };
 }
 
 test('a held history request can be retried, but cannot overwrite its newer answer', async t => {
@@ -130,4 +131,76 @@ test('answers from a previous scope cannot replace the current scope history', a
   a.resolve(history([4, 0, 0])); await flush();
   f.render(1);
   assert.equal(f.bars(), current);
+});
+
+// The row's and the summary's line of one column: what the person sees of the history.
+const shown = f => [f.bars(), f.total()];
+
+test('a history answer that comes while paused is drawn only after resume', async t => {
+  const f = fixture(t), [a] = f.requests;
+  f.render(1);
+  f.table.setPaused(true);
+  const frozen = shown(f);
+  a.resolve(history([1, 2, 4])); await flush();
+  assert.deepEqual(shown(f), frozen);
+  f.table.show(true); // a redraw while paused does not let it in either
+  assert.deepEqual(shown(f), frozen);
+  f.table.setPaused(false);
+  for (const bars of shown(f)) assert.match(bars, /M0 /);
+  assert.equal(f.requests.length, 1, 'the held answer is used, not asked for again');
+});
+
+test('a window chosen while paused gets its own history after resume', async t => {
+  const f = fixture(t), [a] = f.requests;
+  f.render(1);
+  f.table.setPaused(true);
+  a.resolve(history([1, 2, 4])); await flush();
+  f.window('5m');
+  const frozen = shown(f);
+  f.requests[1].resolve(history([4, 2, 1])); await flush();
+  assert.deepEqual(shown(f), frozen);
+  f.table.setPaused(false);
+  const five = shown(f);
+  assert.notDeepEqual(five, frozen);
+  f.window('1h');
+  for (const bars of shown(f)) assert.match(bars, /M0 /);
+  assert.notDeepEqual(shown(f), five);
+  assert.equal(f.requests.length, 2);
+});
+
+test('a history held while paused does not outlive its scope', async t => {
+  const f = fixture(t), [a] = f.requests;
+  f.table.setPaused(true);
+  a.resolve(history([1, 2, 4])); await flush();
+  f.render(0, true);
+  const fresh = shown(f);
+  f.table.setPaused(false);
+  assert.deepEqual(shown(f), fresh);
+  assert.equal(f.requests.length, 2, 'the new scope asks on resume');
+  f.requests[1].resolve(history([4, 2, 1])); await flush();
+  assert.notDeepEqual(shown(f), fresh);
+});
+
+test('a superseded answer cannot replace the one held while paused', async t => {
+  const f = fixture(t), [a] = f.requests;
+  f.table.setPaused(true);
+  f.advance(60_001); f.window('1h');
+  f.requests[1].resolve(history([1, 2, 4])); await flush();
+  a.resolve(history([4, 2, 1])); await flush();
+  f.table.setPaused(false);
+  const resumed = shown(f);
+  f.window('1h'); // draws the cache again
+  assert.deepEqual(shown(f), resumed);
+  for (const bars of resumed) assert.match(bars, /M0 .*V0\.0H2\.8/, 'the replacement, highest in its last bar');
+});
+
+test('a history held too long while paused is dropped and asked for again', async t => {
+  const f = fixture(t), [a] = f.requests;
+  f.table.setPaused(true);
+  const frozen = shown(f);
+  a.resolve(history([1, 2, 4])); await flush();
+  f.advance(180_001);
+  f.table.setPaused(false);
+  assert.deepEqual(shown(f), frozen);
+  assert.equal(f.requests.length, 2);
 });

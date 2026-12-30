@@ -140,6 +140,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
   });
   filter.value = view.query;
   const trends = new Trends(), loaded = new Map(); // window -> the host's history, and when it came
+  const late = new Map(); // the same for answers that came while paused: drawn after resume
   const hostWindow = !!fleet && Object.hasOwn(WINDOWS, view.window ?? '');
   let modes = keptModes(), span = hostWindow ? view.window
     : Object.hasOwn(WINDOWS, kept(CHOSEN_WINDOW) ?? '') ? kept(CHOSEN_WINDOW)
@@ -182,10 +183,15 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     try { answer = await loadTrends(window); } catch { /* what there is stays, and the next time may be better */ }
     mine.open = false;
     if (scope !== scopes || asked.get(window) !== mine || !isHistory(answer)) return;
-    loaded.set(window, { history: answer, at: performance.now() });
-    trends.clear(); // the host knows more than the page
+    const entry = { history: answer, at: performance.now() };
+    if (paused) { late.set(window, entry); return; }
+    take(window, entry);
     if (pane.hidden || !model || window !== span) return;
     drawLines(); drawRows();
+  }
+  function take(window, entry) {
+    loaded.set(window, entry);
+    trends.clear(); // the host knows more than the page
   }
   function setWindow(w) {
     span = w;
@@ -729,7 +735,7 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     report: result => bar?.report(result),
     /** Takes a new model. Numbers are counted also while the table is hidden or paused. */
     render(next, isNewScope = false) {
-      if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); asked.clear(); scopes++; view.collapsed.clear(); known.clear(); cursor = null; if (fleet) { view.marks.clear(); bar?.report(null); } }
+      if (isNewScope || !next) { rates.clear(); trends.clear(); loaded.clear(); late.clear(); asked.clear(); scopes++; view.collapsed.clear(); known.clear(); cursor = null; if (fleet) { view.marks.clear(); bar?.report(null); } }
       if (next) {
         for (const [w, { at }] of loaded) if (performance.now() - at > goodFor(w)) loaded.delete(w);
         for (const n of next.nodes.values()) { rates.add(n.id, n.stats); if (!loaded.has(span)) trends.add(n.id, n.stats); }
@@ -753,6 +759,10 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     setPaused(on) {
       paused = on;
       if (!on && waiting) { model = waiting; waiting = null; pruneMarks(); }
+      if (!on) {
+        for (const [w, entry] of late) if (performance.now() - entry.at <= goodFor(w)) take(w, entry);
+        late.clear();
+      }
       refresh();
     },
     setSelection(ids) {
