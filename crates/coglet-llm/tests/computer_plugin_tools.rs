@@ -821,6 +821,7 @@ fn a_turn_tells_the_kind_of_each_step() {
 
 #[test]
 fn web_search_pairs_media_and_blocks_injected_actions() {
+    use coglet_llm::computer::progress::Step;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let call = |id: &str, name: &str, args: Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
     let (endpoint, server) = fixture(
