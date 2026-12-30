@@ -495,7 +495,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND delivery_id=?2)",
+            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND delivery_id=?2 AND domain!='')",
             params![cogent, delivery_id],
             |r| r.get(0),
         )?;
@@ -511,7 +511,7 @@ impl Store {
         if !has_domain {
             loop {
                 let distinct: i64 = tx.query_row(
-                    "SELECT COUNT(DISTINCT domain) FROM domain_unread_updates WHERE cogent=?1",
+                    "SELECT COUNT(DISTINCT domain) FROM domain_unread_updates WHERE cogent=?1 AND domain!=''",
                     [cogent],
                     |r| r.get(0),
                 )?;
@@ -520,7 +520,7 @@ impl Store {
                 }
                 let victim: Option<String> = tx
                     .query_row(
-                        "SELECT domain FROM domain_unread_updates WHERE cogent=?1
+                        "SELECT domain FROM domain_unread_updates WHERE cogent=?1 AND domain!=''
                          GROUP BY domain ORDER BY MAX(id) ASC LIMIT 1",
                         [cogent],
                         |r| r.get(0),
@@ -537,7 +537,7 @@ impl Store {
         }
         tx.execute(
             "INSERT OR IGNORE INTO domain_unread_updates(cogent, domain, delivery_id, text)
-             VALUES(?1, ?2, ?3, ?4)",
+             VALUES(?1, ?2, ?3, ?4) ON CONFLICT(cogent,delivery_id) DO UPDATE SET domain=excluded.domain,text=excluded.text",
             params![cogent, domain, delivery_id, text],
         )?;
         tx.execute(
@@ -557,7 +557,7 @@ impl Store {
     pub fn domain_pending_updates(&self, cogent: &str) -> Result<Vec<(String, u32)>> {
         let mut stmt = self.db.prepare(
             "SELECT domain, COUNT(*) FROM domain_unread_updates
-             WHERE cogent=?1 GROUP BY domain ORDER BY domain ASC LIMIT 8",
+             WHERE cogent=?1 AND domain!='' GROUP BY domain ORDER BY domain ASC LIMIT 8",
         )?;
         let rows = stmt.query_map([cogent], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
@@ -579,7 +579,7 @@ impl Store {
     ) -> Result<Vec<(String, String, String)>> {
         let mut stmt = self.db.prepare(
             "SELECT domain, delivery_id, text FROM domain_unread_updates
-             WHERE cogent=?1 ORDER BY id DESC LIMIT 128",
+             WHERE cogent=?1 AND domain!='' ORDER BY id DESC LIMIT 128",
         )?;
         let rows = stmt.query_map([cogent], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -641,7 +641,7 @@ impl Store {
     ) -> Result<Vec<(String, String, String)>> {
         let mut stmt = self.db.prepare(
             "SELECT delivery_id, domain, text FROM domain_unread_updates
-             WHERE cogent=?1 ORDER BY id DESC LIMIT 8",
+             WHERE cogent=?1 AND domain!='' ORDER BY id DESC LIMIT 8",
         )?;
         let rows = stmt.query_map([cogent], |r| {
             Ok((
