@@ -7,16 +7,21 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         .query_map([], |r| r.get(1))?
         .collect::<std::result::Result<_, _>>()?;
     for (name, ty) in [
-        ("hold_order", "INTEGER"), ("coglet", "TEXT"),
-        ("cbor_bytes", "BLOB"), ("delivery_json", "TEXT"),
+        ("hold_order", "INTEGER"),
+        ("coglet", "TEXT"),
+        ("cbor_bytes", "BLOB"),
+        ("delivery_json", "TEXT"),
     ] {
         if !columns.contains(name) {
-            db.execute_batch(&format!("ALTER TABLE domain_unread_updates ADD COLUMN {name} {ty}"))?;
+            db.execute_batch(&format!(
+                "ALTER TABLE domain_unread_updates ADD COLUMN {name} {ty}"
+            ))?;
         }
     }
     let legacy: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='presence_holds' AND type='table')",
-        [], |r| r.get(0),
+        [],
+        |r| r.get(0),
     )?;
     if legacy {
         // Store::open owns the transaction. Match within a cogent by delivery
