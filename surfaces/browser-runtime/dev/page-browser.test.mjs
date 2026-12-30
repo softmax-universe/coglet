@@ -28,7 +28,7 @@ try {
         return route.fulfill({ contentType: "image/png", body });
       }
       if (url.hostname === "shop.test") return route.fulfill({ contentType: "text/html", body: `
-        <meta name="application-name" content="Shop"><link rel="icon" href="/icon.png">
+        <meta name="application-name" content="Shop">${choice === "none" ? "" : '<link rel="icon" href="/icon.png">'}
         <script>window.messages=[];addEventListener('message', e=>messages.push(e.data));</script>
         <script src="https://cogora.test/runtime/js/connect.js" ${choice ? `data-icon="/${choice}.png"` : ""}></script>` });
       if (url.pathname.endsWith("connect.html")) return route.fulfill({ contentType: "text/html", body: `
