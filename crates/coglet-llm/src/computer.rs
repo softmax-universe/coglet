@@ -778,7 +778,7 @@ impl Planner {
                 } else if read_private && !private::allowed_after(cap) {
                     json!({"error":"refused","note":private::REFUSED})
                 } else if !web.allows(cap, &args) {
-                    json!({"error":"refused","note":"After web content, only read-only web tools or a returned media display URL are available."})
+                    json!({"error":"refused","note":"After web content, only exact search-result fetch URLs or returned media display pairs are available; new searches and constructed URLs are refused."})
                 } else if code {
                     dispatched = true; // Inner calls report their own pre-dispatch refusals.
                     let stop = || {
