@@ -1,0 +1,76 @@
+import MetalKit
+import SwiftUI
+
+/// What an app holds on to: change these at any time from the main thread and the bear blends to match.
+@MainActor public final class BearController: ObservableObject {
+    public let renderer: BearRenderer
+    /// Called about once a frame for the loudness of the voice being played, 0...1, or nil when nobody is speaking.
+    public var voiceLevel: (() -> Double?)?
+    /// Shows a still pose and no motion. BearView sets this from the system's Reduce Motion setting.
+    public var isStill = false { didSet { if isStill != oldValue { refresh() } } }
+    fileprivate weak var view: MTKView?
+    private var still = "idle"
+
+    public init(assets: BearAssets, bear: Int, scheme: String = "original") throws { renderer = try BearRenderer(assets: assets, bear: bear, scheme: scheme) }
+    public func setState(_ name: String, intensity: Double = 1) { still = name; renderer.player.setBase(name, intensity: intensity); refresh() }
+    public func play(_ name: String, intensity: Double = 1) { guard !isStill else { return }; renderer.player.play(name, intensity: intensity) }
+    public func setBear(_ n: Int) throws { try renderer.setBear(n); refresh() }
+    public func setScheme(_ name: String) { renderer.setScheme(name); refresh() }
+    /// Where to look, each -1...1; nil looks ahead.
+    public func look(at p: CGPoint?) { renderer.player.gaze = p.map { SIMD2(Double($0.x), Double($0.y)) } }
+    fileprivate func refresh() {
+        if isStill { renderer.settle(still); view?.isPaused = true; view?.enableSetNeedsDisplay = true
+            #if os(macOS)
+            view?.needsDisplay = true
+            #else
+            view?.setNeedsDisplay()
+            #endif
+        } else { view?.enableSetNeedsDisplay = false; view?.isPaused = false }
+    }
+}
+
+/// The Metal view itself, for AppKit and UIKit. Transparent; draws only while it is in a window.
+@MainActor public final class BearMetalView: MTKView, MTKViewDelegate {
+    private let controller: BearController, queue: MTLCommandQueue, clock = ContinuousClock()
+    private var last: ContinuousClock.Instant?
+    public init(_ c: BearController, framesPerSecond: Int = 60) {
+        controller = c; queue = c.renderer.assets.device.makeCommandQueue()!
+        super.init(frame: .zero, device: c.renderer.assets.device)
+        colorPixelFormat = .bgra8Unorm; framebufferOnly = true; preferredFramesPerSecond = framesPerSecond; delegate = self; c.view = self
+        #if os(macOS)
+        layer?.isOpaque = false; (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        #else
+        isOpaque = false; backgroundColor = .clear
+        #endif
+        c.refresh()
+    }
+    @available(*, unavailable) required init(coder: NSCoder) { fatalError("use init(_:)") }
+    public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    public func draw(in view: MTKView) {
+        let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
+        if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
+        guard let d = currentDrawable, let cb = queue.makeCommandBuffer() else { return }
+        controller.renderer.draw(into: d.texture, commandBuffer: cb); cb.present(d); cb.commit()
+    }
+}
+
+/// SwiftUI: `BearView(controller).frame(width: 120, height: 120)`.
+public struct BearView: View {
+    @ObservedObject var controller: BearController
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    public init(_ c: BearController) { controller = c }
+    public var body: some View { Host(controller: controller).onAppear { controller.isStill = reduce }.onChange(of: reduce) { controller.isStill = $1 }.accessibilityLabel(Text("Bear")) }
+    #if os(macOS)
+    private struct Host: NSViewRepresentable {
+        let controller: BearController
+        func makeNSView(context: Context) -> BearMetalView { BearMetalView(controller) }
+        func updateNSView(_ v: BearMetalView, context: Context) {}
+    }
+    #else
+    private struct Host: UIViewRepresentable {
+        let controller: BearController
+        func makeUIView(context: Context) -> BearMetalView { BearMetalView(controller) }
+        func updateUIView(_ v: BearMetalView, context: Context) {}
+    }
+    #endif
+}
