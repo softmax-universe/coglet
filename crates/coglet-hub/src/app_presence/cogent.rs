@@ -194,6 +194,7 @@ impl Cogent {
         text: Option<&str>,
         voice: bool,
         wait: Duration,
+        current: impl Fn() -> bool,
     ) -> Result<Value, &'static str> {
         let mut retried = false;
         loop {
