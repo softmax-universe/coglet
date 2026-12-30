@@ -27,7 +27,8 @@ final class HandsFreeInputTests: XCTestCase {
         var epoch: UInt64 = 0, work: UInt64 = 0
         for mode in [SurfaceCaptureMode.pushToTalk, .handsFree, .pushToTalk] {
             let session = try SurfaceSession(identity: identity, boundCoglets: [owner], operations: ops,
-                store: store, backend: backend, initialGrants: [grant], captureMode: mode, clock: { 100 })
+                store: store, backend: backend, initialGrants: [grant], captureMode: mode, clock: { 100 },
+                correlation: { String(repeating: "c", count: 32) })
             XCTAssertGreaterThan(session.grantEpoch, epoch); epoch = session.grantEpoch
             XCTAssertGreaterThan(session.workEpoch, work); work = session.workEpoch
             try session.start(); _ = session.drain()
