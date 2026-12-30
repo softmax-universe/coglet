@@ -206,7 +206,8 @@ final class ShellModel: ObservableObject {
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()
                 computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) },
-                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks }) { [weak self] call in
+                                                      wholeBrowserTasks: { BrowserPolicyStore().wholeTasks },
+                                                      currentTurn: { [weak self] in self?.faceHost.hubConversation.turn }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
