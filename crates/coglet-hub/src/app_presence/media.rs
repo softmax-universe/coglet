@@ -51,10 +51,33 @@ impl Media {
                 .map(|h| h.join("Library/Application Support/Softmax/surfaces/generated")),
             gate: Mutex::new(()),
             calls: Mutex::new(Vec::new()),
+            probe: Arc::default(),
         }
     }
+    /// Never waits for the broker: conversation handling reads the catalog. Answers with what
+    /// is known, false at first, and probes on one thread of its own when that is out of date.
     pub fn available(&self) -> bool {
-        (self.key)("gemini").is_ok()
+        let Ok(mut probe) = self.probe.lock() else {
+            return false;
+        };
+        if !probe.running && probe.due.is_none_or(|due| Instant::now() >= due) {
+            let (key, shared) = (self.key.clone(), self.probe.clone());
+            probe.running = std::thread::Builder::new()
+                .name("gemini-probe".into())
+                .spawn(move || {
+                    let found = key("gemini").is_ok();
+                    if let Ok(mut probe) = shared.lock() {
+                        let stands = if found { FOUND_FOR } else { MISSING_FOR };
+                        *probe = Probe {
+                            found,
+                            running: false,
+                            due: Some(Instant::now() + stands),
+                        };
+                    }
+                })
+                .is_ok();
+        }
+        probe.found
     }
     pub fn run(&self, tool: &str, args: &Value, active: impl Fn() -> bool) -> Value {
         self.generate(tool, args, active)
