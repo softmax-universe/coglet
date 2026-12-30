@@ -1,8 +1,8 @@
 //! Coglet types. A type is a message contract, never a piece of code: any code
 //! that keeps the contract can replace the code behind a running coglet.
 //!
-//! * [`contract`]: the six leaf contracts (Router, Interface, Worker, Store, Judge,
-//!   Aggregator), and the exceptions that any of them may raise to its supervisor.
+//! * [`contract`]: the leaf contracts (Router, Interface, Worker, Store, Judge,
+//!   Aggregator, Inbox), and the exceptions that any of them may raise to its supervisor.
 //! * [`step`]: the base every coglet here is written against: saved state, one
 //!   input at a time, and effects that commit together with the state.
 //! * [`forecast`]: what a coglet expects, and how surprised it was by what came.
@@ -17,6 +17,7 @@
 pub mod contract;
 pub mod forecast;
 pub mod group;
+pub mod inbox;
 pub mod manage;
 pub mod optimizer;
 pub mod panel;
