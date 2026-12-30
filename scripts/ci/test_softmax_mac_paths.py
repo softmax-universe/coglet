@@ -217,18 +217,18 @@ class MacPathsTests(unittest.TestCase):
                     UI_APP_SELECTED=ui_app,
                     REUSE_VERIFIED=reuse,
                     SWIFT_RESULT=build, RUNTIME_RESULT=build, APP_RESULT=build,
-                    SNAPSHOTS_RESULT=snapshots,
+                    SNAPSHOTS_RESULT=snapshots, UI_TESTS_2_RESULT=snapshots,
                 )
                 result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
                 self.assertEqual(result.returncode == 0, expected)
 
-        for shard in ("SWIFT_RESULT", "RUNTIME_RESULT", "APP_RESULT"):
+        for shard in ("SWIFT_RESULT", "RUNTIME_RESULT", "APP_RESULT", "SNAPSHOTS_RESULT", "UI_TESTS_2_RESULT"):
             for conclusion in ("failure", "skipped", "cancelled", ""):
                 with self.subTest(shard=shard, conclusion=conclusion):
                     env = dict(os.environ, EVENT_NAME="pull_request", IS_DRAFT="false",
                                PATHS_RESULT="success", BUILD_SELECTED="true", UI_APP_SELECTED="true",
                                REUSE_VERIFIED="false", SWIFT_RESULT="success", RUNTIME_RESULT="success",
-                               APP_RESULT="success", SNAPSHOTS_RESULT="success")
+                               APP_RESULT="success", SNAPSHOTS_RESULT="success", UI_TESTS_2_RESULT="success")
                     env[shard] = conclusion
                     result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
                     self.assertNotEqual(result.returncode, 0)
@@ -335,12 +335,13 @@ class MacPathsTests(unittest.TestCase):
     def test_hosted_ui_runs_independently_and_keeps_qualification(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         upstream, snapshots = workflow.split('  macos-snapshots:\n', 1)
+        snapshots = snapshots.split('  macos-ui-tests-2:\n', 1)[0]
         self.assertIn('needs: [changes]\n', snapshots)
         self.assertNotIn('needs.macos.', snapshots)
         self.assertNotIn('actions/download-artifact', snapshots)
         self.assertNotIn('Softmax-ui-test-products-attempt-', upstream)
         self.assertNotIn('Softmax-ui-helpers-attempt-', upstream)
-        self.assertIn('needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]', upstream)
+        self.assertIn('needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots, macos-ui-tests-2]', upstream)
         self.assertIn('xcodebuild build-for-testing', upstream)
         self.assertIn('-skip-testing:SoftmaxUITests', upstream)
         self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
@@ -348,8 +349,10 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn("COGLET_HELPER_HOST_ONLY: '1'", snapshots)
         self.assertIn("SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'", snapshots)
         self.assertIn("COGLET_HELPER_DEV_DEBUG: '1'", snapshots)
-        self.assertIn('dtolnay/rust-toolchain@stable', snapshots)
-        self.assertIn('uses: ./.github/actions/rust-cache', snapshots)
+        self.assertIn('uses: ./.github/actions/softmax-ui-setup', snapshots)
+        setup = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
+        self.assertIn('dtolnay/rust-toolchain@stable', setup)
+        self.assertIn('uses: ./.github/actions/rust-cache', setup)
         self.assertIn('cargo build --locked -p coglet-mock --example app_surface_peer', snapshots)
         self.assertIn('--example qualify_apple_guest', snapshots)
         self.assertIn('tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo"', snapshots)
@@ -360,6 +363,7 @@ class MacPathsTests(unittest.TestCase):
 
     def test_prebuilt_rust_binaries_are_keyed_on_every_non_swift_input(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        workflow += (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
         commands = set(re.findall(r'hash="\$\((git ls-files [^|]+)\|', workflow))
         self.assertEqual(len(commands), 1)
         command = commands.pop()
@@ -385,8 +389,10 @@ class MacPathsTests(unittest.TestCase):
 
     def test_prebuilt_rust_binaries_use_exact_keys_and_never_skip_a_step(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        setup = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
+        workflow = workflow.replace('      - uses: ./.github/actions/softmax-ui-setup\n', '\n'.join('  ' + line for line in setup.split('  steps:\n', 1)[1].splitlines()) + '\n')
         restores = workflow.split('      - name: Restore prebuilt Rust binaries\n')[1:]
-        self.assertEqual(len(restores), 2)
+        self.assertEqual(len(restores), 3)
         for restore in restores:
             step = restore.split('      - name:', 1)[0]
             self.assertNotIn('restore-keys', step)
@@ -407,6 +413,7 @@ class MacPathsTests(unittest.TestCase):
             'macos-runtime-conformance': 55,
             'macos-app-release': 75,
             'macos-snapshots': 75,
+            'macos-ui-tests-2': 75,
         }
         for name, limit in expected.items():
             job = re.split(r'\n  [a-z][\w-]*:', workflow.split(f'  {name}:\n', 1)[1], maxsplit=1)[0]
@@ -427,7 +434,7 @@ class MacPathsTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
         macos_job = workflow.split('  macos-swift-packages:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
-        snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1]
+        snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1].split('  macos-ui-tests-2:\n', 1)[0]
         self.assertIn('runs-on: macos-latest', macos_job)
         self.assertIn('runs-on: macos-latest', snapshots_job)
         self.assertIn('timeout-minutes: 75', snapshots_job)
@@ -450,7 +457,9 @@ class MacPathsTests(unittest.TestCase):
 
     def test_hosted_ui_caches_derived_data_and_swiftpm_without_caching_evidence(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
-        snapshots = workflow.split('  macos-snapshots:\n', 1)[1]
+        snapshots = workflow.split('  macos-snapshots:\n', 1)[1].split('  macos-ui-tests-2:\n', 1)[0]
+        snapshots = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
+        snapshots = '\n'.join('  ' + line for line in snapshots.split('  steps:\n', 1)[1].splitlines())
         cache = snapshots.split('      - name: Cache hosted GUI DerivedData and SwiftPM\n', 1)[1].split('      - uses: dtolnay/', 1)[0]
         self.assertIn('apps/softmax-mac/build/Build', cache)
         self.assertIn('apps/softmax-mac/.build-arm64', cache)
@@ -482,7 +491,15 @@ class MacPathsTests(unittest.TestCase):
                     if action == 'actions/cache/save@':
                         step = step.replace("needs.changes.outputs.xcframework == 'true' && ", '')
                     self.assertIn(required, step)
-        self.assertEqual(counts['actions/cache/save@'], workflow.count('uses: actions/cache/restore@'))
+        self.assertEqual(counts['actions/cache/save@'], 11)
+        self.assertEqual(workflow.count('uses: actions/cache/restore@'), 8)
+        setup = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
+        self.assertEqual(setup.count('uses: actions/cache/restore@'), 3)
+        self.assertNotIn('uses: actions/cache/save@', setup)
+        self.assertIn('save-if: ${{ inputs.save-cache }}', setup)
+        second = workflow.split('  macos-ui-tests-2:\n', 1)[1]
+        self.assertEqual(second.count("save-cache: 'false'"), 2)
+        self.assertNotIn('actions/cache/save@', second)
         self.assertTrue(all(counts.values()), counts)
         shared = (ROOT / '.github/actions/rust-cache/action.yml').read_text()
         self.assertIn('save-if: ${{ inputs.save-if }}', shared)
