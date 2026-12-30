@@ -61,8 +61,13 @@ extension DisplayTools {
                     guard let id = fields["id"].flatMap(UUID.init(uuidString:)), self.opened.contains(id),
                           let session = self.surfaces.whiteboard(id) else { return ["error": "Denied"] }
                     let data = try JSONEncoder().encode(session.board)
-                    return ["id": id.uuidString, "revision": session.revision, "user_revision": session.userRevision,
+                    let result: [String: Any] = ["id": id.uuidString, "revision": session.revision, "user_revision": session.userRevision,
                             "untrusted_snapshot": try JSONSerialization.jsonObject(with: data)]
+                    // JSON writers differ in slash/Unicode escaping. Never abort a planner turn
+                    // because its result exceeds the existing transport bound.
+                    guard try JSONSerialization.data(withJSONObject: result).count <= 60 * 1024
+                    else { return ["error": "SnapshotTooLarge", "revision": session.revision] }
+                    return result
                 }]
     }
 
