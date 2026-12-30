@@ -1,6 +1,7 @@
 //! Host-owned Face and application-domain presence orchestration.
 mod accounts;
 mod backend;
+mod media;
 mod place;
 pub use place::{PlaceDescription, domain_badge};
 mod bridge;

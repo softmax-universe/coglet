@@ -23,7 +23,15 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
     let face = format!("coglet:{}", SecretKey::generate().public());
     let backend = AppPresenceBackend::new(kernel, &face, clock).unwrap();
     let (accounts, asked) = signed_in(json!({"status":200,"data":[]}));
-    let bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
+    let mut bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
+    // A credential broker that hangs. Its timeout makes a blocking catalog fail, not hang.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    Arc::get_mut(&mut bridge).unwrap().media =
+        super::super::media::Media::new(Arc::new(move |_| {
+            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(30));
+            Err("no credential".into())
+        }));
     let tool = "github.notifications";
     let read = |in_time| {
         let bridge = bridge.clone();
@@ -46,6 +54,30 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
     };
 
     assert_eq!(read(true).await["error"], "switched_off");
+    assert_eq!(
+        bridge.make_image("media.generate_image", &json!({"prompt":"x"}), || true)["error"],
+        "switched_off"
+    );
+    offer(&["media.generate_image"]);
+    assert_eq!(
+        bridge.make_image("media.generate_image", &json!({"prompt":"x"}), || false)["error"],
+        "cancelled"
+    );
+    // Ordinary conversation handling reads the catalog while the broker still hangs.
+    offer(&["display.list", "media.generate_image"]);
+    let since = std::time::Instant::now();
+    for _ in 0..100 {
+        assert_eq!(bridge.catalog().unwrap(), [json!({"name": "display.list"})]);
+        // Domain-aware planner reads must preserve the same nonblocking media gate.
+        assert_eq!(
+            bridge.domain_catalog("computer").unwrap(),
+            [json!({"name": "display.list"})]
+        );
+        assert!(!bridge.offers_browser());
+    }
+    assert!(since.elapsed() < Duration::from_secs(5));
+    drop(release);
+    offer(&[]);
     // Settings can ask about the account. That offers nothing.
     let (mut settings, hub) = UnixStream::pair().unwrap();
     let asking = bridge.clone();
