@@ -101,8 +101,13 @@ final class ShellModel: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
+        },
+        blocked: { [unowned self] notice, turn in
+            guard !testing else { return }
+            blockedNotices.show(notice, turn: turn)
         }
     )
+    let blockedNotices = BlockedNoticePresenter()
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }

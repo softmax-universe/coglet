@@ -27,7 +27,7 @@ public final class BrowserHostRelay: @unchecked Sendable {
                     let length = BrowserFraming.decodeNativeLength(header)
                     guard length > 0, length <= BrowserLimits.maxFromBrowserMessageBytes,
                           let body = try BrowserIO.readExactly(fd: nativeIn, count: length, allowEOFAtStart: false) else { return }
-                    _ = try BrowserEnvelope.decodeInbound(body)   // reject anything not in the closed inbound grammar
+                    _ = try BrowserEnvelope.decodeInbound(body, disabledReasons: true)   // validate shape; the app checks per-request opt-in
                     try connection.send(body)
                 } catch { return }
             }
