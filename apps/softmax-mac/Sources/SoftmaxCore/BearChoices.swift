@@ -38,6 +38,7 @@ public struct BearPreferences {
         nonmutating set { defaults.set(newValue, forKey: Self.schemeKey) }
     }
     public var appearanceCache: BearAppearanceCache { BearAppearanceCache(defaults: defaults) }
+    public var appearanceSync: BearAppearanceSync { BearAppearanceSync(defaults: defaults) }
     public static func resolve(_ saved: String?, offered: [BearChoice], fallback: String) -> String {
         offered.first { $0.id == saved }?.id ?? fallback
     }

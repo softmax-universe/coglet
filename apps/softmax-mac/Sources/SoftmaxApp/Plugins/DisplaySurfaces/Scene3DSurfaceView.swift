@@ -185,9 +185,7 @@ import SwiftUI
         let root = SCNNode()
         if let url = scene.modelURL {
             let file = url.resolvingSymlinksInPath()
-            guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-                  info.isRegularFile == true, let size = info.fileSize, size <= DisplayScene3D.maxModelBytes,
-                  let data = try? Data(contentsOf: file), data.count <= DisplayScene3D.maxModelBytes else { return nil }
+            guard let data = try? Scene3DModelReader.read(file) else { return nil }
             if file.pathExtension.lowercased() == "obj" {
                 // Parse geometry only. Never let OBJ's mtllib/map_* references read other files or URLs.
                 guard let obj = Self.obj(data) else { return nil }

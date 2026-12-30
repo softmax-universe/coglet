@@ -69,6 +69,10 @@ test("only joinFace joins, a new Worker joins again, and no answer means no othe
   runtime.reconnect();
   assert.deepEqual(joins(workers[1]), ["extension"]);
   runtime.leaveFace();
+  runtime.joinFace("extension");
+  assert.deepEqual(workers[1].sent.slice(-2), [{ type: "face-leave" }, { type: "face-join", kind: "extension" }],
+    "leave/rejoin reaches the same Worker, which must renew the connection");
+  runtime.leaveFace();
   runtime.reconnect();
   assert.deepEqual(joins(workers[2]), []);
 });

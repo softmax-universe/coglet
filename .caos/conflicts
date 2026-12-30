@@ -1,0 +1,11 @@
+100644 fff780e3d89ae765b1768a7442d90fa11bb6798d 1	apps/softmax-mac/Sources/SoftmaxApp/DomainUpdateBubblesOverlay.swift
+100644 d9cb78085992cf4fa0984a9e67ab1a54e0ca56cb 2	apps/softmax-mac/Sources/SoftmaxApp/DomainUpdateBubblesOverlay.swift
+100644 df8d46bf9abe367916e85dfa2249802a1e512e9c 3	apps/softmax-mac/Sources/SoftmaxApp/DomainUpdateBubblesOverlay.swift
+100644 0f1c178da37e6bce6ee29e9d5b92c4b02b52dfce 1	crates/coglet-hub/src/app_presence/cogent.rs
+100644 a45b3b90c63576cefa865fc30b09f5d38fa791f6 2	crates/coglet-hub/src/app_presence/cogent.rs
+100644 14e9603d76df3c8ec798bf3a228c68989acae5b6 3	crates/coglet-hub/src/app_presence/cogent.rs
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/DomainUpdateBubblesOverlay.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/DomainUpdateBubblesOverlay.swift
+Auto-merging crates/coglet-hub/src/app_presence/cogent.rs
+CONFLICT (content): Merge conflict in crates/coglet-hub/src/app_presence/cogent.rs

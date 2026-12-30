@@ -34,7 +34,8 @@ stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => 
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
   emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; },
-  leaveFace = () => { globalThis.left = (globalThis.left ?? 0) + 1; }, joinFace = (kind) => { globalThis.joined?.push(kind); },
+  leaveFace = () => { globalThis.left = (globalThis.left ?? 0) + 1; globalThis.faceSend?.({ type: "face-leave" }); },
+  joinFace = (kind) => { globalThis.joined?.push(kind); globalThis.faceSend?.({ type: "face-join", kind }); },
   watchFace = (tell) => { globalThis.face = tell; globalThis.faceWatchers ??= new Set(); globalThis.faceWatchers.add(tell); return () => globalThis.faceWatchers.delete(tell); };`);
 stand("softmax-app.js", "export const watchSoftmaxApp = (tell) => { globalThis.app = tell; };");
 
@@ -863,6 +864,53 @@ test("moving a running tab preserves its coglet and outstanding question; remova
   await settle();
   assert.equal(requests.length, 2);
   assert.equal(requests[1][1].method, "DELETE", "confirmed removal tears down the coglet");
+});
+
+test("last tab removal and later reappearance renew the real Worker's arbitration", async () => {
+  stand("core.js", "export const loadCore = async () => ({ command: () => ({}) });");
+  stand("link.js", `export const openSocket = (_, register, { frame, closed }) => {
+    const messages = []; globalThis.faceConnections.push(messages);
+    const send = message => messages.push(message);
+    send.end = () => closed("lost");
+    globalThis.faceServer = frame;
+    queueMicrotask(() => frame({ type: "registered", runtime_id: "face-test", features: ["face-arbitration-v1"] }));
+    return send;
+  }, openStream = openSocket, signedOut = () => false;`);
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = async () => new Response(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0),
+    { headers: { "content-type": "application/wasm" } });
+  const posted = [];
+  globalThis.self = { location: { href: "http://page.test/worker.js", origin: "http://page.test" },
+    postMessage: message => posted.push(message) };
+  globalThis.faceConnections = [];
+  await import(pathToFileURL(`${js}/worker.js`));
+  globalThis.faceSend = data => self.onmessage({ data });
+  await settle();
+  globalThis.fetch = fetchBefore;
+  const element = new Babybear();
+  element.connectedCallback();
+  assert.equal(faceConnections.length, 1);
+  assert.equal(faceConnections[0].filter(m => m.type === "face_join").length, 1);
+  const first = "a".repeat(32), second = "b".repeat(32);
+  faceServer({ type: "face_joined", generation: first });
+  element.isConnected = false; element.disconnectedCallback();
+  await settle(); // The ordinary last-consumer microtask leaves.
+  assert.deepEqual(faceConnections[0].at(-1), { type: "face_leave", generation: first });
+  element.isConnected = true; element.connectedCallback();
+  await settle();
+  pass(1000);
+  await settle();
+  assert.equal(faceConnections.length, 2, "reappearing renews rather than staying in local fallback");
+  assert.equal(faceConnections[0].filter(m => m.type === "face_join").length, 1);
+  assert.equal(faceConnections[1].filter(m => m.type === "face_join").length, 1);
+  faceServer({ type: "face_joined", generation: second });
+  faceServer({ type: "face_state", generation: second, request: 1, revision: 1,
+    winner_generation: second, winner_kind: "web", lease_ms: 15000 });
+  assert.deepEqual(posted.findLast(m => m.type === "face").state,
+    { active: true, theirs: false, winner_kind: "web" });
+  element.isConnected = false; element.disconnectedCallback();
+  await settle();
+  delete globalThis.faceSend;
 });
 
 test("removing the last tab element leaves and unwatches; reattachment retains one participation", async () => {

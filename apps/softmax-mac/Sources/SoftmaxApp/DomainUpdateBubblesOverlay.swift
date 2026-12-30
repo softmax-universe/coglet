@@ -139,7 +139,7 @@ final class DomainUpdateBubblesOverlay {
         if let lastInput, lastInput.apps.foreground != apps.foreground { pickedDomain = nil }
         lastInput = (apps, updates, anchor)
         let icons = CompanionApps.icons(context: apps, pending: updates)
-        syncImages(icons)
+        syncImages(icons, context: apps)
         if state.icons != icons { state.icons = icons }
         let shown = !icons.isEmpty && (model.faceHost.visible || model.orbEnabled) && anchor != nil
         if let pickedDomain, !updates.contains(where: { $0.domain == pickedDomain }) { self.pickedDomain = nil }
@@ -270,23 +270,22 @@ final class DomainUpdateBubblesOverlay {
     }
 
     /// Icon lookup is not free, so it runs once per app process rather than per frame.
-    private func syncImages(_ icons: [CompanionAppIcon]) {
+    private func syncImages(_ icons: [CompanionAppIcon], context: CompanionAppContext) {
         var pids: [String: Int32] = [:]
         var images: [String: NSImage] = [:]
         for icon in icons {
+<<<<<<< 69644933a39030ce5055bd68d233ceeda29bb4db
             // An app from Cogora is drawn with its own icon on this Mac.
             if let place = icon.place, !place.isRuntimeApp {
                 if let bytes = place.icon { images[icon.id] = NSImage(data: bytes) }
                 continue
+=======
+            images[icon.id] = CompanionIconArtwork.image(for: icon, context: context) { app in
+                pids[icon.id] = app.pid
+                if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] { return cached }
+                return NSRunningApplication(processIdentifier: app.pid)?.icon
+>>>>>>> 17b76b774cf16fe1958666369ef6ba01f8a173da
             }
-            // A Java client's own icon is the generic Java one; draw the fallback tile instead.
-            guard icon.id != CompanionApps.computerID, let app = icon.app, !app.bundleID.hasPrefix("java:") else { continue }
-            if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] {
-                images[icon.id] = cached
-            } else {
-                images[icon.id] = NSRunningApplication(processIdentifier: app.pid)?.icon
-            }
-            pids[icon.id] = app.pid
         }
         imagePIDs = pids
         if state.images != images { state.images = images }
@@ -465,9 +464,9 @@ private struct CompanionAppIconButton: View {
     @ViewBuilder private var artwork: some View {
         if let image {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-        } else if icon.place == nil && icon.id == CompanionApps.minecraftDomain {
+        } else if CompanionIconArtwork.tile(for: icon) == .minecraft {
             BlockTile()
-        } else if icon.place == nil && icon.id == CompanionApps.mindustryDomain {
+        } else if CompanionIconArtwork.tile(for: icon) == .mindustry {
             MindustryTile()
         } else if icon.id == CompanionApps.computerID {
             tile.overlay(Image(systemName: "desktopcomputer")

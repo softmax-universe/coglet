@@ -1,0 +1,27 @@
+{
+  "version": "1.0",
+  "id": "coglet:9f8a4b2c1d0e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a",
+  "subscriptions": [
+    "router.message",
+    "coglet.faulted",
+    "runtime.timer",
+    "runtime.inbox"
+  ],
+  "required_capabilities": [
+    "router.send",
+    "coglet.read",
+    "coglet.set_code",
+    "coglet.start",
+    "coglet.stop",
+    "coglet.redeliver"
+  ],
+  "exclusive_outputs": [],
+  "budgets": {
+    "compute": 500000000,
+    "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+    "memory_pages": 256,
+    "wall_time_us": 5000000,
+    "max_events": 16,
+    "host_bytes": 8000000
+  }
+}

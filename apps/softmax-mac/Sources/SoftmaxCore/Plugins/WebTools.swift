@@ -6,7 +6,7 @@ import Foundation
     func fetch(_ url: URL) async throws -> [String: Any]
 }
 
-public enum WebToolFailure: Error { case invalidURL, unavailable, tooLarge, unsupportedContent }
+public enum WebToolFailure: Error { case invalidURL, unavailable, tooLarge, unsupportedContent, mediaSearchBusy }
 
 public enum WebTools {
     public static let pluginID = "web-search"
@@ -41,6 +41,9 @@ public enum WebTools {
                     let results = try await reader.search(values["query"]!, kind: name, limit: limit)
                     return ["untrusted_results": Array(results.prefix(limit))]
                 } catch is CancellationError { throw CancellationError() }
+                catch WebToolFailure.mediaSearchBusy {
+                    return ["error": "Unavailable", "message": "Wikimedia Commons media search is busy after three attempts. Try again shortly, or use web.search to find a source page."]
+                }
                 catch { return ["error": "Unavailable"] }
             }
         }
