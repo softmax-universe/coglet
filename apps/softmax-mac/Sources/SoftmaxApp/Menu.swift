@@ -231,7 +231,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
-        #if SOFTMAX_TEST_HOST
+        #if DEBUG || SOFTMAX_TEST_HOST
         highlightedID = nil
         #endif
         for mount in mounts {
