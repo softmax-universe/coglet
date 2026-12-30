@@ -15,6 +15,7 @@ var nativeMacTargets: [Target] = []
 var browserProducts: [Product] = []
 if isMacOSHost || includeMacTargets {
 browserProducts = [
+    .library(name: "BearKit", targets: ["BearKit"]),
     .library(name: "BabybearFace", targets: ["BabybearFace"]),
     .library(name: "SoftmaxRuntime", targets: ["SoftmaxRuntime"]),
     .library(name: "SoftmaxBrowser", targets: ["SoftmaxBrowser"]),

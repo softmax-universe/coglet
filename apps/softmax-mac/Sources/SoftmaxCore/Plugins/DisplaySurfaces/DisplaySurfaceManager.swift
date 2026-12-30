@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidMap
     case invalidText
     case pluginDisabled
     case rejected(DisplayURLRejection)
@@ -18,11 +19,19 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
     func updateWidget(_ widget: DisplayWidget) -> Bool
 }
 
 extension DisplaySurfaceWindow {
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
+=======
+    func updateMap(_ map: DisplayMap) -> Bool
+}
+
+extension DisplaySurfaceWindow {
+    public func updateMap(_ map: DisplayMap) -> Bool { false }
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -81,6 +90,7 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
         case .widget(let widget): try widget.validate()
         case .shelf(let urls):
             guard (1...32).contains(urls.count) else { throw DisplaySurfaceError.invalidText }
@@ -88,10 +98,23 @@ extension DisplaySurfaceWindow {
                 guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
+=======
+        case .map(let map): try map.validate()
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
         }
+    }
+
+    /// Updates only an existing map; validation precedes any visible change.
+    public func updateMap(_ id: SurfaceID, map: DisplayMap) throws -> Bool {
+        try validate(.map(map))
+        guard let index = surfaces.firstIndex(where: { $0.id == id }),
+              case .map = surfaces[index].content,
+              windows[id]?.updateMap(map) == true else { return false }
+        surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .map(map))
+        return true
     }
 
     /// Convenience for typed-string callers (menu item, voice commands): picks image/movie/web by the
@@ -127,8 +150,12 @@ extension DisplaySurfaceWindow {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
+=======
+        if case .map = content { return "Map" }
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
@@ -154,7 +181,11 @@ extension DisplaySurfaceWindow {
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
     public static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
         summary: "Show media, pages, text, tables, file shelves and live cards in native Softmax windows.", kinds: [.surface])
+=======
+        summary: "Show images, movies, web pages, text, tables and maps in native Softmax windows.", kinds: [.surface])
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 

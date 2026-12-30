@@ -73,9 +73,11 @@ class Node extends EventTarget {
   hasAttribute(name) { return this.attributes.has(name); }
   getContext() { return {}; }
   focus() {}
+  append() {}
   attachShadow() {
     const parts = new Map();
     this.shadowRoot = Object.assign(new EventTarget(), {
+      append() {},
       querySelector: (selector) => parts.get(selector) ?? parts.set(selector, new Node()).get(selector),
     });
     return this.shadowRoot;
@@ -87,6 +89,7 @@ let page = new EventTarget();
 const observers = [];
 Object.assign(globalThis, {
   HTMLElement: Node,
+  document: Object.assign(new EventTarget(), { hidden: false, createElement: () => new Node() }),
   customElements: { define: (_, element) => { Babybear = element; } },
   matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
   MutationObserver: class { constructor(tell) { this.tell = tell; } observe(node) { observers.push({ node, tell: this.tell }); } },
@@ -443,12 +446,10 @@ let encoded = () => 100;
 let pixels = { width: 800, height: 600 };
 const drawn = [];
 globalThis.createImageBitmap = async () => ({ ...pixels, close() {} });
-globalThis.document = {
-  createElement: () => ({
+globalThis.document.createElement = (name) => name !== "canvas" ? new Node() : ({
     getContext: () => ({ fillRect() {}, drawImage() {} }),
     toDataURL(type, quality) { drawn.push([this.width, this.height, quality]); return `data:${type};base64,${"A".repeat(encoded(this.width))}`; },
-  }),
-};
+  });
 const file = (type = "image/png", size = 1000) => ({ type, size, name: "shot.png" });
 
 /** Pastes into the field, and returns whether the browser was kept from pasting by itself. */
@@ -593,7 +594,9 @@ test("a late form answer leaves the picture question and its timeout pending", a
   await it.send("What is this?");
   const answers = [];
   it.element.addEventListener("cogent-answer", ({ detail }) => answers.push(detail));
-  const pending = [...timers];
+  // Animation frames are now bounded timers; only answer timers retain their identity.
+  const pending = timers.filter(timer => timer.at - now > 500);
+  assert.ok(pending.length > 0, "an answer timeout is pending");
   it.told({ say: "The earlier form was saved.", late: true });
   it.says("The earlier form was saved.");
   for (const timer of pending) assert.ok(timers.includes(timer), "pending timers remain");

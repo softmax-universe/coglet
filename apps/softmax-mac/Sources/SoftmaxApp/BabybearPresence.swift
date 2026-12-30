@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SoftmaxCore
+import FaceMac
 import BabybearFace
 
 /// A presentation projection only. Playback receipts and expression expiry stay
@@ -11,6 +12,8 @@ struct BabybearPresentation {
     let level: Double
     let mouth: Double
     let intensity: Double
+    /// What a bundled bear does: listening, speaking and waiting come before any mood.
+    let activity: String
 
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
         driver.tick()
@@ -29,6 +32,12 @@ struct BabybearPresentation {
         case .listening(let input): mode = .mic; level = FloatingBearStyle.level(input); mouth = 0
         case .speaking(let output):
             mode = .reply; level = FloatingBearStyle.level(output); mouth = FloatingBearStyle.level(output)
+        }
+        switch driver.state {
+        case .idle: activity = self.expression
+        case .thinking: activity = "thinking"
+        case .listening: activity = "listening"
+        case .speaking: activity = "speaking"
         }
         // Preserve the existing contract's continuous happy/concerned intensity.
         switch driver.expression {
@@ -63,9 +72,15 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
-        return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
+        let cues = host.voiceCues
+        return BearAvatarView(looks: host.looks, behaviour: state.activity, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }
+            .environment(\.bearVoicePose, BearVoicePose(
+                shape: state.mode == .reply ? cues.shape.rawValue : "closed",
+                level: cues.level, emphasis: cues.emphasis,
+                listening: state.mode == .mic ? state.level : 0,
+                speaking: state.mode == .reply, calm: freezeMotion || reduceMotion))
             .environment(\.faceSceneVisible, visible)
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {

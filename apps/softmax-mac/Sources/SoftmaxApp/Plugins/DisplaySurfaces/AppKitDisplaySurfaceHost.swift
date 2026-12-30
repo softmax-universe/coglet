@@ -8,6 +8,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
+    private var mapSession: MapSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     private var closing = false
@@ -43,12 +44,19 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):
             let model = LiveWidgetModel(value)
             widgetModel = model
             root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
+=======
+        case .map(let map):
+            let session = MapSurfaceSession(map: map)
+            mapSession = session
+            root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -95,10 +103,20 @@ import SwiftUI
         }
     }
 
+    func updateMap(_ map: DisplayMap) -> Bool {
+        guard !closing, let mapSession else { return false }
+        mapSession.update(map)
+        return true
+    }
+
     func close() {
         guard !closing else { return }
         closing = true
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
         stopObserving()
+=======
+        mapSession?.release(); mapSession = nil
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -113,7 +131,11 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
+<<<<<<< 2ce7a9ff55fcd5d3986f61d6b17349504a97078a
         stopObserving()
+=======
+        mapSession?.release(); mapSession = nil
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
         player?.stopAndRelease()
         if let win = window {
             window = nil
