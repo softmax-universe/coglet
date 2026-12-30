@@ -108,6 +108,43 @@ try {
   await page.waitForTimeout(20);
   assert.equal(await page.locator('body > div').textContent(), 'Undo avatar selection');
   assert.equal(await page.locator('canvas').count(), 0);
+  // Real Connect consumer, using actual Maker responses through the existing fixture RPC.
+  await page.exposeFunction('connectRequest', async body => {
+    const reply = await rpc({ owner: 'a', op: 'request', ...body });
+    if (reply.error) throw new Error(reply.error);
+    return reply.ok;
+  });
+  await page.evaluate(async () => {
+    const { avatarConversation } = await import('/js/avatar-conversation.js');
+    window.connectHost = document.createElement('div'); document.body.append(connectHost);
+    window.paths = [];
+    window.connectOptions = avatarConversation(connectHost, { conversation: 'chat-1', call: async (method, path, body) => {
+      paths.push([method, path]);
+      const data = await connectRequest(body);
+      return { ok: true, json: async () => data };
+    }});
+  });
+  await page.getByRole('textbox', { name: 'Avatar brief' }).fill('make main #123456');
+  await page.getByRole('button', { name: 'Make or revise private options' }).click();
+  await page.waitForFunction(() => connectHost.querySelectorAll('canvas').length === 3);
+  assert.equal(await page.locator('body > div').last().locator('canvas').count(), 3);
+  assert.ok(await page.locator('body > div').last().getByRole('button', { name: 'Select Biscuit authoring choice' }).isDisabled());
+  const beforeRevision = await page.locator('body > div').last().locator('canvas').first().evaluate(c => c.toDataURL());
+  await page.getByRole('combobox', { name: 'Avatar to revise' }).selectOption({ index: 1 });
+  await page.getByRole('textbox', { name: 'Avatar brief' }).fill('change main #abcdef');
+  await page.getByRole('button', { name: 'Make or revise private options' }).click();
+  await page.waitForFunction(() => connectHost.querySelectorAll('canvas').length === 1);
+  assert.notEqual(await page.locator('body > div').last().locator('canvas').first().evaluate(c => c.toDataURL()), beforeRevision);
+  assert.deepEqual(await page.evaluate(() => paths), [['POST', '/avatar-conversation/chat-1'], ['POST', '/avatar-conversation/chat-1']]);
+  await page.evaluate(async () => {
+    const { avatarConversation } = await import('/js/avatar-conversation.js');
+    connectOptions.close();
+    window.stale = avatarConversation(connectHost, { conversation: 'chat-2', call: () => new Promise(resolve => { window.deliver = resolve; }) });
+    window.pending = stale.request('avatar_make', {});
+    stale.close();
+  });
+  await page.evaluate(async response => { deliver({ ok: true, json: async () => response }); await pending; }, answer);
+  assert.equal(await page.evaluate(() => connectHost.childElementCount), 0, 'closed session discards held response');
   assert.deepEqual(errors, []);
   console.log('PASS request → private canvas → revision → person selection → undo; owner isolation');
 } finally {

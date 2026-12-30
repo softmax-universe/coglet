@@ -25,12 +25,12 @@ struct BabybearPresentation {
         return bear
     }
 
-    /// Playback cues own articulation (including silent gaps). A driver-only
-    /// speaking pose, such as a design capture, has no acoustic cues to override it.
+    /// Playback cues own articulation (including silent gaps). Without playback,
+    /// leave the rig's explicit driver mouth level and expression width intact.
     func voicePose(cues: VoiceCues?, calm: Bool, settlingEmphasis: Double = 0) -> BearVoicePose {
-        BearVoicePose(shape: mode == .reply ? (cues?.shape.rawValue ?? "open") : "closed",
+        BearVoicePose(shape: mode == .reply ? (cues?.shape.rawValue ?? "closed") : "closed",
             level: cues?.level ?? mouth, emphasis: cues?.emphasis ?? settlingEmphasis,
-            listening: mode == .mic ? level : 0, speaking: mode == .reply, calm: calm)
+            listening: mode == .mic ? level : 0, speaking: mode == .reply && cues != nil, calm: calm)
     }
 
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {

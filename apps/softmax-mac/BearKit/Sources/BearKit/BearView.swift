@@ -35,6 +35,26 @@ import SwiftUI
     private let controller: BearController, queue: MTLCommandQueue?, clock = ContinuousClock()
     public var onFailure: (@MainActor () -> Void)?
     private var last: ContinuousClock.Instant?
+    private var renderScale = AdaptiveRenderScale()
+
+    func recordGPUTime(_ seconds: Double?, frameScale: Double) {
+        // Ignore queued measurements made at an obsolete resolution.
+        guard renderScale.scale == frameScale else { return }
+        renderScale.record(gpuSeconds: seconds)
+    }
+
+    // Only the backing drawable changes; bounds, SwiftUI size and hit testing do not.
+    func updateRenderSize() {
+        #if os(macOS)
+        let native = convertToBacking(bounds).size
+        #else
+        let native = CGSize(width: bounds.width * contentScaleFactor, height: bounds.height * contentScaleFactor)
+        #endif
+        guard native.width > 0, native.height > 0 else { return }
+        let size = CGSize(width: max(1, floor(native.width * renderScale.scale)),
+                          height: max(1, floor(native.height * renderScale.scale)))
+        if drawableSize != size { drawableSize = size }
+    }
     private let makeCommandBuffer: (MTLCommandQueue) -> MTLCommandBuffer?
     public convenience init(_ c: BearController, framesPerSecond: Int = 60) {
         self.init(c, framesPerSecond: framesPerSecond, makeCommandBuffer: { $0.makeCommandBuffer() })
@@ -45,6 +65,7 @@ import SwiftUI
         self.makeCommandBuffer = makeCommandBuffer
         controller = c; queue = c.renderer.assets.device.makeCommandQueue()
         super.init(frame: .zero, device: c.renderer.assets.device)
+        autoResizeDrawable = false
         colorPixelFormat = .bgra8Unorm; framebufferOnly = true; preferredFramesPerSecond = framesPerSecond; delegate = self; c.view = self
         #if os(macOS)
         layer?.isOpaque = false; (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
@@ -101,12 +122,21 @@ import SwiftUI
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
         // An occluded/resizing view may temporarily have no drawable. That is not
         // an allocation failure and must not discard the selected bear.
+        updateRenderSize()
         guard let d = currentDrawable else { return }
         guard let cb = commandBufferForFrame() else { return }
         guard encodeFrame(into: d.texture, commandBuffer: cb) else { return }
         let failure = onFailure
-        cb.addCompletedHandler { buffer in
+        let frameScale = renderScale.scale
+        cb.addCompletedHandler { [weak self] buffer in
             if buffer.status == .error { Task { @MainActor in failure?() } }
+            guard buffer.status == .completed else { return }
+            let start = buffer.gpuStartTime, end = buffer.gpuEndTime
+            guard start.isFinite, end.isFinite, start > 0, end > start else { return }
+            let seconds = end - start
+            Task { @MainActor [weak self] in
+                self?.recordGPUTime(seconds, frameScale: frameScale)
+            }
         }
         cb.present(d); cb.commit()
     }
