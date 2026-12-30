@@ -355,7 +355,7 @@ final class BabybearBubblePanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { performClose(sender) }
     override func resignKey() {
         super.resignKey()
-        makeFirstResponder(nil)
+        _ = makeFirstResponder(nil)
     }
 }
 
