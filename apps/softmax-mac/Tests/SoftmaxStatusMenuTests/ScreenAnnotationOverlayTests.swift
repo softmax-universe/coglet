@@ -153,6 +153,8 @@ import XCTest
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         bitmap.size = canvas.bounds.size
+        let pixels = try XCTUnwrap(bitmap.bitmapData)
+        pixels.initialize(repeating: 0, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
         canvas.cacheDisplay(in: canvas.bounds, to: bitmap)
         return bitmap
     }
