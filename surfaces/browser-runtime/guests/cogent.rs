@@ -299,7 +299,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                     // From a site that this one does not know. Only its owner's faces talk to it.
-                    kind if kind.ends_with(".ask") && !OWNERS.contains(&kind) && !scoped => continue,
+                    kind if kind.ends_with(".ask") && !OWNERS.contains(&kind) && !scoped => {
+                        continue;
+                    }
                     _ => {}
                 }
                 match serde_json::from_str(json) {
