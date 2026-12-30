@@ -44,6 +44,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
     private let handler: Handler
+    private let currentTurn: @MainActor @Sendable () -> String?
     private let registrationTimeout: TimeInterval
     /// Extra catalog entries (enabled plugin tools), read at every registration. Not part of the frozen surface catalog.
     private let pluginCatalog: @Sendable () -> Payloads
