@@ -242,7 +242,9 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         model.menuBarOpen = false
     }
 
-    #if SOFTMAX_TEST_HOST
+    // DEBUG: SoftmaxStatusMenuTests load the Debug shipping app, not the proof
+    // host. Release compiles none of this.
+    #if DEBUG || SOFTMAX_TEST_HOST
     // Observe AppKit's tracking notification rather than polling highlightedItem:
     // pointer tracking can report a highlight through the delegate while that
     // property is nil. Never infer a highlight from the pointer or registry.
