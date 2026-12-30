@@ -158,7 +158,29 @@ Bonjour browsing triggers the macOS Local Network prompt and requires both
 fails silently. Opening a `vnc://` URL needs neither. If the user denies Local Network
 access, discovery stays empty and saved computers keep working.
 
-### Non-goals
+### Video and audio generation (`media-generation`, kind `adapter`)
+
+Off until switched on in Settings, because it spends money on the person's Gemini key.
+
+| Tool | Arguments | Model |
+| --- | --- | --- |
+| `media.generate_video` | `prompt` (<= 2000 B), `duration_seconds` 3-8 (default 5), `aspect_ratio` `16:9`\|`9:16`, `image_url` | `gemini-omni-1.2-flash` |
+| `media.generate_audio` | `kind` `speech`\|`music`, `prompt` (speech <= 1500 B), `voice` (speech only) | `gemini-3.8-flash-tts`, `lyria-3-clip-preview` (30 s) |
+
+Both answer `{url, kind, bytes}` for `display.show` kind `movie`.
+
+- **Credential.** `token-broker exec --scope user/coglet-gemini-api-key` once for each request. The key stays
+  in memory and goes only in a header to `generativelanguage.googleapis.com`; redirects are refused.
+- **Privacy.** The prompt and reference picture go to Google (`store: false`). `image_url` must be a
+  PNG or JPEG of at most 4 MB inside the surfaces folder. The planner refuses both tools once a turn
+  has read a web page or private things.
+- **Bounds.** 180 s for Gemini, 40 MB reply, 25 MB clip. The hub waits up to 200 s and starts no
+  clip with less than 110 s of the turn left. One clip at a time; AVFoundation checks that the result
+  can play and is at most 9 s for video, 31 s for music or 120 s for speech, otherwise it is discarded.
+- **Files.** `surfaces/media/` (mode 0700), named by what the bytes are. Each save removes clips older
+  than 7 days and keeps at most 20 files and 300 MB. Only the store's own `media-*` files are removed.
+
+## Non-goals
 
 No embedded remote-desktop view (a later "remote screen surface" plugin could use
 ScreenCaptureKit/VNC), no password storage, no Tailscale API calls, no change to the

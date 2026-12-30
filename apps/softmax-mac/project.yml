@@ -71,6 +71,8 @@ targets:
       - package: FaceMac
       - package: SoftmaxCore
         product: BabybearFace
+      - package: SoftmaxCore
+        product: BearKit
       - package: Sparkle
       - package: SoftmaxCore
         product: SoftmaxRuntime
@@ -291,7 +293,11 @@ targets:
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
       - package: SoftmaxCore
+<<<<<<< ac1e16a9cdffa523d572b4c3b21ea9e6ebd4830d
         product: BabybearFace
+=======
+        product: BearKit
+>>>>>>> b9b2104045a7bb52298c038e4dd53a49a9f3567c
       - target: SoftmaxApp
       - package: FaceMac
       - package: SoftmaxCore
