@@ -142,7 +142,7 @@ export async function pictures(scheme, size, picture, active = () => !document.h
     } catch {
       const compact = new Stage(canvas); compact.select({ bear: id, scheme }); compact.draw(0.5, true);
     }
-    if (picture(id, canvas, solid) === false) break;
+    if (!active() || picture(id, canvas, solid) === false) break;
     await new Promise(resolve => setTimeout(resolve)); // Let the page answer between bears.
   }
   renderer?.dispose();
