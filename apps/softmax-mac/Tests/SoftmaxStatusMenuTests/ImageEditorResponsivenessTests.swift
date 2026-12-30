@@ -149,12 +149,7 @@ private final class HeldImageRender: @unchecked Sendable {
                 XCTAssertEqual(background < 0.5, dark)
                 var best = 1.0
                 let busyFrame = try XCTUnwrap(frames["busy"])
-                // SwiftUI preferences use a top-left origin, while an AppKit
-                // hosting view can be unflipped. cacheDisplay uses the host's
-                // coordinate system; sample the label, not the empty area
-                // mirrored across the bitmap's horizontal centre.
-                let busyTop = host.isFlipped ? busyFrame.minY : host.bounds.height - busyFrame.maxY
-                for y in Int(busyTop)..<Int(busyTop + busyFrame.height) {
+                for y in Int(busyFrame.minY)..<Int(busyFrame.maxY) {
                     for x in Int(busyFrame.minX)..<Int(busyFrame.maxX) {
                         let ink = try luminance(x, y)
                         best = max(best, (max(ink, background) + 0.05) / (min(ink, background) + 0.05))
