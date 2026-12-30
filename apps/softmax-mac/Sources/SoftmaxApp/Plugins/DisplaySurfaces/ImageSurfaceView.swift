@@ -298,6 +298,7 @@ struct ImageSurfaceView: View {
             }
             .onChange(of: gallery.selected) { index in proxy.scrollTo(index, anchor: .center) }
         }
+        .frame(height: 72)
         .accessibilityIdentifier("image.gallery")
     }
 
