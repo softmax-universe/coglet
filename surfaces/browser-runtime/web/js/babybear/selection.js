@@ -24,6 +24,8 @@ export function appearance(value) {
 export function picker(host, chosen, change) {
   const box = document.createElement("details");
   box.setAttribute("part", "appearance");
+  // Retargeted shadow clicks would otherwise poke the bear through the page adapter.
+  box.addEventListener("click", event => event.stopPropagation());
   const summary = document.createElement("summary");
   summary.textContent = "Bear appearance";
   box.append(summary);
