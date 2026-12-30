@@ -171,6 +171,12 @@ def bear(path):
     for name, p in h['points'].items():
         need(isinstance(name, str) and len(p) == 2 and p[0] in ('world', 'body', 'head', 'top', 'none', 'pawR'), 'point space')
         vector(p[1])
+    from header import check
+    check(h, obj, need, vector, number, integer)
+    for s in h['sway']:
+        need(all(d[0] in CHANNELS for d in s['drive']), 'drive channel')
+    for k in ('rim', 'fill'):
+        need(isinstance(h['look'][k], str) and COLOR.fullmatch(h['look'][k]), 'lighting color')
     return h
 
 
