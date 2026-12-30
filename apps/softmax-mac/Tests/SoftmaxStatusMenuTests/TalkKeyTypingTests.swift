@@ -107,6 +107,7 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
                 } else {
                     try talk.send(code, .flagsChanged, at: 21)
                     try talk.send(code, .flagsChanged, at: 22, flags: flags)
+                    talk.keys.time = 22.25; talk.ptt.tick()
                 }
                 await assertFirstUtterance(talk, from: 20, to: mode == .hold ? 21 : 22)
                 talk.ptt.shutdown(); face.hide()
