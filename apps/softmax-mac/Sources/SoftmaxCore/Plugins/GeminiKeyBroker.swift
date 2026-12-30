@@ -86,9 +86,15 @@ public struct GeminiKeyBroker: Sendable {
                 guard data.count <= 512 else { return nil }
             } else if count == 0 { eof = true }
             else if errno != EAGAIN && errno != EINTR { return nil }
-            if !process.isRunning {
-                guard process.terminationStatus == 0 else { return nil }
-                if eof { return Self.key(from: data) }
+            if eof {
+                var status: Int32 = 0
+                let result = waitpid(pid, &status, WNOHANG)
+                if result == pid {
+                    reaped = true
+                    guard status == 0 else { return nil }
+                    return Self.key(from: data)
+                }
+                if result == -1 && errno != EINTR { return nil }
             }
             Thread.sleep(forTimeInterval: 0.01)
         }
