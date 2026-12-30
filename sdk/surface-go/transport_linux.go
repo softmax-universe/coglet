@@ -78,6 +78,11 @@ type UnixListener struct {
 }
 
 func ListenUnix(path string, runtimeUID uint32, runtimePID int32) (*UnixListener, error) {
+	return listenUnix(path, runtimeUID, runtimePID, os.Chmod)
+}
+
+// listenUnix takes chmod so that tests can fail setup after the bind.
+func listenUnix(path string, runtimeUID uint32, runtimePID int32, chmod func(string, os.FileMode) error) (*UnixListener, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
