@@ -37,6 +37,30 @@ private final class HeldImageRender: @unchecked Sendable {
         while session.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertFalse(session.busy)
     }
+    func testRetainedSendableRendererCanServeTwoMainActorSessions() async throws {
+        let held = HeldImageRender(fails: false)
+        // Keep a second reference on MainActor, just as the session does when it
+        // submits another request. A one-shot `sending` transfer is not enough.
+        let render: ImageEditorSession.Render = { [held] image, recipe in
+            try held.render(image, recipe)
+        }
+        // This also compile-checks the public-to-the-tests injection seam: the
+        // closure must be transferable without disabling strict concurrency.
+        let transferable: @Sendable (CGImage, DisplayImageEdit) throws -> NSImage = render
+        let first = ImageEditorSession(original: try fixture(), render: transferable)
+        let second = ImageEditorSession(recipe: .init(outputWidth: 40),
+                                        original: try fixture(), render: render)
+        defer { first.release(); second.release() }
+        try await settle(first)
+        try await settle(second)
+        XCTAssertEqual(held.calls.count, 2)
+        XCTAssertTrue(first.canExport); XCTAssertTrue(second.canExport)
+        let firstPNG = try XCTUnwrap(first.exportPNG(for: first.revision))
+        let secondPNG = try XCTUnwrap(second.exportPNG(for: second.revision))
+        XCTAssertEqual(try XCTUnwrap(NSBitmapImageRep(data: firstPNG)).pixelsWide, 20)
+        XCTAssertEqual(try XCTUnwrap(NSBitmapImageRep(data: secondPNG)).pixelsWide, 40)
+    }
+
     func testHeldRenderAllowsMainActorEditsAndUndoCoalescesToNewest() async throws {
         let held = HeldImageRender(fails: false)
         let session = ImageEditorSession(original: try fixture(), render: held.render)
