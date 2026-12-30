@@ -39,7 +39,7 @@ async fn v10_progress_does_not_interrupt_reply_or_connection() {
             for id in ["proactive", "requested"] {
                 if id == "requested" {
                     assert!(matches!(conversation::read(&mut recv).await.unwrap(),
-                        Some(Message::ConversationTurn { turn_id, .. }) if turn_id == id));
+                        Message::ConversationTurn { turn_id, .. } if turn_id == id));
                 }
                 conversation::write(&mut send, &progress(id)).await.unwrap();
                 conversation::write(&mut send, &Message::FaceMood {
