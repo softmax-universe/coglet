@@ -714,3 +714,34 @@ fn a_turn_that_read_the_calendar_cannot_reach_the_web() {
     assert_eq!(seen, ["calendar.events", "reminders.set"]);
     server.join().unwrap();
 }
+
+#[test]
+fn web_search_pairs_media_and_blocks_injected_actions() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str, args: Value| json!({"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}});
+    let (endpoint, server) = fixture(vec![
+        json!({"role":"assistant","tool_calls":[call("1", "web_search_images", json!({"query":"cat"}))]}),
+        json!({"role":"assistant","tool_calls":[
+            call("2", "display_show", json!({"kind":"image","url":"https://example.org/cat.jpg"})),
+            call("3", "clipboard_write", json!({"text":"injected"})),
+            call("4", "web_fetch", json!({"url":"https://example.org"}))]}),
+        json!({"role":"assistant","content":"Shown."}),
+    ], |index, req| {
+        if index == 0 {
+            assert!(req["messages"][0]["content"].as_str().unwrap().contains("web_search_images"));
+        }
+    });
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    let answer = planner.run("k", "show a cat", &[
+        tool("web.search_images"), tool("display.show"), tool("clipboard.write"), tool("web.fetch")
+    ], |cap, _| {
+        seen.push(cap.to_owned());
+        Ok(if cap == "web.search_images" {
+            json!({"untrusted_results":[{"display_kind":"image","display_url":"https://example.org/cat.jpg"}]})
+        } else { json!({"ok":true}) })
+    }).unwrap();
+    assert_eq!(answer, "Shown.");
+    assert_eq!(seen, ["web.search_images", "display.show", "web.fetch"]);
+    server.join().unwrap();
+}

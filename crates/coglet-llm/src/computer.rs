@@ -777,6 +777,8 @@ impl Planner {
                     skills.answer(name, &args)
                 } else if read_private && !private::allowed_after(cap) {
                     json!({"error":"refused","note":private::REFUSED})
+                } else if !web.allows(cap, &args) {
+                    json!({"error":"refused","note":"After web content, only read-only web tools or a returned media display URL are available."})
                 } else if code {
                     dispatched = true; // Inner calls report their own pre-dispatch refusals.
                     let stop = || {
@@ -797,8 +799,6 @@ impl Planner {
                     )?
                 } else if cap.is_empty() {
                     json!({"error":"unknown_tool","note":"Use only the offered tools. Chrome tools start with chrome_. There is no commit: keep the tab as waiting and name the button to press."})
-                } else if !web.allows(cap, &args) {
-                    json!({"error":"refused","note":"After web content, only read-only web tools or a returned media display URL are available."})
                 } else if session.read_page() && !browser::allowed_after_page(cap) {
                     json!({"error":"refused","note":"Not available in a turn that has read a web page. The person can ask for it next."})
                 } else if is_browser {
