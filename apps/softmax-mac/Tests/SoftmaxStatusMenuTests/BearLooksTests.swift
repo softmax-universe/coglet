@@ -30,13 +30,13 @@ import SoftmaxCore
 final class BearLooksTests: XCTestCase {
     private var suite = ""
     private func preferences() throws -> BearPreferences {
-        if suite.isEmpty { suite = "BearLooksTests.\(UUID().uuidString)" }
+        if suite.isEmpty {
+            let name = "BearLooksTests.\(UUID().uuidString)"
+            suite = name
+            addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        }
         return BearPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
     }
-    override func tearDown() async throws {
-        if !suite.isEmpty { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    }
-
     func testNothingIsOfferedOrChangedUntilABearIsBundled() throws {
         let saved = try preferences()
         saved.bear = "bramble"; saved.scheme = "panda"
