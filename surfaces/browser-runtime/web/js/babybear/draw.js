@@ -78,7 +78,7 @@ export function draw(g, pose) {
 }
 
 function plush(g, p) {
-  const shape = p.appearance?.shape;
+  const shape = !p.appearance?.legacy && p.appearance?.shape;
   if (shape) g.scale(shape[0], shape[1]);
   for (const side of [-1, 1]) ear(g, p, side);
   head(g, p);

@@ -820,8 +820,8 @@ class Babybear extends HTMLElement {
     const pixels = Math.min(360, Math.round(this.#button.clientWidth * Math.min(2, devicePixelRatio)));
     if (pixels && this.#canvas.width !== pixels) this.#canvas.width = this.#canvas.height = pixels;
     const pose = this.#player.pose(seconds(), calm.matches, this.#listening ? "listening" : this.#speaks ? "speaking" : undefined), gaze = this.#gaze;
-    gaze.x += (gaze.toX - gaze.x) * 0.12;
-    gaze.y += (gaze.toY - gaze.y) * 0.12;
+    gaze.x = calm.matches ? 0 : gaze.x + (gaze.toX - gaze.x) * 0.12;
+    gaze.y = calm.matches ? 0 : gaze.y + (gaze.toY - gaze.y) * 0.12;
     pose.gx += 5 * gaze.x;
     pose.gy += 4 * gaze.y;
     pose.yaw += 0.22 * gaze.x;
