@@ -51,6 +51,10 @@ impl AppPresenceBackend {
         Ok(())
     }
 }
+pub(super) fn ready_front_app(l: &Local) -> Option<&apps::RuntimeApp> {
+    front_app(l, &l.foreground)
+        .filter(|a| super::focus(l).site.is_none() && l.ready.contains(a))
+}
 pub(super) fn front_app<'a>(l: &'a Local, bundle: &str) -> Option<&'a apps::RuntimeApp> {
     let local = l
         .domains
