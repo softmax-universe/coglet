@@ -165,7 +165,8 @@ final class BrowserBridgeProtocolTests: XCTestCase {
     }
 
     /// Turn Chrome on, let the extension's host connect, turn it off: what Settings shows at
-    /// each step, and the one message that tells the extension it is connected.
+    /// each step, and what a new connection is sent: the read that tells the extension it is
+    /// connected, and the first poll of its switch. The two have no order between them.
     @MainActor
     func testSetupStateFollowsOptInConnectionAndOptOut() async throws {
         let directory = try tempDirectory()
@@ -188,11 +189,18 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let first = try await Task.detached {
             let connection = try BrowserSocketClient.connect(runDirectory: run,
                 hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
-            return (connection, try connection.receive(maxBytes: BrowserLimits.maxToBrowserMessageBytes))
+            // Read until both have come: a slow runner can let the switch poll repeat first.
+            var sent: [BrowserJSON] = []
+            while sent.count < 4, Set(sent.compactMap { $0["operation"]?.stringValue }).count < 2,
+                  let data = try connection.receive(maxBytes: BrowserLimits.maxToBrowserMessageBytes) {
+                sent.append(try BrowserJSON.parse(data, maxBytes: BrowserLimits.maxToBrowserMessageBytes))
+            }
+            return (connection, sent)
         }.value
         defer { first.0.close() }
-        let probe = try BrowserJSON.parse(try XCTUnwrap(first.1), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
-        XCTAssertEqual(probe["operation"]?.stringValue, "browser.tabs")
+        let sent = first.1
+        XCTAssertEqual(Set(sent.compactMap { $0["operation"]?.stringValue }), ["browser.tabs", "extension.status"])
+        let probe = try XCTUnwrap(sent.first { $0["operation"]?.stringValue == "browser.tabs" })
         XCTAssertEqual(probe["context"]?["attention"], .bool(true))
         XCTAssertEqual(service.setupState(.chrome), .connected)
 
