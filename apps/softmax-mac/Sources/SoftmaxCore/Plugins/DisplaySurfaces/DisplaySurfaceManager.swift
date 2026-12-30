@@ -9,6 +9,7 @@ public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case invalidAudio
     case invalidMap
     case invalidText
     case pluginDisabled
@@ -20,10 +21,13 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
     func updateMap(_ map: DisplayMap) -> Bool
+    /// Seeks an audio window; `span` pins the highlight to one transcript entry.
+    func seekAudio(seconds: Double, span: Int?) -> Bool
 }
 
 extension DisplaySurfaceWindow {
     public func updateMap(_ map: DisplayMap) -> Bool { false }
+    public func seekAudio(seconds: Double, span: Int?) -> Bool { false }
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -83,6 +87,7 @@ extension DisplaySurfaceWindow {
         }
         switch content {
         case .map(let map): try map.validate()
+        case .audio(let audio): try audio.validate()
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
@@ -97,6 +102,14 @@ extension DisplaySurfaceWindow {
               windows[id]?.updateMap(map) == true else { return false }
         surfaces[index] = DisplaySurfaceInfo(id: id, title: surfaces[index].title, content: .map(map))
         return true
+    }
+
+    /// Only an open audio window, and only a transcript entry it has.
+    public func seekAudio(_ id: SurfaceID, seconds: Double, span: Int?) throws -> Bool {
+        guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
+        guard let info = surfaces.first(where: { $0.id == id }), case .audio(let audio) = info.content,
+              span.map({ audio.transcript.indices.contains($0) }) ?? true else { return false }
+        return windows[id]?.seekAudio(seconds: seconds, span: span) == true
     }
 
     /// Convenience for typed-string callers (menu item, voice commands): picks image/movie/web by the
@@ -139,6 +152,8 @@ extension DisplaySurfaceWindow {
 
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "tiff", "tif", "bmp", "webp", "svg"]
     static let movieExtensions: Set<String> = ["mp4", "m4v", "mov", "m3u8", "mp3", "m4a", "wav"]
+    /// Audio without an explicit kind gets the waveform window; `kind: "movie"` still plays it as before.
+    static let audioExtensions: Set<String> = ["mp3", "m4a", "wav", "aac", "aif", "aiff", "caf"]
 
     static func content(for url: URL, kind: String?) -> DisplayContent {
         switch kind?.lowercased() {
@@ -149,6 +164,7 @@ extension DisplaySurfaceWindow {
         }
         let ext = url.pathExtension.lowercased()
         if imageExtensions.contains(ext) { return .image(url) }
+        if audioExtensions.contains(ext) { return .audio(DisplayAudio(url: url)) }
         if movieExtensions.contains(ext) { return .movie(url) }
         return .web(url)
     }

@@ -8,10 +8,12 @@ public enum DisplayContent: Equatable, Sendable {
     case text(String)
     case table(String)
     case map(DisplayMap)
+    case audio(DisplayAudio)
 
     public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
+        case .audio(let audio): return audio.url
         case .text, .table, .map: return nil
         }
     }
@@ -24,6 +26,7 @@ public enum DisplayContent: Equatable, Sendable {
         case .text: return "text"
         case .table: return "table"
         case .map: return "map"
+        case .audio: return "audio"
         }
     }
 }

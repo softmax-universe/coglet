@@ -305,6 +305,9 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `display.show` | `kind` (`image`\|`movie`\|`web`\|`text`\|`table`); old kinds require `url`, new kinds require `text` instead (<= 8192 UTF-8 B); optional `title` (<= 200 B), `replace_id` | `{id, kind, url}` (no `url` for text/table) |
 | `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
 | `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only; no `url` for text/table) |
+| `display.show_map`, `display.update_map` | see the adapter's [README](../../apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md) | `{id, kind}` |
+| `display.show_audio` | `url` (same policy as `display.show`), optional `title`, `transcript` (<= 2000 ordered `{start, end, text}`, 64 KiB of text) | `{id, kind}`; opens paused |
+| `display.seek_audio` | `id`, `seconds` (0-3600), optional `span` (transcript index) | `{id, seconds}`; only windows these tools opened |
 | `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
 | `apps.quit` | `name` (<= 200 B) | `{quit}` after exit; `{error: "Ambiguous", candidates}`, `"NotRunning"`, `"Denied"`, `"Refused"` or `"StillRunning"` |
 | `system.battery_disk` | none | `{battery_percent, charging, on_mains, minutes_left` or `minutes_to_full, disk_free_bytes, disk_total_bytes}`; no battery fields without a battery; `unreadable: [names]`; nothing readable: `{error: "Unavailable"}` |

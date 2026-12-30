@@ -9,6 +9,7 @@ import SwiftUI
     private let id: SurfaceID
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var mapSession: MapSurfaceSession?
+    private(set) var audioSession: AudioSurfaceSession?
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     private var closing = false
@@ -23,6 +24,10 @@ import SwiftUI
             let session = MapSurfaceSession(map: map)
             mapSession = session
             root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+        case .audio(let audio):
+            let session = AudioSurfaceSession(audio: audio, policy: policy)
+            audioSession = session
+            root = AnyView(SoftmaxWindowRoot { AudioSurfaceView(session: session) }); player = nil
         case .image(let url):
             root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
@@ -61,10 +66,16 @@ import SwiftUI
         return true
     }
 
+    func seekAudio(seconds: Double, span: Int?) -> Bool {
+        guard !closing, let audioSession else { return false }
+        return audioSession.seek(to: seconds, span: span)
+    }
+
     func close() {
         guard !closing else { return }
         closing = true
         mapSession?.release(); mapSession = nil
+        audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
@@ -80,6 +91,7 @@ import SwiftUI
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
         mapSession?.release(); mapSession = nil
+        audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         if let win = window {
             window = nil

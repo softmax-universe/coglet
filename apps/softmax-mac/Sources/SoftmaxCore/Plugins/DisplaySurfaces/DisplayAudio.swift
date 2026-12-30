@@ -53,6 +53,12 @@ extension DisplayTools {
                 required: ["id", "seconds"], perform: { try self.seekAudio($0) })
         ]
     }
+    /// A JSON number: `true` and `"1"` are not. (`0 as Any is Bool` holds for bridged numbers.)
+    private static func seconds(_ raw: Any?) -> Double? {
+        guard let raw, !(raw is String), let number = raw as? NSNumber, String(cString: number.objCType) != "c",
+              number.doubleValue.isFinite else { return nil }
+        return number.doubleValue
+    }
     private func showAudio(_ args: [String: Any]) throws -> [String: Any] {
         guard Set(args.keys).isSubset(of: ["url", "title", "transcript"]),
               let rawURL = args["url"] as? String else { throw AgentToolArguments.Failure.invalid }
@@ -61,7 +67,7 @@ extension DisplayTools {
         if let raw = args["transcript"] {
             guard let rows = raw as? [[String: Any]], rows.count <= 2000,
                   rows.allSatisfy({ Set($0.keys) == ["start", "end", "text"] &&
-                      !($0["start"] is Bool) && !($0["end"] is Bool) }),
+                      Self.seconds($0["start"]) != nil && Self.seconds($0["end"]) != nil }),
                   JSONSerialization.isValidJSONObject(rows) else { throw AgentToolArguments.Failure.invalid }
             let data = try JSONSerialization.data(withJSONObject: rows)
             guard data.count <= 256 * 1024 else { throw AgentToolArguments.Failure.invalid }
@@ -86,22 +92,15 @@ extension DisplayTools {
     private func seekAudio(_ args: [String: Any]) throws -> [String: Any] {
         guard Set(args.keys).isSubset(of: ["id", "seconds", "span"]),
               let rawID = args["id"] as? String, rawID.utf8.count <= AgentToolArguments.maxIDBytes,
-              let seconds = args["seconds"] as? NSNumber, CFGetTypeID(seconds) != CFBooleanGetTypeID(),
-              seconds.doubleValue.isFinite, (0...3600).contains(seconds.doubleValue) else {
+              let seconds = Self.seconds(args["seconds"]), (0...3600).contains(seconds) else {
             throw AgentToolArguments.Failure.invalid
         }
-        var span: Int?
-        if let raw = args["span"] {
-            guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
-                  n.doubleValue.isFinite, n.doubleValue.rounded() == n.doubleValue,
-                  (0...1999).contains(n.doubleValue) else { throw AgentToolArguments.Failure.invalid }
-            span = n.intValue
-        }
+        let span = try args["span"].map { try AgentToolArguments.integer($0, in: 0...1999) }
         prune()
         guard let id = UUID(uuidString: rawID), opened.contains(id) else { return ["error": "Denied"] }
         do {
-            guard try surfaces.seekAudio(id, seconds: seconds.doubleValue, span: span) else { return ["error": "Denied"] }
-            return ["id": id.uuidString, "seconds": seconds.doubleValue]
+            guard try surfaces.seekAudio(id, seconds: seconds, span: span) else { return ["error": "Denied"] }
+            return ["id": id.uuidString, "seconds": seconds]
         } catch DisplaySurfaceError.pluginDisabled { return ["error": "Unavailable"] }
     }
 }
