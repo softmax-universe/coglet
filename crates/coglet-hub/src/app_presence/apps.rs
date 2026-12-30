@@ -91,6 +91,7 @@ async fn request(
     let stop = cancelled.clone();
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
     let destination = app.clone();
+    let presence = backend.clone();
     let asking = tokio::task::spawn_blocking(move || {
         cogent.ask_app(&app.path, Some(&question), voice, APP_TURN, || {
             !stopped.load(std::sync::atomic::Ordering::SeqCst) && !*stop.borrow() && valid()
