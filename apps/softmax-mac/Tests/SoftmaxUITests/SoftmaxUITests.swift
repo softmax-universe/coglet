@@ -714,6 +714,11 @@ final class SoftmaxUITests: XCTestCase {
                 let voiceScroll = settings.scrollViews.firstMatch
                 reveal(disclosure, in: voiceScroll)
                 XCTAssertTrue(voiceScroll.frame.contains(disclosure.frame), "Audit the entire voice disclosure")
+                XCTAssertTrue(voiceScroll.frame.contains(settings.buttons["settings.hotkey.record"].frame),
+                    "Revealing the disclosure must retain the first voice control in the audit")
+                let handsFree = settings.staticTexts["Hands-Free — live microphone"]
+                XCTAssertTrue(handsFree.exists)
+                XCTAssertTrue(voiceScroll.frame.contains(handsFree.frame), "Audit the entire Hands-Free title")
             }
             try activateForAudit(app)
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
