@@ -40,10 +40,11 @@ final class ScreenAnnotationPanel: NSPanel {
         }.count
         guard visible > 0 else { return 0 }
         let stored = UserDefaults.standard.double(forKey: "textScale")
-        for screen in displays {
+        for (index, screen) in displays.enumerated() {
             let panel = Self.makePanel(frame: screen)
             panel.contentView = ScreenAnnotationCanvas(batch: annotations, screenFrame: screen, primaryTop: primaryTop,
-                                                       textScale: [1.0, 1.3, 1.6].contains(stored) ? stored : 1)
+                                                       textScale: [1.0, 1.3, 1.6].contains(stored) ? stored : 1,
+                                                       displays: displays, displayIndex: index)
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             panels.append(panel)
             panel.orderFrontRegardless() // never activates the app or makes the panel key
@@ -114,9 +115,17 @@ final class ScreenAnnotationPanel: NSPanel {
     private let screenFrame: CGRect
     private let primaryTop: CGFloat
     private let textScale: Double
+    private let displayIndex: Int
+    private let badgeOwners: [Int?]
 
-    init(batch: ScreenAnnotations, screenFrame: CGRect, primaryTop: CGFloat, textScale: Double) {
+    init(batch: ScreenAnnotations, screenFrame: CGRect, primaryTop: CGFloat, textScale: Double,
+         displays: [CGRect]? = nil, displayIndex: Int = 0) {
         self.batch = batch; self.screenFrame = screenFrame; self.primaryTop = primaryTop; self.textScale = textScale
+        self.displayIndex = displayIndex
+        badgeOwners = batch.marks.map {
+            Self.badgeOwner(mark: Self.globalFrame($0.frame, target: batch.targetFrame, primaryTop: primaryTop),
+                            displays: displays ?? [screenFrame])
+        }
         super.init(frame: CGRect(origin: .zero, size: screenFrame.size))
         setAccessibilityElement(true)
         setAccessibilityLabel((["Screen annotations"] + batch.marks.compactMap(\.label)).joined(separator: ", "))
@@ -133,6 +142,14 @@ final class ScreenAnnotationPanel: NSPanel {
     func localFrame(_ mark: ScreenAnnotations.Mark) -> CGRect {
         Self.globalFrame(mark.frame, target: batch.targetFrame, primaryTop: primaryTop)
             .offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
+    }
+
+    /// Use display order (primary first) to break ties, including overlapping displays.
+    /// Only intersecting displays qualify; a centre in a gap must still get one badge.
+    static func badgeOwner(mark: CGRect, displays: [CGRect]) -> Int? {
+        let intersecting = displays.indices.filter { displays[$0].intersects(mark) }
+        let centre = CGPoint(x: mark.midX, y: mark.midY)
+        return intersecting.first { displays[$0].contains(centre) } ?? intersecting.first
     }
 
     /// Callouts are numbered in order; other marks show their label alone, or nothing.
@@ -167,7 +184,8 @@ final class ScreenAnnotationPanel: NSPanel {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        for (mark, text) in zip(batch.marks, Self.badgeTexts(batch.marks)) {
+        for (index, entry) in zip(batch.marks, Self.badgeTexts(batch.marks)).enumerated() {
+            let (mark, text) = entry
             let rect = localFrame(mark)
             guard rect.intersects(bounds) else { continue }
             let path: NSBezierPath
@@ -190,8 +208,8 @@ final class ScreenAnnotationPanel: NSPanel {
             path.lineCapStyle = .round
             NSColor.black.setStroke(); path.lineWidth = 7; path.stroke()
             NSColor.white.setStroke(); path.lineWidth = 3; path.stroke()
-            // The display holding the mark's center owns its badge, so a straddling mark gets one.
-            guard let text, bounds.contains(CGPoint(x: rect.midX, y: rect.midY)) else { continue }
+            // Ownership is shared across canvases, even when no display contains the centre.
+            guard let text, badgeOwners[index] == displayIndex else { continue }
             let (frame, font) = Self.badge(text: text, mark: rect, bounds: bounds.insetBy(dx: 4, dy: 4), scale: textScale)
             let box = NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8)
             Self.badgeBackground.setFill(); box.fill()
