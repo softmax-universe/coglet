@@ -109,7 +109,12 @@ final class PlacePresenceTests: XCTestCase {
 
         report([place()], to: &context)
         context.routerTold(bundleID: editor.bundleID)
-        XCTAssertTrue(CompanionApps.icons(context: context, pending: []).isEmpty)
+        let icons = CompanionApps.icons(context: context, pending: [])
+        // Withhold the unconnected browser, not the editor's independent background connection.
+        XCTAssertEqual(icons.map(\.id), ["editor"])
+        XCTAssertEqual(icons.first?.app, editor)
+        XCTAssertEqual(icons.first?.isForeground, false)
+        XCTAssertFalse(icons.contains { $0.app?.bundleID == browser.bundleID })
 
         report([place()], to: &context)
         context.routerDisconnected()
