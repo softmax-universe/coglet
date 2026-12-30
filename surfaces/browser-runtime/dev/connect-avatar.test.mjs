@@ -87,8 +87,8 @@ test('reconnect revalidates capability and replaces the closed private session',
   assert.equal(f.sessions.length, 2);
 });
 
-test('disconnect or page teardown during revalidation cannot resurrect a session', async () => {
-  for (const teardown of ['disconnected', 'pagehide']) {
+test('disconnect, termination or page teardown during revalidation cannot resurrect a session', async () => {
+  for (const teardown of ['disconnected', 'terminated', 'pagehide']) {
     const f = await fixture();
     f.event('disconnected'); f.hold(); f.event('connected');
     await f.settle();
