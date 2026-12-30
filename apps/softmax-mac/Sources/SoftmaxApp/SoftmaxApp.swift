@@ -571,6 +571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             showFace()
         }
         replyShowing = showing
+        if showing, model.ptt.state != .listening { model.liveTranscript.clear() }
         syncReplyBubble()
     }
 

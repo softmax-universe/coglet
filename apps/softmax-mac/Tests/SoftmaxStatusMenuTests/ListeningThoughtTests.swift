@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import SoftmaxCore
 @testable import SoftmaxApp
 
 @MainActor final class ListeningThoughtTests: XCTestCase {

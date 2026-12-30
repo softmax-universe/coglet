@@ -61,8 +61,8 @@ import FaceMac
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
-        let hints = SpeechHints.bounded(hints ?? names())
-        if !hints.isEmpty { request.contextualStrings = hints }
+        let bounded = SpeechHints.bounded(hints ?? names())
+        if !bounded.isEmpty { request.contextualStrings = bounded }
         streamRequest = request
         streamTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, _ in
             guard let text = result?.bestTranscription.formattedString else { return }

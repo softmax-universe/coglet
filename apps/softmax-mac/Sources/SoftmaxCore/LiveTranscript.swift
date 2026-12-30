@@ -6,7 +6,7 @@ public struct LiveTranscript: Equatable, Sendable {
     public private(set) var text = ""
     public private(set) var isListening = false
     public var isVisible: Bool { operation != nil && (isListening || !text.isEmpty) }
-    public var caption: String { text.isEmpty ? "Listening…" : text }
+    public var caption: String { text.isEmpty ? "…" : text }
     public init() {}
     private var local = ""
     private var provider = ""

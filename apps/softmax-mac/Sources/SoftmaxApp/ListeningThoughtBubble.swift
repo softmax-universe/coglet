@@ -47,7 +47,7 @@ struct ListeningThoughtView: View {
     let resize: (CGSize) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(model.liveTranscript.isListening ? "Listening…" : "Thinking…", systemImage: "thought.bubble")
+            Label(model.liveTranscript.isListening ? "Listening" : "Thinking", systemImage: "thought.bubble")
                 .font(.system(size: 11 * scale, weight: .medium))
             Text(model.liveTranscript.caption)
                 .font(.system(size: 14 * scale))

@@ -7,7 +7,7 @@ final class LiveTranscriptTests: XCTestCase {
         XCTAssertFalse(transcript.isVisible)
         transcript.begin(7)
         XCTAssertTrue(transcript.isVisible)
-        XCTAssertEqual(transcript.caption, "Listening…")
+        XCTAssertEqual(transcript.caption, "…")
         transcript.update("hello", operation: 7)
         transcript.update("hello bear", operation: 7)
         XCTAssertEqual(transcript.text, "hello bear")
@@ -35,7 +35,7 @@ final class LiveTranscriptTests: XCTestCase {
         transcript.update("cancelled", operation: 2)
         XCTAssertEqual(transcript.text, "")
         transcript.begin(3); transcript.update("stale", operation: 2)
-        XCTAssertEqual(transcript.caption, "Listening…")
+        XCTAssertEqual(transcript.caption, "…")
         transcript.update(" \n ", operation: 3); transcript.release()
         XCTAssertFalse(transcript.isVisible)
     }

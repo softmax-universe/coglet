@@ -97,7 +97,6 @@ import SoftmaxCore
         session.onReplyText = { [weak self, weak shell] text, operation in
             let turn = "realtime-\(operation)"
             self?.replyTurn = turn
-            shell?.liveTranscript.clear()
             shell?.replies.presenter.append(text, turn: turn)
         }
         session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
@@ -276,8 +275,10 @@ import SoftmaxCore
                 do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
                 shell?.liveTranscript.clear()
             }
-        } else if state != previous && state != .listening && state != .thinking {
-            transcriptHold?.cancel(); shell.liveTranscript.clear(); shell.recognizer.cancel()
+        } else if state != previous && state != .listening
+                    && (previous == .listening || state == .speaking || state == .error) {
+            // A turn that merely ends keeps the brief hold, until a reply takes its place.
+            transcriptHold?.cancel(); shell.liveTranscript.clear(); shell.recognizer.finishStreaming()
         }
         if previous == .listening && (state == .idle || state == .error) {
             session.cancelTurn()
