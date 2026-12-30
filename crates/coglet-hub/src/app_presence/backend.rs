@@ -81,7 +81,7 @@ struct Local {
     update_clock: u128,
     domains: BTreeMap<String, Domain>,
     /// Sequence, target, app name and bundle ID.
-    ring: VecDeque<(u64, String, String, String)>,
+    ring: VecDeque<(u64, String, String, Option<apps::RuntimeApp>)>,
     handle: Option<FaceHandle>,
 }
 /// All methods serialize mutations with `writer`, then enter the shared Kernel
