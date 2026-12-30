@@ -406,6 +406,11 @@ import FaceMac
         if session.transcriptionOnly { session.cancelTurn(); finishWarmTurn() }
         else if session.isTurnActive { session.interrupt() }
     }
+    /// Losing the face or switching voice off silences this reply through recovery,
+    /// even when no provider audio arrives while suppressed. Audio end/stop resets it.
+    func silenceReply() {
+        if session.hasReplyInFlight || shell?.faceHost.speech.active == true { silentReply = true }
+    }
     /// Stops only an in-flight spoken reply without disturbing an active mic capture.
     func interruptReply() {
         guard shell?.ptt.state != .listening, !handsTurnOpen, session.hasReplyInFlight else { return }
