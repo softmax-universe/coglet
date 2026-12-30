@@ -333,6 +333,9 @@ impl Accounts {
     }
 
     fn disconnect_one(&self, service: &Service, id: &str) -> Outcome<Value> {
+        if self.gmail.lock().map_err(|_| "unavailable")?.load_failed {
+            return Err("unavailable");
+        }
         let (config, listed) = self.listed_of(service)?;
         let target = listed.iter().find(|a| a.id == id);
         let target = target.ok_or("unknown_account")?;
