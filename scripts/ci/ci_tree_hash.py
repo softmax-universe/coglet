@@ -265,7 +265,8 @@ def verify_suite_run(
     run = client.get_json(f"/repos/{repo_slug}/actions/runs/{run_id}")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         return False, f"run {run_id} status={run.get('status')} conclusion={run.get('conclusion')}"
-    if run.get("path") != expected_workflow:
+    mac_deep = suite == "softmax-mac" and run.get("path") == ".github/workflows/softmax-mac-deep.yml"
+    if run.get("path") != expected_workflow and not mac_deep:
         return False, f"run {run_id} workflow path={run.get('path')!r} != {expected_workflow!r}"
     base_repo = (run.get("repository") or {}).get("full_name")
     head_repo = (run.get("head_repository") or {}).get("full_name")
