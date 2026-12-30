@@ -9,9 +9,9 @@ enum HubAccounts {
     /// Signing in or out takes the hub a few requests to Composio.
     private static let limit: TimeInterval = 60
 
-    static func ask(_ service: AccountService, _ action: AccountAction, root: URL) async -> AccountAnswer {
+    static func ask(_ service: AccountService, _ action: AccountAction, account: String?, root: URL) async -> AccountAnswer {
         await inBackground {
-            exchange(service.rawValue, action.rawValue, root: root).map { AccountAnswer($0, for: service) } ?? .failed
+            exchange(service.rawValue, action.rawValue, account: account, root: root).map { AccountAnswer($0, for: service) } ?? .failed
         }
     }
 
@@ -26,13 +26,15 @@ enum HubAccounts {
         }
     }
 
-    private static func exchange(_ service: String, _ action: String, root: URL) -> [String: Any]? {
+    private static func exchange(_ service: String, _ action: String, account: String? = nil, root: URL) -> [String: Any]? {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         do {
             try ComputerDomainBridge.connect(fd, root: root)
-            try ComputerDomainBridge.write(["kind": "account", "service": service, "do": action], fd: fd)
+            var question = ["kind": "account", "service": service, "do": action]
+            question["account"] = account
+            try ComputerDomainBridge.write(question, fd: fd)
             return try ComputerDomainBridge.read(fd: fd, deadline: Date().addingTimeInterval(limit))
         } catch { return nil }
     }

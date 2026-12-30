@@ -7,7 +7,9 @@ import XCTest
         private(set) var asked: [AccountAction] = []
         private(set) var opened: [URL] = []
         init(_ answers: [AccountAnswer]) { self.answers = answers }
-        func answer(_ action: AccountAction) -> AccountAnswer {
+        private(set) var named: [String?] = []
+        func answer(_ action: AccountAction, _ account: String?) -> AccountAnswer {
+            named.append(account)
             asked.append(action)
             return answers.count > 1 ? answers.removeFirst() : answers[0]
         }
@@ -16,7 +18,7 @@ import XCTest
     private let page = URL(string: "https://connect.composio.dev/link/lk_1")!
 
     private func make(_ hub: Hub) -> ConnectedAccounts {
-        ConnectedAccounts(ask: { _, action in hub.answer(action) }, open: { hub.open($0) }, pause: .milliseconds(1))
+        ConnectedAccounts(ask: { _, action, account in hub.answer(action, account) }, open: { hub.open($0) }, pause: .milliseconds(1))
     }
     private func wait(_ accounts: ConnectedAccounts, for state: ConnectedAccounts.State) async {
         for _ in 0..<2000 where accounts.state(.slack) != state { try? await Task.sleep(for: .milliseconds(1)) }
