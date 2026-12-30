@@ -97,6 +97,7 @@ pub type DatabaseDbFailure = ciborium::Value;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DatabaseDbHostCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: DatabaseDbRequest,
     pub result: ciborium::Value,
@@ -114,6 +115,7 @@ impl DatabaseDbHostCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DatabaseDbHostCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: DatabaseDbRequest,
     pub result: u64,
@@ -130,6 +132,7 @@ impl DatabaseDbHostCall2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DatabaseDbHostCall3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument_hex: AbiHex,
     pub result: ciborium::Value,
@@ -176,6 +179,7 @@ pub struct DatabaseDbOutcome1 {
     pub intent_id: CommonActionId,
     pub idempotency_key: CommonCorrelationId,
     pub correlation_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub result: CommonProfileMap,
 }
@@ -273,6 +277,7 @@ impl DatabaseDbStatement {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DatabaseDbStepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -303,6 +308,7 @@ pub struct DatabaseDbStepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl DatabaseDbStepRecord1 {
@@ -317,6 +323,7 @@ impl DatabaseDbStepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DatabaseDbStepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -347,6 +354,7 @@ pub struct DatabaseDbStepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: DatabaseDbFailure,
 }
@@ -491,6 +499,7 @@ pub type DbFailure = ciborium::Value;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DbHostCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: DatabaseDbRequest,
     pub result: ciborium::Value,
@@ -508,6 +517,7 @@ impl DbHostCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DbHostCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: DatabaseDbRequest,
     pub result: u64,
@@ -524,6 +534,7 @@ impl DbHostCall2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DbHostCall3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument_hex: AbiHex,
     pub result: ciborium::Value,
@@ -570,6 +581,7 @@ pub struct DbOutcome1 {
     pub intent_id: CommonActionId,
     pub idempotency_key: CommonCorrelationId,
     pub correlation_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub result: CommonProfileMap,
 }
@@ -667,6 +679,7 @@ impl DbStatement {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DbStepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -697,6 +710,7 @@ pub struct DbStepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl DbStepRecord1 {
@@ -711,6 +725,7 @@ impl DbStepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct DbStepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -741,6 +756,7 @@ pub struct DbStepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: DatabaseDbFailure,
 }

@@ -1,0 +1,20 @@
+100644 7c266c2875e05a180e754ae3477b595b4fd18ab5 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+100644 5f5ff5075315283455703f787d122aac774c7969 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+100644 0a5bd1f5539b3359e8e04bfa7586816149e32ad3 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+100644 3e2cb5671e02a9adaf565795ad0a6ce3e1c2a7ce 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 b86339e1cc632b75a13efadd0c99ecc44eea68e3 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 b0d081ba2931924ee45e0ce3984d22b8eb12d1bb 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+100644 20cbf3a26d3d7520187d884f347ba8c73d417023 1	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+100644 a5bd2b5977b2779ddc9b3a60366ef5bd6c8d9161 2	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+100644 f7d541a213404fd3cbe76935365fb0c24d605a99 3	apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/AppKitDisplaySurfaceHost.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/Plugins/DisplaySurfaces/README.md
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplaySurfaceManager.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayTools.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxCore/Plugins/DisplaySurfaces/DisplayURLPolicy.swift
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/AgentToolsTests.swift

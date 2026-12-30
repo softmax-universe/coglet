@@ -127,6 +127,7 @@ struct BearSettingsSection: View {
                 .frame(width: 120, height: 120)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Bear preview")
+                .accessibilityAddTraits(.isImage)
                 Spacer()
             }
             SettingsRow(title: "Bear") {
@@ -140,12 +141,17 @@ struct BearSettingsSection: View {
     }
 
     private func picker(_ title: String, id: String, choices: [BearChoice], selection: Binding<String>) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(choices) { Text($0.name).tag($0.id) }
+        // Bear IDs are not app-selection wire values. Use registered native menu
+        // items (press), rather than a Picker registration that fails validation.
+        // The button draws only its symbol, so show the selected choice beside it.
+        HStack {
+            Text(choices.first { $0.id == selection.wrappedValue }?.name ?? selection.wrappedValue)
+            CogletMenuButton(id: id, label: title, symbol: "chevron.up.chevron.down",
+                registry: model.appControls, window: "settings", route: "general",
+                items: choices.map { choice in
+                    .init(id: id + "." + choice.id, title: choice.name) { selection.wrappedValue = choice.id }
+                }, failure: model.appControlFailure)
+                .fixedSize()
         }
-        .labelsHidden().fixedSize()
-        .cogletPickerSelection(id: id, registry: model.appControls, window: "settings", route: "general",
-            label: title, selection: selection, choices: choices.map { (value: $0.id, wire: $0.id) },
-            failure: model.appControlFailure)
     }
 }

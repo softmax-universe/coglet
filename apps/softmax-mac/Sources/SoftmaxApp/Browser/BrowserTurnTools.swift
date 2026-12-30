@@ -120,7 +120,11 @@ public final class BrowserTurnTools {
     /// Starts at most one enabled, non-running browser; false means no suitable browser.
     private let launchBrowser: @MainActor () -> Bool
     private let connectionWait: Duration
-    /// An informational card only; no enabling message exists on this route.
+    /// Native refusal UI; never a browser operation retry.
+    public func recoveryRequest(for turn: String) -> String? {
+        request?.turn == turn ? request?.text : nil
+    }
+
     private let blocked: @MainActor (BlockedNotice, String) -> Void
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?

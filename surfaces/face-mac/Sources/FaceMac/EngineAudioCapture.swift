@@ -33,6 +33,7 @@ extension FaceAudioKit: CapturePCMSource {}
     private let now: () -> TimeInterval
     private let automaticPolling: Bool
     private var poller: Task<Void, Never>?
+    private let retainsUtterance: Bool
     private var captured: [PCMFrame] = []
     private var startedAt: TimeInterval = 0
     private var sampleCount = 0
@@ -48,9 +49,10 @@ extension FaceAudioKit: CapturePCMSource {}
         self.init(source: FaceAudioKit(configuration: .init(echoCancellation: false, captureOnly: true)))
     }
     #endif
-    init(source: any CapturePCMSource, automaticPolling: Bool = true,
+    init(source: any CapturePCMSource, automaticPolling: Bool = true, retainsUtterance: Bool = true,
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.source = source; self.automaticPolling = automaticPolling; self.now = now
+        self.retainsUtterance = retainsUtterance
         (frames, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(8))
     }
     public func start() throws {
@@ -84,12 +86,14 @@ extension FaceAudioKit: CapturePCMSource {}
             captureFailed = true; source.stopCapture(); self.generation = nil
             poller?.cancel(); poller = nil; source.observeCapture(nil); captured = []; return
         }
-        while sampleCount < 24_000 * 120 {
-            let samples = source.readCapture(maximumFrames: min(24_000, 24_000 * 120 - sampleCount))
+        while !retainsUtterance || sampleCount < 24_000 * 120 {
+            let samples = source.readCapture(maximumFrames: retainsUtterance ? min(24_000, 24_000 * 120 - sampleCount) : 24_000)
             if samples.isEmpty { break }
             let frame = PCMFrame(samples: samples.map { Float($0) / 32768 }, sampleRate: 24000,
                 timestamp: startedAt + Double(sampleCount) / 24000)
-            sampleCount += samples.count; captured.append(frame); continuation.yield(frame)
+            sampleCount += samples.count
+            if retainsUtterance { captured.append(frame) }
+            continuation.yield(frame)
         }
     }
     public func stop() -> [PCMFrame] {

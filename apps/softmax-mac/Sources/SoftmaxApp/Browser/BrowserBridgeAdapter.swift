@@ -262,8 +262,16 @@ public actor BrowserBridgeAdapter {
     /// Kill semantics: cancel every in-flight action, dismiss consent, revoke commit authorization,
     /// tell the extension to stop, emit `browser.stopped`.
     public func kill(reason: String, notifyExtension: Bool = true, emitEvent: Bool = true) async {
+        await kill(reason: reason, notifyExtension: notifyExtension, emitEvent: emitEvent, enableTimedOut: false)
+    }
+
+    private func kill(reason: String, notifyExtension: Bool, emitEvent: Bool, enableTimedOut: Bool) async {
         fenceOriginalOwner()
         killGeneration &+= 1
+        let stopped = killGeneration
+        let cancelSetup = extensionSetupCancelled
+        // Keep observing explicit Stop/disconnect while the manual timeout notice is visible.
+        if !enableTimedOut { extensionSetupCancelled = nil }
         if notifyExtension, let transport, let data = try? BrowserEnvelope.encodeKill(reason: reason) { try? transport.send(data) }
         readApprovals.removeAll()
         failAll(.cancelled)
@@ -274,8 +282,11 @@ public actor BrowserBridgeAdapter {
         if emitEvent {
             emit("browser.stopped", reason: reason == "user_toolbar_stop" ? "user_toolbar_stop" : (reason == "extension_disconnected" ? "extension_disconnected" : "browser_closed"))
         }
+        if !enableTimedOut, let cancelSetup { await cancelSetup(.cancelled) }
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
+        // A person Stop or disconnect during cleanup wins over the timeout outcome.
+        if enableTimedOut, stopped == killGeneration, let cancelSetup { await cancelSetup(.enableTimedOut) }
     }
 
     // Independent of the replaceable observation relay: native toolbar Stop
@@ -634,6 +645,12 @@ public actor BrowserBridgeAdapter {
         return on ? result["attention"] : nil
     }
 
+    public enum ExtensionSetupCancellation: Sendable { case cancelled, enableTimedOut }
+    private var extensionSetupCancelled: (@MainActor @Sendable (ExtensionSetupCancellation) -> Void)?
+    public func observeExtensionSetupCancellation(_ handler: @escaping @MainActor @Sendable (ExtensionSetupCancellation) -> Void) {
+        extensionSetupCancelled = handler
+    }
+
     // Native setup is separate from both guest and paired-router tool dispatch.
     func extensionSetupRequest(_ operation: String, args: BrowserJSON) async throws -> BrowserJSON {
         try await request(operation, args: args, context: BrowserTaskContext(taskID: "softmax.setup"))
@@ -798,11 +815,12 @@ public actor BrowserBridgeAdapter {
             return
         }
         let cleanup = pendingOperation[id] == "task.end"
+        let enableTimedOut = pendingOperation[id] == "extension.enable"
         // Revoke subsequent steps before reporting timeout. An already dispatched effect
         // cannot be undone; cancellation is not a rollback guarantee.
         if let transport, let data = try? BrowserEnvelope.encodeKill(reason: "runtime_kill") { try? transport.send(data) }
         resume(id, .failure(.deadlineExceeded))
-        await kill(reason: "runtime_kill", emitEvent: !cleanup)
+        await kill(reason: "runtime_kill", notifyExtension: true, emitEvent: !cleanup, enableTimedOut: enableTimedOut)
     }
     /// The file card stays open for minutes. A site that the person blocks meanwhile gets no file.
     private func endRequest(_ id: String, unlessPolicyStays snapshot: BrowserPolicySnapshot) async {

@@ -58,6 +58,30 @@ private func drainedSurfaceMessages(_ session: SurfaceSession) throws -> [CBORVa
 }
 
 final class SessionTests: XCTestCase {
+    func testCaptureModeReplacementPublishesOneEmptyMarkerAndRevokesOldEpoch() throws {
+        let session = try make(MemoryLedger(), Backend(), Clock())
+        try session.selectCaptureMode(handsFree: false)
+        try negotiate(session)
+        let oldEpoch = session.grantEpoch
+        let token = try session.openNativeObservationSession(owner: owner, epoch: oldEpoch)
+        try session.selectCaptureMode(handsFree: true)
+        let messages = try drainedSurfaceMessages(session)
+        XCTAssertEqual(messages.map { $0["type"] }, [.text("grants"), .text("capabilities"), .text("grants")])
+        XCTAssertGreaterThan(session.grantEpoch, oldEpoch)
+        guard case .array(let entries)? = messages[1]["body"]?["entries"] else { return XCTFail("entries") }
+        let markers = entries.filter { $0["name"] == .text("speech.hands_free") || $0["name"] == .text("speech.push_to_talk") }
+        XCTAssertEqual(markers.count, 1)
+        XCTAssertEqual(markers[0]["name"], .text("speech.hands_free"))
+        for field in ["events", "reads", "actions", "exclusive"] { XCTAssertEqual(markers[0][field], .array([])) }
+        XCTAssertEqual(markers[0]["schemas"], .map([]))
+        XCTAssertFalse(try session.publishObservation(token, kind: "speech.start", payload: .record([
+            ("utterance", .text(requestID)), ("position_ms", .unsigned(0))])))
+        try session.selectCaptureMode(handsFree: false)
+        let replacement = try drainedSurfaceMessages(session)
+        guard case .array(let ptt)? = replacement[1]["body"]?["entries"] else { return XCTFail("entries") }
+        XCTAssertTrue(ptt.contains { $0["name"] == .text("speech.push_to_talk") })
+        XCTAssertFalse(ptt.contains { $0["name"] == .text("speech.hands_free") })
+    }
     func testNativeCancellationIsTerminalAndHistoricalRetryPreservesStatus() throws {
         let backend = Backend(); backend.result = nil
         let session = try make(MemoryLedger(), backend, Clock())

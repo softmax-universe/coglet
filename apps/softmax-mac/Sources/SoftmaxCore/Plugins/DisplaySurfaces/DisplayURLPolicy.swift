@@ -3,6 +3,7 @@ import Foundation
 /// What a display surface shows. See docs/design/softmax-mac-plugins.md (Display surfaces).
 public enum DisplayContent: Equatable, Sendable {
     case image(URL)
+    case imageCollection(DisplayImageCollection)
     case movie(URL)
     case web(URL)
     case text(String)
@@ -10,6 +11,8 @@ public enum DisplayContent: Equatable, Sendable {
     case shelf([URL])
     case widget(DisplayWidget)
     case map(DisplayMap)
+    case scene3d(DisplayScene3D)
+    case liveStream(LiveStreamSurface)
     case audio(DisplayAudio)
     case code(DisplayCode)
     case diff(DisplayDiff)
@@ -19,14 +22,20 @@ public enum DisplayContent: Equatable, Sendable {
     public var url: URL? {
         switch self {
         case .image(let url), .movie(let url), .web(let url): return url
+        case .liveStream: return nil // Companion admission, not generic media URL admission.
+        case .imageCollection(let collection): return collection.images.first?.url
         case .audio(let audio): return audio.url
+<<<<<<< d2af62cad424e8d8eafb5fe850e632132cbc4bc2
         case .text, .table, .shelf, .widget, .map, .code, .diff, .log, .liveUI: return nil
+=======
+        case .text, .table, .shelf, .widget, .map, .scene3d, .code, .diff, .log: return nil
+>>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         }
     }
 
     public var kindName: String {
         switch self {
-        case .image: return "image"
+        case .image, .imageCollection: return "image"
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"
@@ -34,6 +43,8 @@ public enum DisplayContent: Equatable, Sendable {
         case .shelf: return "shelf"
         case .widget: return "widget"
         case .map: return "map"
+        case .scene3d: return "scene3d"
+        case .liveStream: return "live_stream"
         case .audio: return "audio"
         case .code: return "code"
         case .diff: return "diff"
