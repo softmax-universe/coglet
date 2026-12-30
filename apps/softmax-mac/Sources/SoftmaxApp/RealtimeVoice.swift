@@ -277,6 +277,14 @@ import FaceMac
         }
         refreshPreferredRoute()
     }
+    /// Reply presentation ends per turn; only microphone/session cleanup waits
+    /// for the end of a continuous capture lifetime.
+    func finishProviderTurn(continuousCaptureOpen: Bool) {
+        if let turn = replyTurn { shell?.replies.presenter.finish(turn) }
+        guard !continuousCaptureOpen else { return }
+        finishWarmTurn()
+        if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
+    }
     private func finishWarmTurn() {
         guard warm.state == .inUse, shell?.ptt.state != .listening,
               !(session.transcriptionOnly && session.isTurnActive) else { return }
