@@ -1,6 +1,9 @@
 use softmax_hub_link::conversation::{self, Message};
 use std::{process::Stdio, time::Duration};
-use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, process::Command};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+};
 
 #[tokio::test]
 async fn helper_negotiates_v9_and_relays_place_without_active_turn() {
