@@ -498,11 +498,8 @@ impl Session {
             "browser.extract" => {
                 self.read_page = true;
                 if let Some(out) = self.reading.result(raw) {
-                    if let (Some(tab), Some(nav)) =
-                        (raw["tab_id"].as_u64(), raw["nav_seq"].as_u64())
-                    {
-                        self.tabs.insert(tab, nav);
-                    }
+                    // Text-only extraction exposes no refs. Keep their navigation
+                    // bound to the last ref-bearing page, so old refs still conflict.
                     return out;
                 }
                 let text = clip(raw["text"].as_str().unwrap_or(""), MAX_PAGE_BYTES);
