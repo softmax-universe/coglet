@@ -4,7 +4,7 @@ import SoftmaxCore
 import SwiftUI
 
 /// PDFKit owns only an in-memory, bounded local snapshot. It never saves annotations.
-@MainActor final class PDFSurfaceSession: NSObject, ObservableObject, PDFViewDelegate {
+@MainActor final class PDFSurfaceSession: NSObject, ObservableObject, PDFViewDelegate, DisplayPreparedPDF {
     let view = PDFView()
     @Published private(set) var document: PDFDocument?
     @Published private(set) var page = 1
@@ -30,7 +30,7 @@ import SwiftUI
         view.setAccessibilityLabel("PDF document")
         do {
             let data = try DisplayPDFFile.read(url, policy: policy)
-            guard let document = PDFDocument(data: data), !document.isLocked,
+            guard let document = PDFDocument(data: data), !document.isLocked, !document.isEncrypted,
                   (1...2000).contains(document.pageCount) else { throw DisplaySurfaceError.invalidPDF }
             // PDFKit link/widget actions are not part of this viewer. Strip them from
             // the private snapshot, including remote/file links and submit actions.

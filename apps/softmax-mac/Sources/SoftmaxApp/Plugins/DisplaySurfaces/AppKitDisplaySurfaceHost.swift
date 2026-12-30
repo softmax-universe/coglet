@@ -50,13 +50,13 @@ import SwiftUI
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
-         after previous: NSWindow?, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+         after previous: NSWindow?, preparedPDF: PDFSurfaceSession? = nil, liveRegistration: LiveStreamRegistration? = nil, edgeIndex: Int = 0, onClosed: @escaping @MainActor (SurfaceID) -> Void) {
         self.id = id
         self.onClosed = onClosed
         let root: AnyView
         switch content {
         case .pdf(let url):
-            let session = PDFSurfaceSession(url: url, policy: policy)
+            let session = preparedPDF ?? PDFSurfaceSession(url: url, policy: policy)
             pdfSession = session
             root = AnyView(SoftmaxWindowRoot { PDFSurfaceView(session: session) }); player = nil
         case .liveStream(let stream):
@@ -262,13 +262,30 @@ import SwiftUI
 
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        makeWindow(id: id, content: content, title: title, preparedPDF: nil, onClosed: onClosed)
+    }
+
+    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+        let session = PDFSurfaceSession(url: url, policy: policy)
+        guard session.apply(update) != nil else { session.release(); throw DisplaySurfaceError.invalidPDF }
+        return session
+    }
+
+    func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                       onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        // This host only produces PDFSurfaceSession in preparePDF; preserve that same snapshot.
+        makeWindow(id: id, content: content, title: title, preparedPDF: prepared as? PDFSurfaceSession, onClosed: onClosed)
+    }
+
+    private func makeWindow(id: SurfaceID, content: DisplayContent, title: String, preparedPDF: PDFSurfaceSession?,
+                            onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
         opened.removeAll { $0.window == nil }
         // The lowest slot no open compact window holds: closing an older one must not stack the next on a survivor.
         let taken = Set(opened.filter { $0.window?.level == .floating }.map { $0.edgeIndex })
         var slot = 0
         while taken.contains(slot) { slot += 1 }
         let surface = AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(),
-                                                 after: opened.last?.window, liveRegistration: {
+                                                 after: opened.last?.window, preparedPDF: preparedPDF, liveRegistration: {
             if case .liveStream(let stream) = content { return liveRegistrationProvider(stream.id) }
             return nil
         }(), edgeIndex: slot, onClosed: onClosed)

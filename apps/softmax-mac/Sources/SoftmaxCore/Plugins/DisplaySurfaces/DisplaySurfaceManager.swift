@@ -49,10 +49,29 @@ extension DisplaySurfaceWindow {
     public func seekAudio(seconds: Double, span: Int?) -> Bool { false }
 }
 
+/// Prepared, unpresented PDF snapshot. Admission and the initial update precede eviction.
+@MainActor public protocol DisplayPreparedPDF: AnyObject {
+    func snapshot() -> DisplayPDFState?
+    func release()
+}
+
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
 @MainActor public protocol DisplaySurfaceHost: AnyObject {
+    func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF
+    func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                       onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow
     func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                     onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow
+}
+
+extension DisplaySurfaceHost {
+    public func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+        throw DisplaySurfaceError.invalidPDF
+    }
+    public func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                              onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        makeWindow(id: id, content: content, title: title, onClosed: onClosed)
+    }
 }
 
 /// Owns the display-surface windows. At most `maxSurfaces` are open; the oldest is closed first.
@@ -105,7 +124,7 @@ extension DisplaySurfaceWindow {
 
     /// Validates `content`, opens a window and returns its id. Evicts the oldest surface beyond the cap.
     @discardableResult
-    public func open(_ content: DisplayContent, title: String? = nil) throws -> SurfaceID {
+    public func open(_ content: DisplayContent, title: String? = nil, pdfUpdate: DisplayPDFUpdate = .init()) throws -> SurfaceID {
         guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
         try validate(content)
         let id = SurfaceID()

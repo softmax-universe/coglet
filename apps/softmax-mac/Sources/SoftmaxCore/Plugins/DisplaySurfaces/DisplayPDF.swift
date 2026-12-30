@@ -98,13 +98,13 @@ extension DisplayTools {
             let id: SurfaceID
             if showing {
                 guard case .success(let url) = surfaces.policy.validate(strings["url"]!) else { return ["error": "Denied"] }
-                id = try surfaces.open(.pdf(url), title: Self.titlePrefix + (strings["title"] ?? url.lastPathComponent))
+                id = try surfaces.open(.pdf(url), title: Self.titlePrefix + (strings["title"] ?? url.lastPathComponent), pdfUpdate: update)
                 created = id
             } else {
                 guard let parsed = UUID(uuidString: strings["id"]!), opened.contains(parsed) else { return ["error": "Denied"] }
                 id = parsed
             }
-            guard let state = try surfaces.updatePDF(id, update: update) else {
+            guard let state = showing ? surfaces.windows[id]?.pdfState() : try surfaces.updatePDF(id, update: update) else {
                 if let created { surfaces.close(created) }
                 return ["error": "Denied"]
             }
