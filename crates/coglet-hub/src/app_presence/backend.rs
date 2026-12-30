@@ -80,7 +80,7 @@ struct Local {
     recent_domain_updates: VecDeque<(u128, String, String)>,
     update_clock: u128,
     domains: BTreeMap<String, Domain>,
-    /// Sequence, target, app name and bundle ID.
+    /// Sequence, local target, app name and confirmed runtime destination.
     ring: VecDeque<(u64, String, String, Option<apps::RuntimeApp>)>,
     handle: Option<FaceHandle>,
 }
