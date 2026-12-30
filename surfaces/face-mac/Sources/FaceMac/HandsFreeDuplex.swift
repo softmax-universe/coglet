@@ -29,7 +29,7 @@ extension FaceAudioKit: HandsFreePCMSource {}
     public var isRunning: Bool { kit.isRunning }
     public var renderedFrames: Int64 { Int64(kit.renderedPlaybackFrames - baseline) }
     public convenience init() {
-        self.init(kit: FaceAudioKit(configuration: .init(requireEchoCancellation: true)))
+        self.init(kit: FaceAudioKit(configuration: .init(requiresEchoCancellation: true)))
     }
     init(kit: any HandsFreePCMSource) { self.kit = kit }
     public func startCapture() throws {

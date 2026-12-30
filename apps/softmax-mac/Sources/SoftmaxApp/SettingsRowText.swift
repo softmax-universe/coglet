@@ -22,11 +22,7 @@ enum SettingsTypography {
     static let secondaryWeight: Font.Weight = .semibold
     // Shared with the native calibration: a short substitute does not exercise
     // the multiline footer that the full Settings audit actually samples.
-<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
     static let voicePrivacyNotice = "Push-to-talk is the default. Hands-Free is an explicit opt-in for this session and uses hardware echo cancellation. Selecting a cloud voice permits sending captured speech to that provider. Press the talk shortcut to mute Hands-Free immediately. Provider keys stay on the router. Hands-Free stops on route failure. A failed PTT cloud route falls back to on-device speech or text, never another cloud provider."
-=======
-    static let voicePrivacyNotice = "Push-to-talk is the default. Hands-Free is an explicit, session-only opt-in with voice processing and echo cancellation. While enabled, the microphone stays live during replies. Selecting a cloud voice permits sending captured audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider."
->>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
     static func secondaryInk(_ scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color(.sRGB, red: 232/255, green: 235/255, blue: 245/255, opacity: 1)

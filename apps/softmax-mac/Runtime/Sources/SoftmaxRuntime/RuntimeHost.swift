@@ -376,7 +376,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             let macOSSnapshots = wantsMacOS ? ((try? await macOSHandler?.captureReadSnapshot(owner: ownerID)) ?? [:]) : [:]
             await beforeBootHandoff?()
             guard !isTerminating, generation == expected else { return }
-            let installed = try await executor.start(localReset: localReset, generation: expected, handsFree: handsFreeCaptureMode,
+            let installed = try await executor.start(localReset: localReset, generation: expected,
                 appMailbox: mailbox, appCapture: capture,
                 browserMailbox: browser, requireFreshTaskStream: scheduledBrowserTask != nil,
                 screenHandler: screenHandler, screenMailbox: nextScreenMailbox, screenSnapshots: screenSnapshots,
@@ -531,7 +531,6 @@ private final class HelperExitRelay: @unchecked Sendable {
             deliver(received); return accepted
         } catch { return false }
     }
-<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
     /// Stops/drains the old SDK session and its work before replacement caps/grants.
     /// Selection is local-only and deliberately never persisted as an automatic mic start.
     public func selectCaptureMode(_ mode: SurfaceCaptureMode) async -> Bool {
@@ -549,18 +548,6 @@ private final class HelperExitRelay: @unchecked Sendable {
         guard !busy, !isTerminating, state == .stopped, generation == expected else { return false }
         await start()
         return state == .running
-=======
-    private var handsFreeCaptureMode = false
-    /// An orderly replacement rebuilds sibling app/extension custody too. Never
-    /// relabel a live mailbox with the new speech grant epoch.
-    public func selectCaptureMode(handsFree: Bool, generation expected: UInt64) async -> Bool {
-        guard generation == expected, state == .running, !busy, !isTerminating, !installedBrowserMode else { return false }
-        await stop()
-        guard !isTerminating, state == .stopped else { return false }
-        handsFreeCaptureMode = handsFree
-        await boot(localReset: false)
-        return !isTerminating && state == .running && handsFreeCaptureMode == handsFree
->>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
     }
     public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
         guard generation == expected, state == .running, !isTerminating else { return }

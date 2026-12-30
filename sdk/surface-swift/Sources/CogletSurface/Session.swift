@@ -839,35 +839,7 @@ public final class SurfaceSession {
         output.append((try SurfaceWire.encode(value, from: .surface, contractProfile: wireProfile), observationOwner, extensionOperation))
     }
     private func publishCapabilities(now: UInt64) throws {
-<<<<<<< 771f8fcff00e99b947604c8948115d989cb0e573
-        let entries = captureCapabilityEntries(operations: sessionOperations, trustedCatalog: trustedCatalog, captureMode: captureMode)
-=======
-        let activeEntries = Set(sessionOperations.values.map(\.entry))
-        var entries = activeEntries.sorted().map { entry in
-            let selected = sessionOperations.values.filter { $0.entry == entry }.sorted { $0.name < $1.name }
-            // History/work (and speech.session alongside speech.control) depend on leases
-            // advertised by speech.control; avoid a duplicate exclusive claim on the same wire.
-            let reuseSpeechLease = entry == "speech.history" || entry == "speech.work"
-                || (entry == "speech.session" && activeEntries.contains("speech.control"))
-            return CBORValue.record([("name", .text(entry)),
-                ("events", .array(selected.filter { $0.direction == .event }.map { .text($0.name) })),
-                ("reads", .array(selected.filter { $0.direction == .read }.map { .text($0.name) })),
-                ("actions", .array(selected.filter { $0.direction == .action }.map { .text($0.name) })),
-                ("exclusive", .array((reuseSpeechLease ? [] : Set(selected.flatMap(\.resources)).sorted()).map(CBORValue.text))),
-                ("schemas", .map(selected.map { operation in
-                    if trustedCatalog?.operations.contains(where: { $0.name == operation.name }) == true {
-                        return CBORMapEntry(operation.name, .text(trustedCatalog!.schemaURI(operation: operation.name)))
-                    }
-                    let rule = operation.direction == .read ? operation.outputRule! : operation.inputRule
-                    let parts = rule.components(separatedBy: "::")
-                    return CBORMapEntry(operation.name, .text("https://coglet.dev/spec/messages/" + parts[0] + ".schema.json#/$defs/" + parts[1]))
-                }))])
-        }
-        if let marker = captureModeMarker {
-            entries.append(.record([("name", .text(marker)), ("events", .array([])), ("reads", .array([])),
-                ("actions", .array([])), ("exclusive", .array([])), ("schemas", .map([]))]))
-        }
->>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
+        let entries = captureCapabilityEntries(operations: sessionOperations, trustedCatalog: trustedCatalog, captureMode: captureModeMarker.flatMap(SurfaceCaptureMode.init(rawValue:)) ?? captureMode)
         try emit(.message("capabilities", .record([("revision", .unsigned(revision)), ("clock", .unsigned(now)),
             ("entries", .array(entries)), ("correlation_id", .text(correlation()))])))
     }
