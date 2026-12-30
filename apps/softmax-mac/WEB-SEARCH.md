@@ -31,7 +31,11 @@ No new entitlement or macOS permission is required.
 
 Results are untrusted data. The planner cannot run unrelated Mac actions after a
 successful web read; media search only permits displaying the exact returned
-URL/kind pair. Existing private-read and browser-page restrictions still apply.
+URL/kind pair. After that read, new search queries are refused, and headless fetch
+accepts only an exact URL returned by a search in this turn: changing its host,
+path or query is refused. Fetched text cannot authorize further URLs. Existing
+private-read and browser-page restrictions still apply. HTML extraction is a
+linear scan, with extraction and RSS parsing performed off the main actor.
 Search terms go to Bing or Wikimedia, and a fetch sends the URL to that origin;
 these tools must not be used to disclose private data. Provider/network failures
 are reported as unavailable, never fabricated empty successes. Pages requiring
