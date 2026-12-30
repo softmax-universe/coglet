@@ -27,7 +27,7 @@ try {
         export function openSocket(url, register, {frame}) {
           const send = m => fetch('/fixture-send', {method:'POST',body:JSON.stringify(m)});
           self.fixtureFrame = frame;
-          queueMicrotask(() => { send(register); frame({type:'registered',runtime_id:'r1',features:['page-listener-v1']}); });
+          queueMicrotask(() => { send(register); frame({type:'registered',runtime_id:'r1',features:['page-listener-v1','face-arbitration-v1']}); });
           send.end = () => {};
           return send;
         }
@@ -90,6 +90,7 @@ try {
       assert.deepEqual(await page.evaluate(() => parentMessages), [], "same silence when signed out");
       assert.ok(!requests.some(([, p]) => /worker|core\.wasm|coglet-runtime/.test(p)), "signed-out/visitor loads no runtime");
     }
+    assert.ok(!sent.some((m) => m.type.startsWith("face_")), "a frame without pixels never joins the faces");
     assert.ok(requests.every(([method]) => method === "GET"), "never creates session or Cogent");
     assert.ok(!requests.some(([, p]) => /babybear|look\.js|softmax-app|audio/.test(p)), "no visible-bear or look dependencies");
     assert.deepEqual(errors, []);

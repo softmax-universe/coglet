@@ -177,9 +177,11 @@ test("terminal startup clears pending commands and refuses later inspect command
     const held = () => new Promise((resolve) => { release = resolve; });
     const it = await worker([held], { signedIn: () => new Response(null, { status: 401 }) });
     it.send(command(0));
+    it.send({ type: "face-join", kind: "web" });
     it.send({ type: "event", kind: "page.click", payload: "old" });
     release(answer("no", { status: event === "failed" ? 404 : 503 })());
     await it.ends(event);
+    assert.equal(it.posted.filter((message) => message.event === "refused").length, 1, "only the click");
     for (let i = 1; i <= 256; i++) it.send(command(i));
     assert.equal(replies(it).length, 257);
     assert.ok(replies(it).every(({ error }) => error.includes(event === "failed" ? "startup failed" : "startup signed out")));
