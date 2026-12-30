@@ -708,7 +708,9 @@ export function createTable(rootEl, { onSelect, onStatus = () => {}, onWindow = 
     filter.placeholder = 'Filter: path, state:paused, wait>0  /';
     const size = () => { rowPx = fleet.rowHeight?.() ?? ROW_PX; pane.style.setProperty('--tp-row', `${rowPx}px`); };
     size();
-    globalThis.matchMedia?.('(max-width: 760px)').addEventListener?.('change', () => { size(); layout = ''; arrange(); });
+    fleetMedia = globalThis.matchMedia?.('(max-width: 760px)');
+    onFleetResize = () => { size(); layout = ''; arrange(); };
+    fleetMedia?.addEventListener?.('change', onFleetResize);
   }
   drawShape(); drawWindow(); drawActive();
   if (hostWindow || loadTrends || kept(CHOSEN_WINDOW)) onWindow(span);
