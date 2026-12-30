@@ -46,11 +46,16 @@ def summarize(run, payload):
             if step.get('started_at') and step.get('completed_at'):
                 steps.append({'name': step['name'], 'conclusion': step['conclusion'],
                               'seconds': seconds(step['started_at'], step['completed_at'])})
-        rows.append({'name': job['name'], 'conclusion': job['conclusion'],
+        rows.append({'id': job['id'], 'name': job['name'],
+                     'attempt': job['run_attempt'],
+                     'reused_from_attempt': None if first == job['run_attempt'] else first,
+                     'conclusion': job['conclusion'],
                      'seconds': duration, 'steps': steps})
-    mac = [row for row in rows if row['name'].startswith('macos-')]
+    mac = [row for row in rows if row['name'].startswith('macos-')
+           and row['reused_from_attempt'] is None]
     return {'url': run['html_url'], 'sha': run['head_sha'],
-            'attempt': run['run_attempt'], 'conclusion': run['conclusion'],
+            'attempt': run['run_attempt'], 'attempts_included': attempts,
+            'conclusion': run['conclusion'],
             'wall_seconds': seconds(run['created_at'], run['updated_at']),
             'mac_runner_minutes': sum(row['seconds'] for row in mac) / 60,
             'longest_mac_job_seconds': max((row['seconds'] for row in mac), default=0),
