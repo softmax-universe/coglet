@@ -40,6 +40,7 @@ fn distinct_blocks_survive_the_model_facing_boundary() {
         ),
         ("browser.open", "not_connected", "not connected"),
         ("browser.open", "extension_outdated", "too old"),
+        ("browser.use_open_tab", "turned_off", "does not identify which switch"),
         ("browser.use_open_tab", "history_off", "Allow history"),
         ("browser.use_open_tab", "bookmarks_off", "Allow bookmarks"),
         ("browser.use_open_tab", "cookies_off", "Allow cookies"),
