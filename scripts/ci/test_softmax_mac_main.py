@@ -278,6 +278,19 @@ class BaselineTests(unittest.TestCase):
         self.run["head_sha"] = self.payload["checked_out_sha"] = "c" * 40
         self.assertEqual(self.baseline(), "c" * 40)
         self.jobs["jobs"][0]["conclusion"] = "skipped"
+        self.assertEqual(self.baseline(), "")  # no changes job / incomplete inventory
+
+    def test_partial_exact_head_can_skip_but_cannot_seed_another_commit(self):
+        self.run["head_sha"] = "c" * 40
+        self.jobs["jobs"].append({"name": "changes", "status": "completed",
+                                  "conclusion": "success", "run_attempt": 1})
+        self.jobs["total_count"] += 1
+        self.jobs["jobs"][0]["conclusion"] = "skipped"
+        self.assertEqual(self.baseline(), "c" * 40)
+        self.run["head_sha"] = "a" * 40
+        self.assertEqual(self.baseline(), "")
+        self.run["head_sha"] = "c" * 40
+        self.jobs["jobs"][-1]["conclusion"] = "failure"
         self.assertEqual(self.baseline(), "")
 
     def test_newer_failed_run_does_not_fall_back_to_old_success(self):

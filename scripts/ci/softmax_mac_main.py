@@ -154,7 +154,25 @@ def verified_baseline(
             require_ui_app=True,
         )
         if not ok:
-            continue  # partial successes are not full native evidence
+            # A successful partial/docs selection qualifies this exact head's
+            # requested interval, not an ancestor for another commit. Trust the
+            # aggregate only with its executed selection check, complete job
+            # inventory and current attempt. Never mint native evidence here.
+            expected = {"changes", "softmax-mac-gate", "macos-swift-packages",
+                        "macos-runtime-conformance", "macos-app-release",
+                        "macos-snapshots", "macos-ui-tests-2"}
+            if sha == head and set(by_name) == expected and all(
+                len(matches) == 1 and matches[0]["status"] == "completed"
+                and matches[0]["conclusion"] in ("success", "skipped")
+                for matches in by_name.values()
+            ):
+                gate = by_name["softmax-mac-gate"][0]
+                if (by_name["changes"][0]["conclusion"] == "success"
+                    and gate["conclusion"] == "success"
+                    and any(step["name"] == "Require path selection and selected native build"
+                            and step["conclusion"] == "success" for step in gate["steps"])):
+                    return head
+            continue  # partial successes are not full native ancestor evidence
         tree_hash = compute_suite_tree_hash(repo, "softmax-mac", sha)
         artifacts = client.get_json(
             f"/repos/{slug}/actions/runs/{run_id}/artifacts?per_page=100"
