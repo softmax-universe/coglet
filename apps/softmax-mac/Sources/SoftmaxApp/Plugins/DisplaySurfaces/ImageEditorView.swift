@@ -16,6 +16,8 @@ struct ImageEditorView: View {
     @Environment(\.softmaxTextScale) private var textScale
 
     var body: some View {
+        VStack(spacing: 0) {
+        ImageEditorExportControls(session: session, copy: copy, save: save, provider: provider)
         ScrollView {
         VStack(spacing: 8) {
             // Horizontal scrolling keeps every control reachable at minimum width and large text.
@@ -82,19 +84,12 @@ struct ImageEditorView: View {
                 }
                 Text("Crop and marks use original coordinates. Blur/pixelation may leave information recoverable; do not rely on them to remove secrets.")
                     .font(.system(size: 11 * textScale)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8)
-                ScrollView(.horizontal) {
-                    HStack {
-                        Button("Copy PNG") { copy(preview) }
-                        Button("Save as…") { save(preview) }
-                        Text("Drag edited PNG").padding(6).background(.regularMaterial)
-                            .onDrag { provider(preview) }
-                        Text("\(session.recipe.annotations.count) marks")
-                    }.padding(8)
-                }.fixedSize(horizontal: false, vertical: true)
+                Text("\(session.recipe.annotations.count) marks").padding(.horizontal, 8)
             } else if session.failed {
                 SurfaceFailureView(source: "image-editor", message: "Unable to load or render image") { session.open(url, policy: policy) }
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             if let exportError { Text(exportError).fixedSize(horizontal: false, vertical: true).padding(8) }
+        }
         }
         }
         .font(.system(size: 13 * textScale))
@@ -135,26 +130,90 @@ struct ImageEditorView: View {
         }
         session.replace(r)
     }
-    private func copy(_ image: NSImage) {
-        guard let data = ImageEditorRenderer.png(image) else { exportError = "Unable to encode PNG"; return }
+    private func copy() {
+        guard let data = session.exportPNG(for: session.revision) else { return }
         NSPasteboard.general.clearContents(); NSPasteboard.general.setData(data, forType: .png)
     }
-    private func provider(_ image: NSImage) -> NSItemProvider {
+    private func provider() -> NSItemProvider {
         let item = NSItemProvider()
-        if let data = ImageEditorRenderer.png(image) {
+        if let data = session.exportPNG(for: session.revision) {
             item.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in done(data, nil); return nil }
             item.suggestedName = "Edited.png"
         }
         return item
     }
-    private func save(_ image: NSImage) {
+    private func save() {
+        guard session.canExport else { return }
+        let revision = session.revision
         let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = "Edited.png"
         panel.begin { response in
             guard response == .OK, let destination = panel.url else { return }
             do {
-                guard let data = ImageEditorRenderer.png(image) else { throw URLError(.cannotDecodeContentData) }
+                // A recipe change or close while the panel was open invalidates this export.
+                guard let data = session.exportPNG(for: revision) else {
+                    exportError = "Image changed. Save the latest preview again."; return
+                }
                 try data.write(to: destination, options: .atomic); exportError = nil
             } catch { exportError = "Unable to save edited image" }
         }
+    }
+}
+
+/// Outside the preview scroll region so busy state and export availability are
+/// discoverable even at the minimum window size. Wrap rather than clip controls.
+struct ImageEditorExportControls: View {
+    @ObservedObject var session: ImageEditorSession
+    var copy: () -> Void
+    var save: () -> Void
+    var provider: () -> NSItemProvider
+    var onFrames: ([String: CGRect]) -> Void = { _ in }
+    @Environment(\.softmaxTextScale) private var textScale
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if session.busy {
+                Text("Rendering latest edit… Export unavailable.")
+                    .accessibilityIdentifier("image-editor.busy")
+                    .background(measure("busy"))
+            } else if session.failed {
+                Text("Unable to render latest edit. Export unavailable.")
+                if session.original != nil { Button("Retry render") { session.retry() } }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack { buttons }
+                VStack(alignment: .leading) { buttons }
+            }
+        }
+        .font(.system(size: 13 * textScale))
+        .foregroundStyle(.primary)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .coordinateSpace(name: "image-editor.exports")
+        .onPreferenceChange(ImageEditorControlFrames.self, perform: onFrames)
+    }
+    private func measure(_ name: String) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: ImageEditorControlFrames.self,
+                value: [name: proxy.frame(in: .named("image-editor.exports"))])
+        }
+    }
+    @ViewBuilder private var buttons: some View {
+        Button("Copy PNG", action: copy).disabled(!session.canExport)
+            .accessibilityIdentifier("image-editor.copy").background(measure("copy"))
+        Button("Save as…", action: save).disabled(!session.canExport)
+            .accessibilityIdentifier("image-editor.save").background(measure("save"))
+        if session.canExport {
+            Text("Drag edited PNG").onDrag(provider)
+                .accessibilityIdentifier("image-editor.drag").background(measure("drag"))
+        } else {
+            Text("Drag unavailable").accessibilityIdentifier("image-editor.drag-unavailable").background(measure("drag-unavailable"))
+        }
+    }
+}
+
+private struct ImageEditorControlFrames: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
