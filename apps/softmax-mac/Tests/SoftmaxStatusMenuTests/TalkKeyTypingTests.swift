@@ -15,6 +15,9 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
             set { key.onEvent = newValue }
         }
         var eventTimestamp: TimeInterval? { key.eventTimestamp }
+        var allowsLiveFrames: Bool { key.allowsLiveFrames }
+        var time = 10.0
+        init() { key.now = { [unowned self] in time } }
         func start() -> Bool { true }
         func stop() {}
     }
