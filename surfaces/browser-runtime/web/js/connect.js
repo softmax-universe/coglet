@@ -47,7 +47,7 @@
     document.head.append(look);
   });
   addEventListener("message", ({ source, origin, data }) => {
-    if (source !== frame.contentWindow || origin !== page.origin) return;
+    if (presenceOnly || source !== frame.contentWindow || origin !== page.origin) return;
     if (data?.cogent === "hidden") frame.remove();
     if (Number.isFinite(data?.height)) frame.style.height = `${data.height}px`;
     if (!reads || data?.cogent !== "look" || typeof data.id !== "string") return;
