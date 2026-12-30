@@ -43,7 +43,7 @@ public struct DisplayWhiteboard: Codable, Equatable, Sendable {
         guard elements.count <= 256, elements.reduce(0, { $0 + $1.points.count }) <= 8192,
               Set(elements.map(\.id)).count == elements.count, (0...1000).contains(step),
               highlighted.count <= 256, highlighted.allSatisfy({ $0.utf8.count <= 80 }),
-              try JSONEncoder().encode(self).count <= 128 * 1024 else { throw WhiteboardError.invalid }
+              try JSONEncoder().encode(self).count <= 48 * 1024 else { throw WhiteboardError.invalid }
         try elements.forEach { try $0.validate() }
     }
 }
