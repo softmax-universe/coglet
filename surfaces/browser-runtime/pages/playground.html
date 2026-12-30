@@ -112,7 +112,7 @@
   #switch[aria-checked=true] { background: #6b4d10; } #switch[aria-checked=true]::before { transform: translateX(20px); background: #ffd86b; }
 
   /* Sections below */
-  main > section:not(#world) { max-width: 1200px; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) var(--edge); }
+  #talk-content > section:not(#world) { max-width: 1200px; margin: 0 auto; padding: clamp(3.5rem, 9vw, 7rem) var(--edge); }
   .lead { margin-top: .8rem; color: var(--muted); max-width: 34rem; }
   #reading > div { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 2.5rem; margin-top: 2rem; }
   #titles { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.4rem; }
@@ -223,6 +223,23 @@
     #title { top: 14px; } #title h1 { font-size: 1.4rem; } #title p { margin-top: .3rem; font-size: .85rem; line-height: 1.4; }
   }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+  #cogent-tabs { display: flex; gap: .5rem; padding: .7rem var(--edge); border-bottom: 1px solid var(--line); }
+  #cogent-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: .5rem 1rem; }
+  #cogent-tabs [aria-selected=true] { border-color: var(--accent); color: var(--accent); }
+  #customize { max-width: 1120px; margin: auto; padding: 2rem var(--edge) 5rem; }
+  #customize h1 { font-size: clamp(1.8rem, 4vw, 3rem); }
+  .looks-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; margin-top: 1.5rem; }
+  .looks-layout figure { margin: 0; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+  #look-preview { display: block; width: 100%; aspect-ratio: 1; }
+  .looks-layout figcaption, .look-fields p { color: var(--muted); font-size: .875rem; }
+  .look-fields { display: flex; flex-direction: column; align-items: start; gap: .7rem; min-width: 0; }
+  .look-fields label { font-weight: 600; }
+  .look-fields select { color: var(--text); background: var(--card); border: 1px solid var(--muted); border-radius: 8px; padding: .6rem; width: 100%; font: inherit; }
+  .look-fields button { min-height: 44px; }
+  .look-fields button:disabled { opacity: .5; cursor: default; }
+  .look-actions { display: flex; gap: .7rem; margin-top: .8rem; }
+  #look-save { background: #0b4f4a; color: #96f7e4; }
+  @media (max-width: 650px) { .looks-layout { grid-template-columns: minmax(0, 1fr); } #customize { padding-top: 1rem; } #look-preview { max-height: 300px; object-fit: contain; } }
 </style>
 </head>
 <body>
@@ -230,7 +247,32 @@
   <a href="https://softmax.com/"><img src="LOGO" alt="">softmax</a>
   <button class="quiet stranger shared" id="have" type="button">I have a Cogent</button>
 </header>
+<nav aria-label="Your Cogent" role="tablist" id="cogent-tabs">
+  <button id="tab-talk" type="button" role="tab" aria-controls="talk-content" aria-selected="true">Talk</button>
+  <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
+</nav>
 <main>
+  <section id="customize" role="tabpanel" aria-labelledby="tab-customize" hidden>
+    <h1>Make it yours</h1>
+    <p class="lead">Choose how your Cogent looks. Colors never change the avatar.</p>
+    <div class="looks-layout">
+      <figure><canvas id="look-preview" width="640" height="640" role="img" aria-label="Preview of your Cogent's looks"></canvas>
+        <figcaption>A preview picture, not a second bear. Try shows a pose; with another face here or Reduce Motion, it stays still.</figcaption></figure>
+      <div class="look-fields">
+        <label for="look-avatar">Avatar</label><select id="look-avatar"></select>
+        <p>Today's Babybear for now. More avatars will appear as the browser renderer adds them.</p>
+        <label for="look-colors">Colors</label><select id="look-colors"></select>
+        <p id="look-outfit"></p>
+        <label for="look-behavior">Try a behavior</label>
+        <select id="look-behavior"><option value="idle">Resting</option><option value="happy">Happy</option><option value="thinking">Thinking</option><option value="listening">Listening</option><option value="speaking">Speaking</option></select>
+        <button id="look-try" type="button" class="quiet">Try</button>
+        <p>This is just a preview. Your Cogent still decides how to behave.</p>
+        <div class="look-actions"><button id="look-save" type="button" class="quiet">Save</button><button id="look-undo" type="button" class="quiet">Undo</button></div>
+        <p id="look-status" role="status"></p>
+      </div>
+    </div>
+  </section>
+<div id="talk-content" role="tabpanel" aria-labelledby="tab-talk">
   <section id="world" aria-label="A small world to play in">
     <div id="sky"></div>
     <div id="land"></div>
@@ -321,6 +363,7 @@
       <li><b>Your computer</b><p>With the Softmax app for Mac it will get a face on your desktop.</p><span>Coming soon</span></li>
     </ol>
   </section>
+</div>
 </main>
 <footer><span>A trial for people at Softmax.</span><button class="quiet" type="button" data-over>Start over as a new visitor</button><span id="stayed" role="status"></span></footer>
 <div id="box" class="ours"><button id="tag" type="button">Adopt me</button><div id="hat"></div></div>

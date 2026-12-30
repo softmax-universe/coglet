@@ -1,0 +1,14 @@
+100644 cf96074b01669f5531c23b105013b07bb3999813 1	surfaces/browser-runtime/web/js/babybear.js
+100644 80af7f70292393ea1e16d12c2784da2ad0ea58e1 2	surfaces/browser-runtime/web/js/babybear.js
+100644 abd721b688cc6dc07075795c0fc066c99274842f 3	surfaces/browser-runtime/web/js/babybear.js
+100644 0ca0ada979a228737f123deb7fc32188d76e5d4b 1	surfaces/browser-runtime/web/js/babybear/draw.js
+100644 4cf55601ee2867f7fc0793eef0c5a825d5156f14 2	surfaces/browser-runtime/web/js/babybear/draw.js
+100644 17b6f5744c7e05167ffce34bcfcdd1fdc9483ea1 3	surfaces/browser-runtime/web/js/babybear/draw.js
+
+Auto-merging surfaces/browser-runtime/pages/playground.html
+Auto-merging surfaces/browser-runtime/web/connect.html
+Auto-merging surfaces/browser-runtime/web/js/babybear.js
+CONFLICT (content): Merge conflict in surfaces/browser-runtime/web/js/babybear.js
+Auto-merging surfaces/browser-runtime/web/js/babybear/draw.js
+CONFLICT (content): Merge conflict in surfaces/browser-runtime/web/js/babybear/draw.js
+Auto-merging surfaces/browser-runtime/web/js/playground.js
