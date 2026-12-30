@@ -22,6 +22,8 @@ import XCTest
         let recipe = DisplayImageEdit(crop: .init(x: 0.25, y: 0.25, width: 0.5, height: 0.5), outputWidth: 200,
             annotations: [.init(kind: .box, rect: .full)])
         session.replace(recipe)
+        try await settled(session)
+        XCTAssertTrue(session.canExport)
         let png = try XCTUnwrap(ImageEditorRenderer.png(XCTUnwrap(session.preview)))
         let bitmap = try XCTUnwrap(NSBitmapImageRep(data: png))
         XCTAssertEqual(bitmap.pixelsWide, 200); XCTAssertEqual(bitmap.pixelsHigh, 160)
