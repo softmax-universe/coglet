@@ -58,7 +58,16 @@ import XCTest
         XCTAssertEqual(stroke.author, "user")
         XCTAssertEqual(stroke.points.first, view.canvasPoint(start))
         XCTAssertEqual(stroke.points.last, view.canvasPoint(release))
-        XCTAssertTrue((2...512).contains(stroke.points.count))
+        XCTAssertEqual(stroke.points.count, 512)
+        // The whole path survives, its beginning included, not only the endpoints.
+        for sample in samples {
+            let distance = zip(stroke.points, stroke.points.dropFirst()).map { a, b -> Double in
+                let dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+                let t = length > 0 ? min(1, max(0, ((sample.x - a.x) * dx + (sample.y - a.y) * dy) / length)) : 0
+                return hypot(sample.x - a.x - t * dx, sample.y - a.y - t * dy)
+            }.min() ?? .infinity
+            XCTAssertLessThan(distance, 1)
+        }
         XCTAssertTrue(stroke.points.allSatisfy { $0.x.isFinite && $0.y.isFinite })
         XCTAssertTrue(view.points.isEmpty)
         XCTAssertEqual(session.userRevision, 1)
