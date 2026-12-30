@@ -92,17 +92,12 @@ import FoundationNetworking
         XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
         voice.close()
     }
-<<<<<<< 27ebd453930b342e0d15208a7ceb3f746fbc6235
     func testGeminiBargeInDrainsBareOldTerminalThenKeepsTranscriptOnlyReply() async {
-=======
-    func testGeminiBargeInSwallowsBareOldCompletionAfterLateTranscription() async {
->>>>>>> 3664ab8c04bfecd1528b5e58c82d2df1a3b041b3
         let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
         voice.requiresSessionAdmission = true
         voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
         voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
         voice.begin(operation: 1); voice.submit(utterance())
-<<<<<<< 27ebd453930b342e0d15208a7ceb3f746fbc6235
         var replies: [String] = [], operations: [UInt64] = [], finished = 0
         voice.onReplyText = { replies.append($0); operations.append($1) }
         voice.onTurnFinished = { finished += 1 }
@@ -118,7 +113,7 @@ import FoundationNetworking
         XCTAssertFalse(h.socket.closed)
         voice.close()
     }
-    func testGeminiBargeInTranscriptStartsReplacementBeforeItsSeparateTerminal() async {
+    func testGeminiBargeInModelTurnStartsReplacementBeforeItsSeparateTerminal() async {
         let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
         voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
         voice.begin(operation: 1); voice.submit(utterance())
@@ -127,11 +122,19 @@ import FoundationNetworking
         voice.onTurnFinished = { finished += 1 }
         voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
         h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+        h.receive?("{\"serverContent\":{\"modelTurn\":{\"parts\":[]}}}")
         h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"new\"}}}")
         XCTAssertEqual(replies, [2]); XCTAssertEqual(finished, 0)
         h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
-        XCTAssertEqual(finished, 1, "fresh transcript clears the stale-terminal fence")
-=======
+        XCTAssertEqual(finished, 1, "fresh model turn clears the stale-terminal fence")
+        voice.close()
+    }
+    func testGeminiBargeInSwallowsBareOldCompletionAfterLateTranscription() async {
+        let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+        voice.requiresSessionAdmission = true
+        voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
+        voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
+        voice.begin(operation: 1); voice.submit(utterance())
         var finished = 0
         voice.onTurnFinished = { finished += 1 }
         voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
@@ -142,7 +145,6 @@ import FoundationNetworking
         XCTAssertEqual(finished, 0, "the old completion cannot finish the replacement")
         h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
         XCTAssertEqual(finished, 1)
->>>>>>> 3664ab8c04bfecd1528b5e58c82d2df1a3b041b3
         voice.close()
     }
     func testConversationModeRequiresExplicitDelegation() {
