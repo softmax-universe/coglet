@@ -13,6 +13,15 @@ struct BabybearPresentation {
     let mouth: Double
     let intensity: Double
 
+    func floatingBear(freezeMotion: Bool = false, reduceMotion: Bool = false) -> FloatingBear {
+        var bear = FloatingBear(expression: expression, mouth: mouth,
+            mode: mode, level: level, renderer: freezeMotion ? .plush : .automatic,
+            still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
+        bear.intensity = intensity
+        bear.animationSequence = animationSequence
+        return bear
+    }
+
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
         driver.tick()
         var expression = driver.state.label.lowercased()
@@ -55,11 +64,7 @@ struct BabybearPresence: View {
 
     var body: some View {
         let state = BabybearPresentation(driver: host.driver, routerInjured: host.routerInjured)
-        var bear = FloatingBear(expression: state.expression, mouth: state.mouth,
-            mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
-            still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
-        bear.intensity = state.intensity
-        bear.animationSequence = state.animationSequence
+        let bear = state.floatingBear(freezeMotion: freezeMotion, reduceMotion: reduceMotion)
         return BearAvatarView(looks: host.looks, behaviour: state.expression, intensity: state.intensity,
                               mouth: state.mouth, mode: state.mode, level: state.level,
                               still: freezeMotion || reduceMotion, visible: visible) { bear }

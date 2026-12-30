@@ -290,6 +290,8 @@ targets:
     platform: macOS
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
+      - package: SoftmaxCore
+        product: BabybearFace
       - target: SoftmaxApp
       - package: FaceMac
       - package: SoftmaxCore
