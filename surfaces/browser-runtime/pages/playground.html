@@ -262,7 +262,12 @@
     #look-preview { max-width: 100%; }
     #look-behaviors { flex-wrap: nowrap; overflow-x: auto; padding: .25rem; }
     #look-behaviors button { flex-shrink: 0; }
-    .look-actions { gap: .4rem; }
+    #look-avatar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #customize { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+    .customizing .look-actions { position: fixed; left: 0; right: 0; bottom: 0; gap: .5rem; padding: .75rem var(--edge) calc(.75rem + env(safe-area-inset-bottom)); }
+    .customizing coglet-babybear { bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
+    #look-status { min-width: 0; overflow-wrap: anywhere; }
+    #look-save:disabled, #look-undo:disabled { background: var(--card); color: var(--muted); border-color: var(--line); opacity: .55; }
   }
 </style>
 </head>
