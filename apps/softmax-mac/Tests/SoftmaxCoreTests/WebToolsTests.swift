@@ -114,6 +114,28 @@ final class WebToolsTests: XCTestCase {
         } catch {}
     }
 
+    func testInformationalResponsesPrecedeTheFinalResponse() async throws {
+        let hints = "HTTP/2 103 \r\nLink: </a.css>; rel=preload\r\nLocation: https://127.0.0.1\r\n\r\n"
+        let url = URL(string: "https://example.org")!
+        let response = try await WebHTTP.get(url) { _ in
+            Data(("HTTP/1.1 100 Continue\r\n\r\n" + hints + "HTTP/2 200 \r\nContent-Type: text/plain\r\n\r\nhello").utf8)
+        }
+        XCTAssertEqual(response.mime, "text/plain")
+        XCTAssertEqual(String(data: response.data, encoding: .utf8), "hello")
+        let refused = [
+            hints,  // no final response
+            hints + "HTTP/2 302 \r\nLocation: https://127.0.0.1\r\n\r\n",
+            String(repeating: hints, count: 16_384 / hints.utf8.count + 2) + "HTTP/2 200 \r\n\r\nhello",
+            "HTTP/1.1 101 Switching Protocols\r\n\r\nHTTP/1.1 200 OK\r\n\r\nhello"
+        ]
+        for wire in refused {
+            do {
+                _ = try await WebHTTP.get(url) { _ in Data(wire.utf8) }
+                XCTFail("accepted \(wire.prefix(40))")
+            } catch {}
+        }
+    }
+
     @MainActor func testFetchMIMEAndExtraction() async throws {
         let url = URL(string: "https://example.org/")!
         let reader = WebSearchReader { url in
