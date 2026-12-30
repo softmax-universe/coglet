@@ -156,11 +156,36 @@ public enum WebHTTP {
     }
 
     public static func get(_ initial: URL) async throws -> Response {
-        try await get(initial) { url in
-            let transfer = Transfer()
-            return try await withTaskCancellationHandler {
-                try await Task.detached { try transfer.run(url) }.value
-            } onCancel: { transfer.cancel() }
+        try await get(initial, network: Network())
+    }
+
+    static func get(_ initial: URL, network: Network) async throws -> Response {
+        let deadline = network.now() + 15
+        // Structured cancellation joins the resolver's cleanup before returning. There is
+        // no orphaned getaddrinfo task; expiry cancels DNSServiceRef or the current curl.
+        return try await withThrowingTaskGroup(of: Response.self) { group in
+            group.addTask {
+                try await get(initial) { url in
+                    try Task.checkCancellation()
+                    guard network.now() < deadline else { throw WebToolFailure.unavailable }
+                    let addresses = try await network.resolve(url.host!)
+                    try Task.checkCancellation()
+                    guard !addresses.isEmpty, addresses.allSatisfy(isPublicIPv4) else { throw WebToolFailure.invalidURL }
+                    let remaining = deadline - network.now()
+                    guard remaining > 0 else { throw WebToolFailure.unavailable }
+                    let raw = try await network.transfer(url, addresses[0], remaining)
+                    try Task.checkCancellation()
+                    guard network.now() < deadline else { throw WebToolFailure.unavailable }
+                    return raw
+                }
+            }
+            group.addTask {
+                try await network.sleep(max(0, deadline - network.now()))
+                throw WebToolFailure.unavailable
+            }
+            defer { group.cancelAll() }
+            guard let response = try await group.next() else { throw WebToolFailure.unavailable }
+            return response
         }
     }
 
