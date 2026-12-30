@@ -1,10 +1,10 @@
-# Active-face arbitration v1 (proposed, not implemented)
+# Active-face arbitration v1
 
 This is the shared contract for the connected amendment to
-[ADR-0072](../docs/adr/0072-one-active-face-per-place.md). It freezes the proposed
-names and compatibility cases for review; it does not advertise support or
-change any running implementation. Server implementation comes first, consumers
-second. Existing clients and servers continue unchanged until then.
+[ADR-0072](../docs/adr/0072-one-active-face-per-place.md). Consumers negotiate
+support on each connection; old servers and signed-out operation keep the local
+hierarchy. The Mac participates over an app-lifetime HTTP runtime stream,
+independent of conversation sharing and the foreground-only page listener.
 
 ## Scope and identity
 
