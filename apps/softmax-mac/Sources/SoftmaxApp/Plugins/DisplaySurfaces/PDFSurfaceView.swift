@@ -1,0 +1,224 @@
+import AppKit
+import PDFKit
+import SoftmaxCore
+import SwiftUI
+
+/// PDFKit owns only an in-memory, bounded local snapshot. It never saves annotations.
+@MainActor final class PDFSurfaceSession: NSObject, ObservableObject, PDFViewDelegate {
+    let view = PDFView()
+    @Published private(set) var document: PDFDocument?
+    @Published private(set) var page = 1
+    @Published private(set) var selection = ""
+    @Published private(set) var error: String?
+    @Published private(set) var sidebar: DisplayPDFUpdate.Sidebar = .none
+    @Published private(set) var matches = 0
+    @Published private(set) var truncated = false
+    private var callouts: [(PDFPage, PDFAnnotation)] = []
+    private var released = false
+    struct Entry: Identifiable {
+        let id: Int
+        let title: String
+        let page: Int
+    }
+    private(set) var outline: [Entry] = []
+
+    init(url: URL, policy: DisplayURLPolicy) {
+        super.init()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.delegate = self
+        view.setAccessibilityLabel("PDF document")
+        do {
+            let data = try DisplayPDFFile.read(url, policy: policy)
+            guard let document = PDFDocument(data: data), !document.isLocked,
+                  (1...2000).contains(document.pageCount) else { throw DisplaySurfaceError.invalidPDF }
+            // PDFKit link/widget actions are not part of this viewer. Strip them from
+            // the private snapshot, including remote/file links and submit actions.
+            for index in 0..<document.pageCount {
+                guard let page = document.page(at: index) else { continue }
+                for annotation in page.annotations where annotation.type == "Link" || annotation.type == "Widget" {
+                    page.removeAnnotation(annotation)
+                }
+            }
+            self.document = document
+            view.document = document
+            func visit(_ node: PDFOutline, depth: Int) {
+                guard depth < 16, outline.count < 500 else { return }
+                if let destination = node.destination, let page = destination.page {
+                    let index = document.index(for: page)
+                    if index < document.pageCount {
+                        outline.append(Entry(id: outline.count, title: String((node.label ?? "Page \(index + 1)").prefix(200)), page: index + 1))
+                    }
+                }
+                for index in 0..<min(node.numberOfChildren, 500) {
+                    if let child = node.child(at: index) { visit(child, depth: depth + 1) }
+                }
+            }
+            if let root = document.outlineRoot { visit(root, depth: 0) }
+        } catch { self.error = "This PDF could not be opened. Choose an admitted local PDF up to 32 MiB and 2000 pages." }
+        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .PDFViewPageChanged, object: view)
+        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .PDFViewSelectionChanged, object: view)
+    }
+
+    // Never open a remote destination or a second document via a PDF action.
+    func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {}
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
+
+    @objc private func changed() {
+        guard !released, let document else { return }
+        if let current = view.currentPage { page = document.index(for: current) + 1 }
+        let text = view.currentSelection?.string ?? ""
+        selection = String(decoding: text.utf8.prefix(4096), as: UTF8.self)
+        // A cut multibyte scalar may grow on replacement; keep the reported byte cap exact.
+        while selection.utf8.count > 4096 { selection.removeLast() }
+    }
+    func snapshot() -> DisplayPDFState? {
+        guard !released, let document else { return nil }
+        changed()
+        return DisplayPDFState(page: page, pages: document.pageCount, selection: selection,
+                               matches: matches, truncated: truncated)
+    }
+    func apply(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
+        guard !released, let document, (try? update.validate()) != nil,
+              update.page.map({ $0 <= document.pageCount }) ?? true else { return nil }
+        if let query = update.search {
+            clearHighlights()
+            if !query.isEmpty {
+                var highlights: [PDFSelection] = []
+                var budget = 4 * 1024 * 1024
+                for index in 0..<document.pageCount {
+                    guard let page = document.page(at: index) else { continue }
+                    let text = (page.string ?? "") as NSString
+                    let length = min(text.length, max(0, budget))
+                    budget -= length
+                    if length < text.length { truncated = true }
+                    var range = NSRange(location: 0, length: length)
+                    while range.length > 0, highlights.count < 200 {
+                        let found = text.range(of: query, options: [.caseInsensitive, .literal], range: range)
+                        guard found.location != NSNotFound else { break }
+                        if let selection = page.selection(for: found) {
+                            selection.color = .systemYellow
+                            highlights.append(selection)
+                            if let message = update.callout {
+                                let annotation = PDFAnnotation(bounds: selection.bounds(for: page), forType: .text, withProperties: nil)
+                                annotation.contents = message
+                                annotation.color = .systemOrange
+                                page.addAnnotation(annotation); callouts.append((page, annotation))
+                            }
+                        }
+                        let end = NSMaxRange(found)
+                        range = NSRange(location: end, length: length - end)
+                    }
+                    if highlights.count == 200 || budget == 0 { truncated = true; break }
+                }
+                matches = highlights.count
+                view.highlightedSelections = highlights
+                if update.page == nil, let first = highlights.first { view.go(to: first) }
+            }
+        }
+        if let requested = update.page, let target = document.page(at: requested - 1) { view.go(to: target) }
+        if let sidebar = update.sidebar { self.sidebar = sidebar }
+        return snapshot()
+    }
+    private func clearHighlights() {
+        view.highlightedSelections = nil
+        for (page, annotation) in callouts { page.removeAnnotation(annotation) }
+        callouts.removeAll(); matches = 0; truncated = false
+    }
+    func release() {
+        guard !released else { return }
+        released = true
+        NotificationCenter.default.removeObserver(self)
+        clearHighlights()
+        view.clearSelection(); view.delegate = nil; view.document = nil
+        document = nil; outline = []; selection = ""
+    }
+}
+
+struct PDFSurfaceView: View {
+    @ObservedObject var session: PDFSurfaceSession
+    @State private var jump = "1"
+    @State private var query = ""
+    @State private var navigationError = false
+    @Environment(\.softmaxTextScale) private var scale
+    var body: some View {
+        VStack(spacing: 0) {
+            if let error = session.error {
+                Text(error).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true).padding()
+            } else {
+                // Vertically arranged controls remain usable at minimum width / largest text.
+                HStack {
+                    TextField("Page", text: $jump).frame(maxWidth: 70).onSubmit(go)
+                        .accessibilityLabel("PDF page number")
+                    Button("Go", action: go)
+                    Text("\(session.page) / \(session.document?.pageCount ?? 0)").lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }.padding(8)
+                HStack {
+                    TextField("Find text", text: $query).onSubmit(search)
+                        .accessibilityLabel("Find in PDF")
+                    Button("Find", action: search)
+                    Button("Clear") { query = ""; search() }
+                }.padding(.horizontal, 8).padding(.bottom, 8)
+                Picker("Sidebar", selection: Binding(get: { session.sidebar }, set: {
+                    _ = session.apply(.init(sidebar: $0))
+                })) {
+                    Text("Hidden").tag(DisplayPDFUpdate.Sidebar.none)
+                    Text("Outline").tag(DisplayPDFUpdate.Sidebar.outline)
+                    Text("Thumbnails").tag(DisplayPDFUpdate.Sidebar.thumbnails)
+                }.padding(.horizontal, 8).padding(.bottom, 8)
+                if navigationError { Text("Page or search is out of range.").modifier(SoftmaxErrorText()).padding(8) }
+                if session.matches > 0 || session.truncated {
+                    Text("\(session.matches) matches\(session.truncated ? " (search limit reached)" : "")")
+                        .fixedSize(horizontal: false, vertical: true).padding(8)
+                }
+                Divider()
+                // Sidebar sits above, not beside the PDF: it cannot squeeze out the page at 320 pt.
+                if session.sidebar != .none {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            if session.sidebar == .outline {
+                                if session.outline.isEmpty { Text("No outline in this PDF") }
+                                ForEach(session.outline) { entry in
+                                    Button { navigate(entry.page) } label: {
+                                        Text(verbatim: entry.title).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            } else {
+                                ForEach(1...max(1, session.document?.pageCount ?? 1), id: \.self) { page in
+                                    Button { navigate(page) } label: {
+                                        HStack {
+                                            if let image = session.document?.page(at: page - 1)?.thumbnail(of: NSSize(width: 48, height: 60), for: .cropBox) {
+                                                Image(nsImage: image).resizable().scaledToFit().frame(width: 48, height: 60)
+                                            }
+                                            Text("Page \(page)")
+                                        }
+                                    }.accessibilityLabel("Go to page \(page)")
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                    }.frame(maxHeight: 100 * scale)
+                    Divider()
+                }
+                PDFNativeView(session: session)
+            }
+        }
+    }
+    private func navigate(_ page: Int) { navigationError = session.apply(.init(page: page)) == nil }
+    private func go() {
+        guard let page = Int(jump) else { navigationError = true; return }
+        navigate(page)
+    }
+    private func search() { navigationError = session.apply(.init(search: query)) == nil }
+}
+
+private struct PDFNativeView: NSViewRepresentable {
+    let session: PDFSurfaceSession
+    @Environment(\.colorScheme) private var scheme
+    func makeNSView(context: Context) -> PDFView { session.view }
+    func updateNSView(_ view: PDFView, context: Context) {
+        view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        view.backgroundColor = .windowBackgroundColor
+    }
+    static func dismantleNSView(_ view: PDFView, coordinator: ()) { view.document = nil }
+}
