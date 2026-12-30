@@ -98,7 +98,7 @@ final class PluginSettingsTextTests: XCTestCase {
                         signInAgain: { XCTFail("Rendering started sign-in") },
                         disconnect: { XCTFail("Rendering disconnected") }, frameChanged: { frames[$0] = $1 })
                     try hosted(card, scale: scale, scheme: scheme) { host in
-                        var ids = ["identity", "disconnect"]
+                        var ids = ["identity", "disconnect", "disconnect-warning"]
                         if expired { ids.append("again") }
                         if isDefault || !expired { ids.append("default") }
                         let identity = try XCTUnwrap(frames["identity"])
