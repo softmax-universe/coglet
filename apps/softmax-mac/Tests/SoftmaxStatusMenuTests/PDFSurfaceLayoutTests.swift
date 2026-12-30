@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import PDFKit
 import SoftmaxCore
 import SwiftUI
