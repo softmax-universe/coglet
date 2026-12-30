@@ -11,12 +11,14 @@ final class FaceArbitrationTests: XCTestCase {
 
         model.faceHost.setElsewhere(true)
         XCTAssertEqual(face.panel.contentView?.isHidden, true)
+        XCTAssertTrue(face.panel.ignoresMouseEvents)
         XCTAssertTrue(model.ptt.suppressed)
         XCTAssertFalse(model.faceHost.hubConversation.speaks())
 
         model.faceHost.setElsewhere(false)
         XCTAssertEqual(face.panel.contentView?.isHidden, false)
         XCTAssertFalse(model.ptt.suppressed)
+        XCTAssertFalse(face.panel.ignoresMouseEvents)
     }
 
     func testTheBundledHubReportsTheFaceBeforeAndAfterItsPairing() async throws {

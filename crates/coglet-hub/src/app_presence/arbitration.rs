@@ -288,6 +288,8 @@ async fn session(
     if joining {
         post.send(json!([{"type":"face_join","peer_key":"00000000000000000000000000000000","face_kind":"mac_app"}])).await?;
     }
+    // Until its first winning reply this enrolled Mac has no lease to act on.
+    face.quiet(joining);
     let mut generation: Option<String> = None;
     let mut lease = Lease::default();
     let mut next = Instant::now();
@@ -320,7 +322,7 @@ async fn session(
                         generation = Some(g.to_owned()); joining = false; joined_by = None;
                         next = Instant::now();
                     }
-                    Some("face_refused") if joining => { joining = false; joined_by = None; }
+                    Some("face_refused") if joining => { joining = false; joined_by = None; face.quiet(false); }
                     Some("face_state") => if let Some(g) = &generation
                         && lease.state(&v, Instant::now(), g).is_err() { break Err(()) },
                     Some("error") => break Err(()),

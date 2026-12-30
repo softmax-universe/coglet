@@ -71,6 +71,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         _ = listeningThought
         elsewhere = model.faceHost.elsewhere.sink { [weak self] away in
             self?.orb?.contentView?.isHidden = away
+            self?.orb?.ignoresMouseEvents = away
             self?.onChange?()
         }
         screenObserver = NotificationCenter.default.addObserver(
@@ -129,6 +130,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             button.addSubview(canvas)
             panel.contentView = button
             button.isHidden = model.faceHost.elsewhere.value
+            panel.ignoresMouseEvents = model.faceHost.elsewhere.value
             if let origin = initialOrigin() { panel.setFrameOrigin(origin) }
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             orb = panel

@@ -101,7 +101,7 @@ final class FaceHost: ObservableObject {
         hubConversation.onAwaitingReplyChanged = { [weak self] in self?.updateFromShell() }
         hubConversation.onReplyProgress = { [weak self] in self?.restartQuietGrace() }
         hubConversation.speaks = { [weak self, weak shell] in
-            self?.elsewhere.value != true && shell?.replies.modes.speaks ?? true
+            self?.elsewhere.value != true && (shell?.replies.modes.speaks ?? true)
         }
         hubConversation.onText = { [weak shell] turn, text, chunk in
             shell?.replies.presenter.set(text, chunk: chunk, turn: turn)
@@ -325,6 +325,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         // A hidden view leaves a clear panel, which lets clicks through.
         elsewhere = host.elsewhere.sink { [weak self] away in
             self?.panel.contentView?.isHidden = away
+            self?.panel.ignoresMouseEvents = away
             self?.onChange?()
         }
         if !persist || !panel.setFrameUsingName("SoftmaxFace") {
