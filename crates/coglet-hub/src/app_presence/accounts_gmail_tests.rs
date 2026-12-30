@@ -1,0 +1,203 @@
+use super::super::tests::{USER, composio};
+use super::*;
+use std::sync::{Arc, mpsc::Receiver};
+
+type World = Arc<Mutex<Vec<Value>>>;
+type Asked = Receiver<(String, Value)>;
+
+fn connection(id: &str, status: &str, created: &str, address: &str) -> Value {
+    json!({"id":id,"status":status,"user_id":USER,"auth_config":{"id":"ac_1"},
+        "created_at":created,"address":address})
+}
+
+fn two() -> Vec<Value> {
+    vec![
+        connection("ca_new", "ACTIVE", "2026-02", "work@example.com"),
+        connection("ca_old", "ACTIVE", "2026-01", "home@example.com"),
+    ]
+}
+
+/// A Composio that keeps these sign-ins and forgets the ones it is told to.
+fn keeping(connections: Vec<Value>) -> (Accounts, Asked, World) {
+    let world = Arc::new(Mutex::new(connections));
+    let kept = world.clone();
+    let (accounts, asked) = composio(move |asked, body| {
+        let mut kept = kept.lock().unwrap();
+        let found = if asked.contains("/auth_configs") {
+            json!({"items":[{"id":"ac_1","name":"softmax-gmail-full-1"}]})
+        } else if let Some(path) = asked.strip_prefix("DELETE /api/v3.1/connected_accounts/") {
+            let id = path.split('?').next().unwrap();
+            kept.retain(|c| c["id"] != id);
+            json!({})
+        } else if asked.contains("/connected_accounts/link") {
+            json!({"redirect_url":"https://connect.composio.dev/link/lk_2"})
+        } else if asked.contains("/connected_accounts") {
+            let active = asked.contains("statuses=ACTIVE");
+            let items: Vec<_> = kept
+                .iter()
+                .filter(|c| !active || c["status"] == "ACTIVE")
+                .collect();
+            json!({"items":items})
+        } else if body["endpoint"] == PROFILE {
+            let of = kept.iter().find(|c| c["id"] == body["connected_account_id"]);
+            json!({"status":200,"data":{"emailAddress":of.unwrap()["address"]}})
+        } else {
+            json!({"status":200,"data":{"resultSizeEstimate":0}})
+        };
+        (200, found)
+    });
+    (accounts, asked, world)
+}
+
+fn ask(accounts: &Accounts, action: &str, id: Option<&str>) -> Value {
+    let mut asked = json!({"kind":"account","service":"gmail","do":action});
+    if let Some(id) = id {
+        asked["account"] = json!(id);
+    }
+    accounts.settings(&asked)
+}
+
+/// The account that a search reads, or why none is read.
+fn read(accounts: &Accounts, asked: &Asked) -> Result<String, String> {
+    let _ = asked.try_iter().count();
+    let answer = accounts.read(private::GMAIL, &json!({"query":"x"}));
+    if let Some(error) = answer["error"].as_str() {
+        return Err(error.into());
+    }
+    let (_, body) = asked.try_iter().last().unwrap();
+    Ok(body["connected_account_id"].as_str().unwrap().into())
+}
+
+fn changes(asked: &Asked) -> Vec<String> {
+    let all = asked.try_iter().map(|(path, _)| path);
+    all.filter(|p| p.starts_with("DELETE ") || p.contains("/link"))
+        .collect()
+}
+
+#[test]
+fn two_accounts_are_listed_and_the_chosen_one_is_read() {
+    let (accounts, asked, _) = keeping(two());
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_old", "the first one");
+    let listed = ask(&accounts, "status", None);
+    assert_eq!(listed["state"], "connected");
+    assert_eq!(
+        listed["accounts"],
+        json!([
+            {"id":"ca_old","address":"home@example.com","expired":false,"default":true},
+            {"id":"ca_new","address":"work@example.com","expired":false,"default":false},
+        ])
+    );
+    let listed = ask(&accounts, "default", Some("ca_new"));
+    assert_eq!(listed["accounts"][1]["default"], true);
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+}
+
+#[test]
+fn only_add_makes_a_second_sign_in() {
+    let (accounts, asked, _) = keeping(vec![two().remove(1)]);
+    assert_eq!(ask(&accounts, "connect", None)["state"], "connected");
+    assert_eq!(changes(&asked), Vec::<String>::new());
+    let added = ask(&accounts, "add", None);
+    assert_eq!(added["state"], "sign_in");
+    let sent: Vec<_> = asked
+        .try_iter()
+        .filter(|(path, _)| path.contains("/link"))
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1, json!({"auth_config_id":"ac_1","user_id":USER}));
+}
+
+#[test]
+fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
+    let mut connections = two();
+    // Never finished, so it was never an account.
+    connections.push(connection("ca_never", "EXPIRED", "2025-01", ""));
+    let (accounts, asked, world) = keeping(connections);
+    ask(&accounts, "status", None);
+    world.lock().unwrap()[1]["status"] = json!("EXPIRED");
+    let listed = ask(&accounts, "status", None);
+    assert_eq!(listed["accounts"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["accounts"][0]["expired"], true);
+    assert_eq!(listed["accounts"][0]["default"], true);
+    assert_eq!(listed["accounts"][0]["address"], "home@example.com");
+    assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    assert_eq!(ask(&accounts, "default", Some("ca_old"))["error"], "unknown_account");
+    let _ = asked.try_iter().count();
+
+    assert_eq!(ask(&accounts, "again", Some("ca_old"))["state"], "sign_in");
+    assert_eq!(changes(&asked), ["POST /api/v3.1/connected_accounts/link"]);
+    let again = connection("ca_again", "ACTIVE", "2026-03", "Home@example.com");
+    world.lock().unwrap().push(again);
+    let listed = ask(&accounts, "status", None);
+    // Forgotten only: ending it at Google would end the new sign-in too.
+    assert_eq!(changes(&asked), ["DELETE /api/v3.1/connected_accounts/ca_old"]);
+    assert_eq!(listed["accounts"][1]["id"], "ca_again");
+    assert_eq!(listed["accounts"][1]["default"], true);
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_again");
+}
+
+#[test]
+fn a_foreign_id_is_never_touched() {
+    let mut connections = two();
+    let mut other = connection("ca_other", "ACTIVE", "2026-01", "x@example.com");
+    other["user_id"] = json!("somebody");
+    let mut wider = connection("ca_wider", "ACTIVE", "2026-01", "y@example.com");
+    wider["auth_config"]["id"] = json!("ac_2");
+    connections.extend([other, wider]);
+    let (accounts, asked, _) = keeping(connections);
+    for id in ["ca_other", "ca_wider", "ca_gone", "../auth_configs/ac_1", ""] {
+        for action in ["disconnect", "again", "default"] {
+            let answer = ask(&accounts, action, Some(id));
+            assert_eq!(answer["error"], "unknown_account", "{action} {id}");
+        }
+    }
+    let numbered = json!({"service":"gmail","do":"disconnect","account":1});
+    assert_eq!(accounts.settings(&numbered)["error"], "unknown_account");
+    assert_eq!(changes(&asked), Vec::<String>::new());
+}
+
+#[test]
+fn disconnecting_ends_exactly_one() {
+    let (accounts, asked, world) = keeping(two());
+    ask(&accounts, "status", None);
+    assert_eq!(ask(&accounts, "disconnect", None)["error"], "which_account");
+    assert_eq!(changes(&asked), Vec::<String>::new());
+    let answer = ask(&accounts, "disconnect", Some("ca_old"));
+    assert_eq!(answer["state"], "connected");
+    assert_eq!(
+        changes(&asked),
+        ["DELETE /api/v3.1/connected_accounts/ca_old?revoke_on_delete=true"]
+    );
+    assert_eq!(answer["accounts"][0]["id"], "ca_new");
+    assert_eq!(answer["accounts"][0]["default"], true);
+    let answer = ask(&accounts, "disconnect", Some("ca_new"));
+    assert_eq!(answer["state"], "not_connected");
+    assert_eq!(answer["accounts"], json!([]));
+    assert!(world.lock().unwrap().is_empty());
+}
+
+#[test]
+fn one_of_two_sign_ins_of_a_mailbox_is_only_forgotten() {
+    let mut connections = two();
+    connections[0]["address"] = json!("home@example.com");
+    let (accounts, asked, _) = keeping(connections);
+    ask(&accounts, "status", None);
+    let _ = asked.try_iter().count();
+    let answer = ask(&accounts, "disconnect", Some("ca_new"));
+    assert_eq!(answer["state"], "connected");
+    assert_eq!(changes(&asked), ["DELETE /api/v3.1/connected_accounts/ca_new"]);
+}
+
+#[test]
+fn the_choice_outlasts_the_hub() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let (accounts, _asked, _) = keeping(two());
+    ask(&accounts.kept_at(file.clone()), "default", Some("ca_new"));
+    let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let (accounts, asked, _) = keeping(two());
+    let accounts = accounts.kept_at(file);
+    assert_eq!(read(&accounts, &asked).unwrap(), "ca_new");
+}
