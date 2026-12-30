@@ -1,10 +1,7 @@
 //! Host-owned Face and application-domain presence orchestration.
 mod accounts;
-<<<<<<< 05e5f8ba2bbb4935b9f167d0ca126aa06c24f987
 pub mod apps;
-=======
 mod arbitration;
->>>>>>> b42b1e0da447e95f1f545de68c0f9de06a121fcf
 mod backend;
 mod media;
 mod place;
