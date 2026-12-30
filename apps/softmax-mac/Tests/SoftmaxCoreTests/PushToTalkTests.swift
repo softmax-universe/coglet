@@ -227,6 +227,44 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
             XCTAssertEqual(live.count, 2)
         }
     }
+    func testExistingToggleCaptureIsDiscardedByProvisionalHideStop() async {
+        let (ptt, keys, audio, clock) = fixture()
+        ptt.mode = .toggle
+        keys.send(.press); keys.send(.release)
+        clock.time = 12
+        keys.allowsLiveFrames = false; keys.send(.press)
+        keys.send(.release); ptt.tick()
+        XCTAssertEqual(ptt.state, .listening)
+        XCTAssertEqual(audio.stops, 0, "first hide tap must not submit accumulated audio")
+        // GlobalTalkKey cancels at secondPress, before hide on second release.
+        keys.send(.cancelled)
+        keys.allowsLiveFrames = true; clock.time = 13; ptt.tick()
+        XCTAssertEqual(ptt.state, .idle)
+        XCTAssertEqual(audio.stops, 1)
+        // The next ordinary utterance is the stream's first, proving none escaped.
+        audio.result = [PCMFrame(samples: [0.5], sampleRate: 16000, timestamp: 13)]
+        keys.send(.press); keys.send(.release); clock.time = 14; keys.send(.press)
+        var events = ptt.speechInput.makeAsyncIterator()
+        guard case .utterance(let utterance) = await events.next() else { return XCTFail() }
+        XCTAssertEqual(utterance.startedAt, 13)
+        ptt.shutdown()
+    }
+    func testSingleProvisionalToggleStopCommitsAtOriginalTimestamp() async {
+        for duration in [0.150, 0.200, 0.249] {
+            let (ptt, keys, audio, clock) = fixture()
+            defer { ptt.shutdown() }
+            ptt.mode = .toggle; keys.send(.press); keys.send(.release)
+            clock.time = 12; keys.allowsLiveFrames = false; keys.send(.press)
+            clock.time += duration; keys.send(.release); ptt.tick()
+            XCTAssertEqual(audio.stops, 0)
+            clock.time += 0.351; keys.allowsLiveFrames = true; ptt.tick()
+            XCTAssertEqual(ptt.state, .thinking)
+            XCTAssertEqual(audio.stops, 1)
+            var events = ptt.speechInput.makeAsyncIterator()
+            guard case .utterance(let utterance) = await events.next() else { return XCTFail() }
+            XCTAssertEqual(utterance.endedAt, 12, "recognition delay must not extend audio")
+        }
+    }
     func testUICaptureNeedsOnlyMicrophoneNotInputMonitoring() async {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
