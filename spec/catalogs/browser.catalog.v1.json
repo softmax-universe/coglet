@@ -1115,10 +1115,44 @@
                 "min": 1,
                 "op": "range"
               }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "undo"
+              }
+            },
+            {
+              "name": "change_id",
+              "optional": false,
+              "type": {
+                "name": "browser-change-id",
+                "op": "ref"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "undo"
+              }
             },
             {
               "name": "label",
-              "optional": true,
+              "optional": false,
               "type": {
                 "name": "browser-edit-label",
                 "op": "ref"

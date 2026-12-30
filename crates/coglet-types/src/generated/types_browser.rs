@@ -364,8 +364,6 @@ pub struct BrowserEdit9 {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit9 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -380,11 +378,41 @@ impl BrowserEdit9 {
 #[allow(non_snake_case)]
 pub struct BrowserEdit10 {
     pub kind: String,
+    pub change_id: BrowserBrowserChangeId,
+}
+impl BrowserEdit10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserEdit11 {
+    pub kind: String,
+    pub label: BrowserBrowserEditLabel,
+}
+impl BrowserEdit11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserEdit12 {
+    pub kind: String,
     #[serde(rename = "for")]
     pub for_: String,
     pub name: String,
 }
-impl BrowserEdit10 {
+impl BrowserEdit12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser-edit", self)
     }
@@ -405,6 +433,8 @@ pub enum BrowserEdit {
     Variant8(BrowserEdit8),
     Variant9(BrowserEdit9),
     Variant10(BrowserEdit10),
+    Variant11(BrowserEdit11),
+    Variant12(BrowserEdit12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1500,8 +1530,6 @@ pub struct BrowserBrowserEdit9 {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit9 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1516,11 +1544,41 @@ impl BrowserBrowserEdit9 {
 #[allow(non_snake_case)]
 pub struct BrowserBrowserEdit10 {
     pub kind: String,
+    pub change_id: BrowserBrowserChangeId,
+}
+impl BrowserBrowserEdit10 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserEdit11 {
+    pub kind: String,
+    pub label: BrowserBrowserEditLabel,
+}
+impl BrowserBrowserEdit11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-edit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-edit", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserEdit12 {
+    pub kind: String,
     #[serde(rename = "for")]
     pub for_: String,
     pub name: String,
 }
-impl BrowserBrowserEdit10 {
+impl BrowserBrowserEdit12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser::browser-edit", self)
     }
@@ -1541,6 +1599,8 @@ pub enum BrowserBrowserEdit {
     Variant8(BrowserBrowserEdit8),
     Variant9(BrowserBrowserEdit9),
     Variant10(BrowserBrowserEdit10),
+    Variant11(BrowserBrowserEdit11),
+    Variant12(BrowserBrowserEdit12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

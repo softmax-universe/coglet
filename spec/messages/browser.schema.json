@@ -765,9 +765,6 @@
             "kind": {
               "const": "undo"
             },
-            "label": {
-              "$ref": "#/$defs/browser-edit-label"
-            },
             "steps": {
               "maximum": 1000,
               "minimum": 1,
@@ -776,6 +773,38 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "change_id": {
+              "$ref": "#/$defs/browser-change-id"
+            },
+            "kind": {
+              "const": "undo"
+            }
+          },
+          "required": [
+            "kind",
+            "change_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "undo"
+            },
+            "label": {
+              "$ref": "#/$defs/browser-edit-label"
+            }
+          },
+          "required": [
+            "kind",
+            "label"
           ],
           "type": "object"
         },
