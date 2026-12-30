@@ -421,7 +421,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         orbOverlay.conversationAnchor = { [weak self] in self?.model.faceHost.visible == true ? self?.face.frame : nil }
         return face
     }
-
     func showFace() {
         face.show()
         talkHUD.update(model: model, faceVisible: true)
