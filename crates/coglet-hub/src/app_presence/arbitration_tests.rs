@@ -310,5 +310,8 @@ async fn a_lost_connection_gives_the_face_back() {
     );
     assert!(ended.await.is_err());
     server.await.unwrap();
-    assert_eq!((said.recv().await, said.recv().await), (Some(true), Some(false)));
+    assert_eq!(
+        (said.recv().await, said.recv().await),
+        (Some(true), Some(false))
+    );
 }
