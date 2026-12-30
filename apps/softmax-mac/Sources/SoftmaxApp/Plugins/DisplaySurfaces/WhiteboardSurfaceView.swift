@@ -155,7 +155,25 @@ private struct WhiteboardNativeCanvas: NSViewRepresentable {
         }
         previous = position; needsDisplay = true
     }
+    private func sample(_ point: DisplayWhiteboard.Point) {
+        guard !points.isEmpty, tool == .draw || tool == .circle else { return }
+        guard points.last != point else { return }
+        if tool == .circle { points = [points[0], point]; return }
+        if points.count == 512 {
+            // Compact in place: retain the start and previous endpoint, then append the
+            // current pointer. No unsampled tail or separate, unbounded drag history.
+            var destination = 1
+            for source in stride(from: 2, to: points.count - 1, by: 2) {
+                points[destination] = points[source]
+                destination += 1
+            }
+            points[destination] = points[points.count - 1]
+            points.removeSubrange((destination + 1)..<points.count)
+        }
+        points.append(point)
+    }
     override func mouseUp(with event: NSEvent) {
+        sample(canvasPoint(convert(event.locationInWindow, from: nil)))
         if points.count >= 2 {
             commit(.init(kind: tool == .circle ? .circle : .stroke, points: points))
         }
