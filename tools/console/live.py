@@ -137,8 +137,18 @@ class LiveExport:
                     owner['children'].append(event['source'])
         presence = dict(known=False,attention=None,present=[],limit=0)
         p = value.get('presence')
-        if isinstance(p,dict) and p.get('cogent')=='hub:'+hub and p.get('attention') in seen and isinstance(p.get('present'),list) and set(p['present']) <= seen:
-            presence = dict(known=True,attention=p['attention'],present=p['present'],limit=p['limit'])
+        if isinstance(p,dict) and p.get('cogent')=='hub:'+hub:
+            attention, present = p.get('attention'), p.get('present')
+            # Objects and arrays cannot be identities; they would fail the set lookups below.
+            if isinstance(attention,(dict,list)):
+                raise ValueError('Invalid presence record')
+            if attention in seen and isinstance(present,list):
+                if any(isinstance(member,(dict,list)) for member in present):
+                    raise ValueError('Invalid presence record')
+                if set(present) <= seen:
+                    if 'limit' not in p:
+                        raise ValueError('Invalid presence record')
+                    presence = dict(known=True,attention=attention,present=present,limit=p['limit'])
         edges = []
         identities = {n['id'] for n in nodes}
         for source,target in sorted({(e['source'],e['target']) for e in events if e['source'] in identities}):
