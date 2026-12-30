@@ -376,7 +376,7 @@ struct Scene3DPins: View {
                 if let at = orbit.project(callouts[index].point, width: size.width, height: size.height),
                    (0...size.width).contains(at.x), (0...size.height).contains(at.y) {
                     Circle().fill(Color.accentColor).frame(width: 8, height: 8).position(x: at.x, y: at.y)
-                    Scene3DCalloutLayout(point: at) {
+                    Scene3DCalloutLayout(point: CGPoint(x: at.x, y: at.y)) {
                         Scene3DCalloutLabel(text: callouts[index].label)
                     }
                 }

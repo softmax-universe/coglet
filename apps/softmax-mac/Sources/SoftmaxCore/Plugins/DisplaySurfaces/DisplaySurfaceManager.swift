@@ -63,7 +63,7 @@ extension DisplaySurfaceWindow {
 /// Prepared, unpresented PDF snapshot. Admission and the initial update precede eviction.
 @MainActor public protocol DisplayPreparedPDF: AnyObject {
     func snapshot() -> DisplayPDFState?
-    func release()
+    func dispose()
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
@@ -148,7 +148,7 @@ extension DisplaySurfaceHost {
         if case .pdf(let url) = content {
             try pdfUpdate.validate()
             let prepared = try host.preparePDF(url: url, policy: policy, update: pdfUpdate)
-            guard prepared.snapshot() != nil else { prepared.release(); throw DisplaySurfaceError.invalidPDF }
+            guard prepared.snapshot() != nil else { prepared.dispose(); throw DisplaySurfaceError.invalidPDF }
             window = host.makePDFWindow(id: id, content: content, title: resolved, prepared: prepared, onClosed: onClosed)
         } else {
             window = host.makeWindow(id: id, content: content, title: resolved, onClosed: onClosed)

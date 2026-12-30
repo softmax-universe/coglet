@@ -7,7 +7,7 @@ import XCTest
         var closed = false
         var updates: [DisplayPDFUpdate] = []
         func close() { closed = true }
-        func release() { close() }
+        func dispose() { close() }
         func snapshot() -> DisplayPDFState? { updatePDF(updates.last ?? .init()) }
         func pdfState() -> DisplayPDFState? { snapshot() }
         func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
