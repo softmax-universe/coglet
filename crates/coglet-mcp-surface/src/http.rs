@@ -87,7 +87,9 @@ fn exchange(
         return Ok(reply);
     };
     let stream = header("content-type").is_some_and(|t| t.starts_with("text/event-stream"));
-    let mut body = BufReader::new(response.take(MAX_MESSAGE as u64));
+    // SSE has no cumulative body limit: comments and earlier messages may
+    // precede the response. `events` bounds each line and assembled message.
+    let body = BufReader::new(response);
     let accept = |reply: &mut Reply, text: &str| -> Result<(), Error> {
         match rpc::classify(serde_json::from_str(text).map_err(|e| broken(&e))?) {
             Incoming::Response(id, result) if id == Some(want) => reply.result = Some(result),
