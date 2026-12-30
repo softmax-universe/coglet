@@ -58,6 +58,40 @@ import FoundationNetworking
             XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
         }
     }
+    func testGeminiBargeInUploadsBeforeOldTerminalButDiscardsOldOutput() async {
+        let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+        voice.requiresSessionAdmission = true
+        voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
+        voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
+        voice.begin(operation: 1); voice.submit(utterance())
+        let generation = voice.incarnation
+        var replies: [UInt64] = [], audio = 0, events = 0, finished = 0
+        voice.onReplyText = { _, operation in replies.append(operation) }
+        voice.onAudio = { _ in audio += 1 }
+        voice.onEvent = { _ in events += 1 }
+        voice.onTurnFinished = { finished += 1 }
+        voice.interrupt(); voice.begin(operation: 2)
+        let before = h.socket.sent.count
+        voice.liveFrame(frames()[0], operation: 2)
+        let interruptionFrames = h.socket.sent.dropFirst(before).compactMap { $0["realtimeInput"] as? [String: Any] }
+        XCTAssertTrue(interruptionFrames.contains { $0["audio"] != nil }, "server VAD must hear new speech before the old reply ends")
+        let afterLive = h.socket.sent.count
+        voice.submit(utterance(2))
+        XCTAssertEqual(h.socket.sent.count, afterLive, "commit waits for the old output fence")
+        let starts = events
+        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"old\"},\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"AAA=\"}}]}}}")
+        h.receive?("{\"toolCall\":{\"functionCalls\":[{\"id\":\"stale\",\"name\":\"face.look\",\"args\":{}}]}}")
+        XCTAssertTrue(replies.isEmpty); XCTAssertEqual(audio, 0); XCTAssertEqual(events, starts)
+        XCTAssertEqual(finished, 0)
+        h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+        XCTAssertEqual(h.socket.sent.count, afterLive + 1, "only audioStreamEnd remains; do not resend the uploaded prefix")
+        XCTAssertEqual((h.socket.sent.last?["realtimeInput"] as? [String: Any])?["audioStreamEnd"] as? Bool, true)
+        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"new\"},\"turnComplete\":true}}")
+        XCTAssertEqual(replies, [2]); XCTAssertEqual(finished, 1)
+        XCTAssertEqual(voice.incarnation, generation); XCTAssertEqual(voice.admittedSession, "hands-free")
+        XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
+        voice.close()
+    }
     func testConversationModeRequiresExplicitDelegation() {
         XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
         XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
