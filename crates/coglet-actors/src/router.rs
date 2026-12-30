@@ -10,11 +10,15 @@ use crate::actor::{
     CogAddr, CorrId, Effects, Event, EventPayload, RoleTag, SessionId, StepContext,
 };
 
+/// Source compatibility for embeddings using the old observation name.
+pub type PresenceMode = ObservationMode;
+
 pub const MAX_CELL_MAIL_HOPS: u8 = 2;
 pub type MailId = String;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PresenceMode {
+/// Whether an operator is watching progress, independent of cogent presence.
+pub enum ObservationMode {
     Present {
         observer_session: SessionId,
         since_ms: u64,
@@ -78,7 +82,7 @@ pub enum RouterIn {
         addr_prefix: String,
         peer_hub: String,
     },
-    SetPresence(PresenceMode),
+    SetPresence(ObservationMode),
     FlushCheckIn,
     Deliver(RoutedMsg),
     ReportProgress {
@@ -126,7 +130,7 @@ pub enum RouterOut {
 #[derive(Clone, Debug)]
 pub struct Router {
     operator_adapter_id: AdapterId,
-    presence: PresenceMode,
+    observation: ObservationMode,
     local_endpoints: BTreeSet<CogAddr>,
     peer_prefixes: BTreeMap<String, String>,
     check_in_buffer: VecDeque<CheckInItem>,
@@ -148,7 +152,7 @@ impl Router {
     pub fn new(operator_adapter_id: impl Into<String>) -> Self {
         Self {
             operator_adapter_id: operator_adapter_id.into(),
-            presence: PresenceMode::Absent { last_seen_ms: 0 },
+            observation: ObservationMode::Absent { last_seen_ms: 0 },
             local_endpoints: BTreeSet::new(),
             peer_prefixes: BTreeMap::new(),
             check_in_buffer: VecDeque::new(),
@@ -166,8 +170,13 @@ impl Router {
         self
     }
 
-    pub fn presence(&self) -> &PresenceMode {
-        &self.presence
+    pub fn observation(&self) -> &ObservationMode {
+        &self.observation
+    }
+
+    /// Compatibility accessor; this is operator observation, not cogent attention.
+    pub fn presence(&self) -> &ObservationMode {
+        self.observation()
     }
 
     pub fn register_local(&mut self, addr: CogAddr) {
@@ -199,9 +208,9 @@ impl Router {
         })
     }
 
-    fn apply_presence_change(&mut self, next: PresenceMode, outputs: &mut Vec<RouterOut>) {
-        let became_present = matches!(next, PresenceMode::Present { .. });
-        self.presence = next;
+    fn apply_observation_change(&mut self, next: ObservationMode, outputs: &mut Vec<RouterOut>) {
+        let became_present = matches!(next, ObservationMode::Present { .. });
+        self.observation = next;
         if became_present && let Some(digest) = self.drain_check_in() {
             outputs.push(digest);
         }
@@ -336,8 +345,8 @@ impl Actor for Router {
                     ..
                 } if *adapter == self.operator_adapter_id => {
                     if event_name == "presence.set" {
-                        if let Ok(mode) = serde_json::from_value::<PresenceMode>(payload.clone()) {
-                            self.apply_presence_change(mode, &mut fx.outputs);
+                        if let Ok(mode) = serde_json::from_value::<ObservationMode>(payload.clone()) {
+                            self.apply_observation_change(mode, &mut fx.outputs);
                         }
                     } else if event_name == "presence.flush"
                         && let Some(digest) = self.drain_check_in()
@@ -376,7 +385,7 @@ impl Actor for Router {
                                 sender: ev.sender.clone(),
                             });
                         } else {
-                            self.apply_presence_change(mode.clone(), &mut fx.outputs);
+                            self.apply_observation_change(mode.clone(), &mut fx.outputs);
                         }
                     }
                     RouterIn::FlushCheckIn => {
@@ -402,7 +411,7 @@ impl Actor for Router {
                         summary,
                     } => {
                         let src = ev.sender.as_ref().map(|s| s.addr.clone());
-                        if matches!(self.presence, PresenceMode::Present { .. })
+                        if matches!(self.observation, ObservationMode::Present { .. })
                             || *stuck
                             || *is_human_ask
                         {

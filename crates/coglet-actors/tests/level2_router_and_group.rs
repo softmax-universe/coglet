@@ -6,7 +6,7 @@ use coglet_actors::{
     Actor, ActorException, AdaptedMember, AlarmKind, AuthenticatedSender, CellMail, CodeTreeHash,
     CogAddr, Coglet, CogletBundle, CogletGroup, DrainPolicy, Effects, Event, EventPayload,
     ExceptionKind, ForkPolicy, GroupIn, GroupOut, GroupPatchEnvelope, GroupPatchPlan, ManagedCell,
-    Manifest, MemberMutation, MemberWiring, PortSchema, PresenceMode, ReplicaPolicy, RevisionState,
+    Manifest, MemberMutation, MemberWiring, PortSchema, ObservationMode, ReplicaPolicy, RevisionState,
     RoleTag, Router, RouterIn, RouterOut, StepContext, TopologyAlarm, prepare_group_plan,
 };
 
@@ -39,7 +39,7 @@ fn router_presence_gate_and_cell_mail_hop_and_cycle_guards() {
                 10,
                 1,
                 sender("cog://athena/vulcan/exec/builder", RoleTag::Builder),
-                RouterIn::SetPresence(PresenceMode::Present {
+                RouterIn::SetPresence(ObservationMode::Present {
                     observer_session: "s1".into(),
                     since_ms: 10,
                 }),

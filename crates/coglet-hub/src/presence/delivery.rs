@@ -499,7 +499,8 @@ impl Store {
             |r| r.get(0),
         )?;
         if exists {
-            tx.execute("UPDATE domain_unread_updates SET domain=?3,text=?4 WHERE cogent=?1 AND delivery_id=?2 AND domain=''", params![cogent,delivery_id,domain,text])?;
+            tx.commit()?;
+            return Ok(());
         }
         let has_domain: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND domain=?2)",
