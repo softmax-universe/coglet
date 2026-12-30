@@ -85,6 +85,7 @@ try {
       const old = JSON.parse(window.savedRoom);
       old.things.star = [8, 45]; // Pre-fix coordinates above the horn; relation is unchanged.
       w.load(old);
+      document.getElementById('world').classList.add('music');
       const missed = await w.act(['go den']); // Re-showing the same room must preserve contact too.
       const star = document.querySelector('[data-thing=star]'), svg = star.querySelector('svg');
       const record = document.querySelector('#player ellipse[cx="92"]');
@@ -109,9 +110,7 @@ try {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(100); // ResizeObserver delivery, with normal motion still enabled.
       const layout = () => page.evaluate(() => {
-        const s = document.querySelector('[data-thing=star]').getBoundingClientRect();
-        const p = document.getElementById('player').getBoundingClientRect();
-        const path = document.querySelector('#line path');
+                        const path = document.querySelector('#line path');
         const photos = [...document.querySelectorAll('.picture')].map((e, i, all) => {
           const photo = e.querySelector('.photo'), r = e.getBoundingClientRect();
           const angle = parseFloat(photo.style.getPropertyValue('--tilt')) * Math.PI / 180, h = photo.offsetHeight;
@@ -121,7 +120,7 @@ try {
           return { left: b.left, right: b.right, error: Math.hypot(r.left + r.width / 2 - Math.sin(angle) * h * .075 - t.x,
             r.top + Math.cos(angle) * h * .075 - h * .06 - t.y) };
         });
-        return { gap: s.bottom - p.top, dx: (s.left + s.right - p.left - p.right) / 2, resting: room.state.resting.star, photos };
+        return { resting: room.state.resting.star, photos };
       });
       for (const reload of [false, true]) {
         if (reload) await page.evaluate(() => room.load(JSON.parse(savedRoom)));

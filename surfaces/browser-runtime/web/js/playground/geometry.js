@@ -52,12 +52,10 @@ export class Geometry {
     const mark = element.querySelector(`[data-${kind}]`);
     if (!mark) return;
     const [x, y] = mark.dataset[kind].split(" ").map(Number);
-    if (element.classList.contains("thing") && mark.tagName.toLowerCase() === "svg") {
-      // Ignore decorative bob/hover while planning contact; resting stops them.
-      const r = box(element), v = mark.viewBox.baseVal;
-      return { x: r.left + x / v.width * r.width, y: r.top + y / v.height * r.height };
-    }
-    return new DOMPoint(x, y).matrixTransform(mark.getScreenCTM());
+    // All these drawings fill the button width with their own aspect ratio.
+    // Use the unanimated viewport: contact disables bob/hover/sway on both ends.
+    const svg = mark.ownerSVGElement ?? mark, r = box(element), v = svg.viewBox.baseVal;
+    return { x: r.left + x / v.width * r.width, y: r.top + y / v.width * r.width };
   }
   goal(thing, relation, target) {
     // The window is descriptive, not a shelf: do not offer impossible contact above it.

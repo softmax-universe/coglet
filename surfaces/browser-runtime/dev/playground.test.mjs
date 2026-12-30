@@ -162,6 +162,21 @@ await check("it moves things, wears them, and leaves out what the page does not 
   assert.equal(ann.context.pages().length, 1);
   await ann.picture("2-wild");
 });
+await check("on the player means contact with the record, including after reload", async () => {
+  await ann.say("Put the star on the record player.", "On the record.\n> place star on player");
+  const contact = () => ann.page.evaluate(() => {
+    const svg = document.querySelector('[data-thing=star] svg');
+    const record = document.querySelector('#player ellipse[cx="92"]');
+    const a = new DOMPoint(50, 93.1).matrixTransform(svg.getScreenCTM());
+    const b = new DOMPoint(92, 108).matrixTransform(record.getScreenCTM());
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  });
+  await until(async () => await contact() < 2, "the star rests on the drawn record");
+  await ann.picture("2-record-contact");
+  await ann.page.reload();
+  await ann.page.locator("body.ready").waitFor();
+  assert.ok(await contact() < 2);
+});
 await check("it knows what they point at, also while they speak", async () => {
   const { page } = ann, over = async (id) => {
     const box = await ann.thing(id).boundingBox();
