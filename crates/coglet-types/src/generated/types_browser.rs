@@ -1045,10 +1045,25 @@ impl BrowserStep10 {
 #[allow(non_snake_case)]
 pub struct BrowserStep11 {
     pub kind: String,
+    pub report: bool,
+}
+impl BrowserStep11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserStep12 {
+    pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
 }
-impl BrowserStep11 {
+impl BrowserStep12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser-step", self)
     }
@@ -1070,6 +1085,7 @@ pub enum BrowserStep {
     Variant9(BrowserStep9),
     Variant10(BrowserStep10),
     Variant11(BrowserStep11),
+    Variant12(BrowserStep12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2202,10 +2218,25 @@ impl BrowserBrowserStep10 {
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep11 {
     pub kind: String,
+    pub report: bool,
+}
+impl BrowserBrowserStep11 {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-step", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-step", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserStep12 {
+    pub kind: String,
     #[serde(rename = "ref")]
     pub ref_: BrowserBrowserRef,
 }
-impl BrowserBrowserStep11 {
+impl BrowserBrowserStep12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
         crate::encode_typed("browser::browser-step", self)
     }
@@ -2227,6 +2258,7 @@ pub enum BrowserBrowserStep {
     Variant9(BrowserBrowserStep9),
     Variant10(BrowserBrowserStep10),
     Variant11(BrowserBrowserStep11),
+    Variant12(BrowserBrowserStep12),
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -3598,15 +3598,15 @@ func DecodeBrowserStep10(raw []byte) (BrowserStep10, error) {
 
 // BrowserStep11 is branch 11 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
 type BrowserStep11 struct {
-	Kind string
-	Ref  BrowserBrowserRef
+	Kind   string
+	Report bool
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserStep11) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["kind"] = v.Kind
-	m["ref"] = v.Ref
+	m["report"] = v.Report
 	return m
 }
 
@@ -3620,7 +3620,7 @@ func asBrowserStep11(x any) (BrowserStep11, error) {
 	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
 		return out, err
 	}
-	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+	if out.Report, err = codec.AsBool(m["report"]); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -3644,6 +3644,56 @@ func DecodeBrowserStep11(raw []byte) (BrowserStep11, error) {
 		return zero, err
 	}
 	return asBrowserStep11(v)
+}
+
+// BrowserStep12 is branch 12 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
+type BrowserStep12 struct {
+	Kind string
+	Ref  BrowserBrowserRef
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserStep12) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["kind"] = v.Kind
+	m["ref"] = v.Ref
+	return m
+}
+
+func asBrowserStep12(x any) (BrowserStep12, error) {
+	var out BrowserStep12
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
+		return out, err
+	}
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func (BrowserStep12) isBrowserStep() {}
+
+// ToCBOR encodes the record as branch 12 of browser-step.
+func (v BrowserStep12) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("browser-step", 11, v)
+}
+
+// DecodeBrowserStep12 decodes an item that matches branch 12 of browser-step.
+func DecodeBrowserStep12(raw []byte) (BrowserStep12, error) {
+	var zero BrowserStep12
+	v, err := codec.DecodeProfile(raw)
+	if err != nil {
+		return zero, err
+	}
+	if err := schema.ValidateVariant("browser-step", 11, v); err != nil {
+		return zero, err
+	}
+	return asBrowserStep12(v)
 }
 
 func asBrowserStep(x any) (BrowserStep, error) {
@@ -3719,6 +3769,13 @@ func asBrowserStep(x any) (BrowserStep, error) {
 	}
 	if schema.ValidateVariant("browser-step", 10, x) == nil {
 		v, err := asBrowserStep11(x)
+		if err != nil {
+			return nil, err
+		}
+		return v, nil
+	}
+	if schema.ValidateVariant("browser-step", 11, x) == nil {
+		v, err := asBrowserStep12(x)
 		if err != nil {
 			return nil, err
 		}
