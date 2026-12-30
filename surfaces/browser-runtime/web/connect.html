@@ -234,7 +234,7 @@
     if (mine && !page && parent === top && parent !== window) reportPage?.();
     watch(({ event }) => {
       if (event === "disconnected") { clearAvatar(); says("I lost the connection. Trying again…"); }
-      if (event === "connected") says("");
+      if (event === "connected") { says(""); void reconnectAvatar(); }
       if (event === "signed-out") again();
     });
     if (open || before !== null) bear.talk();
