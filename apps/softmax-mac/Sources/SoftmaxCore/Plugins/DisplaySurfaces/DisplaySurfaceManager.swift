@@ -173,11 +173,8 @@ extension DisplaySurfaceWindow {
                 guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
-<<<<<<< 616ace138f208dfc4404aabd1efbd6b6423f6a62
         case .liveUI(let ui): try ui.validate()
-=======
         case .imageEditor(_, let recipe): try recipe.validate()
->>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
         case .map(let map): try map.validate()
         case .scene3d(let scene):
             try scene.validate()

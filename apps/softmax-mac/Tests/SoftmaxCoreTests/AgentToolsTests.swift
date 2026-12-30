@@ -104,11 +104,8 @@ import XCTest
             "display.draw commands,id,title;commands", "display.read_whiteboard id;id",
             "display.open_live_stream source_id;source_id", "display.kinds ;",
             "display.present kind,text,title,url;kind", "display.update_presentation id,kind,text,title,url;id,kind",
-<<<<<<< 616ace138f208dfc4404aabd1efbd6b6423f6a62
-            "display.show_ui html,state,title;html", "display.update_ui id,patch,state;id,state",
-=======
             "display.edit_image recipe,title,url;url", "display.annotate_image id,recipe;id,recipe",
->>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
+            "display.show_ui html,state,title;html", "display.update_ui id,patch,state;id,state",
             "apps.launch name;name", "screen_share.connect computer;computer",
             "music.now_playing player;", "music.control action,player,volume;action", "music.play kind,query;query,kind",
             "system.volume level,muted;", "system.battery_disk ;", "apps.quit name;name",
