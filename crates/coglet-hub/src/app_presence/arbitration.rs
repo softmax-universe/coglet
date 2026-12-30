@@ -287,7 +287,6 @@ async fn session(
     };
     // Quiesce/discard the lease before retiring. Network failures use the same cleanup,
     // but a failed leave never keeps a dead connection alive.
-    drop(lease);
     if let Some(g) = generation {
         post.leave(&g).await;
     }
