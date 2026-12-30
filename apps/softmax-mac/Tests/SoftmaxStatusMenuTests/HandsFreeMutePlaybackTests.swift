@@ -34,6 +34,7 @@ private struct MuteTokens: RealtimeTokenSource {
         shell.replies.modes.voice = true
         shell.replies.modes.outputMuted = false
         shell.faceHost = FaceHost(shell: shell, playbackDevice: device)
+        shell.handsFree = true // Select before wiring the owner; no real hardware starts in this fixture.
         var receive: (@MainActor (String) -> Void)?
         let session = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: MuteTokens()),
             sockets: { _, handler, _ in receive = handler; return socket })
