@@ -194,7 +194,7 @@ import FoundationNetworking
                 perform: { try await self.generateVideo($0) }),
             PluginTool(
                 name: Self.audioTool,
-                description: "Make an audio clip, only when the person asks; it costs money. kind speech reads prompt aloud (at most 1500 bytes, optional voice); kind music makes a 30 second music or soundscape clip from the description. Returns a url to play with display.show kind movie.",
+                description: "Make an audio clip, only when the person asks; it costs money. kind speech reads prompt aloud (at most 1500 bytes, optional voice); kind music makes a 30 second music or soundscape clip from the description. Returns a url to play with display.show_audio.",
                 properties: [
                     "kind": ["type": "string", "enum": ["speech", "music"]],
                     "prompt": PluginTool.string(Self.maxPromptBytes),
