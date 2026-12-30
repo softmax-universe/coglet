@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import zipfile
 
 from ci_inputs import (
@@ -35,7 +36,7 @@ def select_interval(repo: Path, base: str, head: str) -> dict[str, bool]:
     for path in paths:
         if not needs_deep_mac([path]):
             continue
-        if path.endswith(".swift") and path.startswith((
+        if path.endswith(".swift") and not path.endswith("/Package.swift") and path.startswith((
             "apps/softmax-mac/", "surfaces/face-mac/", "sdk/surface-swift/",
         )):
             selected["macos"] = selected["ui_app"] = True
@@ -124,5 +125,5 @@ def main_selection(repo: Path, env: dict) -> dict[str, bool]:
         if base:
             return select_interval(repo, base, env["GITHUB_SHA"])
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
-        print(f"Cannot verify main baseline: {type(exc).__name__}", file=__import__('sys').stderr)
+        print(f"Cannot verify main baseline: {type(exc).__name__}", file=sys.stderr)
     return dict.fromkeys(FAMILIES, True)
