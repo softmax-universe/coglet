@@ -52,7 +52,12 @@ public struct MediaStore: Sendable {
     private func prune(keeping newest: String) {
         let files = FileManager.default
         let clips = ((try? files.contentsOfDirectory(atPath: folder.path)) ?? [])
-            .filter { $0.hasPrefix(Self.prefix) }
+            .filter { name in
+                let file = URL(fileURLWithPath: name)
+                return ["mp4", "mp3", "wav"].contains(file.pathExtension)
+                    && name.hasPrefix(Self.prefix)
+                    && UUID(uuidString: String(file.deletingPathExtension().lastPathComponent.dropFirst(Self.prefix.count))) != nil
+            }
             .compactMap { name -> (name: String, date: Date, bytes: Int)? in
                 let path = folder.appendingPathComponent(name).path
                 guard let facts = try? files.attributesOfItem(atPath: path),
