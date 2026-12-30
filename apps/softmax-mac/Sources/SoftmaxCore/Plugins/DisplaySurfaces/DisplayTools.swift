@@ -89,9 +89,9 @@ extension AgentToolArguments {
         catch DisplaySurfaceError.pluginDisabled { return ["error": "Unavailable"] }
         catch { return ["error": "Denied"] }
         prune()
-        if let replace = request.replaceID {
-            guard let id = UUID(uuidString: replace), opened.contains(id) else { return ["error": "Denied"] }
-            surfaces.close(id); opened.removeAll { $0 == id }
+        let replacement = request.replaceID.flatMap(UUID.init(uuidString:))
+        if request.replaceID != nil {
+            guard let replacement, opened.contains(replacement) else { return ["error": "Denied"] }
         }
         let base = request.title.flatMap { $0.isEmpty ? nil : $0 } ?? DisplaySurfaceManager.title(nil, for: content)
         do {
