@@ -318,7 +318,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         }
         return data
     }
-    // Per-send flags, never O_NONBLOCK/SO_SNDTIMEO: dup shares the socket with
+    // Per-send checks, never O_NONBLOCK/SO_SNDTIMEO: dup shares the socket with
     // tool results. An observation must fail promptly on backpressure without
     // changing their blocking policy. The caller shuts down on any partial frame.
     static func write(_ object: [String: Any], fd: Int32, nonblocking: Bool = false) throws {
@@ -327,10 +327,22 @@ final class ComputerDomainBridge: @unchecked Sendable {
         let size = UInt32(body.count)
         var frame = Data([UInt8(size >> 24), UInt8((size >> 16) & 255), UInt8((size >> 8) & 255), UInt8(size & 255)])
         frame.append(body)
+        // Darwin can block in `send` despite MSG_DONTWAIT. A writable socket has room
+        // for its low-water mark, so a send no larger than that returns at once.
+        var lowWater: Int32 = 0
+        var optionSize = socklen_t(MemoryLayout<Int32>.size)
+        if nonblocking, getsockopt(fd, SOL_SOCKET, SO_SNDLOWAT, &lowWater, &optionSize) != 0 { throw WireError.invalid }
+        let limit = nonblocking ? max(1, Int(lowWater)) : frame.count
         try frame.withUnsafeBytes { bytes in
             var offset = 0
             while offset < bytes.count {
-                let n = Darwin.send(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset,
+                if nonblocking {
+                    var ready = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                    let found = Darwin.poll(&ready, 1, 100)
+                    if found < 0 && errno == EINTR { continue }
+                    guard found == 1, ready.revents == Int16(POLLOUT) else { throw WireError.invalid }
+                }
+                let n = Darwin.send(fd, bytes.baseAddress!.advanced(by: offset), min(limit, bytes.count - offset),
                                     nonblocking ? MSG_DONTWAIT : 0)
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw WireError.invalid }
