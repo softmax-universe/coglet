@@ -109,7 +109,13 @@ pub const INBOX: Contract = Contract {
     messages: &[("inbox.ask", Role::Open), ("inbox.answer", Role::Close)],
 };
 pub const CONTRACTS: [&Contract; 7] = [
-    &ROUTER, &INTERFACE, &WORKER, &STORE, &JUDGE, &AGGREGATOR, &INBOX,
+    &ROUTER,
+    &INTERFACE,
+    &WORKER,
+    &STORE,
+    &JUDGE,
+    &AGGREGATOR,
+    &INBOX,
 ];
 
 pub use crate::inbox::{Inbox, InboxEntry, InboxQuery, InboxReply, InboxRules};
