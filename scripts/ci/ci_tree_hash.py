@@ -333,6 +333,7 @@ def _verify_attestation_zip(
     expected_run_id: int | str,
     require_xcframework: bool = False,
     require_ui_app: bool = True,
+    expected_sha: str = "",
 ) -> tuple[bool, str]:
     _validate_suite(expected_suite)
     try:
