@@ -302,7 +302,8 @@ impl Accounts {
                         }
                         if memory.kept.chosen.as_deref() == Some(old.id.as_str()) {
                             let mut kept = memory.kept.clone();
-                            kept.chosen = Some(new);
+                            kept.chosen = Some(new.id.clone());
+                            kept.seen.insert(new.id.clone(), new.address.clone());
                             memory.commit(kept)?;
                             revision = memory.revision;
                         }
