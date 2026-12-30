@@ -14,10 +14,17 @@ export function localPage(publish, ownDocument = document) {
       platform: /Mac/.test(navigator.platform) ? "mac" : "other",
     };
   };
+  let cachedIcon, description;
+  const describe = () => ({
+    name: facts().name,
+    icon: ownDocument.querySelector('link[rel~="icon"]')?.href,
+  });
   const update = () => {
+    description = describe();
+    cachedIcon = undefined;
     const mine = ++generation;
     publish(facts());
-    const icon = ownDocument.querySelector('link[rel~="icon"]')?.href;
+    const icon = description.icon;
     if (!icon) return;
     const image = new Image();
     image.crossOrigin = "anonymous";
