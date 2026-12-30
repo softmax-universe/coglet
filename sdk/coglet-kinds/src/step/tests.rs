@@ -470,3 +470,54 @@ fn small_changes_of_a_large_state_write_little() {
         assert!(bytes < 64 * 1024, "{bytes}");
     }
 }
+
+#[test]
+fn null_state_is_present_and_bad_envelopes_fail_closed() {
+    let mut host = Fake::default();
+    host.message("x.y", "null").unwrap();
+    assert_eq!(saved(&host)["state"], Value::Null);
+    host.message("x.y", "1").unwrap();
+    for both in [false, true] {
+        let mut envelope = saved(&host);
+        if both {
+            envelope["split"] = Value::Null;
+        } else {
+            envelope.as_object_mut().unwrap().remove("state");
+        }
+        host.files
+            .insert(STATE_PATH.into(), serde_json::to_vec(&envelope).unwrap());
+        host.actions.clear();
+        assert!(host.message("x.y", "2").is_err());
+        assert!(host.actions.is_empty());
+    }
+}
+
+#[test]
+fn split_files_validate_names_skip_unchanged_and_remove() {
+    let mut host = Fake::default();
+    let mut seen = BTreeMap::new();
+    {
+        let mut ctx = Context::new(&mut host, 1, 0, 0);
+        let mut files = Files {
+            disk: &mut ctx,
+            seen: &mut seen,
+        };
+        for name in [
+            "", "/a", "../a", "a/../b", "a//b", "a/.git/b", "a\\b", "a\n",
+        ] {
+            assert!(files.get(name).is_err(), "{name:?}");
+            assert!(files.put(name, b"x").is_err(), "{name:?}");
+            assert!(files.remove(name).is_err(), "{name:?}");
+        }
+        files.put("jobs/17", b"a").unwrap();
+        files.put("jobs/17", b"a").unwrap();
+        files.remove("jobs/17").unwrap();
+        files.remove("jobs/17").unwrap();
+        files.put("jobs/17", b"a").unwrap();
+    }
+    assert_eq!(
+        host.changed.iter().map(|(_, n)| *n).collect::<Vec<_>>(),
+        [1, 0, 0, 1]
+    );
+    assert_eq!(host.files["/data/state/jobs/17"], b"a");
+}

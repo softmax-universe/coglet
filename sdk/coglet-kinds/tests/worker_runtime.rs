@@ -103,6 +103,7 @@ fn split_state_migrates_and_save_failure_leaves_no_files_or_effects() {
         host.set_code(&id, "split");
         ask(&mut host, "2", "job");
         host.until(|h| answers(h).len() == 2);
+        host.replay_wal(&id);
         let files = host.files(&id);
         let envelope: Value =
             serde_json::from_slice(&hex::decode(&files["/data/state.json"]).unwrap()).unwrap();
@@ -112,6 +113,7 @@ fn split_state_migrates_and_save_failure_leaves_no_files_or_effects() {
         ask(&mut host, "3", "job");
         host.until(|h| !h.faults.is_empty());
         assert_eq!(answers(&host).len(), 2, "no answer from failed save");
+        host.replay_wal(&id);
         let failed = host.files(&id);
         for (path, bytes) in &files {
             if path.starts_with("/data/state") {
@@ -128,5 +130,6 @@ fn split_state_migrates_and_save_failure_leaves_no_files_or_effects() {
         ask(&mut host, "4", "job");
         host.until(|h| answers(h).len() == 4);
         assert_eq!(host.state("/w")["done"], 4);
+        host.replay_wal(&id);
     }
 }

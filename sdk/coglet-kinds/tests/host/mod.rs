@@ -313,6 +313,25 @@ impl Host {
         self.slots[id].service.state_snapshot().files
     }
 
+    /// Replays the actual WAL, without replacing it with exported files.
+    #[allow(dead_code)]
+    pub fn replay_wal(&self, id: &str) {
+        let slot = &self.slots[id];
+        let mut frames = Vec::new();
+        slot.service.export_store_frames(&mut frames).unwrap();
+        let recovered = RuntimeService::open_disposable(
+            Some(frames.into()),
+            slot.service.managed_setup(),
+            64,
+            catalog(),
+        )
+        .unwrap();
+        let before = slot.service.state_snapshot();
+        let after = recovered.state_snapshot();
+        assert_eq!(before.files, after.files);
+        assert_eq!(before.pending_timers, after.pending_timers);
+    }
+
     #[allow(dead_code)]
     pub fn redeliver(&mut self, id: &str) {
         let slot = self.slots.get_mut(id).unwrap();
