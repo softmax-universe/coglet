@@ -47,7 +47,14 @@ import SoftmaxCore
               const realm = frame.contentWindow;
               let available = false, attempted = false;
               for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
-                const Peer = realm[name];
+                // Inherited sandbox flags can give the nested blank document a
+                // different opaque origin. That denial must not abort the report.
+                let Peer;
+                try { Peer = realm[name]; }
+                catch (error) {
+                  if (error.name !== 'SecurityError') throw error;
+                  continue;
+                }
                 if (typeof Peer !== 'function') continue;
                 available = true;
                 try {
