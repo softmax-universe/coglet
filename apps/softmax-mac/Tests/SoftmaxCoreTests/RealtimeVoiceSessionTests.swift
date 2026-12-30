@@ -92,6 +92,42 @@ import FoundationNetworking
         XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
         voice.close()
     }
+    func testGeminiBargeInDrainsBareOldTerminalThenKeepsTranscriptOnlyReply() async {
+        let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+        voice.requiresSessionAdmission = true
+        voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
+        voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
+        voice.begin(operation: 1); voice.submit(utterance())
+        var replies: [String] = [], operations: [UInt64] = [], finished = 0
+        voice.onReplyText = { replies.append($0); operations.append($1) }
+        voice.onTurnFinished = { finished += 1 }
+        voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
+        h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+        h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+        XCTAssertTrue(replies.isEmpty); XCTAssertEqual(finished, 0, "old terminal cannot finish the replacement")
+        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"new\"}}}")
+        XCTAssertEqual(replies, ["new"]); XCTAssertEqual(operations, [2]); XCTAssertEqual(finished, 0)
+        h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+        XCTAssertEqual(finished, 1)
+        XCTAssertEqual(voice.admittedSession, "hands-free"); XCTAssertEqual(h.requests, 1)
+        XCTAssertFalse(h.socket.closed)
+        voice.close()
+    }
+    func testGeminiBargeInTranscriptStartsReplacementBeforeItsSeparateTerminal() async {
+        let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+        voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
+        voice.begin(operation: 1); voice.submit(utterance())
+        var replies: [UInt64] = [], finished = 0
+        voice.onReplyText = { _, operation in replies.append(operation) }
+        voice.onTurnFinished = { finished += 1 }
+        voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
+        h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+        h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"new\"}}}")
+        XCTAssertEqual(replies, [2]); XCTAssertEqual(finished, 0)
+        h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+        XCTAssertEqual(finished, 1, "fresh transcript clears the stale-terminal fence")
+        voice.close()
+    }
     func testConversationModeRequiresExplicitDelegation() {
         XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
         XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
