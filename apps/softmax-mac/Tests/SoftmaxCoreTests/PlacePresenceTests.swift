@@ -109,7 +109,7 @@ final class PlacePresenceTests: XCTestCase {
 
         report([place()], to: &context)
         context.routerTold(bundleID: editor.bundleID)
-        XCTAssertFalse(try front(context).isConnected)
+        XCTAssertTrue(CompanionApps.icons(context: context, pending: []).isEmpty)
 
         report([place()], to: &context)
         context.routerDisconnected()
