@@ -59,6 +59,8 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     assert!(backend.runtime_app_at(None).is_none());
 
     backend.runtime_app_ready("w1").await.unwrap();
+    assert!(backend.runtime_app_at(Some(0)).is_none(), "not ready at capture");
+    backend.foreground(1, NOTES.into()).await.unwrap();
     assert_eq!(
         shown(&backend),
         [json!([format!("app:runtime:{NOTES}"), "Notes"])]
