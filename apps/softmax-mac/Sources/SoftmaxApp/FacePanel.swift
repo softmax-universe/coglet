@@ -106,7 +106,10 @@ final class FaceHost: ObservableObject {
             shell?.replies.presenter.set(ReplyPresenter.audioOnlyNotice, chunk: .max, turn: turn)
         }
         hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
-        hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
+        hubConversation.onProactiveBegin = { [weak shell] in
+            shell?.permissionRecovery.dismiss()
+            shell?.onProactiveFaceActivity?()
+        }
         hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed(VoiceNotices.stopped) }
     }
     func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
