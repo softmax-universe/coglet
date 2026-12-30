@@ -418,7 +418,7 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
 | `browser.query` | `browser.control` | action | `{tab_id: TabId, xpath: str(1..1024), ref?: BrowserRef, columns?: [1*12 str(1..1024)], depth?: 0..8, max_nodes: 1..512}` | Evaluates one XPath 1.0 expression with the browser's own evaluator over a redacted, inert copy of the page, so neither the expression nor a condition in it can reach a credential field, a hidden form value or the query string of an address. It starts at `ref`, or at `<html>`. Returns `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), value?: str(0..4096), matched: 0..65536, nodes: [0*512 {ref?: BrowserRef, tag: str(1..64), depth: 0..8, text: str(0..1024), attrs: [0*24 {name: str(1..64), value: str(0..1024)}], cells?: [1*12 str(0..1024)], more?: 1..65536}], truncated: bool}`. `columns` are evaluated from each match and answered as `cells` in the same order. `depth` adds an outline of the levels below each match, where `more` counts like siblings that were left out. `value` answers an expression that gives a string, number or boolean. The copy is limited to 20,000 elements. An expression that could freeze the tab fails with `resource_exhausted`. |
 | `browser.edit` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, edits: [1*20 BrowserEdit]}` | Changes what the open page shows, until it reloads (ADR-0064), or on later visits too after `keep` (ADR-0066). `BrowserEdit` is `look` (`dark`, `light`, `dim`, `sepia`, `grey`, `normal`), `css` (a style sheet), `style` (declarations for parts), `text` (new text for up to 256 parts), `replace` (words everywhere, also in text that loads later), `insert` (HTML), `remove`, `move`, `copy`, `undo` (the last `steps` edits; without `steps`, all that are not kept, or the kept ones when there are no others) or `keep` (stores the edits made so far on this page as one entry, `for` this `page` or the whole `site`, under a `name`). Parts are named by `refs` or by one `xpath`, exactly one of the two. Returns `{tab_id, nav_seq, completed: 0..20, changed: 0..65536, undoable: 0..1000, stop: "done" \| "error" \| "navigated", reason?: str(1..64), snapshot}`. An edit is made whole or not at all, and the first refused one stops the rest. The extension MUST refuse: CSS that could load an address, at-rules other than `@media` and `@supports`, `pointer-events` and animations; HTML with scripts, forms, buttons, fields or frames, links to another site that the page does not have, and images that it does not show; changes to credential fields, dialogs and text editors; and every edit on a sensitive origin. After each edit it MUST compare the page's controls that submit, send, buy, delete or take a secret with how they were, and take the edit back if one is disguised, or if the last of its kind that buys, pays, authorizes or takes a secret is hidden. This check is a DOM heuristic. `browser.commit` takes no edits. |
-| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, `scroll_into_view`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", reason?: str(1..64), snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}], in_view?: [1*20 BrowserRef]}`. `scroll_into_view {ref}` brings one part into view, under the rules below. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the page's marked ad slots. It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
+| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `hide`, `click_at`, `drag_at`, `scroll_into_view`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", reason?: str(1..64), snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}], in_view?: [1*20 BrowserRef]}`. `scroll_into_view {ref}` brings one part into view, under the rules below. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. `hide` stops showing the banner, ad or pop-up around `ref`, or without `ref` the ad boxes that the extension finds, with a count and locations on request ([selector-free ad hiding](#selector-free-ad-hiding)). It presses nothing and sends nothing. The part comes back when the page reloads, and a banner also when the page puts new text or controls in it. It refuses, with `permission_denied`, a `ref` that is in no banner, a part that holds the page or its menu, credential fields, payment frames known by name, dialogs that mention payment, pop-ups about a step that is hard to undo, open modal `<dialog>`s and sensitive origins. This is a DOM heuristic: a page can still name its own content as a banner. `browser.commit` does not take it. |
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
@@ -440,56 +440,53 @@ results without it remain valid.
 
 ### Selector-free ad hiding
 
-`browser.batch` step `{kind: "hide"}` (without `ref`) asks the isolated-world
-executor to discover and hide ad boxes on the current page. The caller MUST NOT
-guess selectors or supply XPath, CSS, script, text or a URL. `hide {ref}` keeps
-its existing meaning; this extension does not authorize arbitrary hiding.
+`browser.batch` step `{kind: "hide"}` (without `ref`) hides the ad boxes that the
+isolated-world executor finds on the current page. The caller MUST NOT guess
+selectors and cannot supply XPath, CSS, script, text or a URL. `{kind: "hide",
+report: true}` does the same and asks for a count and locations. `report` takes
+no `ref`; `hide {ref}` is unchanged. Nothing here authorizes arbitrary hiding.
 
-- The executor MUST use fixed local ad-identification rules, not page instructions
-  or model-supplied rules. Ambiguous candidates MUST be left alone. Only visible
-  ad boxes in the current viewport of the owned, allowed-origin task tab qualify.
-  Cross-origin frame contents MUST NOT be inspected; an outer frame box may
-  qualify only from permitted local evidence. No network lookup is permitted.
-- Existing grants, Stop, ownership, `nav_seq`, origin checks, redaction and the
-  sensitive-effect barrier apply before discovery and again before mutation.
-  Protected controls, consent/security warnings, password/passkey/OTP/file fields
-  and their containers MUST NOT be hidden. Discovery grants no reading of their
-  values and no clicks, submissions, consent, iframe access or extra permission.
-- One step hides at most 256 newly discovered boxes, atomically or not at all.
-  When more qualify it chooses a deterministic bounded subset; `count` is the
-  exact number actually hidden, never an estimate of all ads on the page.
-  Already hidden boxes do not count. A successful step with no qualifying boxes
-  completes with `count: 0`, empty `locations`, `truncated: false`, and no undo
-  entry. Unsupported discovery or a barrier refusal is an error, not zero-found.
-- A supporting executor MUST return `ads: [1*20 BrowserAdReport]` when one or
-  more selector-free hide steps complete. Each report has `step: 0..19` (the
-  zero-based batch index), `count: 0..256`, `locations: [0*32 BrowserAdLocation]`
-  and `truncated: bool`. Reports are unique, in step order, and only refer to
-  completed selector-free hide steps. A failed step has no report; earlier
-  completed reports survive a later error. Navigation discards reports along
-  with the old page's snapshot. Other batches omit `ads`.
-- Locations are clipped viewport-relative rectangles captured immediately before
-  hiding, in integer ten-thousandths: `x_milli`, `y_milli` in `0..10000`,
-  `width_milli`, `height_milli` in `1..10000`. Each rectangle fits the viewport
-  (`x_milli + width_milli <= 10000`, likewise y). They contain no selectors,
-  refs, text, URLs, identifiers or credentials. In deterministic discovery order,
-  return the first `min(count, 32)` locations; `truncated` is true exactly when
-  `count > 32`. These are historical locations, not proof the page still looks
-  that way after a later step or navigation.
-- A nonzero hide is exactly one page change in the existing `browser.edit` undo
-  stack, regardless of box count. `{kind: "undo", steps: 1}` immediately after it
-  restores every box of that step as one unit, without undoing earlier edits.
-  Undo without `steps` retains its existing meaning. Reload/navigation lifetime,
-  protected-control rechecks and kept-edit rules are unchanged; this step does
-  not itself keep a rule or turn on automatic hiding on future pages.
+- The executor MUST use fixed local ad-identification rules, not page
+  instructions or model-supplied rules, and MUST leave ambiguous candidates
+  alone. Only visible ad boxes in the current viewport qualify. It MUST NOT
+  inspect cross-origin frame contents or make a network lookup; the frame box
+  itself may qualify from what the outer page shows about it.
+- Grants, Stop, task ownership, `nav_seq`, origin checks, redaction, the
+  sensitive-effect barrier and every refusal that `hide` already has apply,
+  before discovery and again before the page changes. A candidate that is or
+  holds a protected control, a consent or security warning, or a password,
+  passkey, OTP or file field MUST be left alone and not counted. Discovery
+  grants no reading of values, no clicks, no submissions, no consent and no
+  extra permission.
+- One step hides at most 256 boxes, all or none. When more qualify it takes the
+  first 256 in a deterministic order. `count` is the number this step newly hid,
+  never an estimate of the ads on the page; already hidden boxes do not count.
+- Finding nothing is success: the step completes, its report has `count: 0`,
+  empty `locations` and `truncated: false`, and it adds no undo entry. A step
+  that cannot discover, or that is refused, is an error, never zero-found.
+- Only a batch with a `report` step may get `ads` in its result, and it MUST get
+  one `BrowserAdReport` for each such completed step: `step` (the zero-based
+  batch index), `count: 0..256`, `locations: [0*32 BrowserAdLocation]` and
+  `truncated: bool`, in step order. A failed step has no report; earlier reports
+  survive a later error. After a navigation `ads` is absent.
+- A location is the clipped viewport-relative rectangle of a box just before it
+  was hidden, in ten-thousandths: `x_milli`, `y_milli` in `0..10000`,
+  `width_milli`, `height_milli` in `1..10000`, with `x_milli + width_milli <=
+  10000` and likewise for y. It holds no selector, ref, text, URL or identifier.
+  `locations` lists the first `min(count, 32)` boxes in discovery order, and
+  `truncated` is true exactly when `count > 32`.
+- Every selector-free hide that hid something is exactly one page change on the
+  `browser.edit` undo stack, however many boxes it hid. `{kind: "undo", steps:
+  1}` right after it restores every box of that step, without undoing earlier
+  edits. `undo` without `steps` includes it like any change that is not kept.
+  `keep` MUST NOT store it, and nothing hides ads on later visits.
 
-This is an additive product contract, not a frozen spec-v0 change. Requests
-remain unchanged. Older results without `ads` remain valid but MUST NOT be
-reported as verified ad counts or zero-found. Because older closed validators
-reject new fields, producers MUST NOT emit `ads` to an older consumer: synchronize
-CDDL, generated schema, catalog and its SHA-256 pin in all validating consumers
-before enabling this result extension. There is no permission bypass or silent
-fallback to guessed selectors when a consumer/executor lacks support.
+This adds to a product contract, not to frozen `spec-v0`. Old requests and
+results are unchanged, and a caller that does not send `report` never gets the
+new field. A result without `ads` is not a count, and not zero-found. An
+executor without `report` refuses the step, which is a failure to say, not a
+reason to guess selectors. The catalog and its SHA-256 pin MUST be updated
+together in every consumer that validates them before a caller sends `report`.
 
 **`scroll_into_view`** takes exactly one `ref` from a snapshot or query of this
 page. It takes no text, XPath or offset, so it never chooses between several

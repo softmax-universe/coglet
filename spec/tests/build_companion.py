@@ -337,6 +337,10 @@ def fixtures(family, rules):
         over('browser-ad-location', setp(['width_milli'], 0), 'ads-location-nonempty')
         over('browser-ad-location', setp(['y_milli'], 10001), 'ads-location-bounded')
         ok('browser-edit-args', setp(['edits'], [{'kind': 'undo', 'steps': 1}]), 'ads-undo-one-change')
+        ok('browser-batch', setp(['steps'], [{'kind': 'hide', 'report': True}]), 'batch-hide-ads-report')
+        for name, step in [('ref', {'report': True, 'ref': 'e1'}), ('false', {'report': False}),
+                           ('selector', {'report': True, 'selector': '.ad'})]:
+            over('browser-batch', setp(['steps'], [{'kind': 'hide', **step}]), 'batch-hide-ads-report-' + name)
         over('browser-batch', setp(['steps'], [{'kind': 'hide', 'selector': '.ad'}]), 'batch-hide-no-selector')
         show = {'kind': 'scroll_into_view', 'ref': 'e1'}
         ok('browser-batch', setp(['steps'], [show]), 'batch-scroll-into-view')

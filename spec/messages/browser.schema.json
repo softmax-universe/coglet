@@ -2131,6 +2131,22 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
+              "const": "hide"
+            },
+            "report": {
+              "const": true
+            }
+          },
+          "required": [
+            "kind",
+            "report"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
               "const": "scroll_into_view"
             },
             "ref": {

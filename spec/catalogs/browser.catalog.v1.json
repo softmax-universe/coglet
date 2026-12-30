@@ -2957,6 +2957,27 @@
               "optional": false,
               "type": {
                 "op": "literal",
+                "value": "hide"
+              }
+            },
+            {
+              "name": "report",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": true
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
                 "value": "scroll_into_view"
               }
             },
