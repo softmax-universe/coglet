@@ -69,7 +69,7 @@ import XCTest
     func testDiagramNodeAndEdgeIDsStayDistinctInSession() throws {
         let elements = try WhiteboardNotation.mermaid("graph TD\nA --> edge0", origin: .init(0, 0), prefix: "d", step: 0)
         let session = WhiteboardSession(DisplayWhiteboard())
-        try session.apply([.putAll(elements)])
+        try session.apply([.replaceDiagram(id: "d", elements: elements)])
         XCTAssertEqual(session.board.elements.map(\.id), ["d.node.A", "d.node.edge0", "d.edge.0"])
         XCTAssertEqual(session.board.elements.map(\.kind), [.box, .box, .arrow])
         XCTAssertEqual(session.board.elements.map(\.text), ["A", "edge0", ""])
