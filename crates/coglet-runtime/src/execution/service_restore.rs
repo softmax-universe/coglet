@@ -78,7 +78,7 @@ impl RuntimeService {
         state.receiver.validate()?;
         // Only the manifest version may differ from the configured root. All
         // other root bytes, code pins and pending-state inputs remain exact.
-        let mut root = configured.initial_setup.clone();
+        let mut root = configured_setup.clone();
         let stored_root = state
             .completed_segments
             .first()
