@@ -29,6 +29,7 @@ public struct PluginPresentation: Equatable, Sendable {
         (ClipboardCore.pluginID, "Clipboard", "Copy text when you ask.", "doc.on.clipboard"),
         (ImageGenerationCore.pluginID, "Image generation", "Create and edit pictures with Gemini.", "photo.badge.plus"),
         (FileFindCore.pluginID, "Find files", "Find files by name.", "doc.text.magnifyingglass"),
+        (MediaGenerationCore.pluginID, "Video and audio", "Short video, speech and music clips.", "film"),
         (DisplaySurfaceManager.pluginID, "Display surfaces", "Show pictures, pages and tables.", "macwindow"),
         (AccountService.gmail.pluginID, "Gmail", "Search your mail.", "envelope"),
         (AccountService.slack.pluginID, "Slack", "Search your messages.", "number"),
