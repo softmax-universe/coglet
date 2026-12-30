@@ -104,8 +104,10 @@ weaken security, required tests, independent review, or merge-queue gates.
   limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
   check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
   Selected Mac tests therefore run on main after each merge (`softmax-mac.yml`),
-  so run the affected Swift tests locally or dispatch `softmax-mac-deep.yml` on
-  your branch before merging a Mac change. The `release`, `Apple runtime
+  so run the affected Swift tests locally or request `softmax-mac-deep.yml`
+  with the `mac-ci` PR label (or dispatch on your branch) before merging a Mac
+  change. Label qualification is explicit deep work, not a required fast PR or
+  queue context. The `release`, `Apple runtime
   release` and `Home production runtime` workflows also run on main when their
   paths change: dispatch them on your branch before merging a change to release
   tooling.
