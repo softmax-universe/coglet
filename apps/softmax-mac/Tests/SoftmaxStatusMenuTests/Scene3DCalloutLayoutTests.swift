@@ -50,7 +50,7 @@ import XCTest
         host.layoutSubtreeIfNeeded()
         // The representable is behind the padded label, so this is the actual background bounds.
         func probe(_ view: NSView) -> NSView? {
-            if type(of: view) == NSView.self { return view }
+            if view is ProbeView { return view }
             return view.subviews.lazy.compactMap { probe($0) }.first
         }
         let measured = try XCTUnwrap(probe(host))
