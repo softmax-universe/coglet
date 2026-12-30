@@ -121,8 +121,18 @@ import SwiftUI
         guard let cb = commandBufferForFrame() else { return }
         guard encodeFrame(into: d.texture, commandBuffer: cb) else { return }
         let failure = onFailure
-        cb.addCompletedHandler { buffer in
+        let frameScale = renderScale.scale
+        cb.addCompletedHandler { [weak self] buffer in
             if buffer.status == .error { Task { @MainActor in failure?() } }
+            guard buffer.status == .completed else { return }
+            let start = buffer.gpuStartTime, end = buffer.gpuEndTime
+            guard start.isFinite, end.isFinite, start > 0, end > start else { return }
+            let seconds = end - start
+            Task { @MainActor [weak self] in
+                // Ignore queued measurements made at an obsolete resolution.
+                guard let self, self.renderScale.scale == frameScale else { return }
+                self.renderScale.record(gpuSeconds: seconds)
+            }
         }
         cb.present(d); cb.commit()
     }
