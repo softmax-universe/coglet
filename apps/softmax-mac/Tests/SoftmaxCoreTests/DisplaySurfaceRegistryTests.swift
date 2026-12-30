@@ -1,0 +1,91 @@
+import XCTest
+@testable import SoftmaxCore
+#if canImport(SwiftUI)
+import SwiftUI
+#endif
+
+@MainActor final class DisplaySurfaceRegistryTests: XCTestCase {
+    private final class Session: DisplayPresentationSession {
+        #if canImport(SwiftUI)
+        var view: AnyView { AnyView(Text("Fixture")) }
+        #endif
+        func update(_ value: DisplayPresentation) -> Bool { true }
+        func close() {}
+    }
+    private final class Window: DisplaySurfaceWindow {
+        var closes = 0
+        var updates = 0
+        func close() { closes += 1 }
+        func updatePresentation(_ value: DisplayPresentation) -> Bool { updates += 1; return true }
+    }
+    private final class Host: DisplaySurfaceHost {
+        var windows: [Window] = []
+        var callbacks: [SurfaceID: @MainActor (SurfaceID) -> Void] = [:]
+        func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
+                        onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+            let window = Window(); windows.append(window); callbacks[id] = onClosed; return window
+        }
+    }
+    private final class Plugin: DisplaySurfacePlugin {
+        let descriptor = PluginDescriptor(id: "fixture", name: "Fixture", summary: "Fixture", kinds: [.surface])
+        var surfaceKinds: [DisplaySurfaceKind] { [kind("fixture.card")] }
+        func activate() {}
+        func deactivate() {}
+    }
+    private static func kind(_ name: String) -> DisplaySurfaceKind {
+        DisplaySurfaceKind(kind: name, summary: "Fixture", validate: { value in
+            if value.text == "invalid" { throw DisplaySurfaceError.invalidText }
+        }, makeSession: { _ in Session() })
+    }
+    private func kind(_ name: String) -> DisplaySurfaceKind { Self.kind(name) }
+
+    func testAtomicCollisionAndUnknownKind() throws {
+        let registry = DisplaySurfaceRegistry()
+        XCTAssertThrowsError(try registry.register([kind("fixture.card"), kind("text")], owner: "fixture", enabled: { true }))
+        XCTAssertThrowsError(try registry.definition(for: "fixture.card"))
+        try registry.register([kind("fixture.card")], owner: "fixture", enabled: { true })
+        XCTAssertThrowsError(try registry.register([kind("fixture.card")], owner: "other", enabled: { true }))
+        XCTAssertEqual(registry.owner(of: "fixture.card"), "fixture")
+        XCTAssertTrue(registry.kinds.contains("web"))
+        XCTAssertTrue(registry.kinds.contains("fixture.card"))
+    }
+
+    func testAdmissionUpdateDisableAndUserClose() throws {
+        let host = Host(), manager = DisplaySurfaceManager(host: Host())
+        _ = manager // separate hosts cannot accidentally share windows
+        let surfaces = DisplaySurfaceManager(host: host)
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let plugins = PluginRegistry(defaults: defaults)
+        plugins.attachDisplaySurfaces(surfaces)
+        try plugins.registerSurfacePlugin(Plugin())
+        let value = DisplayPresentation(kind: "fixture.card", text: "ok")
+        let id = try surfaces.open(.presentation(value))
+        XCTAssertTrue(try surfaces.updatePresentation(id, presentation: value))
+        XCTAssertThrowsError(try surfaces.updatePresentation(id, presentation: .init(kind: value.kind, text: "invalid")))
+        XCTAssertEqual(host.windows[0].updates, 1)
+        XCTAssertThrowsError(try surfaces.open(.presentation(.init(kind: value.kind, url: URL(string: "file:///etc/passwd")!))))
+        XCTAssertThrowsError(try surfaces.open(.presentation(.init(kind: "missing"))))
+        plugins.setEnabled(false, id: "fixture")
+        XCTAssertTrue(surfaces.list().isEmpty)
+        XCTAssertEqual(host.windows[0].closes, 1)
+        XCTAssertThrowsError(try surfaces.open(.presentation(value)))
+        plugins.setEnabled(true, id: "fixture")
+        let next = try surfaces.open(.presentation(value))
+        host.callbacks[next]?(next)
+        XCTAssertTrue(surfaces.list().isEmpty)
+        XCTAssertEqual(host.windows[1].closes, 1)
+    }
+
+    func testSharedCapAndMasterDisable() throws {
+        let host = Host(), manager = DisplaySurfaceManager(host: Host())
+        _ = manager
+        let surfaces = DisplaySurfaceManager(host: host)
+        try surfaces.surfaceRegistry.register([kind("fixture.card")], owner: "fixture", enabled: { true })
+        for _ in 0..<9 { _ = try surfaces.open(.presentation(.init(kind: "fixture.card"))) }
+        XCTAssertEqual(surfaces.list().count, 8)
+        XCTAssertEqual(host.windows[0].closes, 1)
+        surfaces.setEnabled(false)
+        XCTAssertEqual(host.windows.map(\.closes), Array(repeating: 1, count: 9))
+        XCTAssertThrowsError(try surfaces.open(.presentation(.init(kind: "fixture.card"))))
+    }
+}
