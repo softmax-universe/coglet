@@ -42,6 +42,17 @@ import XCTest
         }
     }
 
+    func testTranscriptLimitsFitThePlannersArguments() throws {
+        func audio(_ count: Int, _ bytes: Int) -> DisplayAudio {
+            DisplayAudio(url: url, transcript: (0..<count).map {
+                .init(start: Double($0), end: Double($0) + 1, text: String(repeating: "x", count: bytes))
+            })
+        }
+        try audio(DisplayAudio.maxSpans, DisplayAudio.maxTextBytes / DisplayAudio.maxSpans).validate()
+        XCTAssertThrowsError(try audio(DisplayAudio.maxSpans + 1, 1).validate())
+        XCTAssertThrowsError(try audio(3, 4096).validate())
+    }
+
     func testAudioFilesGetTheWaveformWindowUnlessAKindSaysOtherwise() {
         XCTAssertEqual(DisplaySurfaceManager.content(for: url, kind: nil).kindName, "audio")
         XCTAssertEqual(DisplaySurfaceManager.content(for: url, kind: "movie").kindName, "movie")

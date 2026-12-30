@@ -58,6 +58,8 @@ transcript that highlights the entry being played. It opens paused.
 
 `display.seek_audio` takes that window's `id` and `seconds`; `span` (a zero-based
 transcript index) keeps one entry highlighted until the next seek or play.
+A transcript holds at most 150 entries and 8192 UTF-8 bytes of text, so that the
+planner can write the call: give segments, not words, for longer audio.
 Softmax does not transcribe or record: the caller supplies the words and times.
 The whole file is read first, with the same redirect check and 64 MiB limit as
 images, and may last at most one hour. A file opened from Settings, or without a

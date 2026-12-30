@@ -1043,3 +1043,56 @@ fn source_display_tools_keep_untrusted_content_fences() {
         assert!(!read.allows(name, &json!({"text":"payload"})));
     }
 }
+
+// The app's transcript limits (150 entries, 8192 text bytes) must survive the planner.
+#[test]
+fn truncated_audio_transcript_gets_room_and_a_complete_retry() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let transcript: Vec<Value> = (0..150)
+        .map(|i| json!({"start":f64::from(i) + 0.25,"end":f64::from(i) + 0.75,"text":"x".repeat(54)}))
+        .collect();
+    let args = json!({"url":"https://example.com/note.wav","transcript":transcript});
+    let full = args.to_string();
+    assert!(full.len() > 12_000 && full.len() <= 16_384);
+    let call = |raw: &str| {
+        json!({"role":"assistant","content":null,"tool_calls":[
+        {"id":"audio","type":"function","function":{"name":"display_show_audio","arguments":raw}}]})
+    };
+    let (endpoint, server) = fixture(
+        vec![
+            call(&full[..full.len() / 3]),
+            call(&full),
+            json!({"role":"assistant","content":"Opened."}),
+        ],
+        |index, req| {
+            if index == 0 {
+                assert_eq!(req["max_completion_tokens"], 512);
+                return;
+            }
+            assert_eq!(req["max_completion_tokens"], 12_288);
+            let messages = req["messages"].as_array().unwrap();
+            let result = messages.iter().find(|m| m["role"] == "tool").unwrap();
+            let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+            assert_eq!(result["error"], "cut_off");
+            assert!(result["note"].as_str().unwrap().contains("150 transcript entries"));
+            let first = messages.iter().find(|m| m["role"] == "assistant").unwrap();
+            assert_eq!(first["tool_calls"][0]["function"]["arguments"], "{}");
+        },
+    );
+    let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
+    let mut seen = Vec::new();
+    let reply = planner
+        .run(
+            "k",
+            "open the recording",
+            &[tool("display.show_audio")],
+            |cap, args| {
+                seen.push((cap.to_owned(), args));
+                Ok(json!({"id":"audio-1","kind":"audio"}))
+            },
+        )
+        .unwrap();
+    assert_eq!(reply, "Opened.");
+    assert_eq!(seen, [("display.show_audio".to_owned(), args)]);
+    server.join().unwrap();
+}

@@ -10,13 +10,16 @@ public struct DisplayAudio: Equatable, Sendable {
             self.start = start; self.end = end; self.text = text
         }
     }
+    /// The planner refuses tool arguments over 16 KiB; a transcript at both limits still fits.
+    public static let maxSpans = 150
+    public static let maxTextBytes = 8192
     public let url: URL
     /// Each entry can be a word or a segment; intervals must be ordered and nonoverlapping.
     public let transcript: [Span]
     public init(url: URL, transcript: [Span] = []) { self.url = url; self.transcript = transcript }
     public func validate() throws {
-        guard transcript.count <= 2000,
-              transcript.reduce(0, { $0 + $1.text.utf8.count }) <= 64 * 1024 else {
+        guard transcript.count <= Self.maxSpans,
+              transcript.reduce(0, { $0 + $1.text.utf8.count }) <= Self.maxTextBytes else {
             throw DisplaySurfaceError.invalidAudio
         }
         var previous = 0.0
@@ -38,10 +41,10 @@ extension DisplayTools {
         let number: [String: Any] = ["type": "number", "minimum": 0, "maximum": 3600]
         return [
             PluginTool(name: "display.show_audio",
-                description: "Open admitted audio (file, https or loopback http), paused. Up to 64 MiB / one hour. Optional ordered transcript entries (start/end seconds and literal text), each a word or segment. No transcription or recording. Returns an id for seek/list/close.",
+                description: "Open admitted audio (file, https or loopback http), paused. Up to 64 MiB / one hour. Optional ordered transcript (start/end seconds, literal text): at most 150 words or segments and 8192 bytes of text; use segments for longer audio. No transcription or recording. Returns an id for seek/list/close.",
                 properties: ["url": PluginTool.string(AgentToolArguments.maxURLBytes),
                     "title": PluginTool.string(AgentToolArguments.maxTitleBytes),
-                    "transcript": ["type": "array", "maxItems": 2000, "items": [
+                    "transcript": ["type": "array", "maxItems": DisplayAudio.maxSpans, "items": [
                         "type": "object", "additionalProperties": false,
                         "properties": ["start": number, "end": number, "text": PluginTool.string(4096)],
                         "required": ["start", "end", "text"]]]], required: ["url"],
@@ -49,7 +52,7 @@ extension DisplayTools {
             PluginTool(name: "display.seek_audio",
                 description: "Seek an agent-opened audio window to seconds without changing play/pause. Optional span is a zero-based transcript index to highlight; omit it to follow playback. Refuses windows not opened by this tool set.",
                 properties: ["id": PluginTool.string(AgentToolArguments.maxIDBytes), "seconds": number,
-                    "span": ["type": "integer", "minimum": 0, "maximum": 1999]],
+                    "span": ["type": "integer", "minimum": 0, "maximum": DisplayAudio.maxSpans - 1]],
                 required: ["id", "seconds"], perform: { try self.seekAudio($0) })
         ]
     }
@@ -65,7 +68,7 @@ extension DisplayTools {
         guard case .success(let url) = surfaces.policy.validate(rawURL) else { return ["error": "Denied"] }
         var spans: [DisplayAudio.Span] = []
         if let raw = args["transcript"] {
-            guard let rows = raw as? [[String: Any]], rows.count <= 2000,
+            guard let rows = raw as? [[String: Any]], rows.count <= DisplayAudio.maxSpans,
                   rows.allSatisfy({ Set($0.keys) == ["start", "end", "text"] &&
                       Self.seconds($0["start"]) != nil && Self.seconds($0["end"]) != nil }),
                   JSONSerialization.isValidJSONObject(rows) else { throw AgentToolArguments.Failure.invalid }
@@ -95,7 +98,7 @@ extension DisplayTools {
               let seconds = Self.seconds(args["seconds"]), (0...3600).contains(seconds) else {
             throw AgentToolArguments.Failure.invalid
         }
-        let span = try args["span"].map { try AgentToolArguments.integer($0, in: 0...1999) }
+        let span = try args["span"].map { try AgentToolArguments.integer($0, in: 0...(DisplayAudio.maxSpans - 1)) }
         prune()
         guard let id = UUID(uuidString: rawID), opened.contains(id) else { return ["error": "Denied"] }
         do {
