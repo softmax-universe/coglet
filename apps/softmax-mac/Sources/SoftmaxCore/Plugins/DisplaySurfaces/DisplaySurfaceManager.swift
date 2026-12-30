@@ -98,6 +98,7 @@ extension DisplaySurfaceWindow {
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
         case .map(let map): try map.validate()
+        case .whiteboard(let board): try board.validate()
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
         default: break
