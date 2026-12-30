@@ -10,7 +10,6 @@ type Wake = fn(&mut Context<'_, Fake>, &[Event]) -> Result<(), HostError>;
 struct Fake {
     files: BTreeMap<String, Vec<u8>>,
     asked: Vec<Action>,
-    #[cfg(feature = "cogent")]
     rows: u64,
     steps: u64,
 }
@@ -69,7 +68,6 @@ impl Fake {
     }
 
     /// The outcome of the action `id`.
-    #[cfg(feature = "cogent")]
     fn came_back(
         &mut self,
         wake: Wake,
@@ -487,4 +485,76 @@ fn babybear_puts_the_pieces_of_a_picture_to_its_question() {
     submit(&mut fake, part(0, &data));
     let alone = json!({"text": "What is it?", "image": {"type": "image/jpeg"}});
     assert!(trouble(submit(&mut fake, alone)).contains("only with my Cogent"));
+}
+
+#[cfg(feature = "babybear")]
+#[test]
+fn unreachable_cogent_answers_on_page_once_and_next_question_retries() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    let mut face = Fake::new(&["router.send", "chat.complete", "page.render"]);
+    for n in 1..=2 {
+        let sent = submit(&mut face, json!({"cogent": "/user/a/cogent", "text": "make it snow",
+            "page": "Actions: weather snow", "time": "now"}));
+        assert_eq!(sent[0].1, "router.send");
+        let fallback = face.came_back(wake, json!({"status": "failed",
+            "error": {"code": "unavailable", "retryable": true}}), &sent[0].0);
+        assert_eq!(fallback[0].1, "chat.complete");
+        assert!(fallback[0].2.to_string().contains("weather snow"));
+        // Even a spurious answer after definite non-delivery cannot duplicate actions.
+        let late = face.step(wake, "router.message", json!({"sender_path": "/user/a/cogent",
+            "payload_json": json!({"number": n, "say": "Late", "do": ["weather snow"]}).to_string()}));
+        assert!(late.is_empty());
+        let reply = json!({"reply": json!({"choices": [{"message": {"content": "Snow!\n> weather snow"}}]}).to_string()});
+        let shown = face.came_back(wake, json!({"status": "succeeded",
+            "result": {"payload_json": reply.to_string()}}), &fallback[0].0);
+        let shown = inner(&shown[0].2, "text");
+        assert_eq!(shown["do"], json!(["weather snow"]));
+        assert_eq!(shown["say"].as_str().unwrap().contains("without its memory"), n == 1);
+    }
+    let sent = submit(&mut face, json!({"cogent": "/user/a/cogent", "text": "back?"}));
+    let answer = face.step(wake, "router.message", json!({"sender_path": "/user/a/cogent",
+        "payload_json": json!({"number": 3, "say": "Back", "do": ["lamp on"]}).to_string()}));
+    assert_eq!(inner(&answer[0].2, "text")["say"], "Back");
+    assert!(face.came_back(wake, json!({"status": "failed", "error": {"code": "not_found"}}), &sent[0].0).is_empty());
+}
+
+#[cfg(feature = "babybear")]
+#[test]
+fn fallback_never_receives_private_details_pictures_or_chrome_context() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    for extra in [json!({"text": "{\"values\":{\"secret\":\"PRIVATE\"}}"}),
+        json!({"text": format!("{}\"values\": PRIVATE", "x".repeat(5000))}),
+        json!({"chrome": {"tasks": true}}), json!({"chrome": {"form": {"secret": "PRIVATE"}}}),
+        json!({"chrome_task_result": {"secret": "PRIVATE"}}), json!({"image": {"type": "image/jpeg"}})] {
+        let mut face = Fake::new(&["router.send", "chat.complete", "page.render"]);
+        let mut turn = json!({"cogent": "/user/a/cogent", "text": "help"});
+        for (k, v) in extra.as_object().unwrap() { turn[k] = v.clone(); }
+        face.step(wake, "page.submit", json!({"target": "babybear", "text": json!({"image_part": {"at": 0, "data": jpeg()}}).to_string()}));
+        let sent = submit(&mut face, turn);
+        assert!(!face.kept().contains("PRIVATE"));
+        let shown = face.came_back(wake, json!({"status": "failed", "error": {"code": "not_found"}}), &sent[0].0);
+        assert!(shown.iter().all(|(_, cap, _)| cap == "page.render"));
+    }
+}
+
+#[cfg(feature = "babybear")]
+#[test]
+fn uncertain_delivery_does_not_fallback_and_superseded_models_do_not_act() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    for error in [json!({"code": "deadline_exceeded"}),
+        json!({"code": "unavailable", "retryable": false, "details": {"effect": "unknown"}}),
+        json!({"code": "unavailable"}), json!({"code": "resource_exhausted"})] {
+        let mut face = Fake::new(&["router.send", "chat.complete", "page.render"]);
+        let sent = submit(&mut face, json!({"cogent": "/user/a/cogent", "text": "snow"}));
+        let shown = face.came_back(wake, json!({"status": "failed", "error": error}), &sent[0].0);
+        assert!(shown.iter().all(|(_, cap, _)| cap == "page.render"));
+    }
+    let mut face = Fake::new(&["router.send", "chat.complete", "page.render"]);
+    let sent = submit(&mut face, json!({"cogent": "/user/a/cogent", "text": "snow"}));
+    let model = face.came_back(wake, json!({"status": "failed", "error": {"code": "not_found"}}), &sent[0].0);
+    let next = submit(&mut face, json!({"cogent": "/user/a/cogent", "text": "lamp"}));
+    assert!(face.came_back(wake, json!({"status": "failed", "error": {"code": "unavailable"}}), &model[0].0).is_empty());
+    let model = face.came_back(wake, json!({"status": "failed", "error": {"code": "not_found"}}), &next[0].0);
+    let shown = face.came_back(wake, json!({"status": "failed", "error": {"code": "unavailable"}}), &model[0].0);
+    assert!(inner(&shown[0].2, "text")["trouble"].as_str().unwrap().contains("page controls and suggestion buttons"));
 }
