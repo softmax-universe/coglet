@@ -231,6 +231,9 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuDidClose(_ menu: NSMenu) {
+        #if SOFTMAX_TEST_HOST
+        highlightedID = nil
+        #endif
         for mount in mounts {
             do { try model.appControls.unmount(mount) }
             catch { model.appControlFailure(.invalidRegistration) }
