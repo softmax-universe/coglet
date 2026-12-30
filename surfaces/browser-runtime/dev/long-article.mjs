@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Opt-in, disposable evaluation. The story and every check belong to the shared harness.
 import assert from 'node:assert/strict';
-import {mkdtemp, writeFile, chmod, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, chmod, rm} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {pathToFileURL, fileURLToPath} from 'node:url';
