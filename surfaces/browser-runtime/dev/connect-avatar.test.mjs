@@ -43,6 +43,8 @@ async function fixture({ realConversation = false } = {}) {
       return { ok: true, json: async () => account };
     },
     load: async path => {
+      if (path.includes('avatar-conversation') && realConversation) return runInNewContext(
+        `${conversationSource}; ({ avatarConversation })`, globals);
       if (path.includes('avatar-conversation')) return { avatarConversation() {
         const session = { closed: false, close() { this.closed = true; } };
         sessions.push(session); return session;
