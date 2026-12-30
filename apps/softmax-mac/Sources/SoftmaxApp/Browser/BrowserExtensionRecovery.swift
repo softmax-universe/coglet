@@ -22,9 +22,17 @@ public final class BrowserExtensionRecovery {
         guard pending == nil else { return }
         let token = generation
         pending = Task { [weak self] in
-            await adapter.observeExtensionSetupCancellation { [weak self] in
+            await adapter.observeExtensionSetupCancellation { [weak self] outcome in
                 guard let self, token == generation else { return }
-                dismiss()
+                switch outcome {
+                case .cancelled: dismiss()
+                case .enableTimedOut:
+                    // The effect may have happened. Cleanup has finished; never resend or
+                    // continue. Keep the generation so a later Stop/disconnect dismisses this too.
+                    pending?.cancel(); pending = nil
+                    notices.dismissAll()
+                    notices.show(.extensionEnableFailed, turn: nil)
+                }
             }
             guard !Task.isCancelled else { return }
             let supported = (try? await adapter.extensionStatus()) == false
