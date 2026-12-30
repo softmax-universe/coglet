@@ -153,10 +153,10 @@ def bear(path):
     need(len(blobs['indices']) % 12 == 0, 'triangle layout')
     for (i,) in struct.iter_unpack('<I', blobs['indices']):
         need(i < nv, 'index outside vertices')
-    for row in struct.iter_unpack('<8f4B', blobs['vertices']):
-        for v in row[:8]:
+    for row in struct.iter_unpack('<3f4b2H4B4B2e4B', blobs['vertices']):
+        for v in row[:3] + row[17:19]:
             number(v, -1e6, 1e6)
-        # The final four bytes encode role/node/texture flags, not floats.
+        need(row[9] < len(NODES) and row[13] < len(ROLES) and row[14] < len(ROLES), 'vertex node/role')
     for name, span in h['index'].items():
         need(name in ('base', 'eye', 'fur', 'shell'), 'draw group')
         vector(span, 2, 0, ni)
