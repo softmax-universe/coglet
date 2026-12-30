@@ -83,7 +83,8 @@ private struct BundledBearFace: View {
     let fallback: () -> AnyView
     @StateObject private var session = BundledBearSession()
     var body: some View {
-        Group {
+        // A ZStack, not a Group: the lifecycle modifiers below belong to one view, whichever face it holds.
+        ZStack {
             if let controller = session.controller, !session.failed {
                 BundledBearHost(controller: controller, input: input, session: session)
                     .preference(key: BearDrawnKey.self, value: true)
