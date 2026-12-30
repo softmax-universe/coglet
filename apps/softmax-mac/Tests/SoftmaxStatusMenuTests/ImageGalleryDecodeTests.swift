@@ -59,6 +59,45 @@ final class ImageGalleryDecodeTests: XCTestCase {
         XCTAssertThrowsError(try ImageGalleryDecode.raster(Data("not an image".utf8)))
     }
 
+    // Baseline little-endian grayscale TIFF, one PackBits strip with row-local runs.
+    // Its 100-million-pixel body stays compressed; constructing it allocates ~1.6 MiB.
+    private func packBitsTIFF(width: Int, height: Int) -> Data {
+        var row: [UInt8] = []
+        var remaining = width
+        while remaining > 0 {
+            let run = min(128, remaining)
+            row.append(UInt8(257 - run)); row.append(127)
+            remaining -= run
+        }
+        let entries = 10
+        let payloadOffset = 8 + 2 + entries * 12 + 4
+        var data = Data([0x49, 0x49, 42, 0, 8, 0, 0, 0])
+        func append(_ value: Int, bytes: Int) {
+            for byte in 0..<bytes { data.append(UInt8((value >> (8 * byte)) & 255)) }
+        }
+        append(entries, bytes: 2)
+        for (tag, type, value) in [
+            (256, 4, width), (257, 4, height), (258, 3, 8),
+            (259, 3, 32773), (262, 3, 1), (273, 4, payloadOffset),
+            (277, 3, 1), (278, 4, height), (279, 4, row.count * height), (284, 3, 1)
+        ] {
+            append(tag, bytes: 2); append(type, bytes: 2)
+            append(1, bytes: 4); append(value, bytes: 4)
+        }
+        append(0, bytes: 4)
+        for _ in 0..<height { data.append(contentsOf: row) }
+        return data
+    }
+
+    func testOversizedFixtureEncodingAlsoDecodesAtOrdinaryDimensions() throws {
+        let raster = try ImageGalleryDecode.raster(packBitsTIFF(width: 257, height: 3))
+        XCTAssertEqual(raster.dimensions, "257 × 3 pixels")
+        XCTAssertEqual(raster.image.width, 257)
+        XCTAssertEqual(raster.image.height, 3)
+        let bytes = try XCTUnwrap(raster.image.dataProvider?.data)
+        XCTAssertEqual(CFDataGetBytePtr(bytes)?[0], 127)
+    }
+
     private final class HeldDecode: @unchecked Sendable {
         let release = DispatchSemaphore(value: 0)
         private let lock = NSLock()
