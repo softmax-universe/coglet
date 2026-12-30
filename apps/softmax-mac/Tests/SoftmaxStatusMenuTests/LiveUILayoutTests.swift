@@ -51,6 +51,7 @@ import SoftmaxCore
               softmax.emit('layout', {marker, count:softmax.state.count,
                 draft:document.querySelector('#draft').value, clicks, reachable, draftReachable,
                 textHeight:t.height, buttonWidth:b.width, buttonHeight:b.height,
+                buttonTop:b.top, buttonBottom:b.bottom, viewportHeight:innerHeight,
                 horizontalOverflow:document.documentElement.scrollWidth > innerWidth,
                 contrast:(Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05),
                 background});
