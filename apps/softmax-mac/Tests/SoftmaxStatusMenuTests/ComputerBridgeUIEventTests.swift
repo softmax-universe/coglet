@@ -34,18 +34,12 @@ final class ComputerBridgeUIEventTests: XCTestCase {
                              socklen_t(MemoryLayout<Int32>.size)) == 0 else {
                 throw ComputerDomainBridge.WireError.invalid
             }
-            // MSG_DONTWAIT alone does not keep a Darwin send from blocking, so fill
-            // in non-blocking mode, then restore the blocking socket before writing.
-            let flags = fcntl(fd, F_GETFL)
-            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
-                throw ComputerDomainBridge.WireError.invalid
-            }
             let filler = [UInt8](repeating: 0x7e, count: 1)
             try filler.withUnsafeBytes { bytes in
-                for _ in 0..<1_048_576 {
-                    let n = Darwin.send(fd, bytes.baseAddress!, bytes.count, 0)
+                for _ in 0..<65536 {
+                    let n = Darwin.send(fd, bytes.baseAddress!, bytes.count, MSG_DONTWAIT)
                     if n < 0 {
-                        guard errno == EAGAIN || errno == EWOULDBLOCK, fcntl(fd, F_SETFL, flags) == 0 else {
+                        guard errno == EAGAIN || errno == EWOULDBLOCK else {
                             throw ComputerDomainBridge.WireError.invalid
                         }
                         full.signal()

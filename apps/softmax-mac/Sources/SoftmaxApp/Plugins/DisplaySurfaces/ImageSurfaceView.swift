@@ -295,9 +295,7 @@ struct ImageSurfaceView: View {
             if hasLoaded || collection.images.count > 1 { controls }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        // `preferredColorScheme` restyles the whole window: not for a lone image that only shows its failure.
-        .preferredColorScheme(!hasLoaded && collection.images.count == 1 ? nil
-            : appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
+        .preferredColorScheme(appearance == "Dark" ? .dark : appearance == "Light" ? .light : nil)
         .font(.system(size: SoftmaxDesignTokens.fontBody * textScale))
     }
 

@@ -115,8 +115,6 @@ private final class HeldImageRender: @unchecked Sendable {
                 var frames: [String: CGRect] = [:]
                 let host = NSHostingView(rootView: ImageEditorExportControls(session: session,
                     copy: {}, save: {}, provider: { NSItemProvider() }, onFrames: { frames = $0 })
-                    // Frames are in the controls' own space: pin them to the top so it matches the bitmap's.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .environment(\.softmaxTextScale, scale).environment(\.colorScheme, dark ? .dark : .light))
                 host.sizingOptions = []
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
