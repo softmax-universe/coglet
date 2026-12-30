@@ -66,7 +66,7 @@ final class ImageGalleryDecodeTests: XCTestCase {
         var remaining = width
         while remaining > 0 {
             let run = min(128, remaining)
-            row.append(UInt8(257 - run)); row.append(127)
+            row.append(run == 1 ? 0 : UInt8(257 - run)); row.append(127)
             remaining -= run
         }
         let entries = 10
