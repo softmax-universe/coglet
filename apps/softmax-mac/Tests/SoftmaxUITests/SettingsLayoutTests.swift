@@ -1,7 +1,7 @@
 import AppKit
 import XCTest
 
-/// Runs with the full SoftmaxUITests target in softmax-mac-deep (mac-ci).
+/// Runs with the full SoftmaxUITests target in softmax-mac-deep (main or dispatch).
 /// Do not use isHittable or horizontal intersection to select samples: doing
 /// so would silently omit exactly the controls that overflow the viewport.
 final class SettingsLayoutTests: XCTestCase {

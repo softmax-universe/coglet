@@ -1,5 +1,13 @@
 # Try on the Mac
 
+## Native extension enable (not yet verified with an installed extension)
+
+- With Chromelet 0.39.186 or newer paired and its toolbar switch OFF, ask for a browser action. The native card offers **Turn on and continue** only after a supported status reply. Clicking it still requires native confirmation.
+- Allow: the switch becomes on and a new request starts with fresh task ownership and browser approvals. No previous action, approval or watching is restored. Check already completed steps are not blindly repeated.
+- Decline, close, time out, press Stop, cancel the conversation or disconnect while status/confirmation/enable is pending: nothing continues and no late card returns.
+- With an older extension, unsupported/malformed status or `can_enable: false`, expect only OK and manual toolbar instructions. A lost enable reply offers manual recovery, never an automatic resend.
+- Check both cards in light/dark and full-screen Spaces, including readable, unclipped text and Return declining.
+
 - Say **Launch Mindustry** with the game installed by Steam. Check that Steam starts the game, including when its library is on another volume listed in `libraryfolders.vdf`.
 - Repeat through the `apps.launch` tool and check that the Computer app inventory includes the same game.
 - Ask for a nonexistent app. The reply should say it was not found, offer nearby installed names, and not blame macOS; nothing should launch.

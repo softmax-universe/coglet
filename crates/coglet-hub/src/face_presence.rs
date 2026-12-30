@@ -168,7 +168,7 @@ mod backend;
 mod expression;
 mod pending;
 mod reply_mode;
-pub use backend::{KernelPresenceBackend, StorePresenceBackend};
+pub use backend::StorePresenceBackend;
 
 /// Blocking secret lookup used by platform TTS.
 pub type SecretResolver = Arc<dyn Fn(&str) -> coglet_llm::Result<String> + Send + Sync>;

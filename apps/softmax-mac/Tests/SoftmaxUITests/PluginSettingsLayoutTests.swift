@@ -57,6 +57,42 @@ final class PluginSettingsLayoutTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testGooglePageNavigationAndGmailOnlyControlsStayReachable() throws {
+        for appearance in ["Light", "Dark"] {
+            for scale in ["1.0", "1.6"] {
+                let app = XCUIApplication()
+                app.launchArguments = ["--ui-testing", "-appearance", appearance, "-textScale", scale,
+                                       "-plugins.enabled.gmail", "NO"]
+                app.launch()
+                defer { app.terminate() }
+                let welcome = app.windows["Welcome to Softmax"]
+                XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+                welcome.buttons["onboarding.open_settings"].click()
+                let window = app.windows["Softmax Settings"]
+                XCTAssertTrue(window.waitForExistence(timeout: 5))
+                window.buttons["settings.tab.plugins"].click()
+                let scroll = window.scrollViews.firstMatch
+                let open = window.buttons["settings.plugins.google.open"]
+                reveal(open, in: scroll)
+                open.click() // Navigation only; do not press Add or enable Gmail.
+                reveal(window.buttons["settings.plugins.google.back"], in: scroll)
+                reveal(window.buttons["settings.plugins.google.add"], in: scroll)
+                reveal(window.staticTexts["Gmail only. Calendar, Drive, Docs, Sheets, Slides, Contacts and Tasks are not available through this connection."], in: scroll)
+                let privacy = window.buttons["settings.plugins.google.privacy"]
+                reveal(privacy, in: scroll)
+                privacy.click()
+                reveal(window.staticTexts["Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."].firstMatch, in: scroll)
+                let back = window.buttons["settings.plugins.google.back"]
+                reveal(back, in: scroll)
+                back.click()
+                reveal(window.buttons["settings.plugins.google.open"], in: scroll)
+                XCTAssertFalse(window.buttons["settings.plugins.google.add"].exists)
+                app.terminate()
+            }
+        }
+    }
+
     private func addAttachment(_ attachment: XCTAttachment) { add(attachment) }
 
     @MainActor

@@ -1,5 +1,6 @@
 import AppKit
 import SoftmaxCore
+import SoftmaxAppSurface
 import SwiftUI
 import XCTest
 @testable import Softmax
@@ -78,6 +79,52 @@ final class PluginSettingsTextTests: XCTestCase {
                             XCTAssertGreaterThanOrEqual(frame.minY, try XCTUnwrap(previous).maxY)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    func testGoogleAccountCardsFitAtBothSizesAndAppearances() throws {
+        let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "plugins" }
+        for scheme in [ColorScheme.light, .dark] {
+            for scale in [1.0, 1.6] {
+                for (expired, isDefault) in [(false, false), (false, true), (true, false), (true, true)] {
+                    var frames: [String: CGRect] = [:]
+                    let account = LinkedAccount(id: "fixture", address: "long.synthetic.account@example.invalid",
+                                                expired: expired, isDefault: isDefault)
+                    let card = GoogleAccountCard(account: account, number: 1, registry: registry,
+                        failure: { XCTFail("Unexpected control failure: \($0)") },
+                        makeDefault: { XCTFail("Rendering changed default") },
+                        signInAgain: { XCTFail("Rendering started sign-in") },
+                        disconnect: { XCTFail("Rendering disconnected") }, frameChanged: { frames[$0] = $1 })
+                    // Inspect the actual row rendered below, not a duplicate fixture label.
+                    // Expiration adds a warning; it must never remove the account identity.
+                    XCTAssertEqual(card.identity.summary, account.address)
+                    XCTAssertEqual(card.identity.notes.map(\.text), expired ? ["Sign-in expired"] : [])
+                    try hosted(card, scale: scale, scheme: scheme) { host in
+                        var ids = ["identity", "disconnect", "disconnect-warning"]
+                        if expired { ids.append("again") }
+                        if isDefault || !expired { ids.append("default") }
+                        let identity = try XCTUnwrap(frames["identity"])
+                        XCTAssertGreaterThanOrEqual(identity.height, 54)
+                        let bitmap = try raster(host)
+                        for id in ids {
+                            let frame = try XCTUnwrap(frames[id], id)
+                            XCTAssertTrue(host.bounds.insetBy(dx: 19, dy: 19).contains(frame), "\(id): \(frame)")
+                            XCTAssertGreaterThan(frame.height, 0)
+                            if id != "identity" { XCTAssertGreaterThanOrEqual(frame.minY, identity.maxY) }
+                            if id == "disconnect-warning" {
+                                XCTAssertGreaterThanOrEqual(frame.minY, try XCTUnwrap(frames["disconnect"]).maxY)
+                            }
+                            // Custom ink includes the always-visible warning; buttons keep native styles.
+                            if id == "identity" || id == "disconnect-warning" || (id == "default" && isDefault) {
+                                try assertContrast(bitmap, frame: frame, scheme: scheme, id: id)
+                            }
+                        }
+                    }
+                    let narrow = NSHostingController(rootView: card.environment(\.softmaxTextScale, scale))
+                        .sizeThatFits(in: CGSize(width: 300, height: 2000))
+                    XCTAssertLessThanOrEqual(narrow.width, 300.5)
                 }
             }
         }
