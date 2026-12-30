@@ -66,9 +66,7 @@ extension DisplaySurfaceWindow {
     public var annotationHost: (any ScreenAnnotationHosting)?
     public private(set) var policy: DisplayURLPolicy
 
-<<<<<<< d2af62cad424e8d8eafb5fe850e632132cbc4bc2
     public var onUIEvent: (@MainActor (SurfaceID, DisplayUIEvent) -> Void)?
-=======
     public private(set) var liveStreams: [String: LiveStreamRegistration] = [:]
 
     /// Replace/revoke only after retiring every window tied to the previous registration.
@@ -84,7 +82,6 @@ extension DisplaySurfaceWindow {
         }
         liveStreams.removeValue(forKey: sourceID)
     }
->>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
 
     private var decisions: [SurfaceID: [Int: Bool]] = [:]
 
