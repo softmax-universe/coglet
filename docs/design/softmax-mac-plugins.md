@@ -169,7 +169,7 @@ Off until switched on in Settings, because it spends money on the person's Gemin
 
 Both answer `{url, kind, bytes}` for `display.show` kind `movie`.
 
-- **Credential.** `token-broker exec --scope gemini.inference` once for each request. The key stays
+- **Credential.** `token-broker exec --scope user/coglet-gemini-api-key` once for each request. The key stays
   in memory and goes only in a header to `generativelanguage.googleapis.com`; redirects are refused.
 - **Privacy.** The prompt and reference picture go to Google (`store: false`). `image_url` must be a
   PNG or JPEG of at most 4 MB inside the surfaces folder. The planner refuses both tools once a turn
