@@ -99,6 +99,23 @@ final class TypeToBabybearOnboardingTests: XCTestCase {
         XCTAssertTrue(panel.firstResponder === editor)
     }
 
+    /// Escape reaches the conversation only while its panel can be key.
+    func testExplicitlyOpenedChatCanTakeTheKeyboardDuringSetup() throws {
+        let app = NSApplication.shared
+        let before = app.windows
+        let model = ShellModel(testing: true)
+        let delegate = AppDelegate(model: model)
+        XCTAssertEqual(model.state, .onboarding)
+        defer { delegate.orbOverlay.dismissChat() }
+        delegate.orbOverlay.showChat(voice: false)
+        let panel = try XCTUnwrap(app.windows.first {
+            $0.identifier?.rawValue == "softmax.chat" && !before.contains($0)
+        })
+        XCTAssertTrue(panel.canBecomeKey)
+        delegate.orbOverlay.showChat(voice: false, typing: true, activate: false)
+        XCTAssertFalse(panel.canBecomeKey)
+    }
+
     func testDelayedDraftRequestDoesNotClearSetupResponder() throws {
         let app = NSApplication.shared
         let welcome = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)

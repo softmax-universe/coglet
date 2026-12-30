@@ -19,6 +19,8 @@ struct Fake {
     actions: Vec<Value>,
     timers: Vec<Value>,
     inbox: u64,
+    /// Paths written or removed, with the bytes written.
+    changed: Vec<(String, usize)>,
     step: u64,
     now: u64,
 }
@@ -48,7 +50,13 @@ impl Host for Fake {
         Ok(Some(rest[..rest.len().min(limit)].to_vec()))
     }
     fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
+        self.changed.push((path.into(), bytes.len()));
         self.files.insert(path.into(), bytes.into());
+        Ok(())
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), HostError> {
+        self.changed.push((path.into(), 0));
+        self.files.remove(path);
         Ok(())
     }
 }
@@ -350,4 +358,182 @@ fn a_lost_timer_keeps_no_message_back() {
     assert_eq!(host.sent().1, ["2", "3"]);
     host.wake("runtime.timer", timer).unwrap();
     assert!(host.sent().1.is_empty(), "each goes out once");
+}
+
+/// Keeps one text per name. A message sets the text of its kind.
+struct Notes;
+impl Coglet for Notes {
+    type State = BTreeMap<String, String>;
+    fn open(_: &mut ReadCode<'_>) -> Result<Self, HostError> {
+        Ok(Self)
+    }
+    fn handle(&self, state: &mut Self::State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
+        if let Input::Message(m) = input {
+            match m.body.as_str() {
+                Some(text) => state.insert(m.kind, text.into()),
+                None => state.remove(&m.kind),
+            };
+            cx.send("/b", "noted", Value::Null);
+        }
+        Ok(())
+    }
+}
+impl Split for Notes {
+    type Index = Vec<String>;
+    fn splits(&self) -> bool {
+        true
+    }
+    fn save(&self, state: &Self::State, files: &mut Files) -> Result<Vec<String>, HostError> {
+        for name in files.names() {
+            if !state.contains_key(&name) {
+                files.remove(&name)?;
+            }
+        }
+        for (name, text) in state {
+            files.put(name, text.as_bytes())?;
+        }
+        Ok(state.keys().cloned().collect())
+    }
+    fn load(&self, index: Vec<String>, files: &mut Files) -> Result<Self::State, HostError> {
+        let mut state = BTreeMap::new();
+        for name in index {
+            let bytes = files.get(&name)?.ok_or(HostError::InvalidArgument)?;
+            state.insert(name, String::from_utf8(bytes).map_err(encoding)?);
+        }
+        Ok(state)
+    }
+}
+
+fn note(host: &mut Fake, split: bool, name: &str, text: Value) -> Result<(), HostError> {
+    let source = format!("coglet:{}", "a".repeat(64));
+    let payload = json!({"sender_path": "/a", "sender_coglet_id": "", "kind": name,
+        "payload_json": text.to_string()});
+    let event = json!({"source": source, "kind": "router.message", "seq": 0, "logical_time": 0,
+        "payload": payload, "correlation_id": "0".repeat(32)});
+    let event = json_to_cbor(&event).unwrap().deserialized().unwrap();
+    host.step += 1;
+    host.changed.clear();
+    let step = host.step;
+    let mut ctx = Context::new(host, step, 0, 0);
+    if split {
+        run_split::<Notes, _>(&mut ctx, &[event])
+    } else {
+        run::<Notes, _>(&mut ctx, &[event])
+    }
+}
+
+fn saved(host: &Fake) -> Value {
+    serde_json::from_slice(&host.files[STATE_PATH]).unwrap()
+}
+
+#[test]
+fn a_state_saved_whole_keeps_its_form() {
+    let mut host = Fake::default();
+    note(&mut host, false, "n", json!("x")).unwrap();
+    let text = String::from_utf8(host.files[STATE_PATH].clone()).unwrap();
+    assert!(text.starts_with(r#"{"me":"coglet:"#), "{text}");
+    assert!(text.ends_with(r#""state":{"n":"x"}}"#), "{text}");
+    assert!(saved(&host).get("split").is_none());
+    assert_eq!(host.files.len(), 1);
+}
+
+#[test]
+fn a_whole_state_is_split_and_plain_code_leaves_it_alone() {
+    let mut host = Fake::default();
+    note(&mut host, false, "a", json!("1")).unwrap();
+    note(&mut host, false, "b", json!("2")).unwrap();
+    note(&mut host, true, "c", json!("3")).unwrap();
+    assert_eq!(saved(&host)["split"], json!(["a", "b", "c"]));
+    assert!(saved(&host).get("state").is_none());
+    assert_eq!(saved(&host)["sent"], 3);
+    assert_eq!(host.files["/data/state/a"], b"1");
+    let files = host.files.clone();
+    host.actions.clear();
+    assert!(note(&mut host, false, "a", json!("lost")).is_err());
+    assert_eq!(host.files, files);
+    assert!(host.actions.is_empty());
+    // A file the index names is gone: the wake fails and saves nothing.
+    host.files.remove("/data/state/b");
+    assert!(note(&mut host, true, "a", json!("4")).is_err());
+    assert_eq!(host.changed, []);
+}
+
+#[test]
+fn small_changes_of_a_large_state_write_little() {
+    let mut host = Fake::default();
+    let large = "x".repeat(8 * 1024);
+    for n in 0..100 {
+        note(&mut host, true, &format!("job{n}"), json!(large)).unwrap();
+    }
+    for step in 0..100 {
+        let name = format!("job{}", step * 7 % 100);
+        note(&mut host, true, &name, json!(format!("{step}{large}"))).unwrap();
+        let paths: Vec<_> = host.changed.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(paths, [format!("/data/state/{name}").as_str(), STATE_PATH]);
+        let bytes: usize = host.changed.iter().map(|(_, n)| n).sum();
+        // The index and the sends that still wait for their outcome, never the texts.
+        assert!(bytes < 64 * 1024, "{bytes}");
+    }
+}
+
+#[test]
+fn null_state_is_present_and_bad_envelopes_fail_closed() {
+    let mut host = Fake::default();
+    host.message("x.y", "null").unwrap();
+    assert_eq!(saved(&host)["state"], Value::Null);
+    host.message("x.y", "1").unwrap();
+    for both in [false, true] {
+        let mut envelope = saved(&host);
+        if both {
+            envelope["split"] = Value::Null;
+        } else {
+            envelope.as_object_mut().unwrap().remove("state");
+        }
+        host.files
+            .insert(STATE_PATH.into(), serde_json::to_vec(&envelope).unwrap());
+        host.actions.clear();
+        assert!(host.message("x.y", "2").is_err());
+        assert!(host.actions.is_empty());
+    }
+}
+
+#[test]
+fn split_files_validate_names_skip_unchanged_and_remove() {
+    let mut host = Fake::default();
+    let mut seen = BTreeMap::new();
+    {
+        let mut ctx = Context::new(&mut host, 1, 0, 0);
+        let mut files = Files {
+            disk: &mut ctx,
+            seen: &mut seen,
+        };
+        for name in [
+            "", "/a", "../a", "a/../b", "a//b", "a/.git/b", "a\\b", "a\n",
+        ] {
+            assert!(files.get(name).is_err(), "{name:?}");
+            assert!(files.put(name, b"x").is_err(), "{name:?}");
+            assert!(files.remove(name).is_err(), "{name:?}");
+        }
+        files.put("jobs/17", b"a").unwrap();
+        files.put("jobs/17", b"a").unwrap();
+        files.remove("jobs/17").unwrap();
+        files.remove("jobs/17").unwrap();
+        files.put("jobs/17", b"a").unwrap();
+    }
+    assert_eq!(
+        host.changed.iter().map(|(_, n)| *n).collect::<Vec<_>>(),
+        [1, 0, 0, 1]
+    );
+    assert_eq!(host.files["/data/state/jobs/17"], b"a");
+}
+
+#[test]
+fn the_file_of_what_is_gone_goes_with_it() {
+    let mut host = Fake::default();
+    note(&mut host, true, "a", json!("1")).unwrap();
+    note(&mut host, true, "b", json!("2")).unwrap();
+    note(&mut host, true, "a", Value::Null).unwrap();
+    assert_eq!(saved(&host)["split"], json!(["b"]));
+    assert!(!host.files.contains_key("/data/state/a"));
+    assert_eq!(host.files["/data/state/b"], b"2");
 }

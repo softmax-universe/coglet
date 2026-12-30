@@ -18,7 +18,8 @@ enum BuiltInPlugins {
         CalendarCore.descriptor,
         ImageGenerationPlugin.descriptor,
         ClipboardCore.descriptor,
-        FileFindCore.descriptor
+        FileFindCore.descriptor,
+        WebTools.descriptor
     ] + AccountService.allCases.map(\.descriptor)
 }
 
