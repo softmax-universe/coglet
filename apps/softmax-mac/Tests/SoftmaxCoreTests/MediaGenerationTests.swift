@@ -170,7 +170,7 @@ import FoundationNetworking
         func store(_ offset: TimeInterval) -> MediaStore {
             MediaStore(surfaces: surfaces, maxFiles: 2, maxAge: 100, now: { start.addingTimeInterval(offset) })
         }
-        let first = try store(0).save(mp4, suffix: "mp4")
+        let first = try save(store(0), mp4)
         let own = first.deletingLastPathComponent().appendingPathComponent("mine.mp4")
         try mp4.write(to: own)
         let second = try store(10).save(mp4, suffix: "mp4")
