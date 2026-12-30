@@ -1,7 +1,7 @@
 import AppKit
 import CoreText
 import PDFKit
-import SoftmaxCore
+@testable import SoftmaxCore
 import SwiftUI
 import XCTest
 @testable import Softmax
@@ -40,6 +40,57 @@ import XCTest
         session.release(); session.release()
         XCTAssertNil(session.document); XCTAssertNil(session.view.document)
         XCTAssertNil(session.snapshot()); XCTAssertNil(session.apply(.init(page: 1)))
+    }
+    private func encryptedFixture(userPassword: String) throws -> URL {
+        let source = try fixture()
+        let document = try XCTUnwrap(PDFDocument(url: source))
+        let data = try XCTUnwrap(document.dataRepresentation(options: [
+            .ownerPasswordOption: "fixture-owner", .userPasswordOption: userPassword]))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        try data.write(to: url)
+        addTeardownBlock { try FileManager.default.removeItem(at: url) }
+        return url
+    }
+    func testEncryptedInitiallyUnlockedPDFIsRejected() throws {
+        let url = try encryptedFixture(userPassword: "")
+        let document = try XCTUnwrap(PDFDocument(url: url))
+        XCTAssertTrue(document.isEncrypted)
+        XCTAssertFalse(document.isLocked, "Empty user password fixture must open unlocked")
+        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
+        XCTAssertNotNil(session.error)
+        XCTAssertNil(session.document); XCTAssertNil(session.snapshot())
+        session.release()
+    }
+    func testFailedNativePDFShowAtCapDoesNotEvictOrReplaceSnapshot() async throws {
+        let valid = try fixture(), locked = try encryptedFixture(userPassword: "fixture-user")
+        XCTAssertTrue(try XCTUnwrap(PDFDocument(url: locked)).isLocked)
+        let malformed = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        try Data("%PDF-1.7\nnot a document".utf8).write(to: malformed)
+        defer { try? FileManager.default.removeItem(at: malformed) }
+        let host = AppKitDisplaySurfaceHost()
+        let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [valid, locked, malformed]))
+        host.policyProvider = { manager.policy }
+        defer { manager.closeAll() }
+        let first = try manager.open(.pdf(valid))
+        let original = try XCTUnwrap(manager.windows[first] as? AppKitDisplaySurfaceWindow)
+        let session = try XCTUnwrap(original.pdfSession)
+        let document = try XCTUnwrap(session.document)
+        _ = session.apply(.init(page: 2, search: "Hello", callout: "Keep"))
+        session.view.setCurrentSelection(document.page(at: 0)?.selection(for: NSRange(location: 0, length: 5)), animate: false)
+        let state = session.snapshot()
+        for _ in 1..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep")) }
+        let before = manager.list()
+        let tools = DisplayTools(surfaces: manager)
+        let show = try XCTUnwrap(tools.toolSet.tools.first { $0.name == "display.show_pdf" })
+        for (url, page) in [(malformed, 1), (locked, 1), (valid, 3)] {
+            let result = try await show.perform(["url": url.absoluteString, "page": page])
+            XCTAssertEqual(result["error"] as? String, "Denied")
+            XCTAssertEqual(manager.list(), before)
+            XCTAssertTrue(session.document === document)
+            XCTAssertNotNil(original.window)
+            XCTAssertEqual(session.snapshot(), state)
+            XCTAssertEqual(document.page(at: 0)?.annotations.count, 1)
+        }
     }
     func testMinimumGeometryAtTextSizesAndAppearances() throws {
         let url = try fixture()

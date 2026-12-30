@@ -3,10 +3,13 @@ import XCTest
 @testable import SoftmaxCore
 
 @MainActor final class DisplayPDFTests: XCTestCase {
-    private final class Window: DisplaySurfaceWindow {
+    private final class Window: DisplaySurfaceWindow, DisplayPreparedPDF {
         var closed = false
         var updates: [DisplayPDFUpdate] = []
         func close() { closed = true }
+        func release() { close() }
+        func snapshot() -> DisplayPDFState? { updatePDF(updates.last ?? .init()) }
+        func pdfState() -> DisplayPDFState? { snapshot() }
         func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
             guard !closed, update.page.map({ $0 <= 2 }) ?? true else { return nil }
             updates.append(update)
@@ -15,6 +18,17 @@ import XCTest
     }
     private final class Host: DisplaySurfaceHost {
         var windows: [Window] = []
+        var rejected = false
+        func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
+            let window = Window()
+            guard !rejected, window.updatePDF(update) != nil else { throw DisplaySurfaceError.invalidPDF }
+            return window
+        }
+        func makePDFWindow(id: SurfaceID, content: DisplayContent, title: String, prepared: any DisplayPreparedPDF,
+                           onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+            let window = prepared as! Window
+            windows.append(window); return window
+        }
         func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
                         onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
             let window = Window(); windows.append(window); return window
@@ -52,6 +66,29 @@ import XCTest
         }
         try DisplayPDFUpdate(page: 2000, search: "text", callout: "note", sidebar: .outline).validate()
     }
+    func testFailedPDFPreparationAtCapPreservesEverySurface() async throws {
+        let url = try file(), host = Host()
+        let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [url]))
+        for index in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep \(index)")) }
+        let before = manager.list(), windows = host.windows
+        let tools = DisplayTools(surfaces: manager)
+        let show = try XCTUnwrap(tools.toolSet.tools.first { $0.name == "display.show_pdf" })
+        for rejected in [false, true] {
+            host.rejected = rejected
+            let result = try await show.perform(["url": url.absoluteString, "page": rejected ? 1 : 3])
+            XCTAssertEqual(result["error"] as? String, "Denied")
+            XCTAssertEqual(manager.list(), before)
+            XCTAssertEqual(host.windows.count, windows.count)
+            XCTAssertTrue(windows.allSatisfy { !$0.closed })
+        }
+        host.rejected = false
+        let result = try await show.perform(["url": url.absoluteString, "page": 2])
+        XCTAssertNotNil(result["id"])
+        XCTAssertEqual(manager.list().count, DisplaySurfaceManager.maxSurfaces)
+        XCTAssertTrue(windows[0].closed)
+        XCTAssertTrue(windows.dropFirst().allSatisfy { !$0.closed })
+        XCTAssertEqual(host.windows.last?.updates.first?.page, 2)
+    }
     func testToolsOwnershipReadbackCloseDisableAndFailedShowCleanup() async throws {
         let url = try file(), host = Host()
         let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [url]))
@@ -72,7 +109,7 @@ import XCTest
         }
         let failed = try await call("display.show_pdf", ["url": url.absoluteString, "page": 3])
         XCTAssertEqual(failed["error"] as? String, "Denied")
-        XCTAssertTrue(host.windows.last!.closed)
+        XCTAssertFalse(host.windows.last!.closed) // No window was committed on failed preparation.
         XCTAssertEqual(manager.list().count, 2)
         _ = try await call("display.close", ["id": id])
         let stale = try await call("display.update_pdf", ["id": id])
