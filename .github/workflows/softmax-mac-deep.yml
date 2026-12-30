@@ -80,7 +80,7 @@ jobs:
             # Repeated label requests may reuse a fully qualified identical tree.
             # Main interval qualification and explicit dispatch still execute.
             if [[ "$EVENT_NAME" == pull_request && "$build" == true ]]; then
-              reuse_args=(check-reuse --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
+              reuse_args=(check-reuse --expected-sha "$(git rev-parse HEAD)" --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
               if [[ "$xcframework" == true ]]; then
                 reuse_args+=(--require-xcframework)
               fi

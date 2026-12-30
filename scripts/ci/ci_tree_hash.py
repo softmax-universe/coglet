@@ -364,6 +364,8 @@ def _verify_attestation_zip(
     checked_out_sha = payload.get("checked_out_sha", "")
     if not isinstance(checked_out_sha, str) or not HEX_OID_RE.fullmatch(checked_out_sha):
         return False, f"invalid attestation checked_out_sha: {checked_out_sha!r}"
+    if expected_sha and checked_out_sha != expected_sha:
+        return False, "attestation checked_out_sha mismatch"
     if expected_suite == "softmax-mac":
         ui_app_val = payload.get("ui_app", True)
         if not isinstance(ui_app_val, bool):
@@ -386,6 +388,7 @@ def check_reuse(
     api_base: str = "https://api.github.com",
     require_xcframework: bool = False,
     require_ui_app: bool = True,
+    expected_sha: str = "",
 ) -> tuple[bool, str]:
     """Check whether `tree_hash` was already verified by a successful `suite` CI run."""
     try:
@@ -452,6 +455,7 @@ def check_reuse(
                     expected_suite=suite,
                     expected_tree_hash=tree_hash,
                     expected_run_id=run_id,
+                    expected_sha=expected_sha,
                     **mac_opts,
                 )
                 if not ok_zip:
@@ -484,6 +488,8 @@ def check_reuse(
                 if (run.get("head_repository") or {}).get("full_name") != repo_slug:
                     continue
                 head_sha = run.get("head_sha", "")
+                if expected_sha and head_sha != expected_sha:
+                    continue
                 if not commit_exists(repo_dir, head_sha):
                     continue
                 if compute_suite_tree_hash(repo_dir, suite, head_sha) != tree_hash:
@@ -534,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     p_reuse.add_argument("--tree-hash", required=True)
     p_reuse.add_argument("--repo-dir", type=Path, default=Path.cwd())
     p_reuse.add_argument("--current-run-id", default="")
+    p_reuse.add_argument("--expected-sha", default="")
     p_reuse.add_argument("--require-xcframework", action="store_true")
     p_reuse.add_argument("--require-ui-app", type=_parse_bool, default=True)
     p_reuse.add_argument("--api-base", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
@@ -559,6 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check-reuse":
         token = os.environ.get("GITHUB_TOKEN", "")
         ok, message = check_reuse(
+            expected_sha=args.expected_sha,
             suite=args.suite,
             repo_slug=args.repo,
             tree_hash=args.tree_hash,

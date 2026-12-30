@@ -374,7 +374,7 @@ class ReuseVerificationTests(unittest.TestCase):
             self.assertTrue(all(r["auth"] == "Bearer ghs_secret_token" for r in srv.api_requests))
 
     def test_deep_artifact_uses_deep_gate_and_retains_all_proofs(self):
-        for bad in (None, "missing_gate", "failed_shard", "missing_snapshot"):
+        for bad in (None, "wrong_sha", "missing_gate", "failed_shard", "missing_snapshot"):
             with self.subTest(bad=bad), _MockGitHubServer() as srv:
                 self._register_valid_artifact_run(
                     srv, workflow_path=".github/workflows/softmax-mac-deep.yml")
@@ -392,6 +392,7 @@ class ReuseVerificationTests(unittest.TestCase):
                 ok, msg = th.check_reuse(
                     suite=MAC, repo_slug=self.repo_slug, tree_hash=self.tree_hash,
                     token="fixture", repo_dir=self.repo, current_run_id="2002",
+                    expected_sha="a" * 40 if bad == "wrong_sha" else self.c1,
                     api_base=srv.api_base)
                 self.assertEqual(ok, bad is None, msg)
 
