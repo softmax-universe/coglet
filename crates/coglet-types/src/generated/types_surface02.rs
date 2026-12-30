@@ -37,6 +37,7 @@ impl S02Action {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02Call1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 48>")]
     pub op: String,
     pub argument: AbiTimerRequest,
     pub result: u64,
@@ -53,6 +54,7 @@ impl S02Call1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02Call2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 19>")]
     pub op: String,
     pub argument: Surface02S02Action,
     pub result: u64,
@@ -69,6 +71,7 @@ impl S02Call2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02Call3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 32>")]
     pub op: String,
     pub argument: Surface02S02LlmRequest,
     pub result: u64,
@@ -85,6 +88,7 @@ impl S02Call3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02Call4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 33>")]
     pub op: String,
     pub argument: AbiLogEntry,
     pub result: u64,
@@ -183,6 +187,7 @@ impl S02DbEnqueue {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02DbHostCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: Surface02S02DbRequest,
     pub result: ciborium::Value,
@@ -200,6 +205,7 @@ impl S02DbHostCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02DbHostCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: Surface02S02DbRequest,
     pub result: u64,
@@ -216,6 +222,7 @@ impl S02DbHostCall2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02DbHostCall3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument_hex: AbiHex,
     pub result: ciborium::Value,
@@ -260,6 +267,7 @@ pub type S02DbRequest = ciborium::Value;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02DbStepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -290,6 +298,7 @@ pub struct S02DbStepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl S02DbStepRecord1 {
@@ -304,6 +313,7 @@ impl S02DbStepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02DbStepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -334,6 +344,7 @@ pub struct S02DbStepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: DatabaseDbFailure,
 }
@@ -512,6 +523,7 @@ pub type S02SchemaRefs = std::collections::BTreeMap<String, ciborium::Value>;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -538,6 +550,7 @@ pub struct S02StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl S02StepRecord1 {
@@ -552,6 +565,7 @@ impl S02StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct S02StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -578,6 +592,7 @@ pub struct S02StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
@@ -600,6 +615,7 @@ pub enum S02StepRecord {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage1 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 25>")]
     pub type_: String,
     pub body: SurfaceHello,
 }
@@ -616,6 +632,7 @@ impl S02SurfaceMessage1 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage2 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 26>")]
     pub type_: String,
     pub body: SurfaceHelloReply,
 }
@@ -632,6 +649,7 @@ impl S02SurfaceMessage2 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage3 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 9>")]
     pub type_: String,
     pub body: Surface02S02Capabilities,
 }
@@ -648,6 +666,7 @@ impl S02SurfaceMessage3 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage4 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 23>")]
     pub type_: String,
     pub body: Surface02S02Grants,
 }
@@ -664,6 +683,7 @@ impl S02SurfaceMessage4 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage5 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 21>")]
     pub type_: String,
     pub body: Surface02S02Event,
 }
@@ -680,6 +700,7 @@ impl S02SurfaceMessage5 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage6 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub type_: String,
     pub body: Surface02S02Read,
 }
@@ -696,6 +717,7 @@ impl S02SurfaceMessage6 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage7 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 37>")]
     pub type_: String,
     pub body: SurfaceReadReply,
 }
@@ -712,6 +734,7 @@ impl S02SurfaceMessage7 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage8 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 6>")]
     pub type_: String,
     pub body: Surface02S02Act,
 }
@@ -728,6 +751,7 @@ impl S02SurfaceMessage8 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage9 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 4>")]
     pub type_: String,
     pub body: CommonActionAccept,
 }
@@ -744,6 +768,7 @@ impl S02SurfaceMessage9 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage10 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 24>")]
     pub type_: String,
     pub body: SurfaceHealth,
 }
@@ -760,6 +785,7 @@ impl S02SurfaceMessage10 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage11 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 31>")]
     pub type_: String,
     pub body: SurfaceKill,
 }
@@ -776,6 +802,7 @@ impl S02SurfaceMessage11 {
 #[allow(non_snake_case)]
 pub struct S02SurfaceMessage12 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 20>")]
     pub type_: String,
     pub body: SurfaceSurfaceError,
 }
@@ -871,6 +898,7 @@ impl Surface02S02Action {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02Call1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 48>")]
     pub op: String,
     pub argument: AbiTimerRequest,
     pub result: u64,
@@ -887,6 +915,7 @@ impl Surface02S02Call1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02Call2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 19>")]
     pub op: String,
     pub argument: Surface02S02Action,
     pub result: u64,
@@ -903,6 +932,7 @@ impl Surface02S02Call2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02Call3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 32>")]
     pub op: String,
     pub argument: Surface02S02LlmRequest,
     pub result: u64,
@@ -919,6 +949,7 @@ impl Surface02S02Call3 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02Call4 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 33>")]
     pub op: String,
     pub argument: AbiLogEntry,
     pub result: u64,
@@ -1017,6 +1048,7 @@ impl Surface02S02DbEnqueue {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02DbHostCall1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: Surface02S02DbRequest,
     pub result: ciborium::Value,
@@ -1034,6 +1066,7 @@ impl Surface02S02DbHostCall1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02DbHostCall2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument: Surface02S02DbRequest,
     pub result: u64,
@@ -1050,6 +1083,7 @@ impl Surface02S02DbHostCall2 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02DbHostCall3 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 13>")]
     pub op: String,
     pub argument_hex: AbiHex,
     pub result: ciborium::Value,
@@ -1094,6 +1128,7 @@ pub type Surface02S02DbRequest = ciborium::Value;
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02DbStepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1124,6 +1159,7 @@ pub struct Surface02S02DbStepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl Surface02S02DbStepRecord1 {
@@ -1138,6 +1174,7 @@ impl Surface02S02DbStepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02DbStepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 1>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1168,6 +1205,7 @@ pub struct Surface02S02DbStepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: DatabaseDbFailure,
 }
@@ -1346,6 +1384,7 @@ pub type Surface02S02SchemaRefs = std::collections::BTreeMap<String, ciborium::V
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02StepRecord1 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1372,6 +1411,7 @@ pub struct Surface02S02StepRecord1 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 11>")]
     pub status: String,
 }
 impl Surface02S02StepRecord1 {
@@ -1386,6 +1426,7 @@ impl Surface02S02StepRecord1 {
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
 pub struct Surface02S02StepRecord2 {
+    #[serde(deserialize_with = "literal_fields::read::<_, 0>")]
     pub version: String,
     pub trace_id: CommonCorrelationId,
     pub coglet: CommonCogletId,
@@ -1412,6 +1453,7 @@ pub struct Surface02S02StepRecord2 {
     pub input_files: AbiSnapshot,
     pub output_files: AbiSnapshot,
     pub usage: AbiUsage,
+    #[serde(deserialize_with = "literal_fields::read::<_, 3>")]
     pub status: String,
     pub failure: AbiFailure,
 }
@@ -1434,6 +1476,7 @@ pub enum Surface02S02StepRecord {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage1 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 25>")]
     pub type_: String,
     pub body: SurfaceHello,
 }
@@ -1450,6 +1493,7 @@ impl Surface02S02SurfaceMessage1 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage2 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 26>")]
     pub type_: String,
     pub body: SurfaceHelloReply,
 }
@@ -1466,6 +1510,7 @@ impl Surface02S02SurfaceMessage2 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage3 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 9>")]
     pub type_: String,
     pub body: Surface02S02Capabilities,
 }
@@ -1482,6 +1527,7 @@ impl Surface02S02SurfaceMessage3 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage4 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 23>")]
     pub type_: String,
     pub body: Surface02S02Grants,
 }
@@ -1498,6 +1544,7 @@ impl Surface02S02SurfaceMessage4 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage5 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 21>")]
     pub type_: String,
     pub body: Surface02S02Event,
 }
@@ -1514,6 +1561,7 @@ impl Surface02S02SurfaceMessage5 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage6 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub type_: String,
     pub body: Surface02S02Read,
 }
@@ -1530,6 +1578,7 @@ impl Surface02S02SurfaceMessage6 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage7 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 37>")]
     pub type_: String,
     pub body: SurfaceReadReply,
 }
@@ -1546,6 +1595,7 @@ impl Surface02S02SurfaceMessage7 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage8 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 6>")]
     pub type_: String,
     pub body: Surface02S02Act,
 }
@@ -1562,6 +1612,7 @@ impl Surface02S02SurfaceMessage8 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage9 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 4>")]
     pub type_: String,
     pub body: CommonActionAccept,
 }
@@ -1578,6 +1629,7 @@ impl Surface02S02SurfaceMessage9 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage10 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 24>")]
     pub type_: String,
     pub body: SurfaceHealth,
 }
@@ -1594,6 +1646,7 @@ impl Surface02S02SurfaceMessage10 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage11 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 31>")]
     pub type_: String,
     pub body: SurfaceKill,
 }
@@ -1610,6 +1663,7 @@ impl Surface02S02SurfaceMessage11 {
 #[allow(non_snake_case)]
 pub struct Surface02S02SurfaceMessage12 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 20>")]
     pub type_: String,
     pub body: SurfaceSurfaceError,
 }

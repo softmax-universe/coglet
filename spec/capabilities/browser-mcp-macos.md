@@ -522,6 +522,80 @@ never page text: `conflict` (the part is no longer on the page),
 `unsupported`, `unavailable` or `internal`. Older extensions omit it;
 results without it remain valid.
 
+### Named own-page changes and targeted undo
+
+This additive contract extends `browser.edit` and every response containing a
+`browser-snapshot-result`. It changes no permission, protected-control,
+redaction, sensitive-origin, task ownership or native consent rule above.
+
+- Every successful, non-no-op reversible `BrowserEdit` (`look`, `css`, `style`,
+  `text`, `replace`, `insert`, `remove`, `move`, `copy`) creates one change, even
+  without a label. Each accepts optional `label: BrowserEditLabel`. `undo` and
+  `keep` create no change. A label is 1..64 ASCII characters matching
+  `^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$`, compared exactly, case-sensitively,
+  without trimming. Duplicate labels are allowed. Labels are short task-authored
+  descriptions, never copied from page text, field values, URLs, selections,
+  credentials or personal data. Adapters MUST NOT derive labels from the page,
+  enrich them, or include page data in error reasons; labels are untrusted plain
+  text, never markup. Grammar validation is not a privacy classifier: callers
+  MUST obey this non-disclosure rule even for syntactically valid labels.
+- The adapter allocates `BrowserChangeId`: 32 lowercase hex characters,
+  opaque, not derived from content and never reused in a task. An ID is scoped
+  to the task, owned tab and current document (`nav_seq`); it is neither a
+  BrowserRef nor a kept-entry ID, nor a grant to another task's edits.
+- Supporting adapters MUST return `changes: [0*1000 {id: BrowserChangeId,
+  label?: BrowserEditLabel}]` in snapshots (including initial and post-edit
+  snapshots), oldest first. These are all currently applied, reversible changes
+  belonging to this task in this document, including kept changes currently
+  applied here. No page mutations by the person, site or other task are listed.
+  IDs are unique within the list. No DOM content, inverse operations, selectors
+  or dependency graph is exposed. Query/node truncation MUST NOT truncate this
+  list. `changes: []` means none; absence means an older adapter with unknown
+  support, not an empty history. Refuse a new change at 1000 with
+  `stop: "error", reason: "resource_exhausted"` rather than evicting history.
+- Targeted undo is exactly `{kind: "undo", change_id: BrowserChangeId}` or
+  `{kind: "undo", label: BrowserEditLabel}`. Targets are mutually exclusive
+  with each other and with `steps`. Malformed values/extra fields fail
+  `invalid_argument` without an effect. Resolve only against the current own
+  `changes` list: zero matches (including removed, foreign or prior-document
+  IDs) fails `not_found`, multiple label matches fails `ambiguous_target`.
+  These fixed reasons MUST NOT disclose whether another task has the target.
+  A stale request `nav_seq` fails `conflict` before resolution; it cannot undo
+  anything in the new document.
+- Undo removes only the selected change and its list entry; all independent
+  later changes remain in place with the same IDs/labels and order. If any
+  later applied edit depends on it, refuse `dependent_change` atomically.
+  Dependence includes reading/writing the same edited state, using a node it
+  created, moved or removed, or relying on its ancestor/order/style/replacement
+  rule. If independence or safe restoration cannot be established (including
+  intervening page/person mutations), refuse `conflict` atomically. Do not
+  replay later edits, cascade undo, or modify unrelated page state to make it
+  work. Check existing protected-control barriers before restoring anything;
+  refusal leaves DOM, list and kept entries unchanged. These are per-edit
+  atomic guarantees: earlier completed edits in the same request remain, and
+  the first refusal stops subsequent edits, as before.
+- Existing `{kind: "undo", steps?: 1..1000}` retains its existing selection
+  semantics: last `steps` edits, or all unkept edits (kept ones if none are
+  unkept) when absent. Undoing a kept change affects this document only; it
+  does not delete or disable the stored kept entry. `keep` retains IDs in the
+  current document. Reload/full navigation clears this document's list and
+  dependencies, invalidates IDs and advances `nav_seq`, even for the same URL.
+  Reapplied kept edits receive fresh IDs and their original safe labels, after
+  the existing per-page safety checks. Closing, ownership loss or task end
+  clears access to the list; same-document navigation retains it only while
+  the adapter retains the document and `nav_seq`.
+
+**Consumer synchronization:** `spec/messages/browser.cddl` is authoritative;
+`spec/tests/build_companion.py` generates `browser.schema.json`,
+`spec/fixtures/browser/cases.json` and `spec/catalogs/browser.catalog.v1.{json,sha256}`.
+`codegen/run` updates registered language bindings and catalog assets. Consumers
+must synchronize the schema, catalog bytes and pin together from one verified
+merged commit, then qualify lifecycle/dependency cases against their actual
+adapter. Do not enable targeted undo on an older adapter or infer support from
+success of legacy undo. Older requests and snapshots remain valid; callers
+must tolerate the optional snapshot field and only send new variants after
+consumer synchronization. This contract neither implements nor releases an adapter.
+
 ### Selector-free ad hiding
 
 `browser.batch` step `{kind: "hide"}` (without `ref`) hides the ad boxes that the
