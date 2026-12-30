@@ -263,7 +263,7 @@ import FoundationNetworking
             let ticks = directory.appendingPathComponent("ticks")
             try """
             #!/bin/sh
-            (while :; do printf x >> "$TICKS"; /bin/sleep 0.02; done) &
+            (i=0; while [ "$i" -lt 100 ]; do printf x >> "$TICKS"; /bin/sleep 0.02; i=$((i + 1)); done) &
             \(ending)
             """.write(to: broker, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
