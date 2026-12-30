@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run the native envelope/disabled-state value tests on Linux without Apple APIs.
 
 Copy only the platform-independent portion of the real protocol and its tests
