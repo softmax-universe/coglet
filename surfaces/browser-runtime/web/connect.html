@@ -205,15 +205,7 @@
     try { sessionStorage.removeItem("before"); } catch { /* Optional greeting hint. */ }
     const mine = now.state === "account";
     clearAvatar();
-    // An absent capability leaves old servers unchanged. This is not rollout authority.
-    if (mine && now.avatar_conversation === true) {
-      const started = avatarEpoch;
-      const { avatarConversation } = await import('./js/avatar-conversation.js');
-      if (started !== avatarEpoch) return;
-      avatar = avatarConversation($("avatar-options"), { conversation: crypto.randomUUID(), call });
-      bear.avatarSession = avatar;
-      $("avatar").hidden = false;
-    }
+    await startAvatar(now);
     let greeting = mine ? "" : "I am so glad you came! Ask me anything. And if you like me, you can adopt me.";
     if (mine && before === now.cogent) greeting = "You adopted me! I am yours now, and I remember what we said.";
     else if (mine && before !== null) greeting = "Here I am, your own Cogent.";
