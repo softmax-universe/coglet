@@ -139,6 +139,10 @@ fn events(
         let text = line.trim_end_matches(['\r', '\n']);
         if let Some(rest) = text.strip_prefix("data:") {
             let rest = rest.strip_prefix(' ').unwrap_or(rest);
+            let used = data.as_ref().map_or(0, |data| data.len() + 1);
+            if rest.len() > MAX_MESSAGE - used {
+                return Err(Error::Broken("oversized SSE data event".into()));
+            }
             match &mut data {
                 Some(data) => {
                     data.push('\n');
