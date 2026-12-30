@@ -15,6 +15,12 @@ import SwiftUI
     @Published private(set) var truncated = false
     private var callouts: [(PDFPage, PDFAnnotation)] = []
     private var released = false
+    @Published private(set) var searching = false
+    private var searchData: Data?
+    private let worker: PDFSearchWorker
+    private var cancellation: PDFSearchWorker.Cancellation?
+    private var generation = UUID()
+    private var waiters: [CheckedContinuation<DisplayPDFState?, Never>] = []
     struct Entry: Identifiable {
         let id: Int
         let title: String
@@ -22,7 +28,8 @@ import SwiftUI
     }
     private(set) var outline: [Entry] = []
 
-    init(url: URL, policy: DisplayURLPolicy) {
+    init(url: URL, policy: DisplayURLPolicy, worker: PDFSearchWorker = PDFSearchWorker()) {
+        self.worker = worker
         super.init()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
@@ -40,6 +47,7 @@ import SwiftUI
                     page.removeAnnotation(annotation)
                 }
             }
+            searchData = data
             self.document = document
             view.document = document
             func visit(_ node: PDFOutline, depth: Int) {
@@ -82,43 +90,59 @@ import SwiftUI
         guard !released, let document, (try? update.validate()) != nil,
               update.page.map({ $0 <= document.pageCount }) ?? true else { return nil }
         if let query = update.search {
+            retireSearch()
             clearHighlights()
-            if !query.isEmpty {
-                var highlights: [PDFSelection] = []
-                var budget = 4 * 1024 * 1024
-                for index in 0..<document.pageCount {
-                    guard let page = document.page(at: index) else { continue }
-                    let text = (page.string ?? "") as NSString
-                    let length = min(text.length, max(0, budget))
-                    budget -= length
-                    if length < text.length { truncated = true }
-                    var range = NSRange(location: 0, length: length)
-                    while range.length > 0, highlights.count < 200 {
-                        let found = text.range(of: query, options: [.caseInsensitive, .literal], range: range)
-                        guard found.location != NSNotFound else { break }
-                        if let selection = page.selection(for: found) {
-                            selection.color = .systemYellow
-                            highlights.append(selection)
-                            if let message = update.callout {
-                                let annotation = PDFAnnotation(bounds: selection.bounds(for: page), forType: .text, withProperties: nil)
-                                annotation.contents = message
-                                annotation.color = .systemOrange
-                                page.addAnnotation(annotation); callouts.append((page, annotation))
-                            }
-                        }
-                        let end = NSMaxRange(found)
-                        range = NSRange(location: end, length: length - end)
+            if !query.isEmpty, let data = searchData {
+                searching = true
+                let token = PDFSearchWorker.Cancellation()
+                cancellation = token
+                let current = generation
+                worker.submit(.init(data: data, query: query, cancellation: token) { [weak self] result in
+                    Task { @MainActor [weak self] in
+                        guard let self, !self.released, self.generation == current,
+                              !token.isCancelled else { return }
+                        self.install(result, update: update)
                     }
-                    if highlights.count == 200 || budget == 0 { truncated = true; break }
-                }
-                matches = highlights.count
-                view.highlightedSelections = highlights
-                if update.page == nil, let first = highlights.first { view.go(to: first) }
+                })
             }
         }
         if let requested = update.page, let target = document.page(at: requested - 1) { view.go(to: target) }
         if let sidebar = update.sidebar { self.sidebar = sidebar }
         return snapshot()
+    }
+    /// Tool callers await the final state; local UI can continue navigating/clearing.
+    func finishSearch() async -> DisplayPDFState? {
+        guard !released else { return nil }
+        if !searching { return snapshot() }
+        return await withCheckedContinuation { waiters.append($0) }
+    }
+    private func retireSearch() {
+        generation = UUID()
+        cancellation?.cancel(); cancellation = nil
+        searching = false
+        let retired = waiters; waiters = []
+        for waiter in retired { waiter.resume(returning: nil) }
+    }
+    private func install(_ result: PDFSearchWorker.Result, update: DisplayPDFUpdate) {
+        guard let document else { return }
+        var highlights: [PDFSelection] = []
+        for hit in result.hits {
+            guard let page = document.page(at: hit.page), let selection = page.selection(for: hit.range) else { continue }
+            selection.color = .systemYellow
+            highlights.append(selection)
+            if let message = update.callout {
+                let annotation = PDFAnnotation(bounds: selection.bounds(for: page), forType: .text, withProperties: nil)
+                annotation.contents = message; annotation.color = .systemOrange
+                page.addAnnotation(annotation); callouts.append((page, annotation))
+            }
+        }
+        matches = highlights.count; truncated = result.truncated
+        view.highlightedSelections = highlights
+        if update.page == nil, let first = highlights.first { view.go(to: first) }
+        searching = false; cancellation = nil
+        let completed = waiters; waiters = []
+        let state = snapshot()
+        for waiter in completed { waiter.resume(returning: state) }
     }
     private func clearHighlights() {
         view.highlightedSelections = nil
@@ -129,6 +153,7 @@ import SwiftUI
     func dispose() {
         guard !released else { return }
         released = true
+        retireSearch(); searchData = nil
         NotificationCenter.default.removeObserver(self)
         clearHighlights()
         view.clearSelection(); view.delegate = nil; view.document = nil
@@ -155,11 +180,17 @@ struct PDFSurfaceView: View {
                     Text("\(session.page) / \(session.document?.pageCount ?? 0)").lineLimit(1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }.padding(8)
-                HStack {
+                VStack(alignment: .leading, spacing: 6) {
                     TextField("Find text", text: $query).onSubmit(search)
                         .accessibilityLabel("Find in PDF")
-                    Button("Find", action: search)
-                    Button("Clear") { query = ""; search() }
+                    HStack {
+                        Button("Find", action: search)
+                        Button("Clear") { query = ""; search() }
+                        if session.searching {
+                            Text("Searching…").foregroundStyle(.primary)
+                                .accessibilityIdentifier("pdf-searching")
+                        }
+                    }
                 }.padding(.horizontal, 8).padding(.bottom, 8)
                 Picker("Sidebar", selection: Binding(get: { session.sidebar }, set: {
                     _ = session.apply(.init(sidebar: $0))

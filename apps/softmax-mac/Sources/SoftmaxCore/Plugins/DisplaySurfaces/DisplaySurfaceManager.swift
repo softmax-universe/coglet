@@ -25,6 +25,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState?
+    func finishPDFSearch() async -> DisplayPDFState?
     func pdfState() -> DisplayPDFState?
     func updateUI(_ state: DisplayUIState) -> Bool
     func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void)
@@ -47,6 +48,7 @@ extension DisplaySurfaceWindow {
     public func updateUI(_ state: DisplayUIState) -> Bool { false }
     public func configureUIEvents(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) {}
     public func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? { nil }
+    public func finishPDFSearch() async -> DisplayPDFState? { pdfState() }
     public func pdfState() -> DisplayPDFState? { nil }
     public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
     public func updateLog(_ log: DisplayLog) -> Bool { false }

@@ -79,10 +79,10 @@ extension DisplayTools {
                     ? "Show a local admitted PDF (32 MiB, 2000 pages maximum). Optional one-based page, literal search, temporary callout on matches, sidebar none/outline/thumbnails. No remote downloads or external links. Returns id and current page/selection."
                     : "Update an agent-opened PDF: one-based page, literal search (empty clears), temporary callout on search matches, sidebar none/outline/thumbnails. Omit all options to read current page/selection. Search replaces prior highlights/callouts; at most 200 matches. Selection is bounded to 4096 UTF-8 bytes.",
                 properties: properties, required: [showing ? "url" : "id"],
-                perform: { try self.pdf($0, showing: showing) })
+                perform: { try await self.pdf($0, showing: showing) })
         }
     }
-    private func pdf(_ args: [String: Any], showing: Bool) throws -> [String: Any] {
+    private func pdf(_ args: [String: Any], showing: Bool) async throws -> [String: Any] {
         let strings = try AgentToolArguments.strings(args.filter { $0.key != "page" },
             required: [showing ? "url" : "id": showing ? AgentToolArguments.maxURLBytes : AgentToolArguments.maxIDBytes],
             optional: showing ? ["title": AgentToolArguments.maxTitleBytes, "search": 256, "callout": 1024, "sidebar": 16]
@@ -104,11 +104,17 @@ extension DisplayTools {
                 guard let parsed = UUID(uuidString: strings["id"]!), opened.contains(parsed) else { return ["error": "Denied"] }
                 id = parsed
             }
-            guard let state = showing ? surfaces.windows[id]?.pdfState() : try surfaces.updatePDF(id, update: update) else {
+            guard let initial = showing ? surfaces.windows[id]?.pdfState() : try surfaces.updatePDF(id, update: update) else {
                 if let created { surfaces.close(created) }
                 return ["error": "Denied"]
             }
             if showing { prune(); opened.append(id) }
+            let state: DisplayPDFState
+            if update.search?.isEmpty == false {
+                guard let finished = await surfaces.windows[id]?.finishPDFSearch(),
+                      surfaces.isEnabled, surfaces.windows[id] != nil, opened.contains(id) else { return ["error": "Denied"] }
+                state = finished
+            } else { state = initial }
             return ["id": id.uuidString, "kind": "pdf", "state": state.dictionary]
         } catch {
             if let created { surfaces.close(created) }
