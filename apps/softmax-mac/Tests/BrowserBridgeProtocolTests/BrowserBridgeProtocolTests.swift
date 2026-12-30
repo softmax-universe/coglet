@@ -189,11 +189,15 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let first = try await Task.detached {
             let connection = try BrowserSocketClient.connect(runDirectory: run,
                 hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
-            return (connection, try connection.receive(maxBytes: BrowserLimits.maxToBrowserMessageBytes))
+            let limit = BrowserLimits.maxToBrowserMessageBytes
+            return (connection, [try connection.receive(maxBytes: limit), try connection.receive(maxBytes: limit)])
         }.value
         defer { first.0.close() }
-        let probe = try BrowserJSON.parse(try XCTUnwrap(first.1), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
-        XCTAssertEqual(probe["operation"]?.stringValue, "browser.tabs")
+        let sent = try first.1.map {
+            try BrowserJSON.parse(try XCTUnwrap($0), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
+        }
+        XCTAssertEqual(sent.compactMap { $0["operation"]?.stringValue }.sorted(), ["browser.tabs", "extension.status"])
+        let probe = try XCTUnwrap(sent.first { $0["operation"]?.stringValue == "browser.tabs" })
         XCTAssertEqual(probe["context"]?["attention"], .bool(true))
         XCTAssertEqual(service.setupState(.chrome), .connected)
 
