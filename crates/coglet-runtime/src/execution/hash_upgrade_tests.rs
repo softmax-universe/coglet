@@ -246,7 +246,7 @@ fn integration_restore_maps_legacy_root_and_restores_cow_records() {
     let path = dir.path().join("legacy-restore.wal");
     let (setup, first) = old_wal(&path, None, true);
     let store = DurableStore::open(&path).unwrap();
-    let configured = Runtime::from_fixture(&setup).unwrap();
+    let configured = Runtime::from_fixture(&setup).unwrap().initial_setup;
     let catalog = TrustedExtensionCatalog::default();
     let saved = store.state().unwrap();
     let state =
@@ -257,7 +257,7 @@ fn integration_restore_maps_legacy_root_and_restores_cow_records() {
     assert_eq!(state.runtime.records(), std::slice::from_ref(&first));
     assert!(cloned.records().is_empty());
     let mut wrong = configured;
-    wrong.initial_setup["manifest"]["version"] = json!("1.1");
+    std::sync::Arc::make_mut(&mut wrong)["manifest"]["version"] = json!("1.1");
     let error = RuntimeService::restore(&store, &wrong, saved, &catalog, &BTreeMap::new())
         .err()
         .unwrap();
