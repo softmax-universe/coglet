@@ -153,6 +153,7 @@ extension DisplaySurfaceWindow {
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
         if case .map = content { return "Map" }
+        if case .whiteboard = content { return "Whiteboard" }
         guard let url = content.url else { return content.kindName == "table" ? "Table" : "Text" }
         return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
     }
