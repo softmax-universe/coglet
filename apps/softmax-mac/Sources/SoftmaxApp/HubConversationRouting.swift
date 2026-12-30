@@ -86,6 +86,7 @@ extension ShellModel {
 
     func clearHubPresenceState() {
         extensionRecovery.dismiss()
+        permissionRecovery.dismiss()
         updateCompanionAccess { $0.routerDisconnected() }
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
@@ -98,6 +99,7 @@ extension ShellModel {
         retireLocalScroll()
         browserTurnTools.turnCancelled()
         extensionRecovery.dismiss()
+        permissionRecovery.dismiss()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
         if !inFlightDomainConsumes.isEmpty {
@@ -206,6 +208,7 @@ extension ShellModel {
         switch click {
         case .stop:
             extensionRecovery.dismiss()
+            permissionRecovery.dismiss()
             if localBrowserScroll != nil { cancelHubConversation(); return }
             if browserTurnTools.personStopped() { cancelHubConversation() }
         case .restart:
