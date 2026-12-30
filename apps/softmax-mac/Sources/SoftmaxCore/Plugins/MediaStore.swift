@@ -1,0 +1,75 @@
+import Foundation
+
+/// Where generated clips are kept: a private folder inside the display surfaces' admitted folder,
+/// so that `display.show` can play them. Old clips are removed when a new one is saved.
+public struct MediaStore: Sendable {
+    public enum Failure: Error { case folder, reference }
+
+    static let prefix = "media-"
+    let surfaces: URL
+    let maxFiles: Int
+    let maxTotalBytes: Int
+    let maxAge: TimeInterval
+    let now: @Sendable () -> Date
+    var folder: URL { surfaces.appendingPathComponent("media", isDirectory: true) }
+
+    public init(surfaces: URL = DisplayURLPolicy.defaultSurfacesFolder(), maxFiles: Int = 20,
+                maxTotalBytes: Int = 300 * 1024 * 1024, maxAge: TimeInterval = 7 * 24 * 3600,
+                now: @escaping @Sendable () -> Date = { Date() }) {
+        self.surfaces = surfaces; self.maxFiles = maxFiles; self.maxTotalBytes = maxTotalBytes
+        self.maxAge = maxAge; self.now = now
+    }
+
+    func save(_ data: Data, suffix: String) throws -> URL {
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // A link in its place would send clips, and the clean-up, somewhere else.
+        guard try files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else {
+            throw Failure.folder
+        }
+        let url = folder.appendingPathComponent("\(Self.prefix)\(UUID().uuidString.lowercased()).\(suffix)")
+        try data.write(to: url, options: [.atomic])
+        try files.setAttributes([.posixPermissions: 0o600, .modificationDate: now()], ofItemAtPath: url.path)
+        prune(keeping: url.lastPathComponent)
+        return url
+    }
+
+    /// Only this store's own files; anything the person put there stays.
+    private func prune(keeping newest: String) {
+        let files = FileManager.default
+        let clips = ((try? files.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.hasPrefix(Self.prefix) }
+            .compactMap { name -> (name: String, date: Date, bytes: Int)? in
+                let path = folder.appendingPathComponent(name).path
+                guard let facts = try? files.attributesOfItem(atPath: path),
+                      let date = facts[.modificationDate] as? Date, let bytes = facts[.size] as? Int else { return nil }
+                return (name, date, bytes)
+            }
+            // The one just saved counts first and always stays.
+            .sorted { ($0.name == newest ? Date.distantFuture : $0.date) > ($1.name == newest ? Date.distantFuture : $1.date) }
+        var kept = 0, total = 0
+        for clip in clips {
+            let fits = kept < maxFiles && total + clip.bytes <= maxTotalBytes && now().timeIntervalSince(clip.date) <= maxAge
+            if clip.name == newest || fits {
+                kept += 1; total += clip.bytes
+            } else {
+                try? files.removeItem(at: folder.appendingPathComponent(clip.name))
+            }
+        }
+    }
+
+    /// A picture to start a video from. It leaves this Mac, so only one already inside the surfaces folder.
+    func referenceImage(_ raw: String, limit: Int) throws -> (data: Data, mimeType: String) {
+        let policy = DisplayURLPolicy(allowedFolders: [surfaces])
+        guard case .success(let url) = policy.validate(raw), url.isFileURL else { throw Failure.reference }
+        let file = DisplayURLPolicy.canonical(url)
+        let facts = try FileManager.default.attributesOfItem(atPath: file.path)
+        guard facts[.type] as? FileAttributeType == .typeRegular, let size = facts[.size] as? Int, size <= limit else {
+            throw Failure.reference
+        }
+        let data = try Data(contentsOf: file)
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png") }
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg") }
+        throw Failure.reference
+    }
+}
