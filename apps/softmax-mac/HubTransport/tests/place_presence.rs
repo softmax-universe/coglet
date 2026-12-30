@@ -44,7 +44,7 @@ async fn relays_place(supported: &'static [u32], expected: u32) {
         let pairing = serde_json::json!({"hub":router.id().to_string(), "addresses":router.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>()});
         input.write_all(format!("{pairing}\n").as_bytes()).await.unwrap();
         let connected: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(connected["conversation_version"], 9);
+        assert_eq!(connected["conversation_version"], expected);
         let snapshot: serde_json::Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(snapshot["type"], "place_presence");
         assert_eq!(snapshot["places"], serde_json::json!([]));
