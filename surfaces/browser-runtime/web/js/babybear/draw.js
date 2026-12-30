@@ -3,6 +3,7 @@
 // BearFaceFeatures.swift for the older eyes and effects). Shadow and effects are the same.
 // Coordinates are those of its 360 x 360 design.
 import { clay } from "./clay.js";
+import { dark } from "./looks.js";
 
 const { sin, cos, abs, max, min, PI } = Math;
 const TAU = 2 * PI, RX = 112, RY = 100, INK = 0x24150e, OUTLINE = 0x2b1a12;
@@ -11,6 +12,16 @@ const rgba = (rgb, a = 1) => `rgba(${rgb >> 16 & 255},${rgb >> 8 & 255},${rgb & 
 const wobble = (n) => { const s = sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 /** Runs from 0 to 1 `rate` times a second, shifted by `phase`. */
 const loop = (time, rate, phase = 0) => (time * rate + phase) % 1;
+
+/** `rgb` lighter, up to white at 1, or darker, down to black at -1. */
+const shade = (rgb, by) => [16, 8, 0].reduce((all, bits) => {
+  const c = rgb >> bits & 255;
+  return all | Math.round(c + (by > 0 ? 255 - c : c) * by) << bits;
+}, 0);
+/** The color of `role` in the chosen colors, or today's bear's own. */
+const tone = (p, role, own, by = 0) => p.colors ? shade(p.colors[role], by) : own;
+/** For lines that lie on the fur. */
+const onFur = (p, own) => p.colors && dark(p.colors.main) ? p.colors.brow : own;
 
 /** Run `body` and undo what it did to the canvas state. */
 function scoped(g, body) { g.save(); body(); g.restore(); }
@@ -83,7 +94,7 @@ function plush(g, p) {
   for (const side of [-1, 1]) {
     if (p.blush > 0) {
       const x = p.across(side * 70);
-      dot(g, radial(g, [x, 28, 1], [x, 28, 22], [0, 0xff6ea0, clamp(0.65 * p.blush)], [1, 0xff6ea0, 0]), x, 28, 24, 16);
+      dot(g, radial(g, [x, 28, 1], [x, 28, 22], [0, tone(p, "blush", 0xff6ea0), clamp(0.65 * p.blush)], [1, tone(p, "blush", 0xff6ea0), 0]), x, 28, 24, 16);
     }
   }
   for (const side of [-1, 1]) scoped(g, () => eye(g, p, side));
@@ -95,13 +106,13 @@ function ear(g, p, side) {
   scoped(g, () => {
     g.translate(side * 78, -72 + p.earDrop * 14);
     g.rotate((side < 0 ? p.earL : p.earR) * PI / 180 + side * 0.15 + side * p.earDrop * 0.5);
-    dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, 0xc9935f], [1, 0x8f5d37]), 0, -6, 38, 38);
-    dot(g, radial(g, [0, -2, 2], [0, -4, 24], [0, 0xffc9bb], [1, 0xe59a8a]), 0, -4, 21, 21);
+    dot(g, radial(g, [-side * 8, -12, 4], [0, 0, 42], [0, tone(p, "ear", 0xc9935f, 0.1)], [1, tone(p, "ear", 0x8f5d37, -0.25)]), 0, -6, 38, 38);
+    dot(g, radial(g, [0, -2, 2], [0, -4, 24], [0, tone(p, "inner", 0xffc9bb, 0.2)], [1, tone(p, "inner", 0xe59a8a)]), 0, -4, 21, 21);
   });
 }
 
 function head(g, p) {
-  const fur = radial(g, [-38 + p.yaw * 20, -52, 10], [0, 0, RX * 1.15], [0, 0xe3ad76], [0.45, 0xc08550], [1, 0x7f4f2c]);
+  const fur = radial(g, [-38 + p.yaw * 20, -52, 10], [0, 0, RX * 1.15], [0, tone(p, "main", 0xe3ad76, 0.15)], [0.45, tone(p, "main", 0xc08550)], [1, tone(p, "main", 0x7f4f2c, -0.3)]);
   fill(g, fur, () => {
     for (let i = 0; i < 120; i++) {
       const a = i / 120 * TAU, k = 1 + 0.012 * sin(a * 34) + 0.006 * sin(a * 13 + 1);
@@ -118,8 +129,8 @@ function head(g, p) {
   dot(g, radial(g, [48, -42, 0], [48, -42, 150], [0, 0xffe6c8, 0], [0.72, 0xffe6c8, 0], [1, 0xffe6c8, 0.28]), 0, 0, RX, RY);
   if (p.glow) dot(g, radial(g, [-100, -100, 10], [-100, -100, 260], [0, 0xffe28c, 0.55 * p.glow], [1, 0xffe28c, 0]), 0, 0, RX, RY);
   const x = p.across(0) * 0.8;
-  dot(g, radial(g, [x - 10, 24, 4], [x, 40, 58], [0, 0xfff0d8], [1, 0xe8c79c]), x, 42, 54, 39 + p.mo * 8);
-  fill(g, 0x3b2418, () => {
+  dot(g, radial(g, [x - 10, 24, 4], [x, 40, 58], [0, tone(p, "muzzle", 0xfff0d8)], [1, tone(p, "muzzle", 0xe8c79c, -0.1)]), x, 42, 54, 39 + p.mo * 8);
+  fill(g, tone(p, "nose", 0x3b2418), () => {
     g.moveTo(x - 13, 22);
     g.quadraticCurveTo(x, 14, x + 13, 22);
     g.quadraticCurveTo(x + 12, 34, x, 37);
@@ -132,14 +143,14 @@ function eye(g, p, side) {
   const shape = side < 0 ? p.eyeL : p.eyeR, open = side < 0 ? p.openL : p.openR;
   const x = p.across(side * 42), y = -6, r = 15 * p.eyeSize * (shape === "wide" ? 1.12 : 1);
   const curve = (width, from, bend) =>
-    line(g, width, INK, () => { g.moveTo(x - r, y + from); g.quadraticCurveTo(x, y + bend, x + r, y + from); });
+    line(g, width, onFur(p, INK), () => { g.moveTo(x - r, y + from); g.quadraticCurveTo(x, y + bend, x + r, y + from); });
   switch (shape) {
     case "happy": return curve(6.5, 4, -r * 1.15);
     case "closed": return curve(5, 0, r * 0.8);
-    case "squint": return line(g, 6, INK, () => {
+    case "squint": return line(g, 6, onFur(p, INK), () => {
       g.moveTo(x + side * r * 0.8, y - r * 0.7); g.lineTo(x - side * r * 0.7, y); g.lineTo(x + side * r * 0.8, y + r * 0.7);
     });
-    case "x": return line(g, 6, INK, () => {
+    case "x": return line(g, 6, onFur(p, INK), () => {
       for (const d of [-r * 0.7, r * 0.7]) { g.moveTo(x - d, y - r * 0.7); g.lineTo(x + d, y + r * 0.7); }
     });
     case "heart":
@@ -159,10 +170,12 @@ function eye(g, p, side) {
     lid.addPath(cut, at);
     g.clip(lid);
   }
+  // A light rim, so that dark eyes show on dark fur.
+  if (onFur(p, 0)) dot(g, p.colors.brow, x, y, r + 4, r * 1.12 * clamp(open) + 4);
   const ry = r * 1.12 * clamp(open), gx = p.gx / 6 * 5, gy = p.gy / 6 * 5;
   g.beginPath(); oval(g, x, y, r, ry); g.clip();
   const depth = [x + gx, y + gy + ry * 0.2];
-  dot(g, radial(g, [...depth, 1], [...depth, r * 1.25], [0, 0x6b3b22], [0.45, 0x2a160d], [1, 0x120806]), x, y, r, ry);
+  dot(g, radial(g, [...depth, 1], [...depth, r * 1.25], [0, tone(p, "iris", 0x6b3b22)], [0.45, tone(p, "iris", 0x2a160d, -0.6)], [1, 0x120806]), x, y, r, ry);
   dot(g, rgba(0xffbe8c, 0.22), x + gx, y + gy + ry * 0.45, r * 0.6, ry * 0.35);
   if (open <= 0.35 || p.sparkle <= 0) return;
   const k = min(1.3, p.sparkle * 0.8);
@@ -200,7 +213,7 @@ function brow(g, p, side) {
   g.globalAlpha = min(1, p.browOp);
   g.translate(p.across(side * 42), -34 * p.eyeSize + p.browY + (side < 0 ? p.browLY : p.browRY));
   g.rotate(side * p.browAng * PI / 180);
-  line(g, 5.5, 0x5e3a22, () => { g.moveTo(-11, 2); g.quadraticCurveTo(0, -4, 11, 1); });
+  line(g, 5.5, tone(p, "brow", 0x5e3a22), () => { g.moveTo(-11, 2); g.quadraticCurveTo(0, -4, 11, 1); });
 }
 
 function mouth(g, p) {
@@ -255,9 +268,9 @@ function zip(g, p) {
 
 function paw(g, p) {
   g.translate(p.across(p.pawX), 112 - 30 * p.paw + p.pawY);
-  dot(g, radial(g, [-6, -8, 2], [0, 0, 32], [0, 0xcf9a66], [1, 0xa06a3f]), 0, 0, 30, 24);
-  dot(g, 0xf2c3a8, 0, 5, 11, 8);
-  for (const x of [-12, 0, 12]) dot(g, 0xf2c3a8, x, -10, 4.5, 4.5);
+  dot(g, radial(g, [-6, -8, 2], [0, 0, 32], [0, tone(p, "main", 0xcf9a66, 0.1)], [1, tone(p, "main", 0xa06a3f, -0.2)]), 0, 0, 30, 24);
+  dot(g, tone(p, "pad", 0xf2c3a8), 0, 5, 11, 8);
+  for (const x of [-12, 0, 12]) dot(g, tone(p, "pad", 0xf2c3a8), x, -10, 4.5, 4.5);
 }
 
 /** Effects that move with the head. (0, 0) is its middle. */

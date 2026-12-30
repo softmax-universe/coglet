@@ -134,6 +134,7 @@ class Babybear extends HTMLElement {
   #answer = 0; // goes up when an answer that waits for its page is out of date
   #checking = false; // whether one waits
   #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
+  #colors; // see `colors`
   page; posed; // set by the page
 
   connectedCallback() {
@@ -225,6 +226,8 @@ class Babybear extends HTMLElement {
   }
 
   feel(name) { this.#show(name); }
+  /** What it is drawn with (babybear/looks.js), or undefined for its own. */
+  set colors(colors) { this.#colors = colors; if (this.#button) this.#draw(); }
   /** Words that no model made. They are not read aloud. */
   say(text) { if (!this.#listening) this.#bubble.textContent = text; }
   ask(text) { this.#ask(text, false); }
@@ -806,6 +809,7 @@ class Babybear extends HTMLElement {
     pose.gy += 4 * gaze.y;
     pose.yaw += 0.22 * gaze.x;
     pose.zip = this.#zipped;
+    pose.colors = this.#colors;
     draw(this.#canvas.getContext("2d"), pose);
     this.posed?.(pose);
     const { showing } = this.#player;
