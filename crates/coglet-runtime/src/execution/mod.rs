@@ -544,7 +544,7 @@ impl Engine for MockEngine {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Runtime {
-    initial_setup: Value,
+    initial_setup: std::sync::Arc<Value>,
     #[serde(default)]
     contract_profile: crate::ContractProfile,
     // Archive observation only; never authority to admit a live database.
