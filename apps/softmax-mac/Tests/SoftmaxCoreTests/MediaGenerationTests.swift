@@ -31,8 +31,16 @@ import FoundationNetworking
     }
 
     private func folder() throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("media-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // MediaStore refuses group-writable ancestors. Darwin's /private/var/folders
+        // tree is unsuitable for that contract; use the app's private home ancestry.
+        #if canImport(Darwin)
+        let parent = FileManager.default.homeDirectoryForCurrentUser
+        #else
+        let parent = FileManager.default.temporaryDirectory
+        #endif
+        let url = parent.appendingPathComponent("media-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
