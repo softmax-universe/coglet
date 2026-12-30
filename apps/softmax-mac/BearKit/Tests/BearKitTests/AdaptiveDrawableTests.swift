@@ -24,7 +24,7 @@ final class AdaptiveDrawableTests: XCTestCase {
         view.updateRenderSize()
         XCTAssertEqual(view.drawableSize.width, floor(native.width * 0.9))
         for _ in 0..<20 { view.recordGPUTime(0.0004, frameScale: 0.9) }
-        for _ in 0..<20 { view.recordGPUTime(0.0004, frameScale: 0.95) }
+        for _ in 0..<20 { view.recordGPUTime(0.0004, frameScale: 0.9 + 0.05) }
         view.updateRenderSize()
         XCTAssertEqual(view.drawableSize.width, floor(native.width))
         XCTAssertEqual(view.bounds, bounds)
