@@ -85,6 +85,8 @@ import SoftmaxCore
         })();
         </script>
         """
+        // Keep scrollIntoView targets off the exact viewport edge: fractional
+        // pageZoom can round that edge outward and clip an otherwise reachable control.
         let inner = "<!doctype html><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"\(csp)\"><style>:root{color-scheme:light dark;--softmax-text-size:13px;--softmax-background:Canvas;--softmax-foreground:CanvasText;scroll-padding:1px}body{margin:16px;font:var(--softmax-text-size) system-ui;background:var(--softmax-background);color:var(--softmax-foreground);overflow-wrap:anywhere}*{box-sizing:border-box}img,svg,canvas{max-width:100%}</style>" + bootstrap + html
         let encoded = inner.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
