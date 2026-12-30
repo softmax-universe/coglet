@@ -66,14 +66,7 @@ struct WhiteboardSurfaceView: View {
         return item
     }
     private func save(png: Bool) {
-        guard !session.released, let data = export(png: png) else { message = "Could not render export."; return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [png ? .png : .svg]
-        panel.nameFieldStringValue = png ? "Whiteboard.png" : "Whiteboard.svg"
-        if panel.runModal() == .OK, let url = panel.url {
-            do { try data.write(to: url, options: .atomic); message = "Export saved." }
-            catch { message = "Could not save export: \(error.localizedDescription)" }
-        }
+        saver.save(session: session, png: png) { message = $0 }
     }
 }
 
