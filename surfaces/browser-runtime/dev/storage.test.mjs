@@ -71,6 +71,17 @@ try {
         await bear.locator("input").press("Enter");
         await bear.locator("#bubble").filter({ hasText: "A typed answer." }).waitFor({ timeout: 5000 });
         if (path === "/bear") {
+          await page.evaluate(async () => {
+            const Native = AudioContext;
+            window.rates = [];
+            window.AudioContext = class extends Native {
+              constructor(options) { super(options); window.rates.push(options.sampleRate); }
+            };
+            const voice = await import("/runtime/js/babybear/aloud.js");
+            await voice.offer();
+            voice.warm();
+          });
+          assert.deepEqual(await page.evaluate(() => window.rates), [24000], "blocked rate read uses the existing default");
           assert.equal(await bear.locator("#sound").getAttribute("aria-pressed"), "true", "default stays aloud");
           await bear.locator("#sound").dispatchEvent("click");
           assert.equal(await bear.locator("#sound").getAttribute("aria-pressed"), "false");
