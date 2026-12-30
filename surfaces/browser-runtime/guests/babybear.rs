@@ -302,13 +302,18 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 };
                 // Only a definite refusal/non-delivery may start a second answer.
                 // A timeout/disconnect can have delivered: leave it uncertain, not acted twice.
-                if open.cogent.is_some() && definite_failure(&outcome)
+                if open.cogent.is_some()
+                    && definite_failure(&outcome)
                     && let Some(turn) = open.fallback
                 {
                     let id = ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?;
                     talk.open = Some(Open {
-                        id, said: open.said, cogent: None, chrome: false,
-                        fallback: None, without_cogent: true,
+                        id,
+                        said: open.said,
+                        cogent: None,
+                        chrome: false,
+                        fallback: None,
+                        without_cogent: true,
                     });
                     let shown = json!({"show": "thinking"});
                     keep(ctx, &talk)?;
@@ -328,14 +333,23 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let (say, done) = split(&text);
                         json!({"say": say, "do": done})
                     }
-                    Err(why) if open.without_cogent => json!({"trouble": format!("{why} You can still use the page controls and suggestion buttons.")}),
+                    Err(why) if open.without_cogent => {
+                        json!({"trouble": format!("{why} You can still use the page controls and suggestion buttons.")})
+                    }
                     Err(why) => json!({"trouble": why}),
                 };
                 if open.without_cogent && !talk.away_told {
                     talk.away_told = true;
-                    let key = if shown["say"].is_string() { "say" } else { "trouble" };
-                    shown[key] = format!("Your Cogent is away; I am answering without its memory. {}",
-                        shown[key].as_str().unwrap_or_default()).into();
+                    let key = if shown["say"].is_string() {
+                        "say"
+                    } else {
+                        "trouble"
+                    };
+                    shown[key] = format!(
+                        "Your Cogent is away; I am answering without its memory. {}",
+                        shown[key].as_str().unwrap_or_default()
+                    )
+                    .into();
                 }
                 keep(ctx, &talk)?;
                 shown
