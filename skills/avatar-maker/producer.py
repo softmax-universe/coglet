@@ -33,6 +33,25 @@ class Producer:
     def tools(self):
         return self._conversation.tools
 
+    def register(self, register_tool):
+        """Register only existing model tools on an already authorized dispatcher.
+
+        register_tool(schema, handler) must return an unregister callback. The
+        host owns private delivery of handler results and removes registrations
+        before close; registering here does not grant a tool to any Cogent.
+        """
+        removers = []
+        try:
+            for tool in self.tools:
+                name = tool['name']
+                removers.append(register_tool(tool, lambda arguments, name=name:
+                                              self.request(name, arguments)))
+        except Exception:
+            for remove in reversed(removers):
+                remove()
+            raise
+        return lambda: [remove() for remove in reversed(removers)]
+
     def request(self, name, arguments):
         need(not self._closed, 'producer closed')
         return self._conversation.request(name, arguments)
