@@ -192,6 +192,41 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(marks, [.keyDown, .captureStart, .keyUp])
         ptt.shutdown()
     }
+    func testSingleOptionTapToggleResumesLiveFramesAfterGestureWindow() async {
+        for tapDuration in [0.150, 0.200, 0.249] {
+            let (ptt, keys, audio, clock) = fixture()
+            defer { ptt.shutdown() }
+            ptt.mode = .toggle
+            var gesture = OptionDoubleTap()
+            var live: [Double] = []
+            ptt.onLiveFrame = { live.append($0.timestamp) }
+            _ = gesture.receive(code: 61, down: true, clean: true, at: clock.time)
+            keys.allowsLiveFrames = !gesture.provisional(at: clock.time)
+            keys.send(.press)
+            clock.time += tapDuration
+            _ = gesture.receive(code: 61, down: false, clean: true, at: clock.time)
+            keys.send(.release)
+            let releaseTime = clock.time
+            for offset in [0.01, 0.34, 0.36, 0.60] {
+                clock.time = releaseTime + offset
+                keys.allowsLiveFrames = !gesture.provisional(at: clock.time)
+                audio.live.yield(PCMFrame(samples: [0.2], sampleRate: 24_000, timestamp: clock.time))
+                for _ in 0..<50 { await Task.yield() }
+            }
+            XCTAssertEqual(live, [releaseTime + 0.36, releaseTime + 0.60],
+                           "single toggle tap must forward after recognition, not provisional frames")
+            XCTAssertEqual(ptt.state, .listening)
+            XCTAssertEqual(audio.starts, 1)
+            XCTAssertEqual(audio.stops, 0)
+            ptt.cancel()
+            // A later ordinary capture must not inherit the deadline exemption.
+            clock.time += 1; keys.allowsLiveFrames = true; keys.send(.press)
+            clock.time += 0.6
+            audio.live.yield(PCMFrame(samples: [0.2], sampleRate: 24_000, timestamp: clock.time))
+            for _ in 0..<50 { await Task.yield() }
+            XCTAssertEqual(live.count, 2)
+        }
+    }
     func testUICaptureNeedsOnlyMicrophoneNotInputMonitoring() async {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
