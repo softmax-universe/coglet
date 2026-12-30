@@ -66,11 +66,17 @@ final class ImageGalleryDecodeTests: XCTestCase {
             patched += 1
         }
         XCTAssertEqual(patched, 2)
-        // ImageIO may report no dimensions for a header its payload cannot satisfy (macOS 26
-        // does), so this input can be refused as unreadable before the limit is reached.
+        // ImageIO may report no dimensions for a header its payload cannot satisfy. Such input
+        // must be refused as unreadable; reported dimensions must be refused by the limit.
+        let properties = CGImageSourceCreateWithData(data as CFData, nil).flatMap {
+            CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]
+        }
+        let reported = [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight].allSatisfy {
+            ((properties?[$0] as? NSNumber)?.intValue ?? 0) > 0
+        }
         XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
-            let code = ($0 as? URLError)?.code
-            XCTAssertTrue(code == .dataLengthExceedsMaximum || code == .cannotDecodeContentData, "\($0)")
+            XCTAssertEqual(($0 as? URLError)?.code,
+                           reported ? .dataLengthExceedsMaximum : .cannotDecodeContentData)
         }
         // A complete, decodable image just over the limit must be refused by the limit itself.
         let height = 10_000
