@@ -109,8 +109,11 @@ final class PluginSettingsTextTests: XCTestCase {
                             XCTAssertTrue(host.bounds.insetBy(dx: 19, dy: 19).contains(frame), "\(id): \(frame)")
                             XCTAssertGreaterThan(frame.height, 0)
                             if id != "identity" { XCTAssertGreaterThanOrEqual(frame.minY, identity.maxY) }
-                            // Identity and Default are custom ink; buttons keep their native styles.
-                            if id == "identity" || (id == "default" && isDefault) {
+                            if id == "disconnect-warning" {
+                                XCTAssertGreaterThanOrEqual(frame.minY, try XCTUnwrap(frames["disconnect"]).maxY)
+                            }
+                            // Custom ink includes the always-visible warning; buttons keep native styles.
+                            if id == "identity" || id == "disconnect-warning" || (id == "default" && isDefault) {
                                 try assertContrast(bitmap, frame: frame, scheme: scheme, id: id)
                             }
                         }
