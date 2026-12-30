@@ -118,6 +118,23 @@
   /** Starts over as whoever the browser is now. */
   let avatar, avatarEpoch = 0;
   const clearAvatar = () => { avatarEpoch++; bear.avatarSession = undefined; avatar?.close(); avatar = undefined; $("avatar").hidden = true; };
+  const startAvatar = async (account, epoch = avatarEpoch) => {
+    // An absent capability leaves old servers unchanged. This is not rollout authority.
+    if (account.state !== "account" || account.avatar_conversation !== true) return;
+    const { avatarConversation } = await import('./js/avatar-conversation.js');
+    if (epoch !== avatarEpoch) return;
+    avatar = avatarConversation($("avatar-options"), { conversation: crypto.randomUUID(), call });
+    bear.avatarSession = avatar;
+    $("avatar").hidden = false;
+  };
+  const reconnectAvatar = async () => {
+    clearAvatar();
+    const epoch = avatarEpoch;
+    const account = await about().catch(() => undefined);
+    if (epoch !== avatarEpoch || !account) return;
+    if (account.state !== now.state || account.cogent !== now.cogent) return again();
+    await startAvatar(account, epoch);
+  };
   addEventListener('pagehide', clearAvatar);
   const again = () => { clearAvatar(); if (!claiming) location.reload(); };
   // Adopting ends the visitor's session, and a reload then would lose the answer with the new one.
