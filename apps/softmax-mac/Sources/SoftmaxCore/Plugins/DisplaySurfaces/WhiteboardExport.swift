@@ -19,7 +19,9 @@ public enum WhiteboardExport {
         default:
             let xs = e.points.map(\.x), ys = e.points.map(\.y)
             let x = xs.min() ?? 0, y = ys.min() ?? 0
-            return CGRect(x: x, y: y, width: max(1, (xs.max() ?? x) - x), height: max(1, (ys.max() ?? y) - y))
+            let geometry = CGRect(x: x, y: y, width: max(1, (xs.max() ?? x) - x), height: max(1, (ys.max() ?? y) - y))
+            guard !e.text.isEmpty else { return geometry }
+            return geometry.union(CGRect(x: x, y: y, width: 280, height: Double(lines(e.text).count) * 22 + 24))
         }
     }
     public static func bounds(_ board: DisplayWhiteboard) -> CGRect {
