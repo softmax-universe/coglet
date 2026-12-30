@@ -63,6 +63,9 @@ fn preceding_binary_sql_sees_only_unread_rows_and_remains_writable() {
     hold(&store, 3); // invisible to all prior unread queries, without new filters
     drop(store);
     let db = Connection::open(&path).unwrap();
+    // Rollback is an offline reverse migration: the old initializer cannot
+    // create its index on a view. Run the shipped SQL, not a test-only inverse.
+    db.execute_batch(include_str!("../../../../scripts/presence-waiting-rollback.sql")).unwrap();
     // Previous Store initializer, including its index on the old SQL name.
     db.execute_batch("CREATE TABLE IF NOT EXISTS domain_unread_updates(
         id INTEGER PRIMARY KEY AUTOINCREMENT,cogent TEXT NOT NULL,domain TEXT NOT NULL,
