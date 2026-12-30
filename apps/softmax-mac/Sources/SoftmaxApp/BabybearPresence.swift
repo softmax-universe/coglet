@@ -15,10 +15,8 @@ struct BabybearPresentation {
     @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
         driver.tick()
         var expression = driver.state.label.lowercased()
-        switch driver.expression {
-        case .neutral: break
-        case .concerned: expression = "sad"
-        default: expression = driver.expression.rawValue
+        if driver.behaviour != "neutral" {
+            expression = BearBehaviour.resolve(driver.behaviour, available: Set(BearFaceData.load().keys.filter { !$0.hasPrefix("_") }))
         }
         // Offline Babybear is visibly injured; connecting heals it straight back to "idle".
         let injured = routerInjured && driver.state == .idle

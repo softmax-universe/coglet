@@ -9,6 +9,8 @@ public enum FaceError: Error { case invalidArgument }
 @MainActor public protocol FaceDriver: AnyObject {
     var state: FaceState { get }
     var expression: FaceExpression { get }
+    /// Open presentation name; the closed expression remains the legacy adapter projection.
+    var behaviour: String { get }
     /// Strength of `expression`, 0 to 1.
     var intensity: Double { get }
     var onChange: (() -> Void)? { get set }
@@ -18,11 +20,19 @@ public enum FaceError: Error { case invalidArgument }
     func reset()
 }
 
+extension FaceDriver {
+    public var behaviour: String { expression.rawValue }
+}
+
 @MainActor public final class LocalFaceDriver: FaceDriver {
     public private(set) var state: FaceState = .idle
     public private(set) var expression: FaceExpression = .neutral
     public var onChange: (() -> Void)?
     public private(set) var intensity: Double = 0
+    public private(set) var behaviour = "neutral"
+    private var mood = "neutral"
+    private var moodIntensity: Double = 0
+    private var gestureExpiry: TimeInterval?
     private var expiry: TimeInterval?
     private let now: () -> TimeInterval
     public init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) { self.now = now }
@@ -31,17 +41,33 @@ public enum FaceError: Error { case invalidArgument }
         self.state = state; onChange?()
     }
     public func setExpression(_ name: String, intensity: Int, durationMS: Int) throws {
-        guard let expression = FaceExpression(rawValue: name), (0...1000).contains(intensity),
+        guard !name.isEmpty, name.utf8.count <= 64, (0...1000).contains(intensity),
               (0...60000).contains(durationMS) else { throw FaceError.invalidArgument }
-        self.expression = durationMS == 0 ? .neutral : expression
-        self.intensity = durationMS == 0 ? 0 : Double(intensity) / 1000
-        expiry = durationMS == 0 ? nil : now() + Double(durationMS) / 1000
+        let name = name.lowercased()
+        tick()
+        if let seconds = BearBehaviour.gestures[name], durationMS > 0 {
+            behaviour = name
+            self.intensity = Double(intensity) / 1000
+            gestureExpiry = now() + min(seconds, Double(durationMS) / 1000)
+        } else {
+            mood = durationMS == 0 ? "neutral" : name
+            moodIntensity = durationMS == 0 ? 0 : Double(intensity) / 1000
+            expiry = durationMS == 0 ? nil : now() + Double(durationMS) / 1000
+            if gestureExpiry == nil { behaviour = mood; self.intensity = moodIntensity }
+        }
+        expression = FaceExpression.nearest(behaviour)
         onChange?()
     }
     public func tick() {
+        var changed = false
         if let expiry, now() >= expiry {
-            self.expiry = nil; expression = .neutral; intensity = 0; onChange?()
+            self.expiry = nil; mood = "neutral"; moodIntensity = 0; changed = true
+        }
+        if let end = gestureExpiry, now() >= end { gestureExpiry = nil; changed = true }
+        if changed {
+            if gestureExpiry == nil { behaviour = mood; intensity = moodIntensity }
+            expression = FaceExpression.nearest(behaviour); onChange?()
         }
     }
-    public func reset() { expiry = nil; expression = .neutral; intensity = 0; state = .idle; onChange?() }
+    public func reset() { expiry = nil; gestureExpiry = nil; mood = "neutral"; behaviour = "neutral"; moodIntensity = 0; expression = .neutral; intensity = 0; state = .idle; onChange?() }
 }

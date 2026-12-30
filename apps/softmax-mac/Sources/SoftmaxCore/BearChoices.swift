@@ -45,6 +45,13 @@ public struct BearPreferences {
 /// Names of what a bear does. A renderer says which it has; any other name plays a near one.
 public enum BearBehaviour {
     public static let resting = "idle"
+    /// One-shot lifetime, including aliases whose fallback is a mood on today's bear.
+    public static let gestures: [String: Double] = [
+        "yes": 1.2, "nod": 1.2, "no": 1.6, "wink": 2.4, "dizzy": 2,
+        "perk": 0.9, "time": 2.4, "lights": 2.2, "oops": 2.2, "question": 1.8,
+        "poke": 1.1, "wave": 2.4, "hello": 2.4, "clap": 2.4
+    ]
+    private static let aliases = ["nod": "yes", "wave": "hello", "clap": "happy", "sleep": "sleeping"]
     public static func resolve(_ name: String, available: Set<String>) -> String {
         let name = name.lowercased()
         let near: [String]
@@ -53,7 +60,7 @@ public enum BearBehaviour {
         case "neutral": near = []
         default: near = [FaceExpression.nearest(name).rawValue]
         }
-        return ([name] + near + [resting, "neutral"]).first(where: available.contains) ?? resting
+        return ([name, aliases[name] ?? name] + near + [resting, "neutral"]).first(where: available.contains) ?? resting
     }
 }
 
