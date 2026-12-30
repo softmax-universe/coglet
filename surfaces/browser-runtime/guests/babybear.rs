@@ -67,6 +67,9 @@ struct Talk {
     /// Form answers already shown, the latest last.
     #[serde(default)]
     form_deliveries: Vec<String>,
+    /// The page already explained that its answer has no Cogent memory.
+    #[serde(default)]
+    away_told: bool,
 }
 
 /// The question that waits for an answer.
@@ -80,6 +83,12 @@ struct Open {
     /// Whether the page can do tasks in Chrome.
     #[serde(default)]
     chrome: bool,
+    /// Only an ordinary page question may go to the fallback. Never private details,
+    /// pictures, Chrome context or task results. Old saved questions have none.
+    #[serde(default)]
+    fallback: Option<Turn>,
+    #[serde(default)]
+    without_cogent: bool,
 }
 
 /// A piece of a picture.
@@ -193,6 +202,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     render(ctx, &manifest, json!({"trouble": why}), event)?;
                     continue;
                 }
+                // Decide on the original text, before cut() could hide a private marker.
+                let can_fallback = !crate::talk::detail_answer(&turn.text)
+                    && turn.image.is_none()
+                    && chrome.is_none()
+                    && chrome_task_result.is_none();
                 turn.text = if details {
                     turn.text.trim()
                 } else {
@@ -237,6 +251,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if tasks && chrome.as_ref().is_some_and(|it| it["form"].is_object()) {
                     talk.form_from.clone_from(&cogent);
                 }
+                let fallback = (cogent.is_some() && can_fallback)
+                    .then(|| serde_json::from_value(serde_json::to_value(&turn).unwrap()).unwrap());
                 let id = match &cogent {
                     Some(path) => {
                         let mut ask = json!({"number": talk.asked});
@@ -265,6 +281,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     said: if private { String::new() } else { turn.text },
                     cogent,
                     chrome: tasks,
+                    fallback,
+                    without_cogent: false,
                 });
                 keep(ctx, &talk)?;
                 json!({"show": "thinking"})
@@ -282,11 +300,31 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }) else {
                     continue;
                 };
+                // Only a definite refusal/non-delivery may start a second answer.
+                // A timeout/disconnect can have delivered: leave it uncertain, not acted twice.
+                if open.cogent.is_some() && definite_failure(&outcome)
+                    && let Some(turn) = open.fallback
+                {
+                    let id = ask_model(ctx, &manifest, INSTRUCTIONS, &talk.past, &turn, event)?;
+                    talk.open = Some(Open {
+                        id, said: open.said, cogent: None, chrome: false,
+                        fallback: None, without_cogent: true,
+                    });
+                    let shown = if talk.away_told {
+                        json!({"show": "thinking"})
+                    } else {
+                        talk.away_told = true;
+                        json!({"say": "Your Cogent is away. I can still help on this page, but without its memory.", "do": []})
+                    };
+                    keep(ctx, &talk)?;
+                    render(ctx, &manifest, shown, event)?;
+                    continue;
+                }
                 let shown = match answer(&outcome) {
                     _ if open.cogent.is_some()
                         && outcome["error"]["code"] != "resource_exhausted" =>
                     {
-                        json!({"trouble": "I cannot reach your cogent. It may be stopped."})
+                        json!({"trouble": "I cannot reach your Cogent. Pictures, private details and Chrome tasks need it. You can still use the page controls, or ask a page question again."})
                     }
                     Ok(text) => {
                         talk.past.push((open.said, cut(&text).to_owned()));
@@ -295,6 +333,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let (say, done) = split(&text);
                         json!({"say": say, "do": done})
                     }
+                    Err(why) if open.without_cogent => json!({"trouble": format!("{why} You can still use the page controls and suggestion buttons.")}),
                     Err(why) => json!({"trouble": why}),
                 };
                 keep(ctx, &talk)?;
@@ -414,6 +453,19 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         render(ctx, &manifest, shown, event)?;
     }
     Ok(())
+}
+
+/// The router's hosted outcome distinguishes a known non-delivery from unknown effects.
+/// Do not guess from a human-readable error message or treat an absent hint as safe.
+fn definite_failure(outcome: &Value) -> bool {
+    if outcome["error"]["details"]["effect"] == "unknown" {
+        return false;
+    }
+    match outcome["error"]["code"].as_str() {
+        Some("unavailable") => outcome["error"]["retryable"] == true,
+        Some("not_found" | "permission_denied" | "invalid_argument") => true,
+        _ => false,
+    }
 }
 
 /// Keeps a piece of a picture. One that does not follow the last, or makes it too long, drops
