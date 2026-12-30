@@ -158,18 +158,24 @@ import SwiftUI
             let file = url.resolvingSymlinksInPath()
             guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
                   info.isRegularFile == true, let size = info.fileSize, size <= DisplayScene3D.maxModelBytes,
-                  let loaded = try? SCNScene(url: file, options: nil) else { return nil }
-            loaded.rootNode.childNodes.forEach { root.addChildNode($0) }
-            guard bounds(root) != nil else { return nil }
-            // An OBJ can name material files anywhere on disk, so only its shape is shown.
-            let plain = file.pathExtension.lowercased() == "obj"
-            root.enumerateHierarchy { node, _ in
-                guard let geometry = node.geometry?.copy() as? SCNGeometry else { return }
-                // Copies, so highlighting one part does not light others that share a material.
-                geometry.materials = plain ? [material(nil)]
-                    : geometry.materials.map { $0.copy() as? SCNMaterial ?? $0 }
-                node.geometry = geometry
+                  let data = try? Data(contentsOf: file), data.count <= DisplayScene3D.maxModelBytes else { return nil }
+            if file.pathExtension.lowercased() == "obj" {
+                // Parse geometry only. Never let OBJ's mtllib/map_* references read other files or URLs.
+                guard let obj = Self.obj(data) else { return nil }
+                root.addChildNode(obj)
+            } else {
+                // No source URL/base directory: dependencies must be inside the USDZ package.
+                guard let source = SCNSceneSource(data: data, options: nil),
+                      let loaded = try? source.scene(options: [.checkConsistency: true]) else { return nil }
+                loaded.rootNode.childNodes.forEach { root.addChildNode($0) }
+                root.enumerateHierarchy { node, _ in
+                    guard let geometry = node.geometry?.copy() as? SCNGeometry else { return }
+                    // Copies, so highlighting one part does not light others that share a material.
+                    geometry.materials = geometry.materials.map { $0.copy() as? SCNMaterial ?? $0 }
+                    node.geometry = geometry
+                }
             }
+            guard bounds(root) != nil else { return nil }
         }
         for part in scene.parts ?? [] {
             let geometry: SCNGeometry
