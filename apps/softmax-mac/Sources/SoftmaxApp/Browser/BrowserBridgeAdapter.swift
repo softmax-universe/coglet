@@ -286,7 +286,7 @@ public actor BrowserBridgeAdapter {
         await consent.cancelAll()
         _ = await frameStore.purge(reason: .sessionClosed)
         // A person Stop or disconnect during cleanup wins over the timeout outcome.
-        if enableTimedOut, stopped == killGeneration, let cancelSetup { await cancelSetup(true) }
+        if enableTimedOut, stopped == killGeneration, let cancelSetup { await cancelSetup(.enableTimedOut) }
     }
 
     // Independent of the replaceable observation relay: native toolbar Stop
