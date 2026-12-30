@@ -152,7 +152,7 @@ impl Accounts {
             // While it is still there, no other mailbox is read in its place. When it is
             // gone and one is left (signed in anew on another Mac, say), that one is it.
             let all = self.accounts(config, false)?;
-            if all.iter().any(|a| a["id"] == chosen.as_str()) || active.len() != 1 {
+            if all.iter().any(|a| a["id"] == chosen.as_str()) || active.len() > 1 {
                 return Err("sign_in_again");
             }
         }
