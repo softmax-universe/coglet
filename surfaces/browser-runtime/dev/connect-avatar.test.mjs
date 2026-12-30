@@ -68,6 +68,28 @@ async function fixture({ realConversation = false } = {}) {
   };
 }
 
+test('termination immediately retires the real conversation and discards held producer replies', async () => {
+  const f = await fixture({ realConversation: true });
+  const old = f.bear.avatarSession;
+  const pending = old.request('avatar_make', { brief: 'make main #123456' });
+  assert.equal(f.producerCalls(), 1);
+  assert.ok(f.nodes.get('avatar-options').children.length > 0);
+  f.event('terminated'); // No disconnected or connected event follows yet.
+  assert.equal(f.bear.avatarSession, undefined);
+  assert.equal(old.scope(), undefined);
+  assert.equal(f.nodes.get('avatar').hidden, true);
+  assert.equal(f.nodes.get('avatar-options').children.length, 0);
+  await old.request('avatar_make', { brief: 'retired form' });
+  assert.equal(f.producerCalls(), 1, 'retired session cannot send another request');
+  f.releaseProducer(); await pending;
+  assert.equal(f.renders(), 0, 'held reply cannot reach the preview renderer before reconnect');
+  assert.equal(f.nodes.get('avatar-options').children.length, 0);
+  f.event('connected'); await f.settle();
+  assert.ok(f.bear.avatarSession);
+  assert.notEqual(f.bear.avatarSession, old);
+  assert.equal(f.nodes.get('avatar').hidden, false);
+});
+
 test('reconnect revalidates capability and replaces the closed private session', async () => {
   const f = await fixture();
   assert.equal(f.sessions.length, 1);
