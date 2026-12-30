@@ -454,7 +454,7 @@ impl Planner {
             ""
         };
         let media = if names.values().any(|cap| cap.starts_with("media.")) {
-            " Make a video, speech or music clip only when the person asks for one: it takes a while and costs money. Then play its url with display_show, kind movie."
+            " Make a video, speech or music clip only when the person asks for one: it takes a while and costs money. Then play a video url with display_show, kind movie, and a speech or music url with display_show_audio."
         } else {
             ""
         };

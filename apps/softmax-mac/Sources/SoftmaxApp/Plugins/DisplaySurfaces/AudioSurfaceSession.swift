@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor final class AudioSurfaceSession: ObservableObject {
     static let rates: [Float] = [0.75, 1, 1.25, 1.5, 2]
     static let skipSeconds = 10.0
-    static let maxSeconds = 3600.0
+    nonisolated static let maxSeconds = 3600.0
     enum Phase: Equatable { case loading, ready, failed }
     typealias Load = @Sendable (URL, DisplayURLPolicy) async throws -> Data
 
