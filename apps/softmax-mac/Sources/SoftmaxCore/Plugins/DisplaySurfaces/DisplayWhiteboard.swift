@@ -131,14 +131,16 @@ public enum WhiteboardNotation {
         }
         guard !nodes.isEmpty, nodes.count <= 16, edges.count <= 32 else { throw WhiteboardError.unsupportedDiagram }
         let horizontal = source.contains("graph LR") || source.contains("flowchart LR")
+        // One height that holds the longest label, so arrows meet the drawn box edges.
+        let height = nodes.reduce(80.0) { max($0, Double(WhiteboardExport.lines($1.1).count) * 22 + 24) }
         func point(_ id: String) -> DisplayWhiteboard.Point {
             let index = nodes.firstIndex(where: { $0.0 == id }) ?? 0
             return .init(origin.x + (horizontal ? Double(index) * 340 : 0),
-                         origin.y + (horizontal ? 0 : Double(index) * 130))
+                         origin.y + (horizontal ? 0 : Double(index) * (height + 50)))
         }
         var result = nodes.map { id, label -> DisplayWhiteboard.Element in
             let p = point(id)
-            return .init(id: prefix + "." + id, kind: .box, points: [p, .init(p.x + 280, p.y + 80)], text: label, step: step)
+            return .init(id: prefix + "." + id, kind: .box, points: [p, .init(p.x + 280, p.y + height)], text: label, step: step)
         }
         for (index, edge) in edges.enumerated() {
             let a = point(edge.0), b = point(edge.1)
