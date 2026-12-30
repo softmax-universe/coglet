@@ -139,6 +139,37 @@ import FoundationNetworking
         XCTAssertEqual([second, third, later, own].map(exists), [false, false, true, true])
     }
 
+    func testAnOverlongClipIsNotKept() async throws {
+        let wire = Wire(), surfaces = try folder()
+        wire.body = try reply("video", mp4)
+        let media = MediaGenerationCore(key: { "fixture" }, send: { wire.send($0) },
+                                        store: MediaStore(surfaces: surfaces), duration: { _ in 90 })
+        let result = try await media.generateVideo(["prompt": "a boat"])
+        XCTAssertEqual(result["error"] as? String, "Unavailable")
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: surfaces.appendingPathComponent("media").path).isEmpty)
+    }
+
+    func testSymlinksCannotRedirectSavingOrReferencePictures() throws {
+        let surfaces = try folder(), outside = try folder()
+        try FileManager.default.createSymbolicLink(at: surfaces.appendingPathComponent("media"), withDestinationURL: outside)
+        XCTAssertThrowsError(try MediaStore(surfaces: surfaces).save(mp4, suffix: "mp4"))
+        let picture = outside.appendingPathComponent("boat.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: picture)
+        let link = surfaces.appendingPathComponent("boat.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: picture)
+        XCTAssertThrowsError(try MediaStore(surfaces: surfaces).referenceImage(link.absoluteString, limit: 1024))
+    }
+
+    func testABrokerWithAHeldPipeIsBounded() async throws {
+        let directory = try folder(), broker = directory.appendingPathComponent("broker")
+        try "#!/bin/sh\nexec sleep 2\n".write(to: broker, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
+        let start = Date()
+        let key = await GeminiKeyBroker(executable: broker.path, environment: [:], timeout: 0.1).key()
+        XCTAssertNil(key)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1.5)
+    }
+
     func testTheBrokerIsAskedForTheGeminiScopeAndOnlyACleanKeyIsUsed() async throws {
         let directory = try folder()
         let broker = directory.appendingPathComponent("token-broker")
