@@ -86,7 +86,7 @@ import XCTest
                 defer { window.contentView = nil; window.close() }
                 host.frame = NSRect(origin: .zero, size: size)
                 window.orderBack(nil)
-                for _ in 0..<50 where frames.count < 3 {
+                for _ in 0..<50 where frames.count < 3 || session.failures.count < 4 {
                     host.layoutSubtreeIfNeeded()
                     try await Task.sleep(for: .milliseconds(20))
                 }
