@@ -40,7 +40,7 @@ final class PDFSearchWorker: @unchecked Sendable {
         let launch = !running
         running = true
         lock.unlock()
-        if launch { DispatchQueue.global(qos: .userInitiated).async { self.drain() } }
+        if launch { Self.queue.addOperation { self.drain() } }
     }
     private func take() -> Request? {
         lock.lock(); defer { lock.unlock() }
