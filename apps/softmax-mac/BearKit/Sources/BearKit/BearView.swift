@@ -16,7 +16,7 @@ import SwiftUI
     public func setState(_ name: String, intensity: Double = 1) { still = name; renderer.player.setBase(name, intensity: intensity); refresh() }
     public func play(_ name: String, intensity: Double = 1) { guard !isStill else { return }; renderer.player.play(name, intensity: intensity) }
     public func setBear(_ n: Int) throws { try renderer.setBear(n); refresh() }
-    public func setScheme(_ name: String) { renderer.setScheme(name); refresh() }
+    public func setScheme(_ name: String) throws { try renderer.setScheme(name); refresh() }
     /// Where to look, each -1...1; nil looks ahead.
     public func look(at p: CGPoint?) { renderer.player.gaze = p.map { SIMD2(Double($0.x), Double($0.y)) } }
     fileprivate func refresh() {
@@ -91,6 +91,11 @@ import SwiftUI
         }
         return buffer
     }
+    // Shared by draw and native failure-injection tests without a window drawable.
+    func encodeFrame(into texture: MTLTexture, commandBuffer: MTLCommandBuffer) -> Bool {
+        do { try controller.renderer.draw(into: texture, commandBuffer: commandBuffer); return true }
+        catch { isPaused = true; onFailure?(); return false }
+    }
     public func draw(in view: MTKView) {
         let now = clock.now, dt = last.map { ($0.duration(to: now) / .milliseconds(1)) / 1000 } ?? 0; last = now
         if !controller.isStill { controller.renderer.player.level = controller.voiceLevel?(); controller.renderer.player.advance(dt) }
@@ -98,7 +103,7 @@ import SwiftUI
         // an allocation failure and must not discard the selected bear.
         guard let d = currentDrawable else { return }
         guard let cb = commandBufferForFrame() else { return }
-        controller.renderer.draw(into: d.texture, commandBuffer: cb)
+        guard encodeFrame(into: d.texture, commandBuffer: cb) else { return }
         let failure = onFailure
         cb.addCompletedHandler { buffer in
             if buffer.status == .error { Task { @MainActor in failure?() } }

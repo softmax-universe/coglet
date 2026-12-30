@@ -40,7 +40,7 @@ import SoftmaxCore
         guard !failed else { return }
         do {
             if controller == nil { controller = try provider.controller(input.bear, scheme: input.scheme) }
-            else if self.input?.scheme != input.scheme { controller?.setScheme(input.scheme) }
+            else if self.input?.scheme != input.scheme { try controller?.setScheme(input.scheme) }
             self.input = input
             if input.behaviour != "thinking" { waitedLong = false }
             apply()
