@@ -112,6 +112,18 @@ final class ShellModel: ObservableObject {
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
     var realtimeVoice: AppRealtimeVoice?
+    // Session-only opt-in: launch, sleep and faults always return to PTT.
+    @Published var handsFree = false {
+        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
+    }
+    @Published var handsFreeMicLive = false
+    @Published var handsFreeTransitioning = false
+    lazy var handsFreeAudio = HandsFreeAudio()
+    lazy var pttPlayback = EngineFacePlayback()
+    func stopHandsFree() {
+        handsFree = false
+        realtimeVoice?.stopHandsFreeCapture()
+    }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
     let cogentConnection = CogentConnection()
@@ -456,7 +468,7 @@ final class ShellModel: ObservableObject {
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
     var updateAudioIsActive: Bool {
-        (ptt.state == .listening && !microphoneCapture.captureFailed)
+        handsFreeMicLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }

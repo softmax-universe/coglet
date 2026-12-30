@@ -45,6 +45,8 @@ public struct Utterance: Sendable, Equatable {
     public private(set) var operationID: UInt64 = 0
     public private(set) var elapsed: TimeInterval = 0
     public var inputLevel: Float { state == .listening ? audio.inputLevel : 0 }
+    /// Native hands-free owner can reserve the talk key as an immediate mute.
+    public var onNativeMute: (() -> Bool)?
     public var onChange: (() -> Void)?
     /// A user/system cancel of an active listening/thinking/speaking turn (never fired by setState transitions).
     public var onCancel: (() -> Void)?
@@ -128,6 +130,7 @@ public struct Utterance: Sendable, Equatable {
     }
     public func handle(_ event: PushToTalkKeyEvent, at timestamp: TimeInterval? = nil) {
         if case .press = event, let permissionProvider { permissions = permissionProvider() }
+        if case .press = event, onNativeMute?() == true { return }
         switch event {
         case .permissionDenied:
             enabled = false; cancel(); routeToPermissions?()
@@ -153,6 +156,7 @@ public struct Utterance: Sendable, Equatable {
     /// Toggle capture from on-screen UI (Talk button). Needs only the microphone grant, never
     /// Input Monitoring, so it works when the global push-to-talk key is unavailable.
     public func toggleUICapture(at timestamp: TimeInterval? = nil) {
+        if onNativeMute?() == true { return }
         if let permissionProvider { permissions = permissionProvider() }
         if startedAt != nil { finish(at: timestamp); return }
         guard permissions.microphone == .granted, state != .onboarding else { routeToPermissions?(); return }
