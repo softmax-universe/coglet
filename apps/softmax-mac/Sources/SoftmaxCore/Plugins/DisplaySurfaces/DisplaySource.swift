@@ -70,7 +70,7 @@ public struct DisplayLog: Equatable, Sendable {
         var pending = ""
         func flush() {
             guard !pending.isEmpty else { return }
-            if runs.last?.color == color { runs[runs.count - 1].text += pending }
+            if let last = runs.last, last.color == color { runs[runs.count - 1].text += pending }
             else { runs.append(Run(text: pending, color: color)) }
             pending = ""
         }
