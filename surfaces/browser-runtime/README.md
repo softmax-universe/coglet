@@ -246,6 +246,20 @@ Everywhere else the element is hidden and its coglet is stopped.
 
   `guests/cogent.sites.json` lists the sites whose messages the cogent takes. Cogora is to refuse
   the others, and a site still needs the key that Cogora gives it when the owner signs in there.
+  `vulcan.ask` accepts only `ask` (the usual turn, including page descriptions) and an unsigned
+  `number`, and answers with `cogent.answer` and that number. Other top-level operations are
+  ignored, as are Chrome and helper controls inside `ask`. It is not an owner face: it cannot
+  keep or recall a place, catch up app history, return Chrome task results, start helpers or
+  Chrome tasks, or receive queued helper news. Page action lines still work.
+
+  Updating the source alone does not refresh stored templates. After building with `build.sh`,
+  an authorized operator must store the adopted Connect template again with
+  `node dev/store.mjs connect PATH --only adopted` using their existing adapter bindings and
+  credentials. The store command checks the bindings and limits first and prints the prior
+  revision for rollback. Existing cogents must follow the refreshed revision (or be updated
+  separately if pinned); both the Wasm and `/code/sites.json` must be refreshed. No live
+  template refresh is part of a source change.
+
   Its name, look and voice are data of its own (`do: "look"`), which `recall` gives to any face.
   Of the events it keeps the latest 2 MB, packed: Cogora holds all files of a coglet in memory.
 - **To try it**: `/runtime/test.html` looks like Softmax's home page and shows Babybear while
