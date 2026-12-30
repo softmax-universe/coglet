@@ -41,7 +41,7 @@ struct WhiteboardSurfaceView: View {
             }.padding(.horizontal, 12).padding(.bottom, 8)
             Divider()
             WhiteboardNativeCanvas(session: session, tool: tool, note: note, zoom: $zoom,
-                                   textScale: textScale, message: $message)
+                                   message: $message)
             Text(message.isEmpty ? "Draw or circle to annotate. Pan with the Pan tool or scroll; pinch to zoom. Notes are included in the Cogent’s next snapshot." : message)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(10)
         }.softmaxFont(SoftmaxDesignTokens.fontBody)
