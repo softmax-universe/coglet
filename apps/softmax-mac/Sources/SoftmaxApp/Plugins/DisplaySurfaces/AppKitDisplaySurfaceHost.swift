@@ -161,7 +161,6 @@ import SwiftUI
         }
     }
 
-<<<<<<< 7ccfd6d1648f23eb2e8ad63d064be7d564cfe8ab
     func updatePDF(_ update: DisplayPDFUpdate) -> DisplayPDFState? {
         guard !closing else { return nil }
         return pdfSession?.apply(update)
@@ -169,13 +168,11 @@ import SwiftUI
 
     func pdfState() -> DisplayPDFState? { closing ? nil : pdfSession?.snapshot() }
 
-=======
     func updateImageEdit(_ recipe: DisplayImageEdit) -> Bool {
         guard !closing, let imageSession else { return false }
         imageSession.replace(recipe); return true
     }
 
->>>>>>> 54d4f3ec8dbd7312ee24f0819e0c3ea76f6e4b73
     func updatePresentation(_ presentation: DisplayPresentation) -> Bool {
         guard !closing else { return false }
         guard let session = presentationSession, session.update(presentation) else { return false }
