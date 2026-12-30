@@ -59,7 +59,7 @@ extension DisplaySurfaceWindow {
 /// Prepared, unpresented PDF snapshot. Admission and the initial update precede eviction.
 @MainActor public protocol DisplayPreparedPDF: AnyObject {
     func snapshot() -> DisplayPDFState?
-    func release()
+    func dispose()
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
