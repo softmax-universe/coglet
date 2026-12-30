@@ -92,6 +92,32 @@ import FoundationNetworking
         XCTAssertFalse(h.socket.closed); XCTAssertEqual(h.requests, 1)
         voice.close()
     }
+    func testGeminiTranscriptionOnlyReplyClearsInterruptedCompletionFence() async {
+        for oldTail in [false, true] {
+            let h = SessionSocketHarness(), voice = session(h, route: .geminiLive)
+            voice.requiresSessionAdmission = true
+            voice.warm(); await settle(h); h.receive?("{\"setupComplete\":{}}")
+            voice.openSpeechSession(id: "hands-free", route: VoiceRoute.geminiLive.rawValue) { XCTAssertTrue($0) }
+            voice.begin(operation: 1); voice.submit(utterance())
+            voice.interrupt(); voice.begin(operation: 2); voice.submit(utterance(2))
+            var replies: [UInt64] = [], finished = 0
+            voice.onReplyText = { text, operation in
+                XCTAssertEqual(text, "new"); replies.append(operation)
+            }
+            voice.onTurnFinished = { finished += 1 }
+            h.receive?("{\"serverContent\":{\"interrupted\":true}}")
+            if oldTail {
+                h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+                XCTAssertEqual(finished, 0, "the old bare tail must still be discarded")
+            }
+            h.receive?("{\"serverContent\":{\"outputTranscription\":{\"text\":\"new\"}}}")
+            XCTAssertEqual(replies, [2]); XCTAssertEqual(finished, 0)
+            h.receive?("{\"serverContent\":{\"turnComplete\":true}}")
+            XCTAssertEqual(finished, 1, "a text-only new reply must finish without modelTurn audio")
+            XCTAssertEqual(voice.admittedSession, "hands-free"); XCTAssertFalse(h.socket.closed)
+            voice.close()
+        }
+    }
     func testConversationModeRequiresExplicitDelegation() {
         XCTAssertTrue(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: false))
         XCTAssertFalse(RealtimeVoiceSession.usesTextTurns(remote: true, delegatesLiveVoiceToFace: true))
