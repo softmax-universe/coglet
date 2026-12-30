@@ -109,6 +109,9 @@ import SwiftUI
         }
         nativeView = nil
         graph.rootNode.childNodes.forEach { $0.removeFromParentNode() }
+        lights.childNodes.forEach { $0.removeFromParentNode() }
+        camera.camera = nil
+        description = nil
         content = SCNNode()
         emissions = [:]
         parts = []
