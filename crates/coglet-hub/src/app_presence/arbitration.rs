@@ -29,7 +29,7 @@ impl Participation {
             let _ = stop.send(());
         }
         // Includes an in-flight POST, then leave. Never hold app shutdown on the network.
-        if tokio::time::timeout(Duration::from_secs(2), &mut self.task)
+        if tokio::time::timeout(Duration::from_millis(2500), &mut self.task)
             .await
             .is_err()
         {
