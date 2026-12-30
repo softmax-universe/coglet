@@ -1,11 +1,13 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 
-/// Asks the host's `token-broker` for the Gemini key, once for each request. The key is only held in
-/// memory: never in arguments, files, settings or logs.
+/// Reads the Gemini key from the host's broker into memory only, once per request.
 public struct GeminiKeyBroker: Sendable {
-    /// The scope that Gemini Live already uses on this Mac.
     static let scope = "gemini.inference"
-
     let executable: String
     let environment: [String: String]
     let timeout: TimeInterval
@@ -14,7 +16,6 @@ public struct GeminiKeyBroker: Sendable {
         self.executable = executable; self.environment = environment; self.timeout = timeout
     }
 
-    /// The same places as for the bundled hub.
     public static func executable(environment: [String: String], home: URL,
                                   isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> String? {
         var candidates: [String] = []
@@ -25,6 +26,7 @@ public struct GeminiKeyBroker: Sendable {
     }
 
     public func key() async -> String? {
+        // Detached work is itself bounded, even if its caller leaves while the broker is being asked.
         await Task.detached { self.fetch() }.value
     }
 
@@ -37,15 +39,32 @@ public struct GeminiKeyBroker: Sendable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning {
-            guard Date() < deadline else { process.terminate(); return nil }
-            Thread.sleep(forTimeInterval: 0.02)
+        defer {
+            try? output.fileHandleForReading.close()
+            try? output.fileHandleForWriting.close()
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
-        guard process.terminationStatus == 0 else { return nil }
-        // A key is far smaller than the pipe's buffer, and one read doesn't wait for a helper left behind.
-        return Self.key(from: output.fileHandleForReading.availableData)
+        do { try process.run() } catch { return nil }
+        try? output.fileHandleForWriting.close()
+        let fd = output.fileHandleForReading.fileDescriptor
+        guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { return nil }
+        let deadline = ProcessInfo.processInfo.systemUptime + min(10, max(0.01, timeout))
+        var data = Data(), eof = false
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            var buffer = [UInt8](repeating: 0, count: 513)
+            let count = read(fd, &buffer, buffer.count)
+            if count > 0 {
+                data.append(contentsOf: buffer.prefix(count))
+                guard data.count <= 512 else { return nil }
+            } else if count == 0 { eof = true }
+            else if errno != EAGAIN && errno != EINTR { return nil }
+            if !process.isRunning {
+                guard process.terminationStatus == 0 else { return nil }
+                if eof { return Self.key(from: data) }
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        return nil
     }
 
     static func key(from data: Data) -> String? {
