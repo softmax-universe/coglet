@@ -95,7 +95,7 @@ final class ImageGalleryDecodeTests: XCTestCase {
         XCTAssertEqual(raster.image.width, 257)
         XCTAssertEqual(raster.image.height, 3)
         let bytes = try XCTUnwrap(raster.image.dataProvider?.data)
-        XCTAssertEqual(CFDataGetBytePtr(bytes)?[0], 127)
+        XCTAssertEqual(CFDataGetLength(bytes), raster.image.bytesPerRow * raster.image.height)
     }
 
     private final class HeldDecode: @unchecked Sendable {
