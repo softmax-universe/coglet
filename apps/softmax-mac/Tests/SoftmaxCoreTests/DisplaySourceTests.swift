@@ -113,7 +113,7 @@ import XCTest
         let closed = try await call(tools, "display.append_log", ["id": raw, "text": "no"])
         XCTAssertEqual(closed["error"] as? String, "Denied")
         owned.setEnabled(false)
-        XCTAssertTrue(host.windows.allSatisfy(\.closed)); XCTAssertTrue(owned.list().isEmpty)
+        XCTAssertTrue(host.windows.allSatisfy { $0.closed }); XCTAssertTrue(owned.list().isEmpty)
         let disabled = try await call(tools, "display.append_log", ["text": "no"])
         XCTAssertEqual(disabled["error"] as? String, "Unavailable")
     }

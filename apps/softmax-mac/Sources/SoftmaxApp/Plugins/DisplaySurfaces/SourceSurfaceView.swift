@@ -179,7 +179,8 @@ struct SourceTextView: NSViewRepresentable {
             c.text = text; c.scale = scale; c.dark = dark; c.high = high
         }
         // Follow on every stream update; no automatic scrolling when paused.
-        if follow { view.scrollToEndOfDocument(nil) }
+        // After AppKit has sized the new text.
+        if follow { DispatchQueue.main.async { view.scrollToEndOfDocument(nil) } }
         if language != "log", c.jump != jumpRevision {
             let lines = view.string.components(separatedBy: "\n")
             let offset = lines.prefix(max(0, min(line, lines.count) - 1)).reduce(0) { $0 + $1.utf16.count + 1 }
