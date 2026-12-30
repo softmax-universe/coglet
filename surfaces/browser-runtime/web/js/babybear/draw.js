@@ -265,9 +265,9 @@ function zip(g, p) {
 
 function paw(g, p) {
   g.translate(p.across(p.pawX), 112 - 30 * p.paw + p.pawY);
-  dot(g, radial(g, [-6, -8, 2], [0, 0, 32], [0, 0xcf9a66], [1, 0xa06a3f]), 0, 0, 30, 24);
-  dot(g, 0xf2c3a8, 0, 5, 11, 8);
-  for (const x of [-12, 0, 12]) dot(g, 0xf2c3a8, x, -10, 4.5, 4.5);
+  dot(g, radial(g, [-6, -8, 2], [0, 0, 32], [0, color(p, "arm", 0xcf9a66)], [1, color(p, "arm", 0xa06a3f)]), 0, 0, 30, 24);
+  dot(g, color(p, "pad", 0xf2c3a8), 0, 5, 11, 8);
+  for (const x of [-12, 0, 12]) dot(g, color(p, "pad", 0xf2c3a8), x, -10, 4.5, 4.5);
 }
 
 /** Effects that move with the head. (0, 0) is its middle. */
