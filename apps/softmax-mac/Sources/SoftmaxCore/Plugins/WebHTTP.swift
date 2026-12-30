@@ -32,6 +32,7 @@ public enum WebHTTP {
 
     // DNSServiceRef owns cancellable resolver work, not a blocking getaddrinfo worker.
     // Every callback, completion and deallocation is serialized on this queue.
+    #if canImport(Darwin)
     private final class Resolution: @unchecked Sendable {
         let queue = DispatchQueue(label: "Softmax.web-dns")
         var service: DNSServiceRef?
