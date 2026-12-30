@@ -499,7 +499,7 @@ impl Store {
         }
         tx.execute(
             "INSERT OR IGNORE INTO domain_unread_updates(cogent, domain, delivery_id, text)
-             VALUES(?1, ?2, ?3, ?4) ON CONFLICT(cogent,delivery_id) DO UPDATE SET domain=excluded.domain,text=excluded.text",
+             VALUES(?1, ?2, ?3, ?4)",
             params![cogent, domain, delivery_id, text],
         )?;
         tx.execute(
