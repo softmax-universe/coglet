@@ -6,9 +6,11 @@ fn wire(value: &Value) -> Vec<u8> {
         match value {
             Value::String(s) => ciborium::Value::Text(s.clone()),
             Value::Number(n) => ciborium::Value::Integer(n.as_u64().unwrap().into()),
-            Value::Object(map) => ciborium::Value::Map(map.iter().map(|(k, v)| {
-                (ciborium::Value::Text(k.clone()), profile(v))
-            }).collect()),
+            Value::Object(map) => ciborium::Value::Map(
+                map.iter()
+                    .map(|(k, v)| (ciborium::Value::Text(k.clone()), profile(v)))
+                    .collect(),
+            ),
             other => panic!("unsupported test value: {other}"),
         }
     }
