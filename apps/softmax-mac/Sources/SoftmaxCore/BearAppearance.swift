@@ -45,7 +45,10 @@ public struct BearAppearanceCache {
 
     public func choseLocally() { defaults.set(true, forKey: Self.localKey) }
 
-    public func acknowledgeLocalChoice() { defaults.set(false, forKey: Self.localKey) }
+    public func acknowledgeLocalChoice(_ appearance: BearAppearance) {
+        defaults.set(try? JSONEncoder().encode(appearance), forKey: Self.cachedKey)
+        defaults.set(false, forKey: Self.localKey)
+    }
 
     /// Nil/failed reads never call this. A late reply cannot overwrite a local edit.
     @discardableResult public func receive(_ appearance: BearAppearance) -> Bool {
