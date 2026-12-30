@@ -84,6 +84,45 @@ final class PluginSettingsTextTests: XCTestCase {
         }
     }
 
+    func testGoogleAccountCardsFitAtBothSizesAndAppearances() throws {
+        let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "plugins" }
+        for scheme in [ColorScheme.light, .dark] {
+            for scale in [1.0, 1.6] {
+                for (expired, isDefault) in [(false, false), (false, true), (true, false), (true, true)] {
+                    var frames: [String: CGRect] = [:]
+                    let account = LinkedAccount(id: "fixture", address: "long.synthetic.account@example.invalid",
+                                                expired: expired, isDefault: isDefault)
+                    let card = GoogleAccountCard(account: account, number: 1, registry: registry,
+                        failure: { XCTFail("Unexpected control failure: \($0)") },
+                        makeDefault: { XCTFail("Rendering changed default") },
+                        signInAgain: { XCTFail("Rendering started sign-in") },
+                        disconnect: { XCTFail("Rendering disconnected") }, frameChanged: { frames[$0] = $1 })
+                    try hosted(card, scale: scale, scheme: scheme) { host in
+                        var ids = ["identity", "disconnect"]
+                        if expired { ids.append("again") }
+                        if isDefault || !expired { ids.append("default") }
+                        let identity = try XCTUnwrap(frames["identity"])
+                        XCTAssertGreaterThanOrEqual(identity.height, 54)
+                        let bitmap = try raster(host)
+                        for id in ids {
+                            let frame = try XCTUnwrap(frames[id], id)
+                            XCTAssertTrue(host.bounds.insetBy(dx: 19, dy: 19).contains(frame), "\(id): \(frame)")
+                            XCTAssertGreaterThan(frame.height, 0)
+                            if id != "identity" { XCTAssertGreaterThanOrEqual(frame.minY, identity.maxY) }
+                            // Identity and Default are custom ink; buttons keep their native styles.
+                            if id == "identity" || (id == "default" && isDefault) {
+                                try assertContrast(bitmap, frame: frame, scheme: scheme, id: id)
+                            }
+                        }
+                    }
+                    let narrow = NSHostingController(rootView: card.environment(\.softmaxTextScale, scale))
+                        .sizeThatFits(in: CGSize(width: 300, height: 2000))
+                    XCTAssertLessThanOrEqual(narrow.width, 300.5)
+                }
+            }
+        }
+    }
+
     private func hosted<Content: View>(_ content: Content, scale: Double, scheme: ColorScheme,
                                        check: (NSView) throws -> Void) throws {
         let host = NSHostingView(rootView: content.padding(20)
