@@ -57,13 +57,9 @@ import CogletTypes
             XCTAssertThrowsError(try registry.prepare(args, sensitive: false))
             // Even with sensitive authority, an available control refuses the
             // adapter invocation before touching the local microphone binding.
-            if available {
-                let prepared = try registry.prepare(args, sensitive: true)
-                XCTAssertThrowsError(try registry.perform(prepared, authorized: { true })) {
-                    XCTAssertEqual($0 as? ControlRegistryFailure, .unsupported)
-                }
-            } else {
-                XCTAssertThrowsError(try registry.prepare(args, sensitive: true))
+            let prepared = try registry.prepare(args, sensitive: true)
+            XCTAssertThrowsError(try registry.perform(prepared, authorized: { true })) {
+                XCTAssertEqual($0 as? ControlRegistryFailure, available ? .unsupported : .unavailable)
             }
             XCTAssertFalse(enabled)
         }
