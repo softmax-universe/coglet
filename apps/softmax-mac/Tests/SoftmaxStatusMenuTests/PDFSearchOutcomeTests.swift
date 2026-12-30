@@ -137,7 +137,8 @@ import XCTest
                     XCTAssertGreaterThan(pdf.height, 40)
                     XCTAssertGreaterThan(pdf.width, 100)
                     for control in descendants(host) where (control is NSButton || control is NSTextField)
-                        && !control.isHidden && !control.isDescendant(of: session.view) {
+                        && !control.isHidden && !control.isDescendant(of: session.view)
+                        && control !== label && !control.isDescendant(of: label) {
                         let frame = control.convert(control.bounds, to: host)
                         XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(frame))
                         XCTAssertFalse(frame.intersects(rect), "Status must not squeeze/overlap controls")
