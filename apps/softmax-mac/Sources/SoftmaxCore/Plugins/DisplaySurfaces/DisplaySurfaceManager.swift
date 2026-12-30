@@ -23,6 +23,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
+    func updatePresentation(_ presentation: DisplayPresentation) -> Bool
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
     func updateWidget(_ widget: DisplayWidget) -> Bool
@@ -35,6 +36,7 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 }
 
 extension DisplaySurfaceWindow {
+    public func updatePresentation(_ presentation: DisplayPresentation) -> Bool { false }
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
@@ -60,6 +62,7 @@ extension DisplaySurfaceWindow {
     public private(set) var isEnabled: Bool
     /// Set by the app; `display.annotate_screen` is unavailable without one.
     public var annotationHost: (any ScreenAnnotationHosting)?
+    public let surfaceRegistry = DisplaySurfaceRegistry()
     public private(set) var policy: DisplayURLPolicy
 
     public private(set) var liveStreams: [String: LiveStreamRegistration] = [:]
@@ -134,6 +137,9 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
+        case .presentation(let value):
+            if !value.text.isEmpty { try DisplayTextPolicy.validate(value.text) }
+            try surfaceRegistry.definition(for: value.kind).validate(value)
         case .liveStream(let stream):
             try stream.validate(policy: policy)
             guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
@@ -231,6 +237,7 @@ extension DisplaySurfaceWindow {
 
     static func title(_ title: String?, for content: DisplayContent) -> String {
         if let title, !title.isEmpty { return title }
+        if case .presentation(let value) = content { return value.kind }
         if case .liveStream(let stream) = content { return stream.title }
         if case .widget(let widget) = content { return widget.title }
         if case .shelf = content { return "File shelf" }
