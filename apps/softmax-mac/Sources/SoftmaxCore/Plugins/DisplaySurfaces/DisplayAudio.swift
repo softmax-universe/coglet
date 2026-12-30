@@ -78,13 +78,7 @@ extension DisplayTools {
         }
         let audio = DisplayAudio(url: url, transcript: spans)
         try audio.validate()
-        var title = url.lastPathComponent
-        if let raw = args["title"] {
-            guard let text = raw as? String, text.utf8.count <= AgentToolArguments.maxTitleBytes else {
-                throw AgentToolArguments.Failure.invalid
-            }
-            if !text.isEmpty { title = text }
-        }
+        let title = try AgentToolArguments.optionalTitle(args["title"], fallback: url.lastPathComponent)
         do {
             let id = try surfaces.open(.audio(audio), title: Self.titlePrefix + title)
             prune(); opened.append(id)

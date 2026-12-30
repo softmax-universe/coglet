@@ -2,6 +2,21 @@ import XCTest
 @testable import SoftmaxCore
 
 @MainActor final class AgentToolsTests: XCTestCase {
+    func testOptionalDisplayTitle() throws {
+        let limit = AgentToolArguments.maxTitleBytes
+        let ascii = String(repeating: "a", count: limit), unicode = String(repeating: "é", count: limit / 2)
+        let accepted: [(Any?, String)] = [(nil, "Fallback"), ("", "Fallback"), (" \n", " \n"),
+            ("Custom", "Custom"), (ascii, ascii), (unicode, unicode)]
+        for (raw, expected) in accepted {
+            XCTAssertEqual(try AgentToolArguments.optionalTitle(raw, fallback: "Fallback"), expected)
+        }
+        for raw: Any in [ascii + "a", unicode + "a", unicode + "é", 1, true, NSNull(), [], [:]] {
+            XCTAssertThrowsError(try AgentToolArguments.optionalTitle(raw, fallback: "Fallback")) {
+                XCTAssertEqual($0 as? AgentToolArguments.Failure, .invalid)
+            }
+        }
+    }
+
     private final class FakeWindow: DisplaySurfaceWindow { func close() {} }
     private final class FakeHost: DisplaySurfaceHost {
         private(set) var opened: [(content: DisplayContent, title: String)] = []
