@@ -241,6 +241,7 @@ struct ImageSurfaceView: View {
     let policy: DisplayURLPolicy
     private let load: ImageSurfaceRecovery.Load?
     @State private var gallery: ImageGalleryState
+    @State private var hasLoaded = false
     @AppStorage("appearance") private var appearance = "System"
     @AppStorage("textScale") private var textScale = 1.0
 
