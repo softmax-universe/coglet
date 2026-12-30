@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTable } from '../table.mjs';
-import { createModel } from '../model.mjs';
+import { normalizeSnapshot as createModel } from '../model.mjs';
 
 // Just the DOM used by the table; assertions inspect the drawn SVG paths.
 class Element {
