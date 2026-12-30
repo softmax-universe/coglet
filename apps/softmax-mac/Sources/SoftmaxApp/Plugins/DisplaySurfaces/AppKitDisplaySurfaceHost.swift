@@ -216,7 +216,7 @@ import SwiftUI
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
-        pdfSession?.release(); pdfSession = nil
+        pdfSession?.dispose(); pdfSession = nil
         sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
@@ -240,7 +240,7 @@ import SwiftUI
         presentationSession?.close(); presentationSession = nil; presentationModel = nil
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
-        pdfSession?.release(); pdfSession = nil
+        pdfSession?.dispose(); pdfSession = nil
         sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
@@ -302,7 +302,7 @@ import SwiftUI
 
     func preparePDF(url: URL, policy: DisplayURLPolicy, update: DisplayPDFUpdate) throws -> any DisplayPreparedPDF {
         let session = PDFSurfaceSession(url: url, policy: policy)
-        guard session.apply(update) != nil else { session.release(); throw DisplaySurfaceError.invalidPDF }
+        guard session.apply(update) != nil else { session.dispose(); throw DisplaySurfaceError.invalidPDF }
         return session
     }
 

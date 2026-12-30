@@ -37,7 +37,7 @@ import XCTest
         XCTAssertEqual(session.snapshot()?.selection, "Hello")
         XCTAssertEqual(session.apply(.init(search: ""))?.matches, 0)
         XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 0)
-        session.release(); session.release()
+        session.dispose(); session.dispose()
         XCTAssertNil(session.document); XCTAssertNil(session.view.document)
         XCTAssertNil(session.snapshot()); XCTAssertNil(session.apply(.init(page: 1)))
     }
@@ -59,7 +59,7 @@ import XCTest
         let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
         XCTAssertNotNil(session.error)
         XCTAssertNil(session.document); XCTAssertNil(session.snapshot())
-        session.release()
+        session.dispose()
     }
     func testFailedNativePDFShowAtCapDoesNotEvictOrReplaceSnapshot() async throws {
         let valid = try fixture(), locked = try encryptedFixture(userPassword: "fixture-user")
@@ -117,7 +117,7 @@ import XCTest
                         if control.isDescendant(of: session.view) { continue }
                         XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(rect), "Chrome clipped: \(rect)")
                     }
-                    session.release(); window.contentView = nil; window.close()
+                    session.dispose(); window.contentView = nil; window.close()
                 }
             }
         }

@@ -1,5 +1,7 @@
 import XCTest
+#if canImport(SoftmaxBrowser)
 @testable import SoftmaxBrowser
+#endif
 
 @MainActor
 final class BrowserUsabilityMonitorTests: XCTestCase {
