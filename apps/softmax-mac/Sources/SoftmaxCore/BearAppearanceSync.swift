@@ -78,7 +78,10 @@ public struct BearAppearanceSync {
     public func read(_ appearance: BearAppearance, owner: String, generation: UInt64) -> Change? {
         var s = state
         guard s.owner == owner, s.generation == generation else { return nil }
-        guard let revision = appearance.revision, let explicit = appearance.explicit else { return nil }
+        guard let revision = appearance.revision, let explicit = appearance.explicit else {
+            if !hasPendingChoice { _ = cache.receive(appearance) }
+            return nil
+        }
         let dirty = s.dirtyBear || s.dirtyColors
         if dirty {
             if s.revision == nil && explicit { s.blocked = true }
