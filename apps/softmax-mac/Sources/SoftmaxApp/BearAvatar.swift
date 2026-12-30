@@ -60,8 +60,11 @@ struct BearAvatarInput: Equatable {
     /// offline/conflicting reads. Restoring is not another picker edit.
     func bindAppearance(owner: String) {
         preferences.appearanceSync.bind(owner: owner)
-        refresh(bear: preferences.bear, scheme: preferences.scheme)
+        showSaved()
     }
+
+    /// Draw the saved preferences, which a sync may have changed.
+    func showSaved() { refresh(bear: preferences.bear, scheme: preferences.scheme) }
 
     /// Refresh the drawn values without turning a remote read into a local choice.
     func receive(_ appearance: BearAppearance) {
