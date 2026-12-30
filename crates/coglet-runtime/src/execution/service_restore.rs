@@ -160,7 +160,11 @@ impl RuntimeService {
                 return Err("invalid private guest read preparation".into());
             }
         }
-        Self::validate_source_reservations(&state, configured, store.record_heads())?;
+        // Decode the configured root only during recovery, not for the entire
+        // lifetime of every live service. Initial inbox reservations still use
+        // the original configured files, not the current segment's files.
+        let configured = Runtime::from_fixture(configured_setup)?;
+        Self::validate_source_reservations(&state, &configured, store.record_heads())?;
         Self::validate_queued_wakes(&state)?;
         Self::validate_private_events(&state)?;
         Self::attempted_ordinals(&state)?;
