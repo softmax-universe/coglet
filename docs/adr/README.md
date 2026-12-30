@@ -85,6 +85,7 @@ and the other ADR status decisions remain separate.
 | 0078 | [Opt-in single-window live visual stream for visual proactivity](0078-live-window-visual-stream.md) | Proposed; amends ADR-0049 for opt-in single-window `SCStream` → `GeminiLiveTransport.sendScreenFrame` with per-frame privacy/revocation gates |
 | 0079 | [A web page with a runtime is part of the cogent's presence](0079-web-pages-in-presence.md) | Accepted for live-listener-only reporting, with no saved visit history; builds on ADR-0036 and ADR-0072 |
 | 0080 | [One display record for applications, games and pages](0080-one-place-display-record.md) | Proposed; adds conversation v9 `place_presence` beside the v3-v8 frames of ADR-0079 |
+| 0081 | [One picture of the tab after a page edit](0081-a-picture-after-a-page-edit.md) | Proposed; amends the private-frame rule of ADR-0049 so the router's model may see an edited tab, including password, payment and sensitive pages |
 | 0082 | [Explicit native extension switch](0082-native-extension-switch.md) | Proposed; narrowly amends ADR-0049 off-state admission for status and person-click enable, with opt-in fixed disabled reasons |
 
 0002 belongs to common conventions; the platform findings retain their evidence

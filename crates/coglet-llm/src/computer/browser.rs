@@ -15,6 +15,7 @@ mod attention;
 mod blocked;
 pub mod code;
 mod hints;
+pub mod look;
 mod matches;
 pub mod media;
 pub mod output;

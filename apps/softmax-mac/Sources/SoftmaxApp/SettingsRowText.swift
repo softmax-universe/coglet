@@ -224,13 +224,14 @@ struct SettingsRowText: ViewModifier {
 
 /// Policy statements remain separate native Form rows.
 struct SettingsBodyText: ViewModifier {
+    var weight: Font.Weight = .medium
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
     @Environment(\.groupedSettingsText) private var grouped
     func body(content: Content) -> some View {
         if grouped {
             content
-                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: weight))
                 .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
                 .modifier(SettingsTextPixelAlignment())
         } else {

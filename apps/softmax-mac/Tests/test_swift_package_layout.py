@@ -101,14 +101,13 @@ class SwiftPackageLayoutTests(unittest.TestCase):
         target = project.split("  BrowserBridgeProtocolTests:\n", 1)[1].split("  SoftmaxCoreTests:\n", 1)[0]
         self.assertIn("path: BrowserHost/Sources/SoftmaxBrowserKit", target)
         self.assertIn("path: Sources/SoftmaxApp/Browser", target)
-        for path in sorted((APP / "Tests/BrowserBridgeProtocolTests").glob("*.swift")):
-            source = path.read_text()
-            for module in ("SoftmaxBrowserKit", "SoftmaxBrowser"):
-                if re.search(r"^import " + module + r"$", source, re.M):
-                    self.assertIn(
-                        f"#if canImport({module})\nimport {module}\n#endif",
-                        source, str(path),
-                    )
+        for path in (APP / "Tests/BrowserBridgeProtocolTests").glob("*.swift"):
+            lines = path.read_text().splitlines()
+            for index, line in enumerate(lines):
+                match = re.fullmatch(r'(?:@testable )?import (SoftmaxBrowser(?:Kit)?)', line)
+                if match:
+                    self.assertEqual(lines[index - 1], f"#if canImport({match[1]})", str(path))
+                    self.assertEqual(lines[index + 1], "#endif", str(path))
 
     def test_ci_and_helper_do_not_resolve_removed_packages(self):
         workflow = "\n".join(

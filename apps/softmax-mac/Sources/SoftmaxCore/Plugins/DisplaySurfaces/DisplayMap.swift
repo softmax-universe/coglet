@@ -109,13 +109,7 @@ extension DisplayTools {
                   try surfaces.updateMap(id, map: map) else { return ["error": "Denied"] }
             return ["id": id.uuidString, "kind": "map"]
         }
-        var title = "Map"
-        if let rawTitle = args["title"] {
-            guard let text = rawTitle as? String, text.utf8.count <= AgentToolArguments.maxTitleBytes else {
-                throw AgentToolArguments.Failure.invalid
-            }
-            if !text.isEmpty { title = text }
-        }
+        let title = try AgentToolArguments.optionalTitle(args["title"], fallback: "Map")
         let id = try surfaces.open(content, title: Self.titlePrefix + title)
         prune(); opened.append(id)
         return ["id": id.uuidString, "kind": "map"]

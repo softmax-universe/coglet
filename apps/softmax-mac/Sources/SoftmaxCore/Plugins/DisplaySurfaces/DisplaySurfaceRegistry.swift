@@ -57,7 +57,7 @@ public enum DisplaySurfaceRegistrationError: Error, Equatable {
 }
 
 @MainActor public final class DisplaySurfaceRegistry {
-    public static let builtInKinds: Set<String> = ["image", "movie", "web", "text", "table", "shelf",
+    public static let builtInKinds: Set<String> = ["image", "movie", "web", "text", "table", "shelf", "pdf",
                                                     "widget", "map", "scene3d", "live_stream", "audio", "code", "diff", "log", "whiteboard"]
     private struct Entry {
         let owner: String

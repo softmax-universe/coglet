@@ -50,6 +50,8 @@ pub const CAPABILITIES: &[&str] = &[
     "display.update_3d",
     "display.show_audio",
     "display.seek_audio",
+    "display.show_pdf",
+    "display.update_pdf",
     "display.annotate_screen",
     "display.clear_annotations",
     "apps.launch",
@@ -124,14 +126,12 @@ const LONG_REPLY: u32 = 6144;
 /// Retained dialogue is deliberately small and never includes tool messages.
 pub const HISTORY_TURNS: usize = 8;
 pub const HISTORY_ENTRY_BYTES: usize = 4096;
-
 /// Host-provided input modality for the current turn, not inferred from its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TurnModality {
     Voice,
     Text,
 }
-
 pub fn bounded_history_text(text: &str) -> String {
     let mut end = text.len().min(HISTORY_ENTRY_BYTES);
     while !text.is_char_boundary(end) {
@@ -415,9 +415,22 @@ impl Planner {
         history: &[(String, String)],
         catalog: &[Value],
         active: impl Fn() -> bool,
-        mut execute: impl FnMut(&str, Value) -> Result<Value>,
+        mut inner: impl FnMut(&str, Value) -> Result<Value>,
         set_aside: &mut Option<String>,
     ) -> Result<String> {
+        // Notes each edit, also one from a script, so that the next round can see the page.
+        let check = std::cell::RefCell::new(browser::look::Check::default());
+        let mut execute = |cap: &str, args: Value| {
+            let edits = (cap == "browser.edit").then(|| args["edits"].clone());
+            let result = inner(cap, args);
+            if let Ok(result) = &result
+                && cap != browser::look::CAPABILITY
+            {
+                let edits = edits.as_ref().unwrap_or(&Value::Null);
+                check.borrow_mut().after(cap, edits, result);
+            }
+            result
+        };
         if text.len() > 16_384 || catalog.len() > CAPABILITIES.len() {
             return Err("planner input too large".into());
         }
@@ -640,6 +653,26 @@ impl Planner {
                 "max_completion_tokens": most});
             if wrap_up {
                 request["tool_choice"] = json!("none");
+            }
+            // The edit is on the person's screen already. A last round could not undo it.
+            let look = (!wrap_up && active())
+                .then(|| check.borrow_mut().take())
+                .flatten();
+            if let Some(args) = look {
+                let looked = Instant::now();
+                // A picture that fails to come does not fail the turn.
+                if let Ok(answer) = execute(browser::look::CAPABILITY, args) {
+                    self.trace("page_check", || {
+                        let mut report = browser::look::report(&answer);
+                        report["took_ms"] = json!(looked.elapsed().as_millis() as u64);
+                        report
+                    });
+                    if let Some(message) = check.borrow_mut().message(&answer)
+                        && let Some(sent) = request["messages"].as_array_mut()
+                    {
+                        sent.push(message);
+                    }
+                }
             }
             if !active() {
                 return Err("planner cancelled".into());

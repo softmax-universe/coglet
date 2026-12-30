@@ -46,6 +46,9 @@ def _shard_jobs(*, xcframework=False, ui_app=True, runtime_host=True, conclusion
         if name == "macos-app-release" and ui_app:
             steps += [{"name": step, "conclusion": "success"} for step in th.REQUIRED_MACOS_STEPS]
         jobs.append({"name": name, "status": "completed", "conclusion": conclusion, "steps": steps})
+    if ui_app:
+        jobs.append({"name": "macos-ui-tests-2", "status": "completed", "conclusion": conclusion,
+                     "steps": [{"name": "Build and test app (UI shard 2)", "conclusion": "success"}]})
     jobs.append({"name": "softmax-mac-gate", "status": "completed", "conclusion": "success",
                  "steps": [{"name": step, "conclusion": "success"} for step in
                            ["Require path selection and selected native build", th.ATTESTATION_STEP_NAME]]})
@@ -84,7 +87,7 @@ class MacShardValidationTests(unittest.TestCase):
         import re
         jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S))
         gate = jobs["softmax-mac-deep-gate"]
-        for name in ("changes", "macos-snapshots", *th.REQUIRED_MAC_SHARDS):
+        for name in ("changes", "macos-snapshots", "macos-ui-tests-2", *th.REQUIRED_MAC_SHARDS):
             self.assertIn(name, gate.split("    steps:")[0])
         self.assertLess(gate.index("Require path selection and selected native build"),
                         gate.index(th.ATTESTATION_STEP_NAME))
@@ -428,7 +431,7 @@ class ReuseVerificationTests(unittest.TestCase):
             self.assertFalse(ok)
 
         # 3. Missing REQUIRED_MACOS_STEPS or ATTESTATION_STEP_NAME is rejected.
-        for job_index, missing_step in [(2, th.REQUIRED_MACOS_STEPS[0]), (3, th.ATTESTATION_STEP_NAME)]:
+        for job_index, missing_step in [(2, th.REQUIRED_MACOS_STEPS[0]), (4, th.ATTESTATION_STEP_NAME)]:
             with self.subTest(missing_step=missing_step), _MockGitHubServer() as srv:
                 self._register_valid_artifact_run(srv, run_id=1001)
                 jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"

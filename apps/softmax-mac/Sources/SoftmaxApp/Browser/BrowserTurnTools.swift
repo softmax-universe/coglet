@@ -114,7 +114,11 @@ public final class BrowserTurnTools {
         init(turn: String) { self.turn = turn }
     }
 
+    /// The router's picture of an edited tab (ADR-0081). In no catalog, so no model can call it.
+    public nonisolated static let lookCapability = "browser.look"
+
     private let adapter: @MainActor () -> BrowserBridgeAdapter
+    private let checksEdits: @MainActor () -> Bool
     private let currentTurn: @MainActor () -> String?
     private let wholeTasks: @MainActor () -> Bool
     /// Starts at most one enabled, non-running browser; false means no suitable browser.
@@ -145,7 +149,9 @@ public final class BrowserTurnTools {
                 wholeTasks: @escaping @MainActor () -> Bool,
                 launchBrowser: @escaping @MainActor () -> Bool = { false },
                 connectionWait: Duration = .seconds(3),
+                checksEdits: @escaping @MainActor () -> Bool = { true },
                 blocked: @escaping @MainActor (BlockedNotice, String) -> Void = { _, _ in }) {
+        self.checksEdits = checksEdits
         self.blocked = blocked
         self.launchBrowser = launchBrowser
         self.connectionWait = min(connectionWait, .seconds(3))
@@ -320,6 +326,38 @@ public final class BrowserTurnTools {
             // Stopped, perhaps while the task was still starting: a retry must not start it again.
             task.fence.close()
             return Self.failure(code)
+        }
+    }
+
+    /// One small picture of a tab in this turn's task, for the model to check an edit (ADR-0081).
+    /// It starts no task, stores nothing, and a failure ends nothing. Password, payment and
+    /// sensitive pages are pictured like any other: the person decided that.
+    public func look(_ arguments: [String: Any], turn: String?) async -> [String: Any] {
+        guard checksEdits() else { return Self.failure("turned_off") }
+        guard let turn, turn == currentTurn(), let task = active, task.turn == turn, task.fence.isOpen,
+              !task.isCancelled, let generation = task.generation else { return Self.failure("cancelled") }
+        guard arguments.keys.allSatisfy({ $0 == "tab_id" || $0 == "nav_seq" }), let tab = arguments["tab_id"] as? Int, tab >= 0,
+              let nav = arguments["nav_seq"] as? Int, nav >= 0 else {
+            return Self.failure("invalid_argument")
+        }
+        task.callsInFlight += 1
+        defer { task.callsInFlight -= 1 }
+        let adapter = adapter(), fence = task.fence
+        do {
+            let result = try await adapter.hostOnly("task.look", args: .object(["tab_id": .int(Int64(tab)), "nav_seq": .int(Int64(nav))]),
+                                                    cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
+                                                    unlessStoppedSince: generation, authorized: { fence.isOpen })
+            guard result["tab_id"] == .int(Int64(tab)),
+                  let url = result["url"]?.stringValue, await adapter.mayPicture(url: url),
+                  let data = result["data"]?.stringValue else { return Self.failure("permission_denied") }
+            // The policy actor hop can overlap Stop, turn replacement or the off-switch.
+            // Recheck on MainActor after the final suspension, immediately before release.
+            guard fence.isOpen, !task.isCancelled, turn == currentTurn(), checksEdits() else { return Self.failure("cancelled") }
+            task.hasRead = true
+            task.hasReadPage = true
+            return ["tab_id": tab, "data": data]
+        } catch {
+            return Self.failure(Self.code(error, everySite: await adapter.allowsEverySite, joins: false, opens: false))
         }
     }
 

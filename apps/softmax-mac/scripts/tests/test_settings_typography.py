@@ -64,6 +64,29 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('performAccessibilityAudit(for: .contrast)', calibration_test)
         self.assertIn('return false', calibration_test)
 
+    def test_browser_picture_disclosure_uses_shared_semibold_calibration(self):
+        notice = (APP / 'BrowserPictureNotice.swift').read_text()
+        self.assertIn('password pages, payment pages and sensitive sites.', notice)
+        self.assertIn('.modifier(SettingsBodyText(weight: .semibold))', notice)
+        self.assertIn('.fixedSize(horizontal: false, vertical: true)', notice)
+        body = (APP / 'SettingsRowText.swift').read_text().split('struct SettingsBodyText:', 1)[1]
+        self.assertIn('var weight: Font.Weight = .medium', body)
+        self.assertIn('weight: weight', body)
+        self.assertIn('SettingsTextPixelAlignment()', body)
+        settings = (APP / 'BrowserSettingsView.swift').read_text()
+        # Lower down, the native audit's scrolled viewport cuts the notice in half.
+        self.assertLess(settings.index('BrowserPictureNotice()'),
+                        settings.index('Let Softmax finish tasks in Chrome'))
+        calibration = (APP / 'ContrastCalibration.swift').read_text()
+        self.assertIn('BrowserPictureNotice()', calibration)
+        self.assertIn('calibration-browser-picture', calibration)
+        ui = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        self.assertIn('window.scrollViews.firstMatch.frame.contains(picture.frame)', ui)
+        settings_audit = ui.split('private func auditOnboardingAndSettings', 1)[1].split('private func resizeSettings', 1)[0]
+        self.assertIn('reveal(picture, in: scroll)', settings_audit)
+        self.assertIn('scroll.frame.contains(picture.frame)', settings_audit)
+        self.assertIn('performAccessibilityAudit(for: .contrast)', settings_audit)
+
     def test_permission_labels_use_pixel_aligned_body_text(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
         # Titles flow through SettingsRow (pixel-aligned body text) from the guided plan.
