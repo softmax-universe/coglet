@@ -89,10 +89,12 @@ extension FaceAudioKit: HandsFreePCMSource {}
 /// The app's renderer keeps one device identity while native capture mode changes.
 @MainActor public final class CaptureModePlayback: FacePlaybackDevice {
     private let ptt = EngineFacePlayback()
-    public let duplex = HandsFreeDuplex()
+    public let duplex: HandsFreeDuplex
     public var onOutputChange: (@MainActor () -> Void)?
-    private var device: any FacePlaybackDevice { duplex.isRunning ? duplex : ptt }
-    public init() {
+    private var device: any FacePlaybackDevice { duplex.ownsPlayback ? duplex : ptt }
+    public convenience init() { self.init(duplex: HandsFreeDuplex()) }
+    init(duplex: HandsFreeDuplex) {
+        self.duplex = duplex
         ptt.onOutputChange = { [weak self] in self?.onOutputChange?() }
         duplex.onOutputChange = { [weak self] in self?.onOutputChange?() }
     }
