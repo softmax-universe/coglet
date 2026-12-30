@@ -61,6 +61,30 @@ import XCTest
         XCTAssertEqual(orbit.distance, 5)
     }
 
+    func testFramingFitsPortraitAndLandscapeViewports() throws {
+        for (width, height) in [(320.0, 640.0), (640.0, 320.0), (400.0, 400.0)] {
+            let home = SceneOrbit.home(.init(yaw: 0, pitch: 0), center: .zero, radius: 2,
+                                       width: width, height: height)
+            // Sample the sphere, including the near hemisphere (not just its equator).
+            for latitude in stride(from: -90.0, through: 90.0, by: 10) {
+                for longitude in stride(from: 0.0, to: 360.0, by: 10) {
+                    let p = latitude * .pi / 180, y = longitude * .pi / 180
+                    let point = SIMD3(2 * cos(p) * sin(y), 2 * sin(p), 2 * cos(p) * cos(y))
+                    let at = try XCTUnwrap(home.project(point, width: width, height: height))
+                    XCTAssertTrue((0...width).contains(at.x), "horizontal clipping at \(width)x\(height)")
+                    XCTAssertTrue((0...height).contains(at.y), "vertical clipping at \(width)x\(height)")
+                }
+            }
+            let explicit = SceneOrbit.home(.init(distance: 3), center: .zero, radius: 2,
+                                           width: width, height: height)
+            XCTAssertEqual(explicit.distance, 3)
+        }
+        XCTAssertGreaterThan(SceneOrbit.framingDistance(radius: 2, width: 320, height: 640),
+                             SceneOrbit.framingDistance(radius: 2))
+        XCTAssertEqual(SceneOrbit.framingDistance(radius: 2, width: 0, height: 0),
+                       SceneOrbit.framingDistance(radius: 2))
+    }
+
     func testFlyToTurnsTheShortWayAndEndsExactly() {
         let start = SceneOrbit(yaw: 170, distance: 4), end = SceneOrbit(yaw: -170, distance: 8)
         let middle = start.flying(to: end, progress: 0.5)
