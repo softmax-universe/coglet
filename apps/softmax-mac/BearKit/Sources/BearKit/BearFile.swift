@@ -23,7 +23,7 @@ struct Container {
         guard d.count > 16, d.prefix(4) == Data("BEA1".utf8) else { throw BearError.badFile(url.lastPathComponent) }
         func u32(_ o: Int) -> Int { Int(d[o]) | Int(d[o + 1]) << 8 | Int(d[o + 2]) << 16 | Int(d[o + 3]) << 24 }
         let (jn, zn, rn) = (u32(4), u32(8), u32(12))
-        guard d.count >= 16 + jn + zn, rn > 0, rn < 256 << 20 else { throw BearError.badFile("truncated \(url.lastPathComponent)") }
+        guard zn > 0, d.count >= 16 + jn + zn, rn > 0, rn < 256 << 20 else { throw BearError.badFile("truncated \(url.lastPathComponent)") }
         header = d.subdata(in: 16..<16 + jn)
         let z = d.subdata(in: 16 + jn..<16 + jn + zn)
         var out = Data(count: rn)
