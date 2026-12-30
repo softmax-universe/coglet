@@ -107,7 +107,6 @@ impl Drop for CancelOnDrop {
 }
 
 pub struct Runtime {
-    /// Domain-scoped reference discovery for host planners; never merged into root policy.
     pub bridge: Arc<Bridge>,
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
@@ -182,8 +181,6 @@ impl Runtime {
         let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
-            // Serialize each domain through history commit so immediate follow-ups
-            // after TurnDone see the completed reply, not a delayed JoinSet reap.
             let history = Arc::new(Mutex::new((0u64, VecDeque::<Remembered>::new())));
             let quiet = Quiet::default();
             let mut turn_gates =
@@ -474,8 +471,6 @@ impl Runtime {
             arbitration,
         })
     }
-    /// Keeps what is known of the requests that this stop cuts short. Call it first:
-    /// the app that started the hub may already be gone.
     pub fn log_interrupted(&self) {
         self.logs.finish(std::time::Duration::from_secs(1));
     }
@@ -495,7 +490,6 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
-        // Requests that came after `log_interrupted`.
         self.log_interrupted();
     }
 }

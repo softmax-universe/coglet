@@ -55,7 +55,7 @@ remain. Send at most one join per connection; a second join is a protocol error.
 
 | Direction / type | Exact fields besides `type` |
 |---|---|
-| client `face_join` | `peer_key`: binding string; `face_kind`: `mac_app`, `extension`, or `web` |
+| client `face_join` | `peer_key`: legacy 32-hex string (not grouping authority); `face_kind`: `mac_app`, `extension`, or `web` |
 | server `face_joined` | `generation`: opaque 32-lowercase-hex string |
 | server `face_refused` | `code`: `binding_required`, `kind_not_allowed`, or `limit` |
 | client `face_poll` | `generation`: joined generation; `request`: positive integer |
@@ -149,8 +149,8 @@ app-to-extension-to-page hierarchy. Before the first local answer, the page
 draws nothing, as ADR-0072 already requires. No network result is cached as
 permission to suppress another face offline. Sign-out retires participation,
 clears the principal/binding association in the consumer and does not trigger
-silent enrollment under an anonymous identity. Changing account requires a new
-verified binding and join; never join identities automatically.
+silent enrollment under an anonymous identity. Changing account requires a new authenticated connection and join; never join
+identities automatically.
 
 This is deliberately not a claim of partition-proof global exclusion: during
 network loss an isolated local fallback cannot know another browser profile's
@@ -162,8 +162,8 @@ they do not grant authority over unrelated, legacy or offline faces.
 
 ## Compatibility and acceptance matrix
 
-These are required black-box cases for the later server and consumer PRs, not
-claims that this documentation PR implements a server or validates a live host.
+These are required black-box cases for server and consumer implementations, not
+claims of live-host qualification.
 Use fictional principals, bindings and origins such as `https://example.test`.
 
 | Case | Required observation |
@@ -171,9 +171,9 @@ Use fictional principals, bindings and origins such as `https://example.test`.
 | new client / old server | Legacy register succeeds; absent feature sends no join; local hierarchy works. Adding any new registration field is a negative old-parser case. |
 | old client / new server | Existing registration/reply/call/page flows unchanged; no unsolicited face frames. |
 | new / new, socket and stream | Feature precedes join; joined precedes poll; exact shapes and closed enums validated; request/revision bounds tested. |
-| no authenticated computer binding | `binding_required`, no winner disclosed, runtime continues; no address/focus pairing. |
-| spoofed kind or peer | Refused even for a valid same-account session without that binding/kind authority. |
-| distinct principal variants, accounts, computers | No cross-election or winner disclosure even with equal peer text; changing focus/IP never changes membership. |
+| no transport binding | `binding_required`, no winner disclosed, runtime continues; no page/focus pairing. |
+| claimed peer or kind | Peer text never changes membership; declared kind only sets rank, never tool authority. |
+| distinct principal variants, accounts, computers | No cross-principal election or winner disclosure even with equal peer text; transport proximity is not unique computer identity. |
 | rank and ties | All six arrival orders elect Mac, then extension, then web after draining; equal kinds use admission order. |
 | hidden / foreground change | No registration loss or lower-rank promotion; calls reveal the hidden winning face. |
 | disconnect / reconnect | New generation; late old disconnect, leave, poll and state cannot retire/activate the replacement. |
@@ -184,7 +184,7 @@ Use fictional principals, bindings and origins such as `https://example.test`.
 | page-reporting privacy | Joining never sends `page_reporting_ready`, opens a page listener, or extends a reporting session. |
 
 Implementations must share these message names and cases, not independently add
-registration fields. Any identity/privacy prerequisite remains separately gated.
+registration fields. Transport binding stays server-side and ephemeral.
 Land server support and its compatibility proofs before enabling consumers;
 keep consumers feature-gated so either version works without the other. No live
 activation, deployment, enrollment or release is authorized by this contract.
