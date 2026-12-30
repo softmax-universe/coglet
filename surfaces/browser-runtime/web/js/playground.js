@@ -305,8 +305,10 @@ async function begin() {
   world.home = who.state === "account";
   if (came === "adopted" && !saved()) {
     // They had only played before they signed in, and their Cogent is as new as the account.
-    try { localStorage.setItem(key(), localStorage.getItem("playground nobody")); } catch { /* Use the default world. */ }
-    try { localStorage.removeItem("playground nobody"); } catch { /* Storage may be blocked. */ }
+    try {
+      localStorage.setItem(key(), localStorage.getItem("playground nobody"));
+      localStorage.removeItem("playground nobody");
+    } catch { /* Keep any visitor copy if it could not be moved. */ }
   }
   const before = saved();
   // Who just adopted it, or came to find it, meets it in its den.
