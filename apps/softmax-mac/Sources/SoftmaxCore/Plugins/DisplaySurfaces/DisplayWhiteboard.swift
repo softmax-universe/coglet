@@ -152,7 +152,8 @@ public enum WhiteboardNotation {
     /// Reject unsupported control sequences so a source block is never misrepresented as rendered math.
     public static func math(_ source: String) throws -> String {
         guard source.utf8.count <= 2048 else { throw WhiteboardError.invalid }
-        var text = source
+        let radical = try NSRegularExpression(pattern: #"\\sqrt\{([^{}]+)\}"#)
+        var text = radical.stringByReplacingMatches(in: source, range: NSRange(source.startIndex..., in: source), withTemplate: "√($1)")
         for (command, symbol) in [("alpha", "α"), ("beta", "β"), ("gamma", "γ"), ("theta", "θ"),
                                   ("pi", "π"), ("sum", "∑"), ("infty", "∞"), ("times", "×"),
                                   ("cdot", "·"), ("leq", "≤"), ("geq", "≥"), ("neq", "≠"), ("sqrt", "√")] {
