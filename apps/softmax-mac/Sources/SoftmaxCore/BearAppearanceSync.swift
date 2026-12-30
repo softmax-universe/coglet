@@ -1,0 +1,99 @@
+import Foundation
+
+/// Durable conditional-save state. Identity is only a cache partition: the server
+/// authenticates every request. No credential is persisted here.
+public struct BearAppearanceSync {
+    private let defaults: UserDefaults
+    private let cache: BearAppearanceCache
+    private let preferences: BearPreferences
+    private let key = "bearAppearanceSync"
+    private struct State: Codable {
+        var owner: String?
+        var revision: UInt64?
+        var dirtyBear = false
+        var dirtyColors = false
+        var blocked = false
+        var generation: UInt64 = 0
+    }
+    private var state: State {
+        get { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State() }
+        nonmutating set { defaults.set(try? JSONEncoder().encode(newValue), forKey: key) }
+    }
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        cache = BearAppearanceCache(defaults: defaults)
+        preferences = BearPreferences(defaults: defaults)
+    }
+    public var generation: UInt64 { state.generation }
+
+    public func choose(bear: Bool) {
+        var s = state
+        if bear { s.dirtyBear = true } else { s.dirtyColors = true }
+        s.blocked = false
+        s.generation &+= 1
+        state = s
+    }
+
+    public func bind(owner: String) {
+        var s = state
+        guard s.owner != owner else { return }
+        if s.owner == nil {
+            // Existing explicitly saved preferences predate account-aware sync.
+            s.dirtyBear = s.dirtyBear || (cache.hasLocalChoice && preferences.bear != nil)
+            s.dirtyColors = s.dirtyColors || (cache.hasLocalChoice && preferences.scheme != nil)
+        } else {
+            // Never carry an account's queued choice into another account.
+            s.dirtyBear = false
+            s.dirtyColors = false
+        }
+        s.owner = owner
+        s.revision = nil
+        s.blocked = false
+        s.generation &+= 1
+        state = s
+    }
+
+    public struct Change: Encodable, Equatable, Sendable {
+        public let if_revision: UInt64
+        public let avatar: String?
+        public let colors: String?
+    }
+
+    /// Read before write. Existing choices on both sides are a conflict, not a
+    /// reason to upload whichever reply arrived last. A new local edit resolves it.
+    public func read(_ appearance: BearAppearance, owner: String, generation: UInt64) -> Change? {
+        var s = state
+        guard s.owner == owner, s.generation == generation else { return nil }
+        guard let revision = appearance.revision, let explicit = appearance.explicit else { return nil }
+        let dirty = s.dirtyBear || s.dirtyColors
+        if dirty {
+            if s.revision == nil && explicit { s.blocked = true }
+            if let expected = s.revision, expected != revision { s.blocked = true }
+        }
+        s.revision = revision
+        state = s
+        if dirty {
+            guard !s.blocked else { return nil }
+            return Change(if_revision: revision,
+                          avatar: s.dirtyBear ? preferences.bear : nil,
+                          colors: s.dirtyColors ? preferences.scheme : nil)
+        }
+        _ = cache.receive(appearance)
+        return nil
+    }
+
+    public func finish(_ appearance: BearAppearance, conflict: Bool, owner: String, generation: UInt64) {
+        var s = state
+        guard s.owner == owner, s.generation == generation,
+              let revision = appearance.revision, appearance.explicit != nil else { return }
+        s.revision = revision
+        s.blocked = conflict
+        if !conflict {
+            s.dirtyBear = false
+            s.dirtyColors = false
+            cache.acknowledgeLocalChoice()
+        }
+        state = s
+        if !conflict { _ = cache.receive(appearance) }
+    }
+}
