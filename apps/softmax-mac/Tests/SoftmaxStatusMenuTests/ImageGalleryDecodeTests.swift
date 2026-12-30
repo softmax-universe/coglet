@@ -66,7 +66,23 @@ final class ImageGalleryDecodeTests: XCTestCase {
             patched += 1
         }
         XCTAssertEqual(patched, 2)
+        // ImageIO may report no dimensions for a header its payload cannot satisfy (macOS 26
+        // does), so this input can be refused as unreadable before the limit is reached.
         XCTAssertThrowsError(try ImageGalleryDecode.raster(data)) {
+            let code = ($0 as? URLError)?.code
+            XCTAssertTrue(code == .dataLengthExceedsMaximum || code == .cannotDecodeContentData, "\($0)")
+        }
+        // A complete, decodable image just over the limit must be refused by the limit itself.
+        let height = 10_000
+        let width = ImageGalleryDecode.maxSourcePixels / height + 1
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        let oversized = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(oversized, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        XCTAssertThrowsError(try ImageGalleryDecode.raster(oversized as Data)) {
             XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum)
         }
         XCTAssertThrowsError(try ImageGalleryDecode.raster(Data("not an image".utf8)))
