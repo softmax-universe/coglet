@@ -358,7 +358,7 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
-            SettingsRow(title: "Hands-Free", subtitle: "Keep the microphone live, including during replies. Audio goes to the selected provider. Press the talk key or Escape to stop.") {
+            SettingsRow(title: "Hands-Free", subtitle: "Requires a delegated live-voice Face runtime and Input Monitoring. Keep the microphone live during replies; audio goes to the selected provider. Press the talk key or Escape to stop.") {
                 // Native-only consent: a provider or app-control invocation cannot enable capture.
                 Toggle("Hands-Free", isOn: $model.handsFree).labelsHidden()
                     .accessibilityIdentifier("settings.audio.hands_free")
