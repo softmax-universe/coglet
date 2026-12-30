@@ -95,6 +95,9 @@ final class BearChoicesTests: XCTestCase {
         XCTAssertEqual(failures, 0); XCTAssertEqual(conversation.turn, "one")
         synth.completions[0](.success([PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)]))
         XCTAssertEqual(device.scheduled, 1)
+        device.renderedFrames = 1; device.callbacks[0]()
+        XCTAssertNil(conversation.turn)
+        XCTAssertEqual(failures, 0)
         conversation.stop()
     }
 }
