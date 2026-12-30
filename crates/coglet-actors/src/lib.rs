@@ -62,8 +62,8 @@ pub use memory::{
 };
 pub use optimizing::{FactoryGateReport, OptIn, OptOut, SelfOptPatch, SelfOptimizing};
 pub use router::{
-    CellMail, CheckInItem, DeliveredMsg, MAX_CELL_MAIL_HOPS, PresenceMode, RoutedMsg, Router,
-    RouterIn, RouterOut, VerifiedCellMail,
+    CellMail, CheckInItem, DeliveredMsg, MAX_CELL_MAIL_HOPS, ObservationMode, PresenceMode,
+    RoutedMsg, Router, RouterIn, RouterOut, VerifiedCellMail,
 };
 pub use worker::{
     Budget, CancelReason, CompactionPolicy, ContextCompactor, Fault, JobIn, JobOut, PinPolicy,

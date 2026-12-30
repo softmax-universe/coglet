@@ -2355,7 +2355,7 @@ pub struct MemoryResult {
           },
           {
             sub: "2. presence_gate() — Operator-Authorized Present vs. Absent CheckIn",
-            consumes: "OperatorAdapter SetPresence(PresenceMode) + ReportProgress { stuck, summary }",
+            consumes: "OperatorAdapter SetPresence(ObservationMode) + ReportProgress { stuck, summary }",
             produces: [
               { cls: "out-ok", text: "RouterOut::LiveStream (when Present or stuck == true)" },
               { cls: "out-purple", text: "Buffered CheckIn -> RouterOut::CheckInDigest on observer return" }
@@ -2428,7 +2428,7 @@ pub struct MemoryResult {
             desc: "Router implements Actor with zero CarryPatch variant on guest RouterIn (preventing guest /code privilege escalation):",
             code: `pub enum RouterIn {
     Deliver        (RoutedMsg),
-    SetPresence    { scope: CogAddr, mode: PresenceMode }, // accepted ONLY from OperatorAdapter!
+    SetPresence    { scope: CogAddr, mode: ObservationMode }, // accepted ONLY from OperatorAdapter!
     ReportProgress { stuck: bool, summary: String },       // source stamped from Event.sender.addr
     SendCellMail   (CellMail),                             // sender stamped from Event.sender
 }
@@ -2462,7 +2462,7 @@ impl Actor for Router {
     pub payload: AdapterValue,
 }
 
-pub enum PresenceMode {
+pub enum ObservationMode {
     Present { observer_session: SessionId, since_ms: u64 },
     Absent  { last_seen_ms: u64 },
 }
@@ -3858,7 +3858,7 @@ impl Actor for LaneSteward {
             dot: "dot-in",
             desc: "AdapterEvents pushed into AthenaLane by OperatorAdapter (including Presence focus, < 50ms steer & AskDecision):",
             code: `pub enum OperatorWireIn {
-    SetPresence      { mode: PresenceMode },                           // -> Router (OperatorAdapter-only!)
+    SetPresence      { mode: ObservationMode },                           // -> Router (OperatorAdapter-only!)
     SubmitIdeaOrTask { text: String, priority_override: Option<i32> },
     ChatMessage      { message: String },                              // -> LaneSteward
     SteerWorker      { target_job_id: JobId, directive: String },      // -> WorkPool (< 50ms tail-pinned Steer)
@@ -4306,7 +4306,7 @@ impl Coglet for AthenaLane {
           out = out.slice(0, cIdx);
         }
         out = out.replace(/\b(pub|trait|struct|enum|impl|fn|type|for|mut|self|Self|usize|u32|u64|i32|i64|f32|f64|bool|let)\b/g, '<span class="kw">$1</span>');
-        out = out.replace(/\b(Actor|AuthenticatedSender|Coglet|ManagedCell|Manifest|CodeTreeHash|GitTreeOid|GitBlobOid|CommitSha|CogAddr|CorpusRev|ArtifactRev|WorkKindTag|Adapter|OperatorAdapter|GitAdapter|CaosAdapter|PacerAdapter|StorageAdapter|FactoryAdapter|DecideAdapter|MinecraftAdapter|PdfViewerAdapter|PacingSnapshot|CompactionPolicy|Worker|CaosWorker|MemoryCoglet|MemoryIn|MemoryOut|MemoryWrite|MemoryQuery|MemoryResult|MemoryRecord|RecordScope|RoleVisibility|Router|RouterIn|RouterOut|RoutedMsg|PresenceMode|CheckInEntry|CellMail|CogletGroup|GroupIn|ReplicaPolicy|ForkPolicy|MemberMutation|GroupPatchPlan|GroupPatchEnvelope|GroupOut|CanaryCohort|EconomicsLedger|CostSnapshot|EconIn|EconOut|CostSubject|CostForecast|ForecastBasis|BudgetVerdict|SpendProvenance|CalibrationDelta|ValueEvaluator|ValueIn|ValueOut|ProbeDelta|ParsimonyMetrics|CompletedCohort|DeliveredCohort|CohortSoakState|BlindReviewBundle|ValueAssessment|OutcomeAdjustment|RealizedValue|FeedbackSignal|CohortCreditRecord|GuardrailProposal|WorkPool|PoolIn|PoolOut|ExecMemberIn|ExecMemberOut|AskDecision|QuarantineReason|LandingRequest|LandingStatus|MergeStrategy|CommitPipeline|CommitIn|CommitOut|SelfOptimizing|SelfOptPatch|OptimizationController|LaneSteward|StewardIn|StewardOut|OperatorWireIn|AthenaLane|LanePatchEnvelope|LaneEvent|LaneOutput|Effects|Event|EventPayload|AdapterEvent|ReadReply|ActionOutcome|ActionRejected|MessageUndelivered|AdapterRead|AdapterAction|CapabilityEntry|GrantSnapshot|LeafPatchEnvelope|LeafPatchAction|RevisionState|Alarm|ActorException|CellException|ExceptionDirective|JobIn|JobOut|Usage|LineageCtx|Telemetry|RejectReason|Fault|CaosWait|WorkerDeliverable|CaosDelivery|SliceSpec|SliceKind|WorkSpec|DagPatch|AskRequest|PhysicalGate|HumanAskSchema|Result|Option|Vec|BTreeMap|BTreeSet|String)\b/g, '<span class="ty">$1</span>');
+        out = out.replace(/\b(Actor|AuthenticatedSender|Coglet|ManagedCell|Manifest|CodeTreeHash|GitTreeOid|GitBlobOid|CommitSha|CogAddr|CorpusRev|ArtifactRev|WorkKindTag|Adapter|OperatorAdapter|GitAdapter|CaosAdapter|PacerAdapter|StorageAdapter|FactoryAdapter|DecideAdapter|MinecraftAdapter|PdfViewerAdapter|PacingSnapshot|CompactionPolicy|Worker|CaosWorker|MemoryCoglet|MemoryIn|MemoryOut|MemoryWrite|MemoryQuery|MemoryResult|MemoryRecord|RecordScope|RoleVisibility|Router|RouterIn|RouterOut|RoutedMsg|ObservationMode|CheckInEntry|CellMail|CogletGroup|GroupIn|ReplicaPolicy|ForkPolicy|MemberMutation|GroupPatchPlan|GroupPatchEnvelope|GroupOut|CanaryCohort|EconomicsLedger|CostSnapshot|EconIn|EconOut|CostSubject|CostForecast|ForecastBasis|BudgetVerdict|SpendProvenance|CalibrationDelta|ValueEvaluator|ValueIn|ValueOut|ProbeDelta|ParsimonyMetrics|CompletedCohort|DeliveredCohort|CohortSoakState|BlindReviewBundle|ValueAssessment|OutcomeAdjustment|RealizedValue|FeedbackSignal|CohortCreditRecord|GuardrailProposal|WorkPool|PoolIn|PoolOut|ExecMemberIn|ExecMemberOut|AskDecision|QuarantineReason|LandingRequest|LandingStatus|MergeStrategy|CommitPipeline|CommitIn|CommitOut|SelfOptimizing|SelfOptPatch|OptimizationController|LaneSteward|StewardIn|StewardOut|OperatorWireIn|AthenaLane|LanePatchEnvelope|LaneEvent|LaneOutput|Effects|Event|EventPayload|AdapterEvent|ReadReply|ActionOutcome|ActionRejected|MessageUndelivered|AdapterRead|AdapterAction|CapabilityEntry|GrantSnapshot|LeafPatchEnvelope|LeafPatchAction|RevisionState|Alarm|ActorException|CellException|ExceptionDirective|JobIn|JobOut|Usage|LineageCtx|Telemetry|RejectReason|Fault|CaosWait|WorkerDeliverable|CaosDelivery|SliceSpec|SliceKind|WorkSpec|DagPatch|AskRequest|PhysicalGate|HumanAskSchema|Result|Option|Vec|BTreeMap|BTreeSet|String)\b/g, '<span class="ty">$1</span>');
         return out + commentPart;
       }).join("\n");
     }

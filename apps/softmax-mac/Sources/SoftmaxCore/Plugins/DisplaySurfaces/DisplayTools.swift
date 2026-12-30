@@ -3,10 +3,18 @@ import Foundation
 extension AgentToolArguments {
     static let kinds: Set<String> = ["image", "movie", "web", "text", "table"]
 
-    struct Show: Equatable { let kind: String; let url: String?; let text: String?; let title: String?; let replaceID: String? }
+    struct Show: Equatable {
+        let kind: String; let url: String?; let text: String?; let title: String?; let replaceID: String?
+        var collection: DisplayImageCollection? = nil
+    }
 
     static func show(_ args: [String: Any]) throws -> Show {
         guard let kind = args["kind"] as? String, kinds.contains(kind) else { throw Failure.invalid }
+        if let collection = try imageCollection(args) {
+            let rest = args.filter { $0.key != "images" && $0.key != "info" }
+            let v = try strings(rest, required: ["kind": 16], optional: ["title": maxTitleBytes, "replace_id": maxIDBytes])
+            return Show(kind: kind, url: nil, text: nil, title: v["title"], replaceID: v["replace_id"], collection: collection)
+        }
         let inline = kind == "text" || kind == "table"
         let field = inline ? "text" : "url"
         let v = try strings(args, required: ["kind": 16, field: inline ? DisplayTextPolicy.maxBytes : maxURLBytes],
@@ -27,7 +35,7 @@ extension AgentToolArguments {
     nonisolated static let showTool = "display.show"
     nonisolated static let closeTool = "display.close"
     nonisolated static let listTool = "display.list"
-    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + mapToolNames + annotationToolNames + sourceToolNames
+    nonisolated static let toolNames = [showTool, closeTool, listTool, "display.stage_files", "display.pin_widget", "display.update_widget"] + mapToolNames + audioToolNames + annotationToolNames + sourceToolNames
     /// Marks windows the agent opened; they count toward the manager's 8-surface cap.
     static let titlePrefix = "Shown by Babybear \u{2014} "
 
@@ -40,8 +48,10 @@ extension AgentToolArguments {
         PluginToolSet(pluginID: DisplaySurfaceManager.pluginID, tools: [
             PluginTool(
                 name: Self.showTool,
-                description: "Show data in a Softmax window: use text for a long answer or plan, table for comparisons or results (TSV with header, 2-200 rows including header, 1-20 columns). Supply text, at most 8192 UTF-8 bytes; literal, no links followed. For image/movie/web supply url (https or http loopback). Optional title and replace_id.",
+                description: "Show data in a Softmax window: use text for a long answer or plan, table for comparisons or results (TSV with header, 2-200 rows including header, 1-20 columns). Supply text, at most 8192 UTF-8 bytes; literal, no links followed. For image/movie/web supply url (https or http loopback). For an image gallery, supply images instead of url: 1-32 objects with url and optional title/caption/source (2048 UTF-8 bytes each); optional info boolean shows metadata. Arrow keys browse, C compares adjacent images, I toggles metadata, +/- zoom, 0 fits. Optional title and replace_id.",
                 properties: ["kind": ["type": "string", "enum": ["image", "movie", "web", "text", "table"]] as [String: Any],
+                             "images": AgentToolArguments.imageProperties,
+                             "info": ["type": "boolean"],
                              "url": PluginTool.string(AgentToolArguments.maxURLBytes),
                              "text": PluginTool.string(DisplayTextPolicy.maxBytes),
                              "title": PluginTool.string(AgentToolArguments.maxTitleBytes),
@@ -60,7 +70,7 @@ extension AgentToolArguments {
                     try AgentToolArguments.empty($0)
                     return ["surfaces": self.list()]
                 })
-        ] + workspaceTools + mapTools + annotationTools + sourceTools)
+        ] + workspaceTools + mapTools + audioTools + annotationTools + sourceTools)
     }
 
     func prune() { let live = Set(surfaces.list().map(\.id)); opened.removeAll { !live.contains($0) } }
@@ -68,7 +78,9 @@ extension AgentToolArguments {
     private func show(_ request: AgentToolArguments.Show) throws -> [String: Any] {
         // All admission checks precede replacement (including plugin enablement and TSV bounds).
         let content: DisplayContent
-        if let text = request.text {
+        if let collection = request.collection {
+            content = .imageCollection(collection)
+        } else if let text = request.text {
             content = request.kind == "table" ? .table(text) : .text(text)
         } else if let raw = request.url, case .success(let url) = surfaces.policy.validate(raw) {
             content = DisplaySurfaceManager.content(for: url, kind: request.kind)
