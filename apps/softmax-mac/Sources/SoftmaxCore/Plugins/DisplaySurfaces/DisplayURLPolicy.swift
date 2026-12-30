@@ -27,7 +27,7 @@ public enum DisplayContent: Equatable, Sendable {
 
     public var kindName: String {
         switch self {
-        case .image: return "image"
+        case .image, .imageCollection: return "image"
         case .movie: return "movie"
         case .web: return "web"
         case .text: return "text"
