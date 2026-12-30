@@ -142,7 +142,7 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
             guard let url else { self.busy = false; return }
             // Snapshot only after acceptance; cancellation does no export or file work.
             let board = session.board
-            Task { [weak self, weak session, weak window] in
+            operation = Task { [weak self, weak session, weak window] in
                 guard let self else { return }
                 @MainActor func current() -> Bool {
                     self.generation == token && session?.released == false && window != nil && self.window === window
