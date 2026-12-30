@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import SwiftUI
 import XCTest
 import SoftmaxCore
 @testable import Softmax
