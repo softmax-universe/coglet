@@ -138,7 +138,10 @@
       const favicon = document.querySelector('link[rel~="icon"]')?.href;
       if (favicon) try { png = await rasterIcon(favicon); } catch { /* Use a first-letter tile. */ }
     }
-    if (png && mine === generation) frame.contentWindow?.postMessage({ ...facts(), icon: png }, page.origin);
+    if (png && mine === generation) {
+      icon = png;
+      frame.contentWindow?.postMessage({ ...facts(), icon }, page.origin);
+    }
   };
   frame.addEventListener("load", publish);
   for (const type of ["focus", "blur", "pageshow"]) addEventListener(type, publish);
