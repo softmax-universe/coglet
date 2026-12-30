@@ -42,6 +42,12 @@ class PackTests(unittest.TestCase):
             with self.subTest(p=p.name):
                 self.assertEqual(bear(p)['version'], 1)
 
+    def test_channel_and_role_registry_parity(self):
+        from validate import CHANNELS, ROLES
+        native = json.loads((ASSETS / 'behaviors.json').read_bytes())
+        self.assertEqual(CHANNELS, {c['name'] for c in native['channels']})
+        self.assertEqual(ROLES, json.loads((ASSETS / 'schemes.json').read_bytes())['roles'])
+
     def test_only_one_part_changes(self):
         for key in ('colors', 'behaviors', 'outfits'):
             original = copy.deepcopy(self.m)
