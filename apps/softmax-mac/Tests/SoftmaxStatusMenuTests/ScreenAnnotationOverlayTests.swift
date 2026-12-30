@@ -106,4 +106,39 @@ import XCTest
         await fulfillment(of: [gone], timeout: 5)
         XCTAssertTrue(overlay.panels.isEmpty)
     }
+
+    func testReplacementInvalidatesOldExpiryAndDisplayChangesDismiss() async throws {
+        let overlay = ScreenAnnotationOverlay(screens: { self.displays }, escape: Escape())
+        overlay.show(batch(ttl: 1))
+        let old = overlay.panels
+        overlay.show(batch(ttl: 10))
+        XCTAssertTrue(old.allSatisfy { $0.contentView == nil && !$0.isVisible })
+        try await Task.sleep(for: .seconds(1.2))
+        XCTAssertFalse(overlay.panels.isEmpty, "previous batch's expiry must not clear the replacement")
+        let gone = expectation(description: "display change clears marks")
+        overlay.onVisibilityChanged = { if !$0 { gone.fulfill() } }
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        await fulfillment(of: [gone], timeout: 2)
+        XCTAssertTrue(overlay.panels.isEmpty)
+    }
+
+    func testBadgeContrastIsWCAGAAAInBothAppearances() throws {
+        func luminance(_ color: NSColor) throws -> Double {
+            let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
+            func linear(_ component: CGFloat) -> Double {
+                let c = Double(component)
+                return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            try appearance.performAsCurrentDrawingAppearance {
+                let foreground = try luminance(ScreenAnnotationCanvas.badgeForeground)
+                let background = try luminance(ScreenAnnotationCanvas.badgeBackground)
+                XCTAssertGreaterThanOrEqual((foreground + 0.05) / (background + 0.05), 7)
+                XCTAssertEqual(ScreenAnnotationCanvas.badgeBackground.alphaComponent, 1)
+            }
+        }
+    }
 }

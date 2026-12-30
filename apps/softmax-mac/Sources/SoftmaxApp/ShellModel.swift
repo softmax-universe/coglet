@@ -681,7 +681,7 @@ final class ShellModel: ObservableObject {
         return adapter
     }
     func shutdownOverlayIfInitialized() {
-        overlayAdapterStorage?.shutdown()
+        screenAnnotations.clear(); overlayAdapterStorage?.shutdown()
         overlayVisible = false
     }
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the

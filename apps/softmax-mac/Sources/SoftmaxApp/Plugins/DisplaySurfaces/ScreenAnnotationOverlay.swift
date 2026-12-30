@@ -108,6 +108,8 @@ final class ScreenAnnotationPanel: NSPanel {
 /// Draws the marks of one display. Black and white strokes and badges do not depend on appearance and
 /// stay legible over light and dark content (badge text is 21:1).
 @MainActor final class ScreenAnnotationCanvas: NSView {
+    static let badgeForeground = NSColor.white
+    static let badgeBackground = NSColor.black
     let batch: ScreenAnnotations
     private let screenFrame: CGRect
     private let primaryTop: CGFloat
@@ -192,11 +194,11 @@ final class ScreenAnnotationPanel: NSPanel {
             guard let text, bounds.contains(CGPoint(x: rect.midX, y: rect.midY)) else { continue }
             let (frame, font) = Self.badge(text: text, mark: rect, bounds: bounds.insetBy(dx: 4, dy: 4), scale: textScale)
             let box = NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8)
-            NSColor.black.setFill(); box.fill()
+            Self.badgeBackground.setFill(); box.fill()
             NSColor.white.setStroke(); box.lineWidth = 1; box.stroke()
             (text as NSString).draw(with: frame.insetBy(dx: 10, dy: 8),
                 options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font, .foregroundColor: NSColor.white])
+                attributes: [.font: font, .foregroundColor: Self.badgeForeground])
         }
     }
 }
