@@ -127,6 +127,27 @@ class AuthoringTests(unittest.TestCase):
             self.m.revise(token, brief='stay still')
         self.assertEqual(self.m.db.execute('SELECT count(*) FROM draft').fetchone()[0], 24)
 
+    def test_cli_person_controls_and_stdio(self):
+        import subprocess
+        import sys
+        command = [sys.executable, '-B', str(Path(__file__).with_name('maker.py')),
+                   '--store', str(self.store), '--owner', 'owner-a']
+        token = self.m.make()[0]['candidate']
+        selected = subprocess.run(command + ['--select', token, '--expected-revision', '0'],
+                                  capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(selected.stdout)['selected']['candidate'], token)
+        subprocess.run(command + ['--export', str(Path(self.tmp.name) / 'cli-pack')],
+                       capture_output=True, text=True, check=True)
+        validate(Path(self.tmp.name) / 'cli-pack')
+        subprocess.run(command + ['--undo', '--expected-revision', '1'],
+                       capture_output=True, text=True, check=True)
+        self.assertIsNone(self.m.current()['selected'])
+        response = subprocess.run(command, input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+                                  capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(response.stdout)['result']['tools'], TOOLS)
+        refused = subprocess.run(command + ['--select', token], capture_output=True, text=True)
+        self.assertNotEqual(refused.returncode, 0)
+
     def test_private_store_refusals(self):
         public = Path(self.tmp.name) / 'public'
         public.mkdir(mode=0o755)
