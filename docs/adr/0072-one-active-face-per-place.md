@@ -4,6 +4,7 @@
 - Date: 2026-12-23
 - Amended: 2026-12-23, every face speaks for the person's own cogent
 - Amended: 2026-12-26, the person calls for a face, and the best available one comes
+- Amendment proposed: 2026-12-30, negotiated connected arbitration with local fallback (not implemented)
 - Supersedes / superseded by: Builds on ADR-0036 (presence).
 
 ## Context
@@ -22,7 +23,52 @@ at most `limit` present, and does not rank faces. The app's connection to the ex
 already tells the extension to put its bear away. The extension already tells pages of Cogora's
 host whether the app runs. Connect's page asked nobody.
 
+## Proposed connected amendment (2026-12-30)
+
+The accepted local behavior below remains the implemented baseline. The proposed
+connected rule is specified in [Active-face arbitration v1](../../spec/active-face-arbitration.md).
+It replaces the claim that same-computer selection never uses a server, **only
+for authenticated participants that negotiate the feature and have a verified
+computer binding**. The fixed order remains app > extension > web. Offline,
+signed-out, unsupported and unenrolled faces retain the local hierarchy; this
+is not a proposal to make the face depend on network access.
+
+Connected selection is keyed by authenticated `(Principal, peer_key)`, never
+by network or focus hints. Registration lasts independently of foreground
+browsing. Server-issued generations, polling leases and a drain before handoff
+fence stale disconnects and reconnects. The linked contract owns the exact
+proposed frames, feature negotiation, prior-version behavior and acceptance
+matrix. No new fields go in the legacy `register`: older servers reject them.
+The feature must be negotiated on each connection before joining.
+
+The browser worker currently registers using only `type`, `compute_mode` and
+`namespaces` (`surfaces/browser-runtime/web/js/worker.js`). Its existing
+`page-listener-v1` negotiation is separate from arbitration. The Mac's
+`crates/coglet-hub/src/app_presence/web.rs` watches pages only while a browser
+is in front; its `here` and focus filtering serve page presence, not ownership
+or computer enrollment. Neither mechanism is an arbitration identity source.
+The Mac needs an app-lifetime registration independent of that page stream.
+
+This amendment defines a contract for review, not runtime implementation or
+an assertion of existing server support. Server implementation and its old/new
+compatibility tests precede consumer implementation at the independent service
+boundary. Each side remains usable without the other. Establishing trusted
+computer bindings and kind admission is an explicitly reserved identity/privacy
+boundary: without it the server refuses participation, rather than guessing.
+No enrollment mechanism, new authority, page collector, credential handling,
+conversation sharing or live activation is approved here. The existing sharing
+consent requirements below are unchanged.
+
+Local fallback cannot guarantee exclusion between disconnected browser profiles
+without a trusted local bridge. The contract states that limitation instead of
+claiming partition-proof server selection. Server arbitration is no longer
+rejected outright; **server-only arbitration** remains rejected because it
+would break offline and signed-out use.
+
 ## Decision
+
+The following is the accepted local baseline; the proposed amendment above
+qualifies its server-selection statements only when negotiated.
 
 **In each place at most one face is active.** Only the active face is drawn, listens to the
 talk key, and speaks. The others are not drawn and leave the key alone.
