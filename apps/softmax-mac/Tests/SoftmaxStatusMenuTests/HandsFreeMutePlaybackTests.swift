@@ -37,8 +37,7 @@ private struct MuteTokens: RealtimeTokenSource {
             sockets: { _, handler, _ in receive = handler; return socket })
         var truncationAtHardwareStop: Int?
         let voice = AppRealtimeVoice(shell: shell, session: session, stopHandsFreeCapture: {
-            positionAtHardwareStop = socket.sent.last { $0["type"] as? String == "conversation.item.truncate" }?["audio_end_ms"] as? Int
-            truncationAtHardwareStop = positionAtHardwareStop
+            truncationAtHardwareStop = socket.sent.last { $0["type"] as? String == "conversation.item.truncate" }?["audio_end_ms"] as? Int
             device.captureRunning = false // Real stopCapture releases the duplex graph and switches clocks.
         })
         shell.realtimeVoice = voice
