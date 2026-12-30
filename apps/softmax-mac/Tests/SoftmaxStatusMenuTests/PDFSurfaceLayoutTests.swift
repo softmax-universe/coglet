@@ -224,7 +224,9 @@ import XCTest
             let manager = DisplaySurfaceManager(host: host, policy: .init(allowedFolders: [url]))
             host.policyProvider = { manager.policy }
             let survivor = try manager.open(.text("Keep"))
-            let opening = Task { @MainActor in try await manager.openAsync(.pdf(url)) }
+            let opening = Task { @MainActor in
+                try await manager.openAsync(.pdf(url), replacing: retirement == 3 ? survivor : nil)
+            }
             await fulfillment(of: [entered], timeout: 2)
             let heartbeat = Task { @MainActor in manager.list().count }
             let count = await heartbeat.value
@@ -232,6 +234,7 @@ import XCTest
             switch retirement {
             case 0: opening.cancel()
             case 1: manager.closeAll()
+            case 3: manager.close(survivor)
             default: manager.setEnabled(false); manager.setEnabled(true)
             }
             gate.signal()
