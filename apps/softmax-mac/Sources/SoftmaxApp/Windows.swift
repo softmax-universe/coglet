@@ -358,11 +358,9 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
-            Toggle("Hands-Free — live microphone", isOn: $model.handsFree)
-                .disabled(model.preferredVoiceRoute != .openaiRealtime && model.preferredVoiceRoute != .geminiLive)
-                .help("Opt in for this session. Sends speech to the selected provider. Press your talk shortcut to mute immediately.")
-            Text("Hands-Free keeps the microphone live, including during replies. Your talk shortcut stops it. Requires hardware echo cancellation; unavailable audio routes stay muted.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HandsFreeSettings(enabled: $model.handsFree,
+                available: model.preferredVoiceRoute == .openaiRealtime || model.preferredVoiceRoute == .geminiLive,
+                shortcut: model.hotkeyName)
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
