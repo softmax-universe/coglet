@@ -574,7 +574,7 @@ fn replacement_is_durable_before_cleanup_even_when_later_saves_fail() {
     let (accounts, asked, world) = keeping_with_hook(two(), move |path, _| {
         if path == "DELETE /api/v3.1/connected_accounts/ca_old" {
             // Cleanup succeeds, but the final status save will fail.
-            std::fs::create_dir(&blocked).unwrap();
+            std::fs::create_dir_all(&blocked).unwrap();
         }
     });
     let accounts = accounts.kept_at(file.clone());
