@@ -239,6 +239,7 @@ impl SurfaceError {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage1 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 25>")]
     pub type_: String,
     pub body: SurfaceHello,
 }
@@ -255,6 +256,7 @@ impl SurfaceMessage1 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage2 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 26>")]
     pub type_: String,
     pub body: SurfaceHelloReply,
 }
@@ -271,6 +273,7 @@ impl SurfaceMessage2 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage3 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 9>")]
     pub type_: String,
     pub body: SurfaceCapabilities,
 }
@@ -287,6 +290,7 @@ impl SurfaceMessage3 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage4 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 23>")]
     pub type_: String,
     pub body: SurfaceGrants,
 }
@@ -303,6 +307,7 @@ impl SurfaceMessage4 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage5 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 21>")]
     pub type_: String,
     pub body: CommonEvent,
 }
@@ -319,6 +324,7 @@ impl SurfaceMessage5 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage6 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub type_: String,
     pub body: SurfaceRead,
 }
@@ -335,6 +341,7 @@ impl SurfaceMessage6 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage7 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 37>")]
     pub type_: String,
     pub body: SurfaceReadReply,
 }
@@ -351,6 +358,7 @@ impl SurfaceMessage7 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage8 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 6>")]
     pub type_: String,
     pub body: SurfaceAct,
 }
@@ -367,6 +375,7 @@ impl SurfaceMessage8 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage9 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 4>")]
     pub type_: String,
     pub body: CommonActionAccept,
 }
@@ -383,6 +392,7 @@ impl SurfaceMessage9 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage10 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 24>")]
     pub type_: String,
     pub body: SurfaceHealth,
 }
@@ -399,6 +409,7 @@ impl SurfaceMessage10 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage11 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 31>")]
     pub type_: String,
     pub body: SurfaceKill,
 }
@@ -415,6 +426,7 @@ impl SurfaceMessage11 {
 #[allow(non_snake_case)]
 pub struct SurfaceMessage12 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 20>")]
     pub type_: String,
     pub body: SurfaceSurfaceError,
 }
@@ -682,6 +694,7 @@ impl SurfaceSurfaceError {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage1 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 25>")]
     pub type_: String,
     pub body: SurfaceHello,
 }
@@ -698,6 +711,7 @@ impl SurfaceSurfaceMessage1 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage2 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 26>")]
     pub type_: String,
     pub body: SurfaceHelloReply,
 }
@@ -714,6 +728,7 @@ impl SurfaceSurfaceMessage2 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage3 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 9>")]
     pub type_: String,
     pub body: SurfaceCapabilities,
 }
@@ -730,6 +745,7 @@ impl SurfaceSurfaceMessage3 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage4 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 23>")]
     pub type_: String,
     pub body: SurfaceGrants,
 }
@@ -746,6 +762,7 @@ impl SurfaceSurfaceMessage4 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage5 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 21>")]
     pub type_: String,
     pub body: CommonEvent,
 }
@@ -762,6 +779,7 @@ impl SurfaceSurfaceMessage5 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage6 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 36>")]
     pub type_: String,
     pub body: SurfaceRead,
 }
@@ -778,6 +796,7 @@ impl SurfaceSurfaceMessage6 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage7 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 37>")]
     pub type_: String,
     pub body: SurfaceReadReply,
 }
@@ -794,6 +813,7 @@ impl SurfaceSurfaceMessage7 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage8 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 6>")]
     pub type_: String,
     pub body: SurfaceAct,
 }
@@ -810,6 +830,7 @@ impl SurfaceSurfaceMessage8 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage9 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 4>")]
     pub type_: String,
     pub body: CommonActionAccept,
 }
@@ -826,6 +847,7 @@ impl SurfaceSurfaceMessage9 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage10 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 24>")]
     pub type_: String,
     pub body: SurfaceHealth,
 }
@@ -842,6 +864,7 @@ impl SurfaceSurfaceMessage10 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage11 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 31>")]
     pub type_: String,
     pub body: SurfaceKill,
 }
@@ -858,6 +881,7 @@ impl SurfaceSurfaceMessage11 {
 #[allow(non_snake_case)]
 pub struct SurfaceSurfaceMessage12 {
     #[serde(rename = "type")]
+    #[serde(deserialize_with = "literal_fields::read::<_, 20>")]
     pub type_: String,
     pub body: SurfaceSurfaceError,
 }

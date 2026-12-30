@@ -31,8 +31,13 @@ import FoundationNetworking
     }
 
     private func folder() throws -> URL {
+<<<<<<< 2ee4bc046b7c1df3e88ccfdfe424c889b323f5db
         // MediaStore refuses group-writable ancestors. Darwin's /private/var/folders
         // tree is unsuitable for that contract; use the app's private home ancestry.
+=======
+        // MediaStore validates every ancestor; Darwin's per-user temp tree
+        // includes writable non-sticky directories. Use private home ancestry.
+>>>>>>> 8538df8baa7a7040ee70a2bdeaffacff8704b340
         #if canImport(Darwin)
         let parent = FileManager.default.homeDirectoryForCurrentUser
         #else
@@ -40,7 +45,11 @@ import FoundationNetworking
         #endif
         let url = parent.appendingPathComponent("media-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+<<<<<<< 2ee4bc046b7c1df3e88ccfdfe424c889b323f5db
                                                attributes: [.posixPermissions: 0o700])
+=======
+                                                attributes: [.posixPermissions: 0o700])
+>>>>>>> 8538df8baa7a7040ee70a2bdeaffacff8704b340
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
@@ -253,7 +262,11 @@ import FoundationNetworking
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: surfaces.appendingPathComponent("media").path).isEmpty)
     }
 
+<<<<<<< 2ee4bc046b7c1df3e88ccfdfe424c889b323f5db
     func testPrivateFixtureAllowsSavingButWritableAncestorsAreStillRefused() throws {
+=======
+    func testPrivateFixtureSavesButWritableAncestorIsStillRefused() throws {
+>>>>>>> 8538df8baa7a7040ee70a2bdeaffacff8704b340
         let surfaces = try folder()
         let store = MediaStore(surfaces: surfaces)
         let url = try store.stage(mp4, suffix: "mp4")

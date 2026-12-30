@@ -5,6 +5,16 @@ Bundle ID: `com.softmax.app`; display name: **Softmax**. The app is an
 `LSUIElement` agent (no Dock icon). Face uses the Companion vectors in `Design/Face`;
 some other shell surfaces remain placeholders pending design/polish integration.
 
+## Next permitted release
+
+- Escape dismisses Babybear one layer at a time: close the bubble, stop a running
+  turn, then hide the face. Repeated Escape can finish dismissal for three seconds
+  after focus returns to the previous app; other typing/clicks end that sequence.
+  An unrelated Escape in another app only stops a running turn. Show Babybear and
+  the usual summon controls restore the face. In floating-orb mode the orb stays
+  available as a summon control; Escape never changes the saved orb setting.
+  No keyboard permission or launch behaviour changes are needed.
+
 ## Build and run
 
 On a Mac, install Xcode with a Swift 6 toolchain, select it with `xcode-select`,
@@ -422,6 +432,12 @@ Swift builder; the consent/transport tests still need native XCTest.
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
+- What is switched off stays apart up to the reply: the whole extension (`extension_off`), one
+  thing it may use (`bookmarks_off`, `history_off`, `cookies_off`, `scripts_off`; unknown/older refusals keep `turned_off`) and "Let Softmax finish tasks in Chrome" (`press_off`). For the
+  first, and for a window that can't be moved without Accessibility access, a floating card tells
+  the person once per turn (`BlockedNotice.swift`). No card enables anything; the Accessibility one
+  opens System Settings when its button is pressed. The app can't turn the extension on or continue
+  the refused request yet. Existing action consent cards are unchanged.
 - `browser.history` and `browser.cookies` each ask with one card per task. The app sends the private `browser.prepare_read` first, so
   nobody is asked while that data is off in the extension. The answer, yes or no, is held here until the task
   ends or Stop, because the extension cannot know it.
@@ -562,3 +578,52 @@ Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 `swift test --package-path apps/softmax-mac --filter HubConversation`
 (on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
 tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.
+
+### Hands-Free (opt-in)
+
+Audio Settings offers a session-only **Hands-Free** switch on the existing
+OpenAI Realtime and Gemini Live routes. Push-to-talk remains the launch default.
+The microphone stays open through replies; local energy segmentation commits
+utterances using the existing provider protocol. VoiceProcessingIO must be
+available: unsupported routes/devices fail closed rather than capturing without
+AEC. Reply audio and the microphone share the same AEC graph.
+
+A persistent microphone badge on Babybear/the floating orb and a menu-bar dot
+identify live capture. Press the configured talk key or Escape, or choose **Stop
+Hands-Free** in the menu, to close the microphone immediately. Input Monitoring
+is required so the global stop key is available. Sleep, route changes, disconnects,
+errors and hiding the app stop the mode; they never silently resume it.
+
+Capture-mode transitions orderly-close/reopen the installed speech runtime,
+retiring its old work/grant epoch and sibling adapter custody before publishing
+exactly one ADR-0010 marker and new grants. This is not a history reset. The
+separately installed browser-work provider mode is not changed or supported by
+this switch. A router using transcription-only text turns (rather than delegating
+live voice to the Face runtime) currently refuses this opt-in: its stopped local
+runtime cannot publish the required capture marker. No new vendor routes, cloud
+fallback, entitlements or permissions are introduced.
+
+### Rich face presentation (conversation v10)
+
+Version 10 is version 9 (`place_presence` included) plus rich face names. The Mac
+helper offers `[1,3,4,5,6,7,9,10]`, within the eight-version Hello bound: v8 only
+adds `site_presence`, which the app does not show, so a v8 router selects v7. A
+router must select v10 before sending rich names. Older routers negotiate their
+existing version and send the six legacy names.
+
+The Mac does not display v10 `turn_progress`. The helper consumes it, so it never
+opens or ends a turn, and the app ignores it if it arrives anyway.
+
+`face_mood.name` is nonempty text of at most 64 UTF-8 bytes. It is presentation
+only: unknown names use `BearBehaviour.resolve` and never terminate a reply.
+The bundled Babybear library's names are passed through unchanged when present;
+otherwise the shared fallback table supplies a near mood (idle if none matches).
+One-shot names in `BearBehaviour.gestures` temporarily overlay the current mood,
+then restore it at their bounded lifetime; replacing a mood during a gesture
+updates what returns. Mood expiry continues underneath gestures. Speech state
+and playback amplitude are independent of both. Existing visibility, Reduce
+Motion, Low Power Mode and frame scheduling remain unchanged.
+
+The adapter's `app-face.expression` and generic expression action remain the
+six-name legacy projection; the conversation presentation name is not a new
+adapter authority or a change to those frozen contracts.

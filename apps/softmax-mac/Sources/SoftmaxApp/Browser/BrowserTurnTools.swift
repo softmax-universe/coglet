@@ -120,6 +120,12 @@ public final class BrowserTurnTools {
     /// Starts at most one enabled, non-running browser; false means no suitable browser.
     private let launchBrowser: @MainActor () -> Bool
     private let connectionWait: Duration
+    /// Native refusal UI; never a browser operation retry.
+    public func recoveryRequest(for turn: String) -> String? {
+        request?.turn == turn ? request?.text : nil
+    }
+
+    private let blocked: @MainActor (BlockedNotice, String) -> Void
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
     /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
@@ -138,7 +144,9 @@ public final class BrowserTurnTools {
                 currentTurn: @escaping @MainActor () -> String?,
                 wholeTasks: @escaping @MainActor () -> Bool,
                 launchBrowser: @escaping @MainActor () -> Bool = { false },
-                connectionWait: Duration = .seconds(3)) {
+                connectionWait: Duration = .seconds(3),
+                blocked: @escaping @MainActor (BlockedNotice, String) -> Void = { _, _ in }) {
+        self.blocked = blocked
         self.launchBrowser = launchBrowser
         self.connectionWait = min(connectionWait, .seconds(3))
         self.adapter = adapter
@@ -189,7 +197,7 @@ public final class BrowserTurnTools {
                         eligible: @MainActor () -> Bool = { true }) async -> [String: Any] {
         guard Self.operations[operation] != nil else { return Self.failure("unsupported") }
         // The router may not have heard yet that the person turned this off.
-        guard operation != "browser.press" || wholeTasks() else { return Self.failure("turned_off") }
+        guard operation != "browser.press" || wholeTasks() else { return Self.failure("press_off") }
         guard let turn, turn == currentTurn() else { return Self.failure("cancelled") }
         guard JSONSerialization.isValidJSONObject(arguments),
               let data = try? JSONSerialization.data(withJSONObject: arguments),
@@ -303,6 +311,7 @@ public final class BrowserTurnTools {
             let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins || tidies || ["browser.save_text", "browser.watches", "browser.kept"].contains(operation),
                                        opens: operation == "browser.open")
             if code == "declined" { task.declined.insert(operation) }
+            if code == "extension_off", turn == currentTurn(), eligible(), task.fence.isOpen, !task.isCancelled, !Task.isCancelled { blocked(.extensionOff, turn) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
                 // Nobody stopped: the extension gave up this tab after a failed load.
@@ -361,6 +370,50 @@ public final class BrowserTurnTools {
         return changed > 0 ? "changed" : "unchanged"
     }
 
+    /// One app-owned click, check or typing on a control the person named. `plan` picks the one
+    /// step from a snapshot and `confirms` (nil for a click) reads the state afterwards.
+    /// "hand_over" means that no input was sent, so the request may go to the model. Every
+    /// answer after the batch is terminal: never retry or hand it over.
+    public func pageAction(named name: String, turn: String,
+                           eligible: @MainActor () -> Bool,
+                           plan: ([String: Any]) -> [[String: Any]]?,
+                           confirms: (([String: Any], String) -> Bool?)? = nil,
+                           milestone: @MainActor (String, String) -> Void = { _, _ in }) async -> String {
+        guard eligible(), turn == currentTurn() else { return "cancelled" }
+        var page = await perform("browser.use_open_tab", [:], turn: turn,
+                                 taskBegan: { milestone("task_begin_ack", "returned") }, eligible: eligible)
+        if let error = page["error"] as? String { return error == "cancelled" ? error : "hand_over" }
+        milestone("join_ack", "returned")
+        guard let tab = page["tab_id"] as? Int, tab >= 0,
+              let nav = page["nav_seq"] as? Int, nav >= 0 else { return "hand_over" }
+        let snapshot: [String: Any] = ["tab_id": tab, "query": name, "max_nodes": 512]
+        if page["truncated"] as? Bool != false {
+            page = await perform("browser.snapshot", snapshot, turn: turn, eligible: eligible)
+            if let error = page["error"] as? String { return error == "cancelled" ? error : "hand_over" }
+            guard page["tab_id"] as? Int == tab, page["nav_seq"] as? Int == nav else { return "hand_over" }
+        }
+        guard eligible(), turn == currentTurn() else { return "cancelled" }
+        guard let steps = plan(page) else { return "hand_over" }
+        guard let step = steps.first else { return "unchanged" }
+        guard steps.count == 1, let ref = step["ref"] as? String else { return "hand_over" }
+        milestone("batch_invoked", "pending")
+        let result = await perform("browser.batch", ["tab_id": tab, "nav_seq": nav, "steps": steps],
+                                   turn: turn, eligible: eligible)
+        milestone("batch_returned", result["error"] == nil ? "returned" : "failed")
+        if let error = result["error"] as? String { return error }
+        guard result["tab_id"] as? Int == tab, result["completed"] as? Int == 1,
+              let stop = result["stop"] as? String else { return "uncertain" }
+        // A click may leave the page. A box or a field has to show its new state on this one.
+        guard let confirms else { return ["done", "navigated"].contains(stop) ? "returned" : "uncertain" }
+        guard stop == "done", result["nav_seq"] as? Int == nav else { return "uncertain" }
+        var shown = (result["snapshot"] as? [String: Any]).flatMap { confirms($0, ref) }
+        if shown == nil {
+            let after = await perform("browser.snapshot", snapshot, turn: turn, eligible: eligible)
+            if after["nav_seq"] as? Int == nav { shown = confirms(after, ref) }
+        }
+        return shown == true ? "changed" : "uncertain"
+    }
+
     /// The adapter still checks every argument. The step's kind never comes from the router.
     private static func adapterCall(_ operation: String, _ args: BrowserJSON) throws -> (operation: String, args: BrowserJSON) {
         guard let commit = commitSteps[operation] else { return (operation, args) }
@@ -389,6 +442,10 @@ public final class BrowserTurnTools {
             if reason == "origin not allowed", !everySite { return "site_not_allowed" }
         }
         if reason.hasPrefix("the person declined") { return "declined" }
+        // The whole-extension switch is not one of its optional permissions.
+        if reason == "Softmax is turned off in the extension" { return "extension_off" }
+        let disabled = ["bookmarks": "bookmarks_off", "history": "history_off", "cookies": "cookies_off", "adding scripts": "scripts_off"]
+        for (name, code) in disabled where reason == "\(name) is turned off in the extension" { return code }
         if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
         if reason.hasSuffix("permitted in the extension") { return "not_permitted_in_chrome" }
         if reason == "origin is blocked" { return "site_blocked" }

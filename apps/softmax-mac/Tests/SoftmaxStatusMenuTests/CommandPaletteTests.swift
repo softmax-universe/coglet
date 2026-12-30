@@ -12,6 +12,17 @@ final class CommandPaletteTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     }
 
+    func testOptionalBearCommandsKeepAboutLastAndTypeImmediatelyBeforeIt() {
+        for colors in [false, true] {
+            let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {},
+                nextBear: {}, nextBearColors: colors ? {} : nil)
+            XCTAssertEqual(commands.count, colors ? 11 : 10)
+            XCTAssertEqual(commands.suffix(2).map(\.id), ["type-to-babybear", "about"])
+            XCTAssertTrue(commands.contains { $0.id == "next-bear" })
+            XCTAssertEqual(commands.contains { $0.id == "next-bear-colors" }, colors)
+        }
+    }
+
     func testScaledSizeGrowsAndIsBoundedByVisibleScreen() {
         let available = CGSize(width: 984, height: 665)
         var previous = CGSize.zero

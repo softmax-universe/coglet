@@ -85,6 +85,7 @@ extension ShellModel {
     }
 
     func clearHubPresenceState() {
+        extensionRecovery.dismiss()
         updateCompanionAccess { $0.routerDisconnected() }
         faceHost.presenceBadge = nil
         authoritativePendingDomainUpdates.removeAll()
@@ -96,6 +97,7 @@ extension ShellModel {
     func cancelHubConversation() {
         retireLocalScroll()
         browserTurnTools.turnCancelled()
+        extensionRecovery.dismiss()
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
         if !inFlightDomainConsumes.isEmpty {
@@ -142,7 +144,9 @@ extension ShellModel {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         replies.presenter.clear()
         switch routeLocalScroll(localScrollRequest ?? text, source: source) {
-        case .handled: return
+        case .handled:
+            guard let operation = localBrowserScroll, operation.action != nil else { return }
+            guard await finishLocalAction(operation) else { return }
         case .notApplicable: break
         }
         // Supersede a local operation even when the replacement is another local intent.
@@ -176,10 +180,21 @@ extension ShellModel {
         if source == .voice { realtimeVoice?.routerTurnSent(id) }
     }
 
+    /// A fresh request after native consent, not a replay of the refused tool call.
+    func continueAfterExtensionEnable(_ request: String) {
+        do {
+            guard let connection = hubConnection, connection.conversationDestination == .remote else { throw HubError.unavailable }
+            try startRouterTurn(Self.restartText(request), request: request, restarted: true, source: .text, on: connection)
+        } catch {
+            recordVoiceTurnFailed("Chrome access is on, but the request could not be sent. Please ask again.")
+        }
+    }
+
     /// The Softmax icon in Chrome's toolbar: a click stops the task, the next one restarts it.
     func browserToolbarClicked(_ click: BrowserToolbarClick) {
         switch click {
         case .stop:
+            extensionRecovery.dismiss()
             if localBrowserScroll != nil { cancelHubConversation(); return }
             if browserTurnTools.personStopped() { cancelHubConversation() }
         case .restart:

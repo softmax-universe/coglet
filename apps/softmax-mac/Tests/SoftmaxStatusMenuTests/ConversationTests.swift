@@ -240,6 +240,33 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testNamedActionGoesToRouterOnceOnlyIfNotStopped() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.localScrollContext = { _, _ in true }
+        model.foregroundObserver.installTestSnapshot(.init(seq: 42, appBundleID: "com.google.Chrome", appName: "Browser", executableName: "Browser"))
+        // The adapter is disconnected, so no input can have been sent.
+        let submitted = await model.submitText("click Details")
+        XCTAssertTrue(submitted)
+        XCTAssertEqual(link.turns, 1)
+        XCTAssertEqual(model.conversationTurns, ["click Details"])
+        XCTAssertNil(model.localBrowserScroll)
+
+        guard case .handled = model.routeLocalScroll("tick News", source: .text) else { return XCTFail("not admitted") }
+        let stopped = try XCTUnwrap(model.localBrowserScroll)
+        model.cancelHubConversation()
+        let handsOver = await model.finishLocalAction(stopped)
+        XCTAssertFalse(handsOver)
+        XCTAssertEqual(link.turns, 1)
+    }
+
+    @MainActor
     func testLocalScrollReplacementRetiresBeforeOldCallback() async throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
@@ -715,8 +742,13 @@ final class ConversationTests: XCTestCase {
         for reason in ["turn", "deadline", "disconnect"] {
             let server = try ComputerTestSocket()
             defer { server.close() }
-            let surfaces = server.root.appendingPathComponent("surfaces")
-            try FileManager.default.createDirectory(at: surfaces, withIntermediateDirectories: true)
+            // Darwin's per-user temporary directory has writable non-sticky
+            // ancestors. Keep media under private home ancestry, not the socket root.
+            let surfaces = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("bridge-media-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: surfaces) }
+            try FileManager.default.createDirectory(at: surfaces, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             let store = MediaStore(surfaces: surfaces)
             let bytes = Data([0, 0, 0, 24] + Array("ftypisom".utf8))
             let retained = try (0..<20).map { _ in
@@ -872,6 +904,31 @@ final class ConversationTests: XCTestCase {
         link.onConversation?(.presenceUpdate(revision: 2, activeApp: "computer", badge: nil, pendingUpdates: []))
         XCTAssertTrue(model.faceHost.pendingDomainUpdates.isEmpty)
         XCTAssertTrue(model.faceHost.routerInjured)
+    }
+
+    @MainActor
+    func testStopAfterExtensionEnableContinuationBeforeFirstBrowserOperation() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+
+        model.continueAfterExtensionEnable("find a lamp")
+        let turn = try XCTUnwrap(model.faceHost.hubConversation.turn)
+        XCTAssertEqual(link.turns, 1)
+        XCTAssertEqual(link.texts, [ShellModel.restartText("find a lamp")])
+        // No browser operation has run: Stop must cancel the pending router turn itself.
+        model.browserToolbarClicked(.stop)
+        XCTAssertEqual(link.cancelledTurns, [turn])
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        XCTAssertEqual(model.browserTurnTools.stoppedRequest, "find a lamp")
+        let late = await model.browserTurnTools.perform("browser.open", ["url": "https://example.com"], turn: turn)
+        XCTAssertEqual(late["error"] as? String, "cancelled")
+        XCTAssertEqual(link.turns, 1, "Stop must not submit another request")
     }
 
     @MainActor

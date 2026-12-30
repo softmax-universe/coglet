@@ -64,6 +64,7 @@ pub type ActionId = CommonCorrelationId;
 pub struct ActionOutcome1 {
     pub id: CommonActionId,
     pub correlation_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub result: CommonProfileMap,
 }
@@ -166,6 +167,7 @@ pub type CommonActionId = CommonCorrelationId;
 pub struct CommonActionOutcome1 {
     pub id: CommonActionId,
     pub correlation_id: CommonCorrelationId,
+    #[serde(deserialize_with = "literal_fields::read::<_, 46>")]
     pub status: String,
     pub result: CommonProfileMap,
 }

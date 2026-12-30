@@ -22,7 +22,7 @@ enum SettingsTypography {
     static let secondaryWeight: Font.Weight = .semibold
     // Shared with the native calibration: a short substitute does not exercise
     // the multiline footer that the full Settings audit actually samples.
-    static let voicePrivacyNotice = "Default system input uses voice processing and echo cancellation. Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider."
+    static let voicePrivacyNotice = "Push-to-talk is the default. Hands-Free is an explicit, session-only opt-in with voice processing and echo cancellation. While enabled, the microphone stays live during replies. Selecting a cloud voice permits sending captured audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider."
     static func secondaryInk(_ scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color(.sRGB, red: 232/255, green: 235/255, blue: 245/255, opacity: 1)
@@ -115,23 +115,26 @@ struct PluginRow<Control: View>: View {
     let title: String
     let summary: String
     var notes: [PluginNote] = []
+    /// A person's account shows a letter in a circle where a plugin shows its symbol.
+    var initial: String? = nil
     @ViewBuilder var control: () -> Control
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+            tile
                 .foregroundStyle(ink)
                 .frame(width: 30, height: 30)
                 .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background,
-                            in: RoundedRectangle(cornerRadius: 8))
+                            in: RoundedRectangle(cornerRadius: initial == nil ? 8 : 15))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 line(title, size: SettingsTypography.labelSize, weight: .semibold, color: ink)
+                if !summary.isEmpty {
                 line(summary, size: SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight,
                      color: SettingsTypography.secondaryInk(scheme))
+                }
                 ForEach(notes, id: \.self) { note in
                     line(note.text, size: SettingsTypography.subtitleSize, weight: SettingsTypography.secondaryWeight,
                          color: note.isError ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
@@ -148,6 +151,14 @@ struct PluginRow<Control: View>: View {
     }
 
     private var ink: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink }
+
+    @ViewBuilder private var tile: some View {
+        if let initial {
+            Text(initial).font(.system(size: 14, weight: .semibold))
+        } else {
+            Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+        }
+    }
 
     private func line(_ text: String, size: CGFloat, weight: Font.Weight, color: Color) -> some View {
         Text(text)

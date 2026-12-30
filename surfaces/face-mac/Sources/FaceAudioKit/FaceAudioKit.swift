@@ -10,11 +10,13 @@ public struct AudioConfiguration: Equatable, Sendable {
     /// VoiceProcessingIO. Avoids the slow duplex/AEC graph construction for
     /// push-to-talk, which never plays audio while the microphone is open.
     public var captureOnly = false
+    public var requiresEchoCancellation = false
     public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true,
-                captureOnly: Bool = false) {
+                captureOnly: Bool = false, requiresEchoCancellation: Bool = false) {
         self.inputUID = inputUID; self.outputUID = outputUID
         self.echoCancellation = echoCancellation
         self.captureOnly = captureOnly
+        self.requiresEchoCancellation = requiresEchoCancellation
     }
 }
 
@@ -277,6 +279,7 @@ enum AudioOutputFormat {
         usedBluetooth = try AudioDevices.usesBluetooth(
             inputUID: configuration.inputUID, outputUID: configuration.outputUID)
         let useAEC = configuration.echoCancellation && !usedBluetooth
+        if configuration.requiresEchoCancellation && !useAEC { throw FaceAudioError.aecUnavailable }
         try input.setVoiceProcessingEnabled(useAEC)
         if useAEC && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable

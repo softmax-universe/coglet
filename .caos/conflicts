@@ -1,0 +1,6 @@
+100644 706c2596de41fb69793b5db013622ba2a61017ce 1	apps/softmax-mac/Tests/SoftmaxCoreTests/MediaGenerationTests.swift
+100644 b29a2de875c4dcbbce6cf0efe4c0289fda7e928b 2	apps/softmax-mac/Tests/SoftmaxCoreTests/MediaGenerationTests.swift
+100644 7562b60b2e92acbd4d779b105e0011fead3c3d20 3	apps/softmax-mac/Tests/SoftmaxCoreTests/MediaGenerationTests.swift
+
+Auto-merging apps/softmax-mac/Tests/SoftmaxCoreTests/MediaGenerationTests.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Tests/SoftmaxCoreTests/MediaGenerationTests.swift

@@ -47,6 +47,7 @@ extension ShellModel {
 
     /// The transition behind `reconcileHubRuntime`, without its guard for testing shells.
     private func applyHubRoute(_ destination: HubDestination) {
+        stopHandsFree()
         reconciledDestination = destination
         let previous = runtimeRouteTask
         runtimeRouteTask = Task { [weak self] in
@@ -85,7 +86,14 @@ extension ShellModel {
         // `AgentToolArguments` (closed objects, types, byte limits) inside the dispatcher.
         if AgentToolName.handles(name) {
             let launchObserver = realtimeVoice?.routerLaunchObserver()
-            return await AppLaunchDispatch.$observer.withValue(launchObserver) { await agentTools.perform(name, args) }
+            let result = await AppLaunchDispatch.$observer.withValue(launchObserver) { await agentTools.perform(name, args) }
+            if !testing, name == WindowArrangeCore.arrangeTool, result["error"] as? String == "NoAccessibility",
+               let turn = call["turn_id"] as? String, turn == faceHost.hubConversation.turn, !Task.isCancelled {
+                blockedNotices.show(.noAccessibility, turn: turn) { [weak self] in
+                    self?.openPrivacy("Privacy_Accessibility")
+                }
+            }
+            return result
         }
         // Browser calls answer with the adapter's own error codes, which the planner explains.
         if BrowserTurnTools.operations[name] != nil {

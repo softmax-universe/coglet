@@ -101,12 +101,35 @@ final class ShellModel: ObservableObject {
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in }
             return true
+        },
+        blocked: { [unowned self] notice, turn in
+            guard !testing else { return }
+            if notice.id == BlockedNotice.extensionOff.id {
+                extensionRecovery.show(adapter: browserService.adapter, turn: turn,
+                                       request: browserTurnTools.recoveryRequest(for: turn)) { [weak self] request in
+                    self?.continueAfterExtensionEnable(request)
+                }
+            } else { blockedNotices.show(notice, turn: turn) }
         }
     )
+    let blockedNotices = BlockedNoticePresenter()
+    lazy var extensionRecovery = BrowserExtensionRecovery(notices: blockedNotices)
     /// Speech hints for `recognizer` alone: no online route may get them.
     var projectNames = ProjectNames()
     lazy var recognizer: LocalSpeechInput = LocalSpeechInput { [weak self] in self?.projectNames.all ?? [] }
     var realtimeVoice: AppRealtimeVoice?
+    // Session-only opt-in: launch, sleep and faults always return to PTT.
+    @Published var handsFree = false {
+        didSet { if handsFree != oldValue { realtimeVoice?.captureModeChanged() } }
+    }
+    @Published var handsFreeMicLive = false
+    @Published var handsFreeTransitioning = false
+    lazy var handsFreeAudio = HandsFreeAudio()
+    lazy var pttPlayback = EngineFacePlayback()
+    func stopHandsFree() {
+        handsFree = false
+        realtimeVoice?.stopHandsFreeCapture()
+    }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
     let cogentConnection = CogentConnection()
@@ -295,6 +318,7 @@ final class ShellModel: ObservableObject {
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
     var localBrowserScroll: LocalBrowserScroll?
+    var unconfirmedPageAction: LocalPageAction?
     var localScrollContext: ((ConversationSource, UInt64) -> Bool)?
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
@@ -303,12 +327,18 @@ final class ShellModel: ObservableObject {
         let host = displaySurfaceHost
         let manager = DisplaySurfaceManager(host: host)
         host.policyProvider = { [unowned manager] in manager.policy }
+        host.liveRegistrationProvider = { [unowned manager] in manager.liveStreams[$0] }
         return manager
     }()
     private lazy var displaySurfacesPlugin: DisplaySurfacesPlugin = DisplaySurfacesPlugin(manager: displaySurfaces)
+    lazy var screenAnnotations = ScreenAnnotationOverlay()
+    /// Offers Dismiss Overlay in the status menu while marks are up.
+    @Published var annotationsVisible = false
     /// Registers the built-in display-surfaces plugin; it activates only while enabled.
     func configureDisplaySurfaces() {
         plugins.register(displaySurfacesPlugin)
+        screenAnnotations.onVisibilityChanged = { [weak self] in self?.annotationsVisible = $0 }
+        displaySurfaces.annotationHost = screenAnnotations
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }
     private var pluginsSubscription: AnyCancellable?
@@ -329,9 +359,9 @@ final class ShellModel: ObservableObject {
     private let calendar = CalendarCore(reader: EventKitCalendar())
     lazy var accounts: ConnectedAccounts = makeAccounts()
     private func makeAccounts() -> ConnectedAccounts {
-        ConnectedAccounts(ask: { [weak self] service, action in
+        ConnectedAccounts(ask: { [weak self] service, action, account in
             guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
-            return await HubAccounts.ask(service, action, root: root)
+            return await HubAccounts.ask(service, action, account: account, root: root)
         }, open: { NSWorkspace.shared.open($0) })
     }
     /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange, media.*), gated per plugin.
@@ -445,7 +475,7 @@ final class ShellModel: ObservableObject {
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
     var updateAudioIsActive: Bool {
-        (ptt.state == .listening && !microphoneCapture.captureFailed)
+        handsFreeMicLive || (ptt.state == .listening && !microphoneCapture.captureFailed)
             || faceHost.observedPlayback.hasPendingAudio
             || cues.isPlaying || drawingCues.isPlaying
     }
@@ -671,7 +701,7 @@ final class ShellModel: ObservableObject {
         return adapter
     }
     func shutdownOverlayIfInitialized() {
-        overlayAdapterStorage?.shutdown()
+        screenAnnotations.clear(); overlayAdapterStorage?.shutdown()
         overlayVisible = false
     }
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
@@ -705,6 +735,7 @@ final class ShellModel: ObservableObject {
         browserConnectionSubscription = service.connectedBundleIDChanges.sink { [weak self] in
             self?.objectWillChange.send()
             self?.updateCompanionBrowser(bundleID: $0)
+            self?.extensionRecovery.dismiss()
             if self?.localBrowserScroll != nil { self?.cancelHubConversation() }
         }
         // Switching a browser on or off changes the status without a connection change.

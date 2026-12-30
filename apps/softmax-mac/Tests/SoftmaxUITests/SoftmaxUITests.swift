@@ -963,8 +963,8 @@ final class SoftmaxUITests: XCTestCase {
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
             // Five Settings routes (including Plugins) plus Console, Show Babybear,
-            // Type to Babybear and About.
-            XCTAssertEqual(commandCount, 9)
+            // Type to Babybear, Next bear (bundled avatars) and About.
+            XCTAssertEqual(commandCount, 10)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
@@ -1254,7 +1254,15 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertFalse(face.waitForNonExistence(timeout: 2), "Escape must not hide Babybear")
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5), "the next Escape hides idle Babybear")
+        let status = app.menuBars.descendants(matching: .statusItem).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        status.click()
+        let summon = app.menuItems["menu.summon_coglet"]
+        XCTAssertTrue(summon.waitForExistence(timeout: 5))
+        XCTAssertEqual(summon.label, "Show Babybear")
+        summon.click()
+        XCTAssertTrue(face.waitForExistence(timeout: 5), "Show Babybear restores the dismissed face")
         face.buttons["face.open_chat"].rightClick()
         let hide = app.menuItems["face.menu.hide"]
         XCTAssertTrue(hide.waitForExistence(timeout: 5))

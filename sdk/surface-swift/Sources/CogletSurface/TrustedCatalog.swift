@@ -395,10 +395,15 @@ private struct CatalogPattern: Sendable {
             else if bytes[i] == 91 {
                 i += 1
                 while i < bytes.count, bytes[i] != 93 {
+                    // A trailing hyphen is a portable literal, not a range
+                    // delimiter (for example the browser edit-label class).
+                    if bytes[i] == 45, i + 1 < bytes.count, bytes[i + 1] == 93 {
+                        ranges.append(45...45); i += 1; continue
+                    }
                     let lo = bytes[i]
                     guard lo >= 32, lo < 127, ![92, 91, 94, 45].contains(lo) else { throw fail() }
                     i += 1; var hi = lo
-                    if i < bytes.count, bytes[i] == 45 {
+                    if i + 1 < bytes.count, bytes[i] == 45, bytes[i + 1] != 93 {
                         i += 1; guard i < bytes.count else { throw fail() }; hi = bytes[i]; i += 1
                         guard hi >= lo, hi < 127, ![92, 91, 93].contains(hi) else { throw fail() }
                     }

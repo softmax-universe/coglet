@@ -136,6 +136,7 @@ class Babybear extends HTMLElement {
   #answer = 0; // goes up when an answer that waits for its page is out of date
   #checking = false; // whether one waits
   #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
+  #chosen; // account appearance overrides per-origin defaults
   page; posed; // set by the page
 
   connectedCallback() {
@@ -191,14 +192,15 @@ class Babybear extends HTMLElement {
     [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
     let storage;
     try { storage = localStorage; } catch { /* Sandboxed frame. */ }
-    const chosen = load(storage);
+    const chosen = this.#chosen ?? load(storage);
     const choose = value => {
       this.#appearance = appearance(value);
       this.#player.select(value.bear);
       this.#draw();
     };
     choose(chosen);
-    picker(this.shadowRoot, chosen, value => choose(save(storage, value)));
+    picker(this.shadowRoot, chosen, value => { if (!this.#chosen) choose(save(storage, value)); });
+    if (this.#chosen) this.shadowRoot.querySelector("details").hidden = true;
     document.addEventListener("visibilitychange", this.#visible);
     this.#notice = find("#voice");
     [this.#preview, this.#small] = [find("#picture"), find("#picture canvas")];
@@ -240,6 +242,14 @@ class Babybear extends HTMLElement {
   }
 
   feel(name) { this.#show(name); }
+  /** Saved account choice takes precedence over this origin's optional picker. */
+  set appearance(value) {
+    this.#chosen = value; this.#appearance = appearance(value);
+    this.#player.select(value.bear);
+    const picker = this.shadowRoot?.querySelector("details");
+    if (picker) picker.hidden = true;
+    if (this.#button) this.#draw();
+  }
   /** Words that no model made. They are not read aloud. */
   say(text) { if (!this.#listening) this.#bubble.textContent = text; }
   ask(text) { this.#ask(text, false); }
