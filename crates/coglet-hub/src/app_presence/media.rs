@@ -17,6 +17,9 @@ const MAX_IMAGE: u64 = 8 * 1024 * 1024;
 const MAX_REPLY: u64 = 12 * 1024 * 1024;
 const MAX_FILES: usize = 32;
 const RETENTION: Duration = Duration::from_secs(24 * 3600);
+/// How long a credential probe's answer stands before the next catalog read starts another.
+const FOUND_FOR: Duration = Duration::from_secs(15 * 60);
+const MISSING_FOR: Duration = Duration::from_secs(60);
 const ENDPOINT: &str = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent";
 pub(super) fn handles(tool: &str) -> bool {
     matches!(tool, "media.generate_image" | "media.edit_image")
