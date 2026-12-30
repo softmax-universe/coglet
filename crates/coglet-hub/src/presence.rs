@@ -229,8 +229,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             text TEXT NOT NULL,
             UNIQUE(cogent, delivery_id)
         );
-        CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain
-            ON domain_unread_updates(cogent, domain, id);",
+        ",
     )?;
     waiting::initialize(db)?;
     Ok(())
