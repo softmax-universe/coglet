@@ -251,8 +251,8 @@ class Babybear extends HTMLElement {
     if (this.#onlyWords) {
       this.#drop();
       this.#quiet();
-      this.#form.hidden = false; // There is no bear to click.
     }
+    if (this.hasAttribute("words")) this.#form.hidden = false; // There is no bear to click.
     this.#voice();
     this.#draw();
   }
