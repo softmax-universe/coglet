@@ -138,7 +138,7 @@ jobs:
               test "$UI_TESTS_2_RESULT" = skipped
             fi
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == true ]]; then
-            test "$EVENT_NAME" = merge_group
+            test "$EVENT_NAME" = pull_request
             test "$SWIFT_RESULT" = skipped
             test "$RUNTIME_RESULT" = skipped
             test "$APP_RESULT" = skipped
