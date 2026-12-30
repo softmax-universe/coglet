@@ -814,9 +814,14 @@ async fn run_turn(
                         .filter(|s| s.len() <= 4096)
                         .ok_or("invalid speech")?;
                     speech.push(text.to_owned());
-                    face.speak(turn, text, value["final_chunk"].as_bool().unwrap_or(false))
+                    let last = value["final_chunk"].as_bool().unwrap_or(false);
+                    face.speak(turn, text, last)
                         .await
                         .map_err(|_| "speech failed")?;
+                    // Words are out and the coglet is still at it.
+                    if !last {
+                        face.progress(turn, ProgressStep::Working);
+                    }
                 }
                 Some("mood") => {
                     let m = &value["mood"];

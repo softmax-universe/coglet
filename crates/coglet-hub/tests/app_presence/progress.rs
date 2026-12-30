@@ -259,7 +259,8 @@ async fn a_v10_app_sees_steps_and_moods_and_an_older_app_nothing_new() {
         }
         if shows {
             assert_eq!(moods, ["curious", "wink"]);
-            assert_eq!(steps, [ProgressStep::Working]);
+            // Again after the first words, unless the last ones came within the rate limit.
+            assert!(!steps.is_empty() && steps.iter().all(|s| *s == ProgressStep::Working));
         } else {
             assert_eq!(moods, ["thinking", "happy"]);
             assert!(steps.is_empty());

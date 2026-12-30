@@ -784,7 +784,9 @@ fn a_turn_tells_the_kind_of_each_step() {
     };
     let (endpoint, server) = fixture(
         vec![
+            call("apps_launch"),
             call("files_find"),
+            // Refused after a file search, so it starts no step.
             call("apps_launch"),
             json!({"role":"assistant","content":"ok"}),
         ],
@@ -807,9 +809,10 @@ fn a_turn_tells_the_kind_of_each_step() {
         *told.lock().unwrap(),
         [
             Step::Thinking,
+            Step::Working,
+            Step::Thinking,
             Step::Searching,
             Step::Thinking,
-            Step::Working,
             Step::Thinking
         ]
     );
