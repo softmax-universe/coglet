@@ -84,13 +84,12 @@ class SocketTests(unittest.TestCase):
                     b'{"binding":{},"binding":{}}', b' ' * (MAX_FRAME + 1)):
             self.assertEqual(self.exchange(raw), {'outcome': 'invalid'})
         self.assertEqual(self.call('avatar_make', {'brief': 'not supported'}), {'outcome': 'invalid'})
-        with patch('socket_adapter.DEADLINE', .02):
-            # Held client read is bounded and does not execute any request.
-            with Adapter(self.root / 'second.sock', self.root) as adapter:
-                left, right = socket.socketpair()
-                with left, right:
-                    adapter.handle(left)
-                    self.assertEqual(json.loads(right.recv(100)), {'outcome': 'unavailable'})
+        # Held client read is bounded and does not execute any request.
+        with patch('socket_adapter.DEADLINE', .02), Adapter(self.root / 'second.sock', self.root) as adapter:
+            left, right = socket.socketpair()
+            with left, right:
+                adapter.handle(left)
+                self.assertEqual(json.loads(right.recv(100)), {'outcome': 'unavailable'})
 
     def test_scope_bound_and_exclusive_store(self):
         with self.assertRaises((BlockingIOError, Invalid)):
