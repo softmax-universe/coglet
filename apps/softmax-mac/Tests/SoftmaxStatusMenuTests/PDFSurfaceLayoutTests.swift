@@ -26,10 +26,12 @@ import XCTest
         addTeardownBlock { try FileManager.default.removeItem(at: url) }
         return url
     }
-    func testSearchCalloutsPageSelectionAndRelease() throws {
+    func testSearchCalloutsPageSelectionAndRelease() async throws {
         let url = try fixture(), session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
         XCTAssertNil(session.error)
-        XCTAssertEqual(session.apply(.init(search: "hello", callout: "Look here"))?.matches, 2)
+        _ = session.apply(.init(search: "hello", callout: "Look here"))
+        let found = await session.finishSearch()
+        XCTAssertEqual(found?.matches, 2)
         XCTAssertEqual(session.document?.page(at: 0)?.annotations.count, 1)
         XCTAssertEqual(session.apply(.init(page: 2))?.page, 2)
         XCTAssertNil(session.apply(.init(page: 3)))
@@ -80,6 +82,7 @@ import XCTest
         let session = try XCTUnwrap(original.pdfSession)
         let document = try XCTUnwrap(session.document)
         _ = session.apply(.init(page: 2, search: "Hello", callout: "Keep"))
+        _ = await session.finishSearch()
         session.view.setCurrentSelection(document.page(at: 0)?.selection(for: NSRange(location: 0, length: 5)), animate: false)
         let state = session.snapshot()
         for _ in 1..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep")) }
@@ -101,7 +104,12 @@ import XCTest
         for scale in [1.0, 1.6] {
             for dark in [false, true] {
                 for sidebar in [DisplayPDFUpdate.Sidebar.none, .outline, .thumbnails] {
-                    let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]))
+                    let gate = DispatchSemaphore(value: 0)
+                    let worker = PDFSearchWorker { _ = gate.wait(timeout: .now() + 2) }
+                    defer { gate.signal(); gate.signal() }
+                    let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+                    _ = session.apply(.init(search: "Hello"))
+                    XCTAssertTrue(session.searching)
                     _ = session.apply(.init(sidebar: sidebar))
                     let host = NSHostingView(rootView: PDFSurfaceView(session: session).modifier(SoftmaxTheme())
                         .environment(\.softmaxTextScale, scale).environment(\.colorScheme, dark ? .dark : .light))
@@ -110,6 +118,8 @@ import XCTest
                     window.isReleasedWhenClosed = false
                     window.contentView = host; window.orderBack(nil)
                     host.frame = NSRect(x: 0, y: 0, width: 320, height: 480)
+                    host.sizingOptions = []
+                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     host.layoutSubtreeIfNeeded()
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
                     let frame = session.view.convert(session.view.bounds, to: host)
@@ -121,11 +131,98 @@ import XCTest
                         if control.isDescendant(of: session.view) { continue }
                         XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(rect), "Chrome clipped: \(rect)")
                     }
+                    try assertSearchingContrast(host, dark: dark)
                     session.dispose(); window.contentView = nil; window.close()
                 }
             }
         }
     }
+    func testHeldExtractionAllowsNavigationReplacementAndClose() async throws {
+        let url = try fixture()
+        let entered = expectation(description: "worker extracting")
+        let gate = DispatchSemaphore(value: 0)
+        let worker = PDFSearchWorker {
+            entered.fulfill()
+            _ = gate.wait(timeout: .now() + 5)
+        }
+        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+        _ = session.apply(.init(search: "Hello", callout: "Stale"))
+        await fulfillment(of: [entered], timeout: 2)
+        XCTAssertTrue(session.searching)
+        XCTAssertEqual(session.apply(.init(page: 2))?.page, 2, "Main actor is not blocked by extraction")
+        let old = Task { @MainActor in await session.finishSearch() }
+        await Task.yield()
+        _ = session.apply(.init(search: "world", callout: "Replacement"))
+        let retired = await old.value
+        XCTAssertNil(retired)
+        _ = session.apply(.init(search: ""))
+        XCTAssertFalse(session.searching)
+        session.dispose()
+        gate.signal()
+        // Drain past the cancelled requests before asserting no late document mutation.
+        let drained = expectation(description: "worker drained")
+        worker.submit(.init(data: Data(), query: "x", cancellation: .init()) { _ in drained.fulfill() })
+        await fulfillment(of: [drained], timeout: 2)
+        XCTAssertNil(session.document); XCTAssertNil(session.view.document)
+        XCTAssertEqual(session.matches, 0)
+    }
+
+    func testReplacementUsesPrivateSnapshotAndOnlyLatestCallouts() async throws {
+        let url = try fixture()
+        let entered = expectation(description: "first extraction held")
+        let gate = DispatchSemaphore(value: 0)
+        // Only hold the first page extraction; subsequent pages/requests proceed.
+        let once = PDFSearchWorker.Cancellation()
+        let worker = PDFSearchWorker {
+            if !once.isCancelled {
+                once.cancel(); entered.fulfill(); _ = gate.wait(timeout: .now() + 5)
+            }
+        }
+        let session = PDFSurfaceSession(url: url, policy: .init(allowedFolders: [url]), worker: worker)
+        _ = session.apply(.init(search: "Hello", callout: "Old"))
+        await fulfillment(of: [entered], timeout: 2)
+        try Data("changed on disk".utf8).write(to: url)
+        _ = session.apply(.init(search: "world", callout: "New"))
+        gate.signal()
+        let result = await session.finishSearch()
+        XCTAssertEqual(result?.matches, 2); XCTAssertEqual(result?.truncated, false)
+        for index in 0..<2 {
+            XCTAssertEqual(session.document?.page(at: index)?.annotations.map(\.contents), ["New"])
+        }
+        session.dispose()
+    }
+
+    private func assertSearchingContrast(_ host: NSView, dark: Bool) throws {
+        // Render precisely 1 pixel per point. Sample only the searching label's region.
+        let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == "pdf-searching" })
+        let rect = label.convert(label.bounds, to: host)
+        XCTAssertTrue(host.bounds.contains(rect)); XCTAssertGreaterThan(rect.height, 8)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 480,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        func luminance(_ x: Int, _ y: Int) throws -> Double {
+            let c = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            func linear(_ v: CGFloat) -> Double {
+                v <= 0.04045 ? Double(v) / 12.92 : pow((Double(v) + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent)
+        }
+        let area = rect.intersection(host.bounds)
+        let top = host.isFlipped ? area.minY : host.bounds.height - area.maxY
+        let background = try luminance(Int(area.maxX) - 1, Int(top))
+        XCTAssertEqual(background < 0.5, dark)
+        var best = 1.0
+        for y in Int(top)..<Int(top + area.height) {
+            for x in Int(area.minX)..<Int(area.maxX) {
+                let ink = try luminance(x, y)
+                best = max(best, (max(ink, background) + 0.05) / (min(ink, background) + 0.05))
+            }
+        }
+        XCTAssertGreaterThanOrEqual(best, 4.5, "Searching text at 1x")
+    }
+
     func testWindowCloseReleasesDocument() throws {
         let url = try fixture()
         let window = AppKitDisplaySurfaceWindow(id: UUID(), content: .pdf(url), title: "PDF",

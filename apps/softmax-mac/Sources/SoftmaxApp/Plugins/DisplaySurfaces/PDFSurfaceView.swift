@@ -20,6 +20,7 @@ import SwiftUI
     private let worker: PDFSearchWorker
     private var cancellation: PDFSearchWorker.Cancellation?
     private var generation = UUID()
+    private var navigateToMatch = false
     private var waiters: [CheckedContinuation<DisplayPDFState?, Never>] = []
     struct Entry: Identifiable {
         let id: Int
@@ -94,6 +95,7 @@ import SwiftUI
             clearHighlights()
             if !query.isEmpty, let data = searchData {
                 searching = true
+                navigateToMatch = update.page == nil
                 let token = PDFSearchWorker.Cancellation()
                 cancellation = token
                 let current = generation
@@ -106,7 +108,9 @@ import SwiftUI
                 })
             }
         }
-        if let requested = update.page, let target = document.page(at: requested - 1) { view.go(to: target) }
+        if let requested = update.page, let target = document.page(at: requested - 1) {
+            navigateToMatch = false; view.go(to: target)
+        }
         if let sidebar = update.sidebar { self.sidebar = sidebar }
         return snapshot()
     }
@@ -138,7 +142,7 @@ import SwiftUI
         }
         matches = highlights.count; truncated = result.truncated
         view.highlightedSelections = highlights
-        if update.page == nil, let first = highlights.first { view.go(to: first) }
+        if navigateToMatch, let first = highlights.first { view.go(to: first) }
         searching = false; cancellation = nil
         let completed = waiters; waiters = []
         let state = snapshot()
