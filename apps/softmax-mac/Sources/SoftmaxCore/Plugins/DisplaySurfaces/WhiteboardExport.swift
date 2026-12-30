@@ -23,9 +23,8 @@ public enum WhiteboardExport {
         }
     }
     public static func bounds(_ board: DisplayWhiteboard) -> CGRect {
-        board.elements.filter { $0.step <= board.step }.map(bounds).reduce(CGRect.null) { $0.union($1) }
-            .isNull ? CGRect(x: 0, y: 0, width: 640, height: 480) :
-            board.elements.filter { $0.step <= board.step }.map(bounds).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -24, dy: -24)
+        let rect = board.elements.filter { $0.step <= board.step }.map(bounds).reduce(CGRect.null) { $0.union($1) }
+        return rect.isNull ? CGRect(x: 0, y: 0, width: 640, height: 480) : rect.insetBy(dx: -24, dy: -24)
     }
     public static func arrowHead(_ points: [DisplayWhiteboard.Point]) -> [DisplayWhiteboard.Point] {
         let a = points[0], b = points[1], angle = atan2(b.y - a.y, b.x - a.x)
