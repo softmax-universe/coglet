@@ -38,6 +38,29 @@ import XCTest
         session.release()
     }
 
+    func testLocalOBJDoesNotFollowMaterialReferences() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("triangle.obj")
+        try "mtllib https://example.invalid/never-fetch.mtl\no triangle\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf -3 -2 -1\n"
+            .write(to: url, atomically: true, encoding: .utf8)
+        let session = Scene3DSession(scene: DisplayScene3D(model: url.absoluteString))
+        defer { session.release() }
+        XCTAssertNil(session.failure)
+        XCTAssertEqual(session.parts, ["triangle"])
+        XCTAssertNotNil(session.bounds(of: "triangle"))
+        let view = SCNView()
+        view.scene = session.graph
+        view.pointOfView = session.camera
+        session.nativeView = view
+        session.release(); session.release()
+        XCTAssertNil(view.scene)
+        XCTAssertNil(view.pointOfView)
+        XCTAssertTrue(session.graph.rootNode.childNodes.isEmpty)
+        XCTAssertTrue(session.callouts.isEmpty)
+    }
+
     func testUnreadableModelKeepsTheShownScene() {
         let session = Scene3DSession(scene: DisplayScene3D(parts: parts))
         XCTAssertFalse(session.update(DisplayScene3D(model: "file:///nonexistent/model.usdz")))
