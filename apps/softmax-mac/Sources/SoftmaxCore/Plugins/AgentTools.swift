@@ -7,7 +7,7 @@ public enum AgentToolName {
     public static let all: [String] = DisplayTools.toolNames + [AppLauncherCore.launchTool, ScreenSharingCore.connectTool]
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool]
-        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool]
+        + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + WebTools.names
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -26,7 +26,7 @@ public enum AgentToolName {
     public init(surfaces: DisplaySurfaceManager, launcher: @escaping () -> AppLaunching,
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, appleScript: AppleScriptControlling? = nil,
-                windows: WindowArranging? = nil,
+                windows: WindowArranging? = nil, web: (any WebReading)? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -40,6 +40,7 @@ public enum AgentToolName {
             reminders.toolSet,
             calendar.toolSet
         ] + AccountService.allCases.map { $0.toolSet } + [ClipboardCore(controller: clipboard).toolSet]
+        if let web { builtIn.append(WebTools.toolSet(reader: web)) }
         if let quitter { builtIn.insert(AppQuitCore(controller: quitter, resolver: resolver).toolSet, at: 5) }
         for set in builtIn {
             do { try register(set) } catch { assertionFailure("\(error)") }

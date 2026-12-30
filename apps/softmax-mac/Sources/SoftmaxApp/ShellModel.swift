@@ -347,6 +347,7 @@ final class ShellModel: ObservableObject {
         clipboard: PasteboardClipboard(),
         appleScript: appleScript,
         windows: AXWindowArranger(),
+        web: WebSearchPlugin(),
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.

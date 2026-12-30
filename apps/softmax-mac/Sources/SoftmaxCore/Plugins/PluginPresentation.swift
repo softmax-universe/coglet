@@ -17,6 +17,7 @@ public struct PluginPresentation: Equatable, Sendable {
     public static func order(_ id: String) -> Int { known.firstIndex { $0.id == id } ?? known.count }
 
     private static let known: [(id: String, title: String, line: String, symbol: String)] = [
+        (WebTools.pluginID, "Web & Media Search", "Search public pages, pictures and videos.", "globe"),
         (MusicControlCore.pluginID, "Music", "Play and pause Spotify and Apple Music.", "music.note"),
         (RemindersCore.pluginID, "Reminders", "Timers and reminders from Babybear.", "checklist"),
         (CalendarCore.pluginID, "Mac calendar", "Ask what’s next.", "calendar"),
