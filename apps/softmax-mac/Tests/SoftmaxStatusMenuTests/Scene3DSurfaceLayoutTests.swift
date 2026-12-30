@@ -61,6 +61,41 @@ import XCTest
         XCTAssertTrue(session.callouts.isEmpty)
     }
 
+    func testOBJGroupsFrameAndPinOnlyTheirReferencedVertices() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).obj")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try """
+        v 0 0 0
+        v 2 0 0
+        v 0 2 0
+        v 20 0 0
+        v 22 0 0
+        v 20 2 0
+        g left
+        f 1 2 3
+        g right
+        f 4 5 6
+        """.write(to: url, atomically: true, encoding: .utf8)
+        let session = Scene3DSession(scene: DisplayScene3D(model: url.absoluteString,
+            pins: [.init(label: "Left", part: "left"), .init(label: "Right", part: "right")],
+            camera: .init(part: "right")))
+        defer { session.release() }
+        XCTAssertNil(session.failure)
+        let left = try XCTUnwrap(session.bounds(of: "left"))
+        let right = try XCTUnwrap(session.bounds(of: "right"))
+        XCTAssertEqual(left.center.x, 1, accuracy: 0.01)
+        XCTAssertEqual(right.center.x, 21, accuracy: 0.01)
+        XCTAssertEqual(left.radius, sqrt(2), accuracy: 0.01)
+        XCTAssertEqual(right.radius, left.radius, accuracy: 0.01)
+        XCTAssertEqual(session.orbit.target.x, 21, accuracy: 0.01)
+        XCTAssertEqual(session.orbit.distance, SceneOrbit.framingDistance(radius: right.radius), accuracy: 0.01)
+        XCTAssertEqual(session.callouts.map { $0.point.x }, [1, 21])
+        for name in ["left", "right"] {
+            let node = try XCTUnwrap(session.graph.rootNode.childNode(withName: name, recursively: true))
+            XCTAssertEqual(node.geometry?.sources(for: .vertex).first?.vectorCount, 3)
+        }
+    }
+
     func testUnreadableModelKeepsTheShownScene() {
         let session = Scene3DSession(scene: DisplayScene3D(parts: parts))
         XCTAssertFalse(session.update(DisplayScene3D(model: "file:///nonexistent/model.usdz")))
