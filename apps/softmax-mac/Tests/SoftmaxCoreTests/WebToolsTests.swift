@@ -28,6 +28,35 @@ final class WebToolsTests: XCTestCase {
         XCTAssertEqual(WebText.extract("<b>literal</b>", html: false), "<b>literal</b>")
     }
 
+    func testScriptAndStyleRawTextPreservesFollowingArticle() {
+        for source in [
+            "<script>for(i=0;i<n;i++){}; if(a < b) bad()</script><p>Article</p>",
+            "<ScRiPt><!-- a < b; i<n; '</scripture>'; --></sCrIpT ><p>Article</p>",
+            "<style>/* a < b; '<x'; '</stylesheet>' */</STYLE><p>Article</p>"
+        ] {
+            XCTAssertEqual(WebText.extract(source, html: true), "Article", source)
+        }
+        let hostile = "<script>" + String(repeating: "a < b; i<n; </scripture>", count: 20_000)
+        let start = Date()
+        XCTAssertEqual(WebText.extract(hostile, html: true), "")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertEqual(WebText.extract(hostile + "</script><p>Article</p>", html: true), "Article")
+    }
+
+    func testExtractionReportsActualTextTruncation() {
+        let small = WebText.extractResult("<script>" + String(repeating: "x", count: 9000) + "</script><p>Hi</p>", html: true)
+        XCTAssertEqual(small.text, "Hi")
+        XCTAssertFalse(small.truncated)
+        for (source, limit, expected, truncated) in [
+            ("hello", 5, "hello", false), ("hello!", 5, "hello", true),
+            ("猫猫", 5, "猫", true), ("", 0, "", false), ("a", 0, "", true)
+        ] {
+            let result = WebText.extractResult(source, html: false, limit: limit)
+            XCTAssertEqual(result.text, expected)
+            XCTAssertEqual(result.truncated, truncated)
+        }
+    }
+
     func testUnterminatedHTMLIsLinearAndSuppressesHiddenContent() {
         for opener in ["<", "<!--", "<script>", "<style>", "<noscript>", "<template>"] {
             let hostile = String(repeating: opener, count: 524_288 / opener.utf8.count)
