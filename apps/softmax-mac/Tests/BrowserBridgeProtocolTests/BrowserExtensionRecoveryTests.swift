@@ -122,6 +122,30 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
             await adapter.shutdown()
         }
     }
+    func testStopAndDisconnectDuringEnableDoNotShowTimeoutRecovery() async throws {
+        for end in ["stop", "disconnect", "cancel"] {
+            let (adapter, peer, connection) = await rig(timeoutNs: 100_000_000)
+            peer.holdEnable = true
+            let recovery = BrowserExtensionRecovery(notices: BlockedNoticePresenter())
+            defer { recovery.dismiss() }
+            recovery.show(adapter: adapter, turn: "old", request: "find a page") { _ in XCTFail("no continuation") }
+            let window = try await waitForCard()
+            try XCTUnwrap(buttons(try XCTUnwrap(window.contentView)).first { $0.title == "Turn on and continue" }).performClick(nil)
+            for _ in 0..<100 where !peer.log.contains("extension.enable") { try await Task.sleep(for: .milliseconds(1)) }
+            XCTAssertTrue(peer.log.contains("extension.enable"))
+            if end == "stop" { await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false) }
+            else if end == "disconnect" { await adapter.transportClosed(generation: connection) }
+            else { recovery.dismiss() }
+            try await Task.sleep(for: .milliseconds(150))
+            let reply = try XCTUnwrap(peer.lock.withLock { peer.heldEnableReply })
+            await adapter.receive(reply, generation: connection)
+            try await Task.sleep(for: .milliseconds(30))
+            XCTAssertNil(card())
+            XCTAssertNil(card("extension_enable_failed"))
+            XCTAssertEqual(peer.log.filter { $0 == "extension.enable" }.count, 1)
+            await adapter.shutdown()
+        }
+    }
     func testCancelStopAndDisconnectDismissAndFenceLateProbe() async throws {
         for event in ["cancel", "stop", "disconnect"] {
             let (adapter, peer, connection) = await rig()
