@@ -73,7 +73,7 @@ enum AppReply {
     Stopped,
 }
 async fn request(
-    backend: &AppPresenceBackend,
+    backend: &Arc<AppPresenceBackend>,
     cogent: Arc<Cogent>,
     app: RuntimeApp,
     text: &str,
@@ -115,7 +115,7 @@ async fn request(
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer(
-    backend: &AppPresenceBackend,
+    backend: &Arc<AppPresenceBackend>,
     handle: &FaceHandle,
     cogent: Arc<Cogent>,
     app: RuntimeApp,
