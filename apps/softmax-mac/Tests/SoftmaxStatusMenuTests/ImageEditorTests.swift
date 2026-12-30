@@ -11,7 +11,12 @@ import XCTest
         context.setFillColor(NSColor.white.cgColor); context.fill(CGRect(x: 0, y: 0, width: 100, height: 80))
         return try XCTUnwrap(context.makeImage())
     }
-    func testFlattenedExportHasOnlyCropPixelsAndUndoRestoresRecipe() throws {
+    private func settled(_ session: ImageEditorSession) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while session.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(session.busy)
+    }
+    func testFlattenedExportHasOnlyCropPixelsAndUndoRestoresRecipe() async throws {
         let original = try fixture()
         let session = ImageEditorSession(original: original)
         let recipe = DisplayImageEdit(crop: .init(x: 0.25, y: 0.25, width: 0.5, height: 0.5), outputWidth: 200,
