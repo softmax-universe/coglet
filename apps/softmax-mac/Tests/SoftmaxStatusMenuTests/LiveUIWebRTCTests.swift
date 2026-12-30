@@ -45,8 +45,9 @@ import SoftmaxCore
         guard ready == 1 else { return } // A failed fixture is not a privacy result.
         XCTAssertEqual(recv(receiver, &byte, 1, 0), 1)
         XCTAssertEqual(byte, 42)
-        XCTAssertEqual(recv(receiver, &byte, 1, 0), -1, "Positive control must be fully drained")
+        let drained = recv(receiver, &byte, 1, 0)
         let drainedErrno = errno
+        XCTAssertEqual(drained, -1, "Positive control must be fully drained")
         XCTAssertEqual(drainedErrno, EAGAIN)
 
         let session = LiveUISession(ui: DisplayLiveUI(html: """
