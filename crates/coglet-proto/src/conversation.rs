@@ -39,11 +39,12 @@ pub use crate::conversation_image::{ConversationImage, MAX_IMAGE_FRAME};
 pub const VERSION_V8: u32 = 8;
 /// v9 unifies application, game and page display records.
 pub const VERSION_V9: u32 = 9;
-/// v10: the Mac presentation accepts open, bounded mood names and one-shot gestures.
-/// This is separate from v9's display records. Older peers keep the six legacy moods.
+/// v10 is v9 plus open, bounded mood names and one-shot gestures in `FaceMood`.
+/// Older peers get the six legacy moods.
 pub const VERSION_V10: u32 = 10;
-/// The Mac currently implements v1-v7 plus rich face presentation.
-pub const OFFER_MAC_MOODS: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, VERSION_V10];
+/// `OFFER_V9` plus v10, within the eight-entry Hello bound. v8 makes room: it only
+/// adds `SitePresence`, which the Mac app does not show.
+pub const OFFER_MAC_MOODS: [u32; 8] = [1, 3, 4, 5, 6, 7, VERSION_V9, VERSION_V10];
 /// Server support is not constrained by the Hello array bound.
 pub const SUPPORTED_V9: [u32; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 // Keep Hello within the eight-entry bound understood by older routers.
