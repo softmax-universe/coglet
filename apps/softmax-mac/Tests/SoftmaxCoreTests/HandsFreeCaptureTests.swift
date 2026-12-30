@@ -29,7 +29,7 @@ import FaceMac
         for n in 2...8 { mic.consume(frame(0, Double(n) / 10)) }
         XCTAssertEqual(submitted.count, 1); XCTAssertEqual(begins.count, 1)
         XCTAssertTrue(mic.isOpen, "reply generation must not close hardware capture")
-        mic.consume(frame(0.2, 1))
+        mic.consume(frame(0.2, 0.9))
         XCTAssertEqual(begins.count, 2, "new speech can barge in while a reply is pending")
         XCTAssertGreaterThan(begins[1], begins[0])
         let before = uploaded

@@ -74,7 +74,7 @@ import FaceMac
         // `log show --predicate 'subsystem == "com.softmax.app" && category == "voice"'`.
         session.onTiming = { line in Self.log.notice("turn \(line, privacy: .public)") }
         shell.ptt.onNativeMute = { [weak shell] in
-            guard let shell, shell.handsFree || shell.handsFreeMicLive else { return false }
+            guard let shell, shell.handsFree || shell.handsFreeMicLive || shell.handsFreeTransitioning else { return false }
             shell.stopHandsFree(); return true
         }
         shell.ptt.onMilestone = { [weak self] milestone in
