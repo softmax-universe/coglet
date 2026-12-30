@@ -151,7 +151,11 @@ import SwiftUI
         // Promote and install the menu before asking AppKit to make this window key.
         onWindowsChanged?()
         if content.kindName == "widget" || content.kindName == "shelf" {
-            surface.window?.orderFrontRegardless()
+            // Front order follows slot order, so a cascaded window never hides an earlier one's title bar.
+            for compact in opened.sorted(by: { $0.edgeIndex < $1.edgeIndex }) {
+                guard let window = compact.window, window.level == .floating, !window.isMiniaturized else { continue }
+                window.orderFrontRegardless()
+            }
         } else {
             NSApp.activate(ignoringOtherApps: true)
             surface.window?.makeKeyAndOrderFront(nil)
