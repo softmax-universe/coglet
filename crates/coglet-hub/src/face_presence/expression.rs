@@ -155,3 +155,7 @@ impl FaceHandle {
 fn open(turn: &Turn) -> bool {
     !*turn.cancel.borrow() && !turn.progress.words
 }
+
+#[cfg(test)]
+#[path = "expression_tests.rs"]
+mod tests;
