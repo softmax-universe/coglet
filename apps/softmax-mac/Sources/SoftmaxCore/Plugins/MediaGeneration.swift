@@ -143,9 +143,10 @@ import FoundationNetworking
         let seconds = await duration(url)
         guard !Task.isCancelled, let seconds, seconds.isFinite, seconds > 0,
               seconds <= (clip == .video ? 9 : clip == .music ? 31 : 120) else {
-            try? store.discard(url)
             return Self.unavailable("Gemini returned a clip that could not play or was too long.")
         }
+        store.commit(url)
+        committed = true
         return ["url": url.absoluteString, "kind": clip.rawValue, "bytes": data.count,
                 "duration_seconds": seconds,
                 "note": "Play it with display.show, kind movie, and this url."]
