@@ -91,6 +91,32 @@ async fn an_app_is_shown_only_while_it_answers_and_is_in_front() {
     assert!(backend.runtime_app_at(Some(1)).is_none());
 }
 
+#[tokio::test]
+async fn a_foreground_sequence_never_acquires_a_replacement_runtime() {
+    let root = tempfile::tempdir().unwrap();
+    let backend = backend(root.path()).await;
+    backend.set_runtime_apps(vec![app("w1", NOTES)]).await.unwrap();
+    backend.runtime_app_ready("w1").await.unwrap();
+    backend.foreground(1, NOTES.into()).await.unwrap();
+    assert_eq!(backend.runtime_app_at(Some(1)).unwrap().runtime_id, "w1");
+    backend.runtime_app_silent("w1").await.unwrap();
+    assert!(backend.runtime_app_at(Some(1)).is_none());
+    backend.foreground(2, NOTES.into()).await.unwrap();
+    backend.runtime_app_ready("w1").await.unwrap();
+    assert!(backend.runtime_app_at(Some(2)).is_none(), "unconfirmed when captured");
+    backend.set_runtime_apps(vec![app("w2", NOTES)]).await.unwrap();
+    backend.runtime_app_ready("w2").await.unwrap();
+    assert_eq!(backend.runtime_app_at(None).unwrap().runtime_id, "w2");
+    assert!(backend.runtime_app_at(Some(1)).is_none(), "w1 cannot turn into w2");
+    assert!(backend.runtime_app_at(Some(2)).is_none());
+    backend.foreground(3, NOTES.into()).await.unwrap();
+    assert_eq!(backend.runtime_app_at(Some(3)).unwrap().runtime_id, "w2");
+    let mut changed = app("w2", NOTES);
+    changed.path += "/different";
+    backend.set_runtime_apps(vec![changed]).await.unwrap();
+    assert!(backend.runtime_app_at(Some(3)).is_none(), "the route is pinned too");
+}
+
 #[test]
 fn the_computer_id_is_made_once() {
     let home = tempfile::tempdir().unwrap();
