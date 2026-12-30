@@ -95,6 +95,32 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
         XCTAssertEqual(peer.log, ["extension.status", "extension.status"])
         await adapter.shutdown()
     }
+    func testLostEnableReplyShowsManualRecoveryWithoutRetryOrContinuation() async throws {
+        for end in ["stop", "disconnect"] {
+            let (adapter, peer, connection) = await rig(timeoutNs: 100_000_000)
+            peer.holdEnable = true
+            let recovery = BrowserExtensionRecovery(notices: BlockedNoticePresenter())
+            defer { recovery.dismiss() }
+            var requests: [String] = []
+            recovery.show(adapter: adapter, turn: "old", request: "find a page") { requests.append($0) }
+            let window = try await waitForCard()
+            try XCTUnwrap(buttons(try XCTUnwrap(window.contentView)).first { $0.title == "Turn on and continue" }).performClick(nil)
+            let failure = try await waitForCard("extension_enable_failed")
+            // Let deadline cleanup finish, then deliver the successful but now stale reply.
+            try await Task.sleep(for: .milliseconds(150))
+            let reply = try XCTUnwrap(peer.lock.withLock { peer.heldEnableReply })
+            await adapter.receive(reply, generation: connection)
+            try await Task.sleep(for: .milliseconds(30))
+            XCTAssertTrue(failure.isVisible)
+            XCTAssertEqual(buttons(try XCTUnwrap(failure.contentView)).filter { !$0.title.isEmpty }.map(\.title), ["OK"])
+            XCTAssertEqual(peer.log, ["extension.status", "extension.status", "extension.enable"])
+            XCTAssertTrue(requests.isEmpty)
+            if end == "stop" { await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false) }
+            else { await adapter.transportClosed(generation: connection) }
+            XCTAssertNil(card("extension_enable_failed"))
+            await adapter.shutdown()
+        }
+    }
     func testCancelStopAndDisconnectDismissAndFenceLateProbe() async throws {
         for event in ["cancel", "stop", "disconnect"] {
             let (adapter, peer, connection) = await rig()
