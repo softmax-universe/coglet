@@ -158,6 +158,35 @@ fn an_expired_account_is_not_replaced_by_another_and_can_sign_in_again() {
 }
 
 #[test]
+fn an_expired_default_beyond_the_first_page_is_never_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("gmail-accounts.json");
+    let (accounts, asked, world) = keeping(two());
+    let accounts = accounts.kept_at(file.clone());
+    assert_eq!(ask(&accounts, "default", Some("ca_old"))["state"], "connected");
+    {
+        let mut connections = world.lock().unwrap();
+        connections[1]["status"] = json!("EXPIRED");
+        for index in 0..50 {
+            connections.insert(1, connection(&format!("ca_pending_{index}"), "INITIATED", "2026-03", ""));
+        }
+    }
+    assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    let listed = ask(&accounts, "status", None);
+    assert_eq!(listed["accounts"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["accounts"][0]["id"], "ca_old");
+    assert_eq!(listed["accounts"][0]["expired"], true);
+    assert_eq!(listed["accounts"][0]["default"], true);
+    assert_eq!(listed["accounts"][1]["default"], false);
+    assert_eq!(read(&accounts, &asked).unwrap_err(), "sign_in_again");
+    let (restarted, asked, _) = keeping(world.lock().unwrap().clone());
+    let restarted = restarted.kept_at(file);
+    assert_eq!(read(&restarted, &asked).unwrap_err(), "sign_in_again");
+    assert_eq!(ask(&restarted, "default", Some("ca_new"))["state"], "connected");
+    assert_eq!(read(&restarted, &asked).unwrap(), "ca_new");
+}
+
+#[test]
 fn an_older_active_duplicate_does_not_hide_a_replacement() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("gmail-accounts.json");
