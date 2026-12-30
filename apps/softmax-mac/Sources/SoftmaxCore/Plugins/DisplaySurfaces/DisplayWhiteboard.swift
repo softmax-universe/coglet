@@ -80,7 +80,16 @@ public enum WhiteboardError: Error { case invalid, unsupportedDiagram, unsupport
                 if past.count > 20 { past.removeFirst() }
                 switch command {
                 case .put(let element): try Self.put(element, into: &next, user: user)
-                case .putAll(let elements): try elements.forEach { try Self.put($0, into: &next, user: user) }
+                case .replaceDiagram(let id, let elements):
+                    guard !id.isEmpty, id.utf8.count <= 80 else { throw WhiteboardError.invalid }
+                    let removed = Set(next.elements.filter { $0.diagramID == id }.map(\.id))
+                    next.elements.removeAll { $0.diagramID == id }
+                    for var element in elements {
+                        element.diagramID = id
+                        try Self.put(element, into: &next, user: user)
+                    }
+                    let retained = Set(next.elements.map(\.id))
+                    next.highlighted.removeAll { removed.contains($0) && !retained.contains($0) }
                 case .clear: next = DisplayWhiteboard()
                 case .step(let step): next.step = step
                 case .highlight(let ids): next.highlighted = ids
