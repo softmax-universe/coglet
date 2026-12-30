@@ -26,8 +26,7 @@ pub const REFUSED: &str = "Not available in a turn that has read private app dat
 pub fn read(capability: &str, result: &Value) -> bool {
     // Scene part names come from local model files and can contain a sender's instructions.
     // These tools also change windows, so do not add them to TOOLS (allowed_after's read set).
-    (TOOLS.contains(&capability)
-        || matches!(capability, "display.show_3d" | "display.update_3d"))
+    (TOOLS.contains(&capability) || matches!(capability, "display.show_3d" | "display.update_3d"))
         && result.get("error").is_none()
 }
 
