@@ -122,6 +122,8 @@ public struct Utterance: Sendable, Equatable {
             }
         }
     }
+    /// Preserve the stop press's timestamp, but do not submit while it could hide.
+    private var pendingToggleFinish: TimeInterval?
     private var liveForwarded = false
     private var liveStartDeferred = false
     private var settingState = false
