@@ -31,6 +31,8 @@ private struct MuteTokens: RealtimeTokenSource {
     func testMuteSamplesDuplexAndTruncatesBeforeCaptureSwitchesToPTTClock() async throws {
         // Provider has finished, but only 600 ms of its two-second reply was heard.
         let shell = ShellModel(testing: true), device = MutePlaybackDevice(), socket = MuteSocket()
+        shell.replies.modes.voice = true
+        shell.replies.modes.outputMuted = false
         shell.faceHost = FaceHost(shell: shell, playbackDevice: device)
         var receive: (@MainActor (String) -> Void)?
         let session = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime, tokens: MuteTokens()),
