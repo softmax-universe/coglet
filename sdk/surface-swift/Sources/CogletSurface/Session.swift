@@ -122,6 +122,7 @@ public extension SurfaceNativeBackend {
 /// call concurrently or on a real-time audio thread. All public dispatch/tick
 /// errors are fatal: stop, close the transport, and establish a fresh session.
 public final class SurfaceSession {
+    var captureModeMarker: String?
     private let ledger: SurfaceLedger
     private let backend: any SurfaceNativeBackend
     private let boundCoglets: Set<String>
