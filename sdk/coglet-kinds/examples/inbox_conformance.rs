@@ -46,10 +46,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             InboxQuery::Remove { entry_id } => Some(InboxReply::Removed {
                 existed: entries.remove(&entry_id).is_some(),
             }),
-            InboxQuery::GetRules => Some(InboxReply::Rules { rules: rules.clone() }),
+            InboxQuery::GetRules => Some(InboxReply::Rules {
+                rules: rules.clone(),
+            }),
             InboxQuery::SetRules { rules: next } => {
                 rules = next;
-                Some(InboxReply::Rules { rules: rules.clone() })
+                Some(InboxReply::Rules {
+                    rules: rules.clone(),
+                })
             }
         };
         let result = reply.map(Outcome::Ok).unwrap_or_else(|| {
