@@ -124,36 +124,60 @@ public struct BearAppearanceSync {
             if !hasPendingChoice { _ = cache.receive(appearance) }
             return nil
         }
+        // The sent write landed but its reply did not: exactly one revision on, with its values.
+        if let sent = s.sent, explicit, revision == sent.revision &+ 1,
+           sent.avatar == nil || sent.avatar == appearance.avatar,
+           sent.colors == nil || sent.colors == appearance.colors {
+            acknowledge(sent, revision: revision, in: &s)
+        }
         let dirty = s.dirtyBear || s.dirtyColors
         if dirty {
             if s.revision == nil && explicit { s.blocked = true }
             if let expected = s.revision, expected != revision { s.blocked = true }
         }
         s.revision = revision
-        state = s
-        if dirty {
-            guard !s.blocked else { return nil }
-            return Change(if_revision: revision,
-                          avatar: s.dirtyBear ? preferences.bear : nil,
-                          colors: s.dirtyColors ? preferences.scheme : nil)
+        var change: Change?
+        if dirty && !s.blocked {
+            let next = Change(if_revision: revision,
+                              avatar: s.dirtyBear ? preferences.bear : nil,
+                              colors: s.dirtyColors ? preferences.scheme : nil)
+            s.sent = Sent(revision: revision, avatar: next.avatar, colors: next.colors, generation: generation)
+            change = next
         }
-        cache.acknowledgeLocalChoice(appearance)
-        _ = cache.receive(appearance)
-        return nil
+        state = s
+        if !dirty {
+            cache.clearLocalChoice()
+            _ = cache.receive(appearance)
+        }
+        return change
     }
 
+    /// `generation` names the read that produced the write. An edit made while it was in
+    /// flight stays pending, against the revision the server now has.
     public func finish(_ appearance: BearAppearance, conflict: Bool, owner: String, generation: UInt64) {
         var s = state
-        guard s.owner == owner, s.generation == generation,
+        guard s.owner == owner, let sent = s.sent, sent.generation == generation,
               let revision = appearance.revision, appearance.explicit != nil else { return }
-        s.revision = revision
-        s.blocked = conflict
-        if !conflict {
-            s.dirtyBear = false
-            s.dirtyColors = false
-            cache.acknowledgeLocalChoice(appearance)
+        if conflict {
+            s.sent = nil
+            s.revision = revision
+            s.blocked = true
+        } else {
+            acknowledge(sent, revision: revision, in: &s)
         }
         state = s
-        if !conflict { _ = cache.receive(appearance) }
+        if !conflict && !s.dirtyBear && !s.dirtyColors {
+            cache.acknowledgeLocalChoice(appearance)
+            _ = cache.receive(appearance)
+        }
+    }
+
+    /// Only fields still holding the sent value are saved; newer picks remain pending.
+    private func acknowledge(_ sent: Sent, revision: UInt64, in s: inout State) {
+        if let avatar = sent.avatar, preferences.bear == avatar { s.dirtyBear = false }
+        if let colors = sent.colors, preferences.scheme == colors { s.dirtyColors = false }
+        s.sent = nil
+        s.revision = revision
+        s.blocked = false
     }
 }
