@@ -884,6 +884,10 @@ public final class SurfaceSession {
                     return CBORMapEntry(operation.name, .text("https://coglet.dev/spec/messages/" + parts[0] + ".schema.json#/$defs/" + parts[1]))
                 }))])
         }
+        if let marker = captureModeMarker {
+            entries.append(.record([("name", .text(marker)), ("events", .array([])), ("reads", .array([])),
+                ("actions", .array([])), ("exclusive", .array([])), ("schemas", .map([]))]))
+        }
         try emit(.message("capabilities", .record([("revision", .unsigned(revision)), ("clock", .unsigned(now)),
             ("entries", .array(entries)), ("correlation_id", .text(correlation()))])))
     }
