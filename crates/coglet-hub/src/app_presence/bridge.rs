@@ -62,7 +62,7 @@ pub struct Bridge {
     next: std::sync::atomic::AtomicU64,
 }
 impl Bridge {
-    pub fn new(backend: Arc<AppPresenceBackend>, accounts: Arc<Accounts>) -> Arc<Self> {
+    pub(super) fn new(backend: Arc<AppPresenceBackend>, accounts: Arc<Accounts>) -> Arc<Self> {
         Arc::new(Self {
             backend,
             accounts,

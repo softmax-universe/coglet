@@ -172,6 +172,8 @@ async fn domain_indices_and_read_only_resources_round_trip() {
     .unwrap();
     let face = format!("coglet:{}", SecretKey::generate().public());
     let backend = AppPresenceBackend::new(kernel, &face, clock).unwrap();
+    use crate::face_presence::PresenceBackend;
+    backend.init_or_upsert_face(device).await.unwrap();
     let (accounts, _) = signed_in(json!({"status":200,"data":[]}));
     let bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
     let (mut adapter, hub) = UnixStream::pair().unwrap();
