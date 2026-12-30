@@ -95,12 +95,16 @@ public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
     public let pending: HubPendingDomainUpdate?
     public let place: HubPlace?
     public let isForeground: Bool
+    /// The router lists a live connection at the place in front. Never taken from what the
+    /// app or site says about itself, and it grants nothing.
+    public let isConnected: Bool
     public var unread: Int { pending?.count ?? 0 }
 
     public init(id: String, label: String, symbol: String, app: RunningCompanionApp?,
-                pending: HubPendingDomainUpdate?, isForeground: Bool, place: HubPlace? = nil) {
+                pending: HubPendingDomainUpdate?, isForeground: Bool, place: HubPlace? = nil,
+                isConnected: Bool = false) {
         self.id = id; self.label = label; self.symbol = symbol
-        self.place = place
+        self.place = place; self.isConnected = isConnected
         self.app = app; self.pending = pending; self.isForeground = isForeground
     }
 }
