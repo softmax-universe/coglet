@@ -112,7 +112,10 @@ import SoftmaxCore
                 }
             }
             player.play()
-        } catch { failure = "Room audio unavailable" }
+        } catch {
+            stopMicrophone() // Also discard a partially configured or failed output engine.
+            failure = "Room audio unavailable"
+        }
     }
 
     private func releaseOutput() {
