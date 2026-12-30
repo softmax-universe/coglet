@@ -269,7 +269,7 @@ import FoundationNetworking
     func testTheBrokerIsAskedForTheGeminiScopeAndOnlyACleanKeyIsUsed() async throws {
         let directory = try folder()
         let broker = directory.appendingPathComponent("token-broker")
-        try "#!/bin/sh\n[ \"$1 $2 $3\" = 'exec --scope gemini.inference' ] || exit 1\nshift 6\nGEMINI_API_KEY=fixture-key exec \"$@\"\n"
+        try "#!/bin/sh\n[ \"$1 $2 $3\" = 'exec --scope user/coglet-gemini-api-key' ] || exit 1\nshift 6\nGEMINI_API_KEY=fixture-key exec \"$@\"\n"
             .write(to: broker, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: broker.path)
         let key = await GeminiKeyBroker(executable: broker.path, environment: [:]).key()
