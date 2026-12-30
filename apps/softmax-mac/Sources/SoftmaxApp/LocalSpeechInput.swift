@@ -49,6 +49,8 @@ import FaceMac
     private var streamRequest: SFSpeechAudioBufferRecognitionRequest?
     private var streamTask: SFSpeechRecognitionTask?
     private var streamID: UUID?
+    /// Kept for as long as its task, which is not known to retain it.
+    private var streamRecognizer: SFSpeechRecognizer?
 
     /// Words to show while the key is held; `transcribe` of the whole capture stays authoritative.
     /// Never prompts: without an earlier grant there are no partials.
@@ -63,7 +65,7 @@ import FaceMac
         request.shouldReportPartialResults = true
         let bounded = SpeechHints.bounded(hints ?? names())
         if !bounded.isEmpty { request.contextualStrings = bounded }
-        streamRequest = request
+        streamRequest = request; streamRecognizer = recognizer
         streamTask = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, _ in
             guard let text = result?.bestTranscription.formattedString else { return }
             Task { @MainActor in
@@ -81,7 +83,7 @@ import FaceMac
     func finishStreaming() {
         streamID = nil
         streamRequest?.endAudio(); streamRequest = nil
-        streamTask?.cancel(); streamTask = nil
+        streamTask?.cancel(); streamTask = nil; streamRecognizer = nil
     }
     private static func buffer(_ frame: PCMFrame) -> AVAudioPCMBuffer? {
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: frame.sampleRate, channels: 1, interleaved: false),
