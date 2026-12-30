@@ -240,7 +240,12 @@ impl Accounts {
             }
             index += 1;
         }
-        if !listed.iter().any(|a| Some(&a.id) == chosen.as_ref()) {
+        // Status must not resolve a missing saved choice by picking another mailbox.
+        // As in chosen(), a replacement is unambiguous only with one active account.
+        if chosen.is_none()
+            || (!listed.iter().any(|a| Some(&a.id) == chosen.as_ref())
+                && listed.iter().filter(|a| a.works()).count() == 1)
+        {
             chosen = listed.iter().find(|a| a.works()).map(|a| a.id.clone());
         }
         {
