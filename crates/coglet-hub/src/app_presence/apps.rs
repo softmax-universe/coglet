@@ -376,6 +376,7 @@ mod tests {
         let cogent = Arc::new(Cogent::new(Settings {
             cloudflared: tool.clone(),
             url: cogora(tell),
+            stream_turn_logs: false,
         }));
         let watching = tokio::spawn(watch(backend.clone(), cogent.clone(), "mine".into()));
         let shown = || backend.places().iter().any(|p| p.name == "Notes");
@@ -406,7 +407,7 @@ mod tests {
             let _ = std::fs::remove_file(&entered); let _ = std::fs::remove_file(&release);
             std::fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\nwhile test ! -f '{}'; do sleep 0.01; done\necho aa.bb.cc\n", entered.display(), release.display())).unwrap();
             let (tell, sent) = std::sync::mpsc::channel(); let c = Arc::new(Cogent::new(Settings { cloudflared: tool.clone(),
-                url: cogora(tell), })); let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
+                url: cogora(tell), stream_turn_logs: false })); let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
             cancel.send(false).unwrap(); let asking =
                 tokio::spawn(async move { request(&b, c, a, "hello", false, || true, stop).await });
             let until = Instant::now() + Duration::from_secs(5); while !entered.exists() && Instant::now() < until {
@@ -426,6 +427,7 @@ mod tests {
         let cogent = Arc::new(Cogent::new(Settings {
             cloudflared: tool.clone(),
             url: cogora(tell),
+            stream_turn_logs: false,
         }));
         let watching = tokio::spawn(watch(backend.clone(), cogent, "mine".into()));
         tokio::time::sleep(Duration::from_millis(500)).await;

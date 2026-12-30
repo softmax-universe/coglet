@@ -1,4 +1,44 @@
     #[test]
+    fn an_app_is_asked_through_the_cogent_and_only_its_number_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = json!({"kind": "cogent.answer", "body": {"say": "old", "number": 0}});
+        let said = format!(
+            "data: {stale}\n\ndata: {{\"kind\":\"cogent.answer\",\"body\":{{\"say\":\"A list.\",\"number\":NUMBER}}}}\n\n"
+        );
+        let (url, told) = cogora(vec![
+            whose(),
+            (302, String::new()),
+            whose(),
+            (200, said),
+            (403, String::new()),
+        ]);
+        let cogent = Cogent::new(Settings {
+            stream_turn_logs: false,
+            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            url,
+        });
+        let app = "/user/dana/runtimes/w1";
+        let ask = || {
+            cogent.ask_app(
+                app,
+                Some("What is open?"),
+                false,
+                Duration::from_secs(5),
+                || true,
+            )
+        };
+        assert_eq!(ask().unwrap()["say"], "A list.");
+        assert_eq!(ask(), Err("denied"));
+        for _ in 0..3 {
+            told.recv().unwrap();
+        }
+        let (head, body) = told.recv().unwrap();
+        assert!(head.starts_with("post /v1/coglets/user/dana/cogent-web:ask "));
+        assert_eq!(body["body"]["app_ask"]["path"], app);
+        assert_eq!(body["body"]["app_ask"]["text"], "What is open?");
+    }
+
+    #[test]
     fn stopped_app_questions_never_send_after_held_setup() {
         use std::sync::{
             Arc,
@@ -20,6 +60,7 @@
             let cogent = Arc::new(Cogent::new(Settings {
                 cloudflared: executable,
                 url,
+                stream_turn_logs: false,
             }));
             let stopped = Arc::new(AtomicBool::new(false));
             let mut lock = cogent.state.lock().unwrap();
