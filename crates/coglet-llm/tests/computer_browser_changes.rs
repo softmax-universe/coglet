@@ -45,12 +45,12 @@ fn only_ids_and_labels_in_their_form_are_shown() {
 }
 
 #[test]
-fn a_long_list_keeps_the_newest() {
-    let all: Vec<Value> = (0..70).map(|n| json!({"id":format!("{n:032x}")})).collect();
-    let out = seen(Some(json!(all)));
-    assert_eq!(out["changes"].as_array().unwrap().len(), 64);
-    assert_eq!(out["changes"][63], all[69]);
-    assert_eq!(out["older_changes_not_shown"], 6);
+fn a_long_list_is_not_cut_with_the_nodes() {
+    let all: Vec<Value> = (0..1000).map(|n| json!({"id":format!("{n:032x}")})).collect();
+    let mut page = snapshot(Some(json!(all)));
+    page["truncated"] = json!(true);
+    let out = Session::new(SystemTime::now()).result("browser.snapshot", &page);
+    assert_eq!(out["changes"], json!(all));
 }
 
 #[test]
