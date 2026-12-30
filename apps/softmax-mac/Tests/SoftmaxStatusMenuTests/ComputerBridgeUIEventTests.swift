@@ -34,18 +34,20 @@ final class ComputerBridgeUIEventTests: XCTestCase {
                              socklen_t(MemoryLayout<Int32>.size)) == 0 else {
                 throw ComputerDomainBridge.WireError.invalid
             }
-            // Large writes first, since the buffer may exceed 64 KiB; then single
-            // bytes, so that no space at all is left.
-            let filler = [UInt8](repeating: 0x7e, count: 4096)
+            // MSG_DONTWAIT alone does not keep a Darwin send from blocking, so fill
+            // in non-blocking mode, then restore the blocking socket before writing.
+            let flags = fcntl(fd, F_GETFL)
+            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else {
+                throw ComputerDomainBridge.WireError.invalid
+            }
+            let filler = [UInt8](repeating: 0x7e, count: 1)
             try filler.withUnsafeBytes { bytes in
-                var chunk = bytes.count
-                for _ in 0..<131072 {
-                    let n = Darwin.send(fd, bytes.baseAddress!, chunk, MSG_DONTWAIT)
+                for _ in 0..<1_048_576 {
+                    let n = Darwin.send(fd, bytes.baseAddress!, bytes.count, 0)
                     if n < 0 {
-                        guard errno == EAGAIN || errno == EWOULDBLOCK else {
+                        guard errno == EAGAIN || errno == EWOULDBLOCK, fcntl(fd, F_SETFL, flags) == 0 else {
                             throw ComputerDomainBridge.WireError.invalid
                         }
-                        if chunk > 1 { chunk = 1; continue }
                         full.signal()
                         // Same per-send path used by the production event writer.
                         try ComputerDomainBridge.write(payload.value, fd: fd, nonblocking: true)
