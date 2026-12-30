@@ -1,8 +1,10 @@
 import Foundation
 
-/// AppKit global screen points: origin at the primary display's bottom-left, y increasing upward.
-/// A supplied targetFrame is a snapshot, not a tracked window or a request for window access.
+/// Global screen points with the origin at the primary display's top-left and y increasing downward:
+/// the space of the `screen.active_window` bounds. `targetFrame` is a snapshot of a window's bounds that
+/// marks are relative to; the window is neither tracked nor read.
 public struct ScreenAnnotations: Codable, Equatable, Sendable {
+    public static let defaultLifetime = 10.0
     public struct Frame: Codable, Equatable, Sendable {
         public let x: Double
         public let y: Double
@@ -12,28 +14,32 @@ public struct ScreenAnnotations: Codable, Equatable, Sendable {
             self.x = x; self.y = y; self.width = width; self.height = height
         }
         var valid: Bool {
-            [x, y, width, height].allSatisfy { $0.isFinite && abs($0) <= 100_000 }
-                && width > 0 && height > 0
+            [x, y, width, height].allSatisfy { $0.isFinite && abs($0) <= 100_000 } && width > 0 && height > 0
         }
     }
     public struct Mark: Codable, Equatable, Sendable {
-        public enum Kind: String, Codable, Sendable { case highlight, circle, arrow, callout, pointer }
+        public enum Kind: String, Codable, Sendable, CaseIterable { case highlight, circle, arrow, callout, pointer }
+        /// The corner of `frame` an arrow starts at; it points at the opposite corner.
+        public enum Corner: String, Codable, Sendable, CaseIterable {
+            case topLeft = "top_left", topRight = "top_right", bottomLeft = "bottom_left", bottomRight = "bottom_right"
+        }
         public let kind: Kind
         public let frame: Frame
         public let label: String?
-        public init(kind: Kind, frame: Frame, label: String? = nil) {
-            self.kind = kind; self.frame = frame; self.label = label
+        public let tail: Corner?
+        public init(kind: Kind, frame: Frame, label: String? = nil, tail: Corner? = nil) {
+            self.kind = kind; self.frame = frame; self.label = label; self.tail = tail
         }
     }
     public let marks: [Mark]
     public let ttl: Double?
     public let targetFrame: Frame?
-    public var lifetime: Double { ttl ?? 10 }
+    public var lifetime: Double { ttl ?? Self.defaultLifetime }
     public init(marks: [Mark], ttl: Double? = nil, targetFrame: Frame? = nil) {
         self.marks = marks; self.ttl = ttl; self.targetFrame = targetFrame
     }
     public func validate() throws {
-        guard (1...32).contains(marks.count), lifetime.isFinite, (0.1...60).contains(lifetime),
+        guard (1...32).contains(marks.count), lifetime.isFinite, (1...60).contains(lifetime),
               targetFrame.map(\.valid) ?? true,
               marks.allSatisfy({ mark in
                   mark.frame.valid && (mark.label.map { !$0.isEmpty && $0.utf8.count <= 80 } ?? true)
@@ -42,8 +48,8 @@ public struct ScreenAnnotations: Codable, Equatable, Sendable {
 }
 
 @MainActor public protocol ScreenAnnotationHosting: AnyObject {
-    /// Replaces the entire batch; implementation owns expiry and user dismissal.
-    func show(_ annotations: ScreenAnnotations)
+    /// Replaces every mark and returns how many are on a display. The host owns expiry and dismissal.
+    func show(_ annotations: ScreenAnnotations) -> Int
     func clear()
 }
 
@@ -54,13 +60,16 @@ extension DisplayTools {
         let frame: [String: Any] = ["type": "object", "additionalProperties": false,
             "properties": ["x": number, "y": number, "width": number, "height": number],
             "required": ["x", "y", "width", "height"]]
+        let mark: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["kind", "frame"],
+            "properties": [
+                "kind": ["type": "string", "enum": ScreenAnnotations.Mark.Kind.allCases.map(\.rawValue)] as [String: Any],
+                "tail": ["type": "string", "enum": ScreenAnnotations.Mark.Corner.allCases.map(\.rawValue)] as [String: Any],
+                "frame": frame, "label": PluginTool.string(80)]]
+        // The planner clips descriptions at 512 characters.
         return [PluginTool(name: Self.annotationToolNames[0],
-            description: "Replace temporary click-through screen annotations. AppKit global screen points, bottom-left origin, y upward (not screenshot pixels). Optional targetFrame translates marks relative to a caller-supplied window-frame snapshot; no tracking. Up to 32 marks: highlight, circle, arrow (bottom-left to top-right of frame), callout (auto numbered), pointer (pulsing ring). Positive frame sizes; optional label up to 80 UTF-8 bytes. ttl defaults to 10 seconds, range 0.1-60. Escape where available or Dismiss Overlay in the status menu clears all marks.",
-            properties: ["marks": ["type": "array", "minItems": 1, "maxItems": 32,
-                "items": ["type": "object", "additionalProperties": false,
-                    "properties": ["kind": ["type": "string", "enum": ["highlight", "circle", "arrow", "callout", "pointer"]],
-                        "frame": frame, "label": PluginTool.string(80)], "required": ["kind", "frame"]]],
-                "ttl": ["type": "number", "minimum": 0.1, "maximum": 60], "targetFrame": frame],
+            description: "Point at things on the Mac's screen with temporary click-through marks, replacing earlier ones. Frames are screen points, top-left origin, y down, like screen.active_window bounds. targetFrame (a window's bounds) makes mark frames relative to it. callout marks are numbered in order. An arrow runs from the tail corner of its frame (default bottom_left) to the opposite one. ttl seconds, default 10, 1-60.",
+            properties: ["marks": ["type": "array", "minItems": 1, "maxItems": 32, "items": mark] as [String: Any],
+                "ttl": ["type": "number", "minimum": 1, "maximum": 60] as [String: Any], "targetFrame": frame],
             required: ["marks"], perform: { args in
                 guard Set(args.keys).isSubset(of: ["marks", "ttl", "targetFrame"]),
                       JSONSerialization.isValidJSONObject(args) else { throw AgentToolArguments.Failure.invalid }
@@ -69,12 +78,15 @@ extension DisplayTools {
                 let batch = try JSONDecoder().decode(ScreenAnnotations.self, from: data)
                 try batch.validate()
                 guard self.surfaces.isEnabled, let host = self.surfaces.annotationHost else { return ["error": "Unavailable"] }
-                host.show(batch)
-                return ["shown": batch.marks.count, "ttl": batch.lifetime]
-            }), PluginTool(name: Self.annotationToolNames[1], description: "Immediately clear all screen annotations.", perform: { args in
-                try AgentToolArguments.empty(args)
-                self.surfaces.annotationHost?.clear()
-                return ["cleared": true]
-            })]
+                let shown = host.show(batch)
+                guard shown > 0 else { return ["error": "Denied", "note": "No mark is on a display."] }
+                return ["shown": shown, "ttl": batch.lifetime]
+            }),
+            PluginTool(name: Self.annotationToolNames[1], description: "Remove every screen annotation now.",
+                perform: { args in
+                    try AgentToolArguments.empty(args)
+                    self.surfaces.annotationHost?.clear()
+                    return ["cleared": true]
+                })]
     }
 }
