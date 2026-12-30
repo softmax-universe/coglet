@@ -313,9 +313,10 @@ impl Runtime {
                                     && let Some((cogent, app)) = cogent.clone().zip(backend.runtime_app_at(focus_seq))
                                 {
                                     let current = || backend.computer_session() == epoch && handle.generation() == generation;
-                                    apps::answer(&backend, &handle, cogent, app, &turn_id, &question, matches!(source, Source::Voice), current, cancelled, &log, &quiet).await;
-                                    let _=backend.attention_call(&target,&turn_id,true).await;
-                                    return turn_id;
+                                    if apps::answer(&backend, &handle, cogent, app, &turn_id, &question, matches!(source, Source::Voice), current, cancelled.clone(), &log, &quiet).await {
+                                        let _=backend.attention_call(&target,&turn_id,true).await;
+                                        return turn_id;
+                                    }
                                 }
                                 let (prior, places, withheld, private_before): (cogent::Past, Vec<Option<Value>>, Vec<bool>, bool) = {
                                     let mut h = history.lock().unwrap();

@@ -88,22 +88,14 @@ fn hold_after_answer(quiet: &super::secret_talk::Quiet, question: &str, answer: 
     }
 }
 
-/// Asks `app` the question of `turn` and speaks what it answers, unless the turn is cancelled
-/// or no longer `current`.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn answer(
-    backend: &AppPresenceBackend,
-    handle: &FaceHandle,
-    cogent: Arc<Cogent>,
-    app: RuntimeApp,
-    turn: &str,
-    text: &str,
-    voice: bool,
-    current: impl Fn() -> bool,
+/// Routing failure leaves the turn open for computer use; stopped turns never fall back.
+#[derive(Debug, PartialEq)]
+enum AppReply { Answer(String), Fallback, Stopped }
+async fn request(
+    backend: &AppPresenceBackend, cogent: Arc<Cogent>, app: RuntimeApp,
+    text: &str, voice: bool, current: impl Fn() -> bool,
     mut cancelled: signal::Receiver<bool>,
-    log: &TurnLog,
-    quiet: &super::secret_talk::Quiet,
-) {
+) -> AppReply {
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();
     let destination = app.clone();
     let asking = tokio::task::spawn_blocking(move || {
@@ -111,29 +103,40 @@ pub(super) async fn answer(
     });
     let answer = tokio::select! {
         biased;
-        _ = cancelled.wait_for(|v| *v) => None,
-        answer = asking => Some(answer.ok().and_then(|a| a.ok()).unwrap_or_default()),
+        _ = cancelled.wait_for(|v| *v) => return AppReply::Stopped,
+        answer = asking => answer.ok().and_then(Result::ok),
     };
-    if answer.as_ref().is_some_and(|a| !a["say"].is_string()) {
+    let said = answer.as_ref().and_then(|a| a["say"].as_str());
+    if said.is_none() {
         let _ = backend.runtime_app_silent(&destination).await;
     }
-    let said = answer
-        .as_ref()
-        .and_then(|a| a["say"].as_str().or_else(|| a["trouble"].as_str()));
-    // Inspect even an answer that cannot be spoken: it can prompt the next request.
-    hold_after_answer(quiet, text, said.unwrap_or_default());
-    let spoken = current()
-        && answer.is_some()
-        && handle
-            .speak(turn, said.unwrap_or("I could not reach that app."), true)
-            .await
-            .unwrap_or(false);
-    let answered = answer.as_ref().is_some_and(|a| a["say"].is_string());
-    let outcome = if spoken && answered { "done" } else { "failed" };
-    log.set("outcome", json!(outcome));
+    // Recheck after readiness publication: cancellation and session changes fence fallback too.
+    if *cancelled.borrow() || !current() { return AppReply::Stopped; }
+    match said {
+        Some(said) => AppReply::Answer(said.to_owned()),
+        None => AppReply::Fallback,
+    }
+}
+/// Returns false only when computer use must continue with this same question and turn.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn answer(
+    backend: &AppPresenceBackend, handle: &FaceHandle, cogent: Arc<Cogent>, app: RuntimeApp,
+    turn: &str, text: &str, voice: bool, current: impl Fn() -> bool,
+    cancelled: signal::Receiver<bool>, log: &TurnLog, quiet: &super::secret_talk::Quiet,
+) -> bool {
+    let said = match request(backend, cogent, app, text, voice, &current, cancelled.clone()).await {
+        AppReply::Fallback => return false,
+        AppReply::Stopped => { let _ = handle.fail_turn(turn).await; return true; }
+        AppReply::Answer(said) => said,
+    };
+    hold_after_answer(quiet, text, &said);
+    let spoken = current() && !*cancelled.borrow()
+        && handle.speak(turn, &said, true).await.unwrap_or(false);
+    log.set("outcome", json!(if spoken { "done" } else { "failed" }));
     if !(spoken && handle.finish_turn(turn).await.unwrap_or(false)) {
         let _ = handle.fail_turn(turn).await;
     }
+    true
 }
 
 /// Keeps the backend's apps current while a face is present. Never returns otherwise.
@@ -334,7 +337,11 @@ mod tests {
                     let body: Value = serde_json::from_slice(&body).unwrap();
                     let path = body["body"]["app_ask"]["path"].as_str().unwrap();
                     probed.send(path.to_owned()).unwrap();
-                    let said = json!({"body": {"app": "ready", "number": body["body"]["number"]}});
+                    let reply = if body["body"]["app_ask"]["text"].is_string() {
+                        json!({"trouble": "disconnected"})
+                    } else { json!({"app": "ready"}) };
+                    let said = json!({"body": {"number": body["body"]["number"],
+                        "app": reply["app"], "trouble": reply["trouble"]}});
                     format!("data: {said}\n\n")
                 };
                 write!(stream, "{ok}content-length: {}\r\n\r\n{reply}", reply.len()).unwrap();
@@ -372,7 +379,7 @@ mod tests {
             cloudflared: tool,
             url: cogora(tell),
         }));
-        let watching = tokio::spawn(watch(backend.clone(), cogent, "mine".into()));
+        let watching = tokio::spawn(watch(backend.clone(), cogent.clone(), "mine".into()));
         let shown = || backend.places().iter().any(|p| p.name == "Notes");
         let until = Instant::now() + Duration::from_secs(10);
         while !shown() && Instant::now() < until {
@@ -383,6 +390,18 @@ mod tests {
             probed.try_iter().collect::<Vec<_>>(),
             ["/user/a/runtimes/here"]
         );
+        // A successful probe followed by a failed question keeps the turn open for computer use.
+        let app = backend.runtime_app_at(None).unwrap();
+        let (cancel, cancelled) = signal::channel(false);
+        assert_eq!(request(&backend, cogent.clone(), app.clone(), "hello", false,
+            || true, cancelled.clone()).await, AppReply::Fallback);
+        assert!(backend.runtime_app_at(None).is_none());
+        backend.runtime_app_ready(&app).await.unwrap();
+        assert_eq!(request(&backend, cogent.clone(), app.clone(), "hello", false,
+            || false, cancelled.clone()).await, AppReply::Stopped);
+        cancel.send(true).unwrap();
+        assert_eq!(request(&backend, cogent, app, "hello", false,
+            || true, cancelled).await, AppReply::Stopped);
         // Losing the face forgets it.
         backend.set_face_present(false, "test").await.unwrap();
         assert!(!shown());
