@@ -121,7 +121,7 @@ public enum CompanionApps {
             }
         }
         for update in unread where !icons.contains(where: { $0.id == update.domain }) {
-            if let app = context.running.first(where: { domain(bundleID: $0.bundleID) == update.domain }) {
+            if let app = context.running.first(where: { domain(for: $0) == update.domain }) {
                 add(app, isForeground: false)
             } else {
                 icons.append(.init(id: update.domain, label: update.badge.label, symbol: update.badge.symbol,
