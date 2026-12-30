@@ -12,7 +12,7 @@ fn unread(store: &mut Store, domain: &str, id: u64) {
 
 #[test]
 fn interleaved_arrivals_keep_unread_order_and_retention_independent_of_holds() {
-    let mut store = Store::open_memory().unwrap();
+    let mut store = Store::open(":memory:").unwrap();
     hold(&store, 1);
     unread(&mut store, "app", 2);
     hold(&store, 2);
