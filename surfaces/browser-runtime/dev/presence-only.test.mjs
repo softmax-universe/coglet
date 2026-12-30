@@ -8,6 +8,10 @@ const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_C
 try {
   for (const state of ["nobody", "visitor", "account"]) {
     const context = await browser.newContext();
+    await context.addInitScript(() => {
+      window.parentMessages = [];
+      addEventListener('message', e => parentMessages.push(e.data));
+    });
     const page = await context.newPage();
     const requests = [], errors = [], sent = [];
     let closed = false;
@@ -51,8 +55,9 @@ try {
     assert.equal(await frame.locator("body").innerText(), "");
     assert.equal(await frame.evaluate(() => document.hidden), false, "zero area does not hide the frame document");
     if (state === "account") {
-      await page.waitForFunction(() => true);
-      for (let i = 0; i < 100 && !sent.some((m) => m.type === "page"); i++) await page.waitForTimeout(20);
+      for (let i = 0; i < 100 && !sent.some((m) => m.type === "page_reporting_ready"); i++) await page.waitForTimeout(20);
+      assert.ok(sent.some(m => m.type === "page_reporting_ready"));
+      assert.ok(!sent.some(m => m.type === "page"), "no report before a private interval");
       const worker = page.workers()[0];
       await worker.evaluate(() => fixtureFrame({ type: "page_reporting", session: "first" }));
       for (let i = 0; i < 100 && !sent.some((m) => m.type === "page"); i++) await page.waitForTimeout(20);
@@ -75,12 +80,14 @@ try {
       await worker.evaluate(() => fixtureFrame({ type: "page_reporting", session: "second" }));
       for (let i = 0; i < 100 && sent.at(-1).session !== "second"; i++) await page.waitForTimeout(20);
       assert.equal(sent.at(-1).session, "second");
+      assert.deepEqual(await page.evaluate(() => parentMessages), [], "no sign-in/listener signal to site");
       await page.goto("about:blank");
       for (let i = 0; i < 100 && !closed; i++) await page.waitForTimeout(20);
       assert.equal(closed, true, "leaving closes the runtime Worker");
     } else {
       await page.waitForTimeout(100);
       assert.deepEqual(sent, []);
+      assert.deepEqual(await page.evaluate(() => parentMessages), [], "same silence when signed out");
       assert.ok(!requests.some(([, p]) => /worker|core\.wasm|coglet-runtime/.test(p)), "signed-out/visitor loads no runtime");
     }
     assert.ok(requests.every(([method]) => method === "GET"), "never creates session or Cogent");
