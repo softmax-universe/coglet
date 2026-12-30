@@ -34,7 +34,9 @@ public struct HubPlace: Equatable, Sendable {
                   let bytes = Data(base64Encoded: raw), validPNG(bytes) else { return nil }
             icon = bytes
         }
-        return HubPlace(id: id, name: name, icon: icon, inFront: front.boolValue)
+        let place = HubPlace(id: id, name: name, icon: icon, inFront: front.boolValue)
+        guard id.hasPrefix("app:") || place.siteHost != nil else { return nil }
+        return place
     }
 
     /// Bound dimensions before handing untrusted PNG data to a native decoder.

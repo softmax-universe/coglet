@@ -69,6 +69,11 @@ public struct CompanionAppContext: Equatable, Sendable {
     }
     public mutating func routerReported(places: [HubPlace]) {
         self.places = places
+        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:") {
+            let domain = String(front.id.dropFirst(4))
+            domains.insert(domain)
+            if let foreground { domainByBundleID[foreground.bundleID] = domain }
+        }
     }
     public mutating func routerDisconnected() {
         places = []
