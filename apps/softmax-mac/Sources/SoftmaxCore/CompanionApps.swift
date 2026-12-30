@@ -129,7 +129,7 @@ public enum CompanionApps {
             context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)
         }
         func isConnected(_ app: RunningCompanionApp) -> Bool {
-            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID }
+            guard let domain = domain(for: app) else { return app.bundleID == context.browserBundleID || app.bundleID == "com.google.Chrome" }
             return context.domains.contains(domain) || unread.contains { $0.domain == domain }
         }
         var icons: [CompanionAppIcon] = []
@@ -144,8 +144,10 @@ public enum CompanionApps {
                                app: app, pending: update, isForeground: isForeground, place: place))
         }
         if let place = context.places.first(where: \.inFront) {
-            icons.append(.init(id: place.id, label: place.displayName, symbol: symbol(place.name),
-                               app: context.foreground, pending: nil, isForeground: true, place: place))
+            let id = place.id.hasPrefix("app:") ? String(place.id.dropFirst(4)) : place.id
+            icons.append(.init(id: id, label: place.displayName, symbol: symbol(place.name),
+                               app: context.foreground, pending: unread.first { $0.domain == id },
+                               isForeground: true, place: place))
         }
         if icons.isEmpty, let foreground = context.foreground {
             if isConnected(foreground) {
