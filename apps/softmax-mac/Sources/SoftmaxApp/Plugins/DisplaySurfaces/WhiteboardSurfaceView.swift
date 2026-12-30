@@ -143,7 +143,7 @@ private struct WhiteboardExportWindow: NSViewRepresentable {
             let board = session.board
             Task { [weak self, weak session, weak window] in
                 guard let self else { return }
-                func current() -> Bool {
+                @MainActor func current() -> Bool {
                     self.generation == token && session?.released == false && window != nil && self.window === window
                 }
                 let data = await self.render(board, png)
