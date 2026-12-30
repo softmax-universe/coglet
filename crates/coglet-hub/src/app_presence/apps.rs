@@ -114,6 +114,8 @@ pub(super) async fn answer(
     let said = answer
         .as_ref()
         .and_then(|a| a["say"].as_str().or_else(|| a["trouble"].as_str()));
+    // Inspect even an answer that cannot be spoken: it can prompt the next request.
+    hold_after_answer(quiet, text, said.unwrap_or_default());
     let spoken = current()
         && answer.is_some()
         && handle
