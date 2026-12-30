@@ -139,6 +139,15 @@ public enum WebHTTP {
             if cancelled { lock.unlock(); throw CancellationError() }
             do { try child.run(); process = child; lock.unlock() }
             catch { lock.unlock(); throw error }
+            defer {
+                // A read failure must not leave a child or pipe alive either.
+                lock.lock()
+                if child.isRunning { _ = kill(child.processIdentifier, SIGKILL) }
+                process = nil
+                lock.unlock()
+                child.waitUntilExit()
+                try? pipe.fileHandleForReading.close()
+            }
             var data = Data()
             while let chunk = try pipe.fileHandleForReading.read(upToCount: 8192), !chunk.isEmpty {
                 data.append(chunk)
