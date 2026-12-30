@@ -11,6 +11,8 @@ const APART: Duration = Duration::from_millis(250);
 pub(super) struct Progress {
     /// Words are going out, or the last ones have.
     words: bool,
+    generation: u64,
+    emitted: bool,
     /// The step that the turn is in and the device doesn't know of.
     next: Option<ProgressStep>,
     sent: Option<ProgressStep>,
@@ -35,6 +37,7 @@ impl Progress {
             step,
         };
         if writer.try_send(message).is_ok() {
+            self.emitted = true;
             self.sent = Some(step);
             self.sent_at = Some(Instant::now());
         }
@@ -83,6 +86,7 @@ impl FaceHandle {
     pub fn track_progress(&self, turn_id: &str) {
         if self.progress_writer().is_some() {
             self.open_turn(turn_id);
+            self.with_turn(turn_id, |t| t.progress.generation = self.generation());
         }
     }
 
@@ -98,7 +102,7 @@ impl FaceHandle {
         let Ok(mut turns) = self.shared.turns.lock() else {
             return;
         };
-        let Some(turn) = turns.get_mut(turn_id).filter(|t| open(t)) else {
+        let Some(turn) = turns.get_mut(turn_id).filter(|t| open(t) && t.progress.generation == self.generation()) else {
             return;
         };
         turn.progress.next = Some(step);
@@ -111,11 +115,13 @@ impl FaceHandle {
         turn.progress.waiting = true;
         drop(turns);
         let (face, turn_id) = (self.clone(), turn_id.to_owned());
+        let generation = self.generation();
         runtime.spawn(async move {
             tokio::time::sleep(wait).await;
             let writer = face.progress_writer();
             // The lock is held while sending, so no step follows the end of its turn.
             if let Ok(mut turns) = face.shared.turns.lock()
+                && generation == face.generation()
                 && let Some(turn) = turns.get_mut(&turn_id)
             {
                 turn.progress.waiting = false;
@@ -124,6 +130,10 @@ impl FaceHandle {
                 }
             }
         });
+    }
+
+    pub(super) fn progressed(turn: &Turn) -> bool {
+        turn.progress.emitted
     }
 
     pub(super) fn words_begin(&self, turn_id: &str) {
