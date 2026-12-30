@@ -16,7 +16,8 @@ import FaceMac
         guard let shell else { return }
         stopHandsFree()
         shell.ptt.cancel(); shell.faceHost.stopRealtime()
-        session.cancelTurn(); session.close()
+        shell.cancelHubConversation(); shell.runtime.cancelOutput()
+        warm.close(); session.cancelTurn(); session.close()
         let selection = UUID(); captureSelection = selection
         let previous = captureSwitch
         let requested = shell.handsFree
@@ -28,7 +29,7 @@ import FaceMac
             let ready = await shell.runtime.selectCaptureMode(requested ? .handsFree : .pushToTalk)
             guard self.captureSelection == selection else { return }
             guard requested else { self.activity(); return }
-            guard ready, shell.permissions.microphone == .granted,
+            guard ready, !shell.testing, shell.permissions.microphone == .granted,
                   shell.permissions.canUseGlobalPushToTalk,
                   shell.hasWorkingRouter, !self.session.transcriptionOnly,
                   shell.preferredVoiceRoute == .openaiRealtime || shell.preferredVoiceRoute == .geminiLive else {
@@ -40,7 +41,7 @@ import FaceMac
             duplex.onFailure = { [weak shell] in shell?.handsFree = false }
             duplex.onFrame = { [weak self, weak shell] frame in
                 guard let self, let shell, shell.handsFreeLive else { return }
-                guard shell.permissions.microphone == .granted else { shell.handsFree = false; return }
+                guard (shell.ptt.permissionProvider?() ?? shell.permissions).canUseGlobalPushToTalk else { shell.handsFree = false; return }
                 let result = self.handsInput.accept(frame, operation: self.handsOperation)
                 if result.started {
                     // Same non-destructive cancellation/drain path as PTT barge-in.
@@ -60,7 +61,7 @@ import FaceMac
                 try duplex.startCapture()
                 shell.handsFreeLive = true; shell.faceHost.liveMicrophone = true
                 shell.onTalkWillStart?()
-                self.session.warm()
+                self.warm.turnBegan(); self.session.warm()
             } catch {
                 self.stopHandsFree(); shell.handsFree = false
                 shell.voiceRouteReason = "hands_free_aec_unavailable"

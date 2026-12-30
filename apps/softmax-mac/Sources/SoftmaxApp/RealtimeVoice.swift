@@ -45,7 +45,7 @@ import SoftmaxCore
         (shell?.handsFree == true ? SpeechCaptureMode.handsFree : .pushToTalk)
             .isOpen(pttListening: shell?.ptt.state == .listening, handsFreeRunning: shell?.handsFreeLive == true)
     }
-    private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
+    lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
         canReconnect: { [weak self] in
             guard let self else { return false }
             return canPrewarmCloudVoice && !session.isTurnActive
@@ -73,6 +73,7 @@ import SoftmaxCore
                 self?.stopHandsFree()
                 shell?.handsFree = false
             }
+            if route != .openaiRealtime && route != .geminiLive { shell?.handsFree = false }
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
         session.onReady = { [weak self] in self?.warm.connected() }
@@ -116,7 +117,10 @@ import SoftmaxCore
             self?.replyTurn = turn
             shell?.replies.presenter.append(text, turn: turn)
         }
-        session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
+        session.onSocketClosed = { [weak self] in
+            self?.shell?.handsFree = false
+            self?.warm.socketClosed()
+        }
         session.onPartialTranscript = { [weak shell] text, operation in
             guard let shell, shell.ptt.state == .listening, shell.ptt.operationID == operation else { return }
             shell.liveTranscript.update(text, operation: operation, fromProvider: true)
@@ -130,6 +134,10 @@ import SoftmaxCore
             finishWarmTurn()
         }
         session.onTurnFinished = { [weak self, weak shell] in
+            if shell?.handsFree == true {
+                if let turn = self?.replyTurn { shell?.replies.presenter.finish(turn) }
+                return
+            }
             self?.finishWarmTurn()
             if let turn = self?.replyTurn { shell?.replies.presenter.finish(turn) }
             if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
@@ -155,6 +163,12 @@ import SoftmaxCore
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.enabled, self.shell != nil else { return }
+                if self.shell?.handsFreeLive == true {
+                    let permissions = self.shell?.ptt.permissionProvider?() ?? self.shell?.permissions
+                    if permissions?.canUseGlobalPushToTalk != true || self.shell?.runtime.state != .running {
+                        self.shell?.handsFree = false
+                    }
+                }
                 self.session.tick(); self.warm.tick()
             }
         }
@@ -222,6 +236,7 @@ import SoftmaxCore
         refreshPreferredRoute()
     }
     private func finishWarmTurn() {
+        guard shell?.handsFree != true else { return }
         guard warm.state == .inUse, shell?.ptt.state != .listening,
               !(session.transcriptionOnly && session.isTurnActive) else { return }
         if session.isReady { warm.turnEnded() } else { warm.close() }

@@ -386,7 +386,7 @@ import FoundationNetworking
         stoppingForBarge = true
         mark(.bargeIn)
         onStopAudio?()
-        let interrupted = utteranceID.flatMap {
+        let interrupted = (responseActive || rendering ? utteranceID : nil).flatMap {
             openai?.bargeIn(utterance: $0, stream: stream) ?? gemini?.bargeIn(utterance: $0, stream: stream)
         }
         // Keep live session custody; discard the cancelled response until its terminal frame.

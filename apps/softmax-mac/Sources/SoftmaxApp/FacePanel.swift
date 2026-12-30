@@ -346,7 +346,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         return addressed
     }
     private func stopCurrentTurn() {
-        guard shell.sendingText || host.hubConversation.turn != nil || host.speech.active
+        guard shell.handsFree || shell.sendingText || host.hubConversation.turn != nil || host.speech.active
             || shell.realtimeVoice?.session.isTurnActive == true
             || [.listening, .thinking, .speaking].contains(shell.ptt.state) else { return }
         host.cancel()

@@ -534,6 +534,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// Stops/drains the old SDK session and its work before replacement caps/grants.
     /// Selection is local-only and deliberately never persisted as an automatic mic start.
     public func selectCaptureMode(_ mode: SurfaceCaptureMode) async -> Bool {
+        guard !busy, !isTerminating, !installedBrowserMode else { return false }
         await stop()
         await executor.selectCaptureMode(mode)
         await start()
