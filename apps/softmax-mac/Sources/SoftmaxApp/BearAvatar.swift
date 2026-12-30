@@ -127,6 +127,7 @@ struct BearSettingsSection: View {
                 .frame(width: 120, height: 120)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Bear preview")
+                .accessibilityAddTraits(.isImage)
                 Spacer()
             }
             SettingsRow(title: "Bear") {
