@@ -152,7 +152,7 @@ def _generate(rules):
                        for f in variant['fields']
                        if not f['optional'] and f['type']['op'] == 'literal'
                        and isinstance(f['type']['value'], str)})
-    literal_readers = {value: f'v{i}' for i, value in enumerate(literals)}
+    literal_readers = {value: i for i, value in enumerate(literals)}
     for name, node in rules.items():
         rust = []
         variants = node['items'] if node['op'] == 'union' else [node]
