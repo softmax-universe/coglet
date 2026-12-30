@@ -58,7 +58,7 @@ function endFace() {
   clearTimeout(face?.timer);
   clearTimeout(face?.expiry);
   if (face) face = null;
-  showFace(false, false);
+  if (faceShown !== undefined) showFace(false, false); // A page that never asked hears nothing.
 }
 /** Cogora did not answer in time. Its generation must not be used again, so neither
  *  may the connection. */
