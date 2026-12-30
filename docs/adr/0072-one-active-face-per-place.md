@@ -4,6 +4,7 @@
 - Date: 2026-12-23
 - Amended: 2026-12-23, every face speaks for the person's own cogent
 - Amended: 2026-12-26, the person calls for a face, and the best available one comes
+- Amendment proposed: 2026-12-30, negotiated connected arbitration with local fallback (not implemented)
 - Supersedes / superseded by: Builds on ADR-0036 (presence).
 
 ## Context
