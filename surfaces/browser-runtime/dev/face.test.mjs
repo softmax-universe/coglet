@@ -73,9 +73,11 @@ class Node extends EventTarget {
   hasAttribute(name) { return this.attributes.has(name); }
   getContext() { return {}; }
   focus() {}
+  append() {}
   attachShadow() {
     const parts = new Map();
     this.shadowRoot = Object.assign(new EventTarget(), {
+      append() {},
       querySelector: (selector) => parts.get(selector) ?? parts.set(selector, new Node()).get(selector),
     });
     return this.shadowRoot;
@@ -87,6 +89,7 @@ let page = new EventTarget();
 const observers = [];
 Object.assign(globalThis, {
   HTMLElement: Node,
+  document: Object.assign(new EventTarget(), { hidden: false, createElement: () => new Node() }),
   customElements: { define: (_, element) => { Babybear = element; } },
   matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
   MutationObserver: class { constructor(tell) { this.tell = tell; } observe(node) { observers.push({ node, tell: this.tell }); } },

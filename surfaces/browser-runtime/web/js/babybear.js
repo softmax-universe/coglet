@@ -63,7 +63,8 @@
 import { draw } from "./babybear/draw.js";
 import expressions from "./babybear/expressions.js";
 import { prepare } from "./babybear/picture.js";
-import { Player } from "./babybear/pose.js";
+import { CompactPlayer } from "./babybear/compact.js";
+import { appearance, load, save, picker } from "./babybear/selection.js";
 import { takeTurn, watchTurn } from "./babybear/turn.js";
 import { whose } from "./babybear/whose.js";
 import { offer } from "./babybear/stream.js";
@@ -102,7 +103,8 @@ const GLOWS = { listening: "#f4f2f8cc", speaking: "#ff2d9a80", thinking: "#9c8fc
 
 class Babybear extends HTMLElement {
   static observedAttributes = ["words", "on-device"];
-  #player = new Player(expressions);
+  #player = new CompactPlayer(expressions);
+  #appearance; #visible = () => this.#draw();
   #button; #canvas; #next;
   #appRuns; // undefined until known
   #inWindow; // whether the extension's window shows it; undefined until known
@@ -137,7 +139,7 @@ class Babybear extends HTMLElement {
   page; posed; // set by the page
 
   connectedCallback() {
-    if (this.#button) return;
+    if (this.#button) { document.addEventListener("visibilitychange", this.#visible); this.#draw(); return; }
     this.hidden = true;
     // The page's adapter sends clicks on this element to the coglet, and puts
     // what the coglet renders in its text.
@@ -145,6 +147,8 @@ class Babybear extends HTMLElement {
     this.attachShadow({ mode: "open" }).innerHTML = `<style>
       :host { display: inline-block; width: 12rem; font: 1rem/1.4 system-ui, sans-serif; }
       [hidden], :host([hidden]) { display: none !important; }
+      details { pointer-events: auto; font-size: .8rem; background: Canvas; color: CanvasText; border-radius: .5rem; padding: .25rem; }
+      details label { display: block; }
       #bear { all: unset; display: block; width: 100%; aspect-ratio: 1; cursor: pointer; border-radius: 50%; }
       :host([words]) :is(#mic, #sound) { display: none !important; }
       :host([words]) #bear { visibility: hidden; }
@@ -185,6 +189,17 @@ class Babybear extends HTMLElement {
     const find = (selector) => this.shadowRoot.querySelector(selector);
     [this.#button, this.#canvas, this.#bubble] = [find("#bear"), find("canvas"), find("#bubble")];
     [this.#form, this.#field, this.#mic, this.#sound] = [find("form"), find("input"), find("#mic"), find("#sound")];
+    let storage;
+    try { storage = localStorage; } catch { /* Sandboxed frame. */ }
+    const chosen = load(storage);
+    const choose = value => {
+      this.#appearance = appearance(value);
+      this.#player.select(value.bear);
+      this.#draw();
+    };
+    choose(chosen);
+    picker(this.shadowRoot, chosen, value => choose(save(storage, value)));
+    document.addEventListener("visibilitychange", this.#visible);
     this.#notice = find("#voice");
     [this.#preview, this.#small] = [find("#picture"), find("#picture canvas")];
     this.#form.addEventListener("paste", (event) => this.#paste(event));
@@ -787,6 +802,11 @@ class Babybear extends HTMLElement {
     if (!this.hidden) this.#draw();
   }
 
+  disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this.#visible);
+    clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
+  }
+
   #show(name) {
     // A beat returns to the state before it, and after a failure nothing is thought about.
     if (name === "oops") this.#player.show("idle", seconds());
@@ -796,16 +816,17 @@ class Babybear extends HTMLElement {
 
   #draw() {
     clearTimeout(this.#next?.timer); cancelAnimationFrame(this.#next?.frame);
-    if (this.hidden || !this.isConnected || this.#onlyWords) return;
-    const pixels = Math.round(this.#button.clientWidth * devicePixelRatio);
+    if (this.hidden || document.hidden || !this.isConnected || this.#onlyWords) return;
+    const pixels = Math.min(360, Math.round(this.#button.clientWidth * Math.min(2, devicePixelRatio)));
     if (pixels && this.#canvas.width !== pixels) this.#canvas.width = this.#canvas.height = pixels;
-    const pose = this.#player.pose(seconds(), calm.matches), gaze = this.#gaze;
+    const pose = this.#player.pose(seconds(), calm.matches, this.#listening ? "listening" : this.#speaks ? "speaking" : undefined), gaze = this.#gaze;
     gaze.x += (gaze.toX - gaze.x) * 0.12;
     gaze.y += (gaze.toY - gaze.y) * 0.12;
     pose.gx += 5 * gaze.x;
     pose.gy += 4 * gaze.y;
     pose.yaw += 0.22 * gaze.x;
     pose.zip = this.#zipped;
+    pose.appearance = this.#appearance;
     draw(this.#canvas.getContext("2d"), pose);
     this.posed?.(pose);
     const { showing } = this.#player;
@@ -813,7 +834,7 @@ class Babybear extends HTMLElement {
     this.#button.style.setProperty("--glow", GLOWS[showing] ?? "");
     const again = () => this.#draw();
     // Even a still face has to return from a poke.
-    this.#next = calm.matches ? { timer: setTimeout(again, 500) } : { frame: requestAnimationFrame(again) };
+    this.#next = { timer: setTimeout(again, calm.matches ? 500 : 1000 / 24) };
   }
 }
 customElements.define("coglet-babybear", Babybear);
