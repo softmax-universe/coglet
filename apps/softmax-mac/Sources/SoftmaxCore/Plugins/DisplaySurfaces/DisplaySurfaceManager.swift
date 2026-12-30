@@ -19,22 +19,16 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 @MainActor public protocol DisplaySurfaceWindow: AnyObject {
     /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
     func close()
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
     func updateLog(_ log: DisplayLog) -> Bool
     func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void)
-=======
     func updateWidget(_ widget: DisplayWidget) -> Bool
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
     func updateMap(_ map: DisplayMap) -> Bool
 }
 
 extension DisplaySurfaceWindow {
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
     public func updateLog(_ log: DisplayLog) -> Bool { false }
     public func configureDiffReview(_ handler: @escaping @MainActor (Int, Bool) -> Void) {}
-=======
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
     public func updateMap(_ map: DisplayMap) -> Bool { false }
 }
 
@@ -103,10 +97,8 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
-=======
         case .widget(let widget): try widget.validate()
         case .shelf(let urls):
             guard (1...32).contains(urls.count) else { throw DisplaySurfaceError.invalidText }
@@ -114,7 +106,6 @@ extension DisplaySurfaceWindow {
                 guard url.isFileURL else { throw DisplaySurfaceError.invalidText }
                 if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
             }
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
         case .map(let map): try map.validate()
         case .text(let text): try DisplayTextPolicy.validate(text)
         case .table(let text): _ = try DisplayTextPolicy.tableRows(text)
@@ -215,11 +206,7 @@ extension DisplaySurfaceWindow {
 @MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
     public static let descriptor = PluginDescriptor(
         id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
-        summary: "Show images, movies, web pages, text, tables, maps, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
-=======
-        summary: "Show media, pages, text, tables, maps, file shelves and live cards in native Softmax windows.", kinds: [.surface])
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
+        summary: "Show media, pages, text, tables, maps, file shelves, live cards, code, diffs and log tails in native Softmax windows.", kinds: [.surface])
     public var descriptor: PluginDescriptor { Self.descriptor }
     public let manager: DisplaySurfaceManager
 

@@ -50,19 +50,16 @@ import SwiftUI
         self.onClosed = onClosed
         let root: AnyView
         switch content {
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
         case .code, .diff, .log:
             let session = SourceSurfaceSession(content: content)
             sourceSession = session
             root = AnyView(SoftmaxWindowRoot { SourceSurfaceView(session: session) }); player = nil
-=======
         case .shelf(let urls):
             root = AnyView(SoftmaxWindowRoot { FileStagingShelfView(urls: urls, policy: policy) }); player = nil
         case .widget(let value):
             let model = LiveWidgetModel(value)
             widgetModel = model
             root = AnyView(SoftmaxWindowRoot { LiveWidgetSurfaceView(model: model) }); player = nil
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
         case .map(let map):
             let session = MapSurfaceSession(map: map)
             mapSession = session
@@ -132,11 +129,8 @@ import SwiftUI
     func close() {
         guard !closing else { return }
         closing = true
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
-        sourceSession?.release(); sourceSession = nil
-=======
         stopObserving()
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
@@ -152,11 +146,8 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
-<<<<<<< e825adac54dea07c61c2bb1445c5f0d97c4cb303
-        sourceSession?.release(); sourceSession = nil
-=======
         stopObserving()
->>>>>>> a06b678a57e74d8c94e98f9ac148779a3296dde0
+        sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
         player?.stopAndRelease()
         if let win = window {
