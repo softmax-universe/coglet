@@ -168,6 +168,11 @@ impl Accounts {
         if !self.accounts(&config, true)?.is_empty() {
             return Ok(json!({"state": "connected"}));
         }
+        self.link(&config)
+    }
+
+    /// A new sign-in under these permissions, beside any there already are.
+    fn link(&self, config: &str) -> Outcome<Value> {
         let link = self.call(
             "POST",
             "/connected_accounts/link",
