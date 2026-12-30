@@ -165,7 +165,7 @@ def bear(path):
     first, count = integer(m['first'], 0, nv), integer(m['count'], 0, nv)
     need(first + count <= nv and m['keys'] == 'open O wide grin flat side oo tiny'.split(), 'morph range/keys')
     need(len(blobs['morph']) == count * 8 * 16, 'morph size')
-    for (v,) in struct.iter_unpack('<f', blobs['morph']):
+    for (v,) in struct.iter_unpack('<e', blobs['morph']):
         number(v, -1e6, 1e6)
     need(isinstance(h['points'], dict) and len(h['points']) <= 128, 'points')
     for name, p in h['points'].items():
