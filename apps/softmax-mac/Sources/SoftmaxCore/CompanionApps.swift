@@ -172,7 +172,7 @@ public enum CompanionApps {
                                    app: foreground, pending: nil, isForeground: true))
             }
         }
-        for update in unread where !icons.contains(where: { $0.id == update.domain }) {
+        for update in unread where !icons.contains(where: { $0.id == update.domain || $0.pending?.domain == update.domain }) {
             if let app = context.running.first(where: { domain(for: $0) == update.domain }) {
                 add(app, isForeground: false)
             } else {
