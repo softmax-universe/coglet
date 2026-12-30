@@ -16,7 +16,7 @@ impl RuntimeService {
         let historical = legacy_version(&saved["runtime"]["manifest"]["version"]);
         historical_scope(historical, || {
             hash_upgrade::recovering_manage_scope(|| {
-                Self::restore_inner(store, configured, saved, catalog, configured_reads)
+                Self::restore_inner(store, configured_setup, saved, catalog, configured_reads)
             })
         })
     }
