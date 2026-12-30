@@ -400,6 +400,53 @@ fn held_status_from_before_a_new_account_keeps_it_chosen() {
 }
 
 #[test]
+fn damaged_saved_state_requires_an_explicit_choice_after_restart() {
+    for unreadable in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("gmail-accounts.json");
+        let (accounts, _, _) = keeping(two());
+        ask(&accounts.kept_at(file.clone()), "default", Some("ca_new"));
+        let saved = std::fs::read(&file).unwrap();
+        if unreadable {
+            // A directory reliably fails read(), even when tests run as root.
+            std::fs::remove_file(&file).unwrap();
+            std::fs::create_dir(&file).unwrap();
+        } else {
+            std::fs::write(&file, b"{broken").unwrap();
+        }
+        let (restarted, asked, _) = keeping(two());
+        let restarted = restarted.kept_at(file.clone());
+        assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
+        for _ in 0..2 {
+            let listed = ask(&restarted, "status", None);
+            let rows = listed["accounts"].as_array().unwrap();
+            assert_eq!(rows.len(), 2, "accounts remain available for explicit selection");
+            assert!(rows.iter().all(|a| a["default"] == false));
+            assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
+        }
+        if unreadable {
+            assert!(file.is_dir(), "status must not replace unreadable state");
+            assert_eq!(ask(&restarted, "default", Some("ca_new"))["error"], "unavailable");
+            assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
+            std::fs::remove_dir(&file).unwrap();
+        } else {
+            assert_eq!(std::fs::read(&file).unwrap(), b"{broken");
+        }
+        // Restoring the saved bytes recovers the original choice on restart.
+        std::fs::write(&file, &saved).unwrap();
+        let (recovered, recovered_asked, _) = keeping(two());
+        assert_eq!(read(&recovered.kept_at(file.clone()), &recovered_asked).unwrap(), "ca_new");
+        assert_eq!(ask(&restarted, "default", Some("ca_foreign"))["error"], "unknown_account");
+        assert_eq!(read(&restarted, &asked).unwrap_err(), "unavailable");
+        let listed = ask(&restarted, "default", Some("ca_new"));
+        assert_eq!(listed["accounts"][1]["default"], true);
+        assert_eq!(read(&restarted, &asked).unwrap(), "ca_new");
+        let (restarted, asked, _) = keeping(two());
+        assert_eq!(read(&restarted.kept_at(file), &asked).unwrap(), "ca_new");
+    }
+}
+
+#[test]
 fn the_choice_outlasts_the_hub() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
