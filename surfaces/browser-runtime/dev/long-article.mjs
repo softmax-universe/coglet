@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Opt-in, disposable evaluation. The story and every check belong to the shared harness.
+import assert from 'node:assert/strict';
+import {mkdtemp, writeFile, chmod, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {pathToFileURL, fileURLToPath} from 'node:url';
+
+const source = process.argv[2];
+if (!source) throw new Error('usage: node dev/long-article.mjs PATH/TO/CHROMELET [RESULT.json]');
+const load = path => import(pathToFileURL(resolve(source, path)).href);
+const [{run}, {drivers}, {closeLeftovers}, {requests}] = await Promise.all([
+  load('evals/tests/scripted.mjs'), load('evals/run.mjs'), load('evals/browser.mjs'), load('evals/stories/long-article.mjs'),
+]);
+const root = await mkdtemp(join(tmpdir(), 'bundled-article-'));
+const driver = join(root, 'driver');
+const quote = text => `'${text.replaceAll("'", `'\\''`)}'`;
+await writeFile(driver, `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(fileURLToPath(new URL('article-driver.mjs', import.meta.url)))}\n`);
+await chmod(driver, 0o700);
+const say = content => ({role: 'assistant', content});
+const use = (name, args) => ({role: 'assistant', content: null, tool_calls: [
+  {id: 'c1', type: 'function', function: {name, arguments: JSON.stringify(args)}}],
+});
+try {
+  const result = await run({...drivers.coglets, path: driver}, 'long-article-session', 5, (messages, body) => {
+    if (body.response_format) return say('{"ok":true}');
+    const request = messages[1].content;
+    if (messages.at(-1).role === 'user') return use('use_open_tab', {});
+    const seen = JSON.parse(messages.at(-1).content);
+    const {tab_id} = JSON.parse(messages.find(m => m.role === 'tool').content);
+    if (request.startsWith('Make it dark')) return use('edit', {tab_id, say: 'It is dark now.', edits: [{kind: 'look', look: 'dark'}]});
+    // There is no targeted scroll step in this bundle. Do not simulate one or claim success.
+    if (request.startsWith('Scroll me')) return say('I could not scroll there. My first note follows the fourth paragraph.');
+    if (seen.completed_edits) return say('Done.');
+    if (!seen.untrusted_matches) return use('query', {tab_id, xpath: '//article/p[position()=4 or position()=18 or position()=last()-2]'});
+    const refs = [...seen.untrusted_matches.matchAll(/\[(e\d+)\]/g)].map(m => m[1]);
+    assert.equal(refs.length, 3);
+    const edits = request.startsWith('Highlight') ? [{kind: 'style', refs, css: 'background:#fff3b0;color:#111'}]
+      : refs.map(ref => ({kind: 'insert', ref, where: 'after', html: '<aside><b>My note:</b> check this assumption against another winter.</aside>'}));
+    return use('edit', {tab_id, edits});
+  });
+  // Save the unchanged harness result, including per-turn state, checks, steps and timings.
+  if (process.argv[3]) await writeFile(process.argv[3], JSON.stringify(result, null, 2) + '\n');
+  console.log(JSON.stringify({passed: result.passed, checks_failed: result.checks_failed,
+    turns: result.turns?.map(t => ({say: t.say, failed_checks: t.failed_checks})), broken: result.broken}, null, 2));
+  assert.deepEqual(result.turns?.map(t => t.say), requests.map(t => t.say));
+  assert.equal(result.cards?.length, 0, 'scripts stay off; no approval cards');
+  // A missing ability remains a failed evaluation, not an expected-failure pass.
+  if (!result.passed) process.exitCode = 1;
+} finally {
+  await closeLeftovers();
+  await rm(root, {recursive: true, force: true});
+}
