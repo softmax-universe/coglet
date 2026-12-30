@@ -85,3 +85,75 @@ fn results(request: &Value) -> Vec<Value> {
         .collect()
 }
 
+#[test]
+fn single_operation_planner_reads_every_part_before_targeted_edit() {
+    let (planner, requests, server) = provider(5, |turn, request| match turn {
+        0 => {
+            assert!(request["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "chrome_look"));
+            calls(vec![call("chrome_use_open_tab", json!({}))])
+        }
+        1 => calls(vec![call("chrome_look", json!({"tab_id":7}))]),
+        2 => {
+            let part = results(request).pop().unwrap();
+            assert_eq!(part["text_cut"], true);
+            assert_eq!(part["text_end"], 12000);
+            assert_eq!(part["text_bytes"], 12006);
+            calls(vec![call("chrome_look", json!({"tab_id":7,"text_offset":part["next_text_offset"]}))])
+        }
+        3 => {
+            let part = results(request).pop().unwrap();
+            assert_eq!(part["untrusted_text"], "Ending");
+            assert_eq!(part["text_cut"], false);
+            assert_eq!(part["source_cut"], false);
+            assert!(part.get("next_text_offset").is_none());
+            calls(vec![call("chrome_edit", json!({"tab_id":7,"scope":"targeted","edits":[{"kind":"style","refs":["e1"],"css":"color:red"}]}))])
+        }
+        _ => say("Read both parts and marked the requested passage."),
+    });
+    let mut reads = 0;
+    let mut edits = 0;
+    planner.run("k", "annotate this Chrome page", &catalog(), |cap, args| {
+        Ok(match cap {
+            "browser.use_open_tab" => page(7, 3, "Article"),
+            "browser.extract" => {
+                assert_eq!(args, json!({"tab_id":7,"mode":"article","max_bytes":65536}));
+                reads += 1;
+                json!({"tab_id":7,"nav_seq":3,"text":"a".repeat(12000)+"Ending","truncated":false})
+            }
+            "browser.edit" => {
+                assert_eq!(reads, 2);
+                assert!(args.get("scope").is_none());
+                assert_eq!(args["nav_seq"], 3);
+                edits += 1;
+                json!({"completed":1,"stop":"done","snapshot":page(7,3,"Article")})
+            }
+            _ => panic!("unexpected {cap}"),
+        })
+    }).unwrap();
+    server.join().unwrap();
+    assert_eq!(edits, 1);
+    assert_eq!(requests.lock().unwrap().len(), 5);
+}
+
+#[test]
+fn pagination_is_utf8_safe_reports_source_limit_and_restarts_changed_text() {
+    use coglet_llm::computer::browser::Session;
+    let mut session = Session::new(std::time::SystemTime::now());
+    session.result("browser.use_open_tab", &page(7, 3, "Article"));
+    session.begin_reply();
+    let text = "é".repeat(6001);
+    let raw = json!({"tab_id":7,"text":text,"truncated":true});
+    session.request("browser.extract", json!({"tab_id":7,"text_offset":0})).unwrap();
+    let first = session.result("browser.extract", &raw);
+    assert_eq!(first["next_text_offset"], 12000);
+    session.request("browser.extract", json!({"tab_id":7,"text_offset":12000})).unwrap();
+    let last = session.result("browser.extract", &raw);
+    assert_eq!(last["untrusted_text"], "é");
+    assert_eq!(last["source_cut"], true);
+    assert_eq!(last["text_cut"], false);
+    session.request("browser.extract", json!({"tab_id":7,"text_offset":12000})).unwrap();
+    let changed = session.result("browser.extract", &json!({"tab_id":7,"text":"different"}));
+    assert_eq!(changed["text_changed"], true);
+    assert!(changed.get("untrusted_text").is_none());
+    assert!(session.request("browser.extract", json!({"tab_id":7,"text_offset":-1})).is_err());
+}
