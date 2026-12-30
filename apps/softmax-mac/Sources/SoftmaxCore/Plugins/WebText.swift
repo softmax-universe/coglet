@@ -3,7 +3,16 @@ import Foundation
 /// Bounded, single-pass text extraction, not an HTML renderer. Malformed openers
 /// consume the remaining input once; they never restart a suffix search.
 public enum WebText {
+    public struct Extraction: Sendable {
+        public let text: String
+        public let truncated: Bool
+    }
+
     public static func extract(_ source: String, html: Bool, limit: Int = 8_000) -> String {
+        extractResult(source, html: html, limit: limit).text
+    }
+
+    public static func extractResult(_ source: String, html: Bool, limit: Int = 8_000) -> Extraction {
         let bytes = Array(source.utf8)
         var output = [UInt8]()
         var index = 0
