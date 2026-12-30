@@ -120,4 +120,4 @@ Mac application lane, not this PR.
 The router no longer recognizes individual games in its presence projection.
 Display metadata can evolve independently of routing. Native adapters and the
 Mac consumer can ship independently with fallback; page display still requires
-the separately reviewed privacy-safe collection work held by ADR-0079.
+the privacy-safe browser collector and matching server listener lifecycle of ADR-0079.

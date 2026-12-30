@@ -249,7 +249,11 @@ try {
       // Nor if it is asked for all the same, by the frame itself.
       await inside.evaluate(() => parent.postMessage({ cogent: "look", id: "x" }, "*"));
       await page.waitForTimeout(500);
-      assert.deepEqual(await inside.evaluate(() => window.got), []);
+      const got = await inside.evaluate(() => window.got);
+      // Presence display publications are independent of data-look. No page
+      // content or look reply is permitted when that opt-in is absent.
+      assert.deepEqual(got.filter((message) => message.cogent !== "page"), []);
+      for (const message of got) assert.equal(message.page, undefined);
       assert.equal(await page.locator("script[src$='look.js']").count(), 0);
     }
     console.log(`ok Connect on another origin, turned ${on ? "on" : "off"}`);
