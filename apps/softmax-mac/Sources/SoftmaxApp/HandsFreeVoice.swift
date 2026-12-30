@@ -15,6 +15,7 @@ import FaceMac
     func captureModeChanged() {
         guard let shell else { return }
         stopHandsFree()
+        if shell.testing { return }
         shell.ptt.cancel(); shell.faceHost.stopRealtime()
         shell.cancelHubConversation(); shell.runtime.cancelOutput()
         warm.close(); session.cancelTurn(); session.close()
