@@ -21,8 +21,8 @@ public enum WebText {
             guard offset + token.count <= bytes.count else { return false }
             return token.indices.allSatisfy { bytes[offset + $0] == token[$0] }
         }
-        func rawTextEnd(_ tag: String, at offset: Int) -> Bool {
-            let token = Array(("</" + tag).utf8)
+        let scriptEnd = Array("</script".utf8), styleEnd = Array("</style".utf8)
+        func rawTextEnd(_ token: [UInt8], at offset: Int) -> Bool {
             guard offset + token.count < bytes.count,
                   token.indices.allSatisfy({ (bytes[offset + $0] | 32) == (token[$0] | 32) }) else { return false }
             let next = bytes[offset + token.count]
