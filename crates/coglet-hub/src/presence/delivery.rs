@@ -564,15 +564,13 @@ impl Store {
         for id in ids {
             let row = tx
                 .query_row(
-                    "SELECT id, text FROM domain_unread_updates
-                     WHERE cogent=?1 AND domain=?2 AND delivery_id=?3",
+                    "DELETE FROM domain_unread_updates
+                     WHERE cogent=?1 AND domain=?2 AND delivery_id=?3 RETURNING id, text",
                     params![cogent, domain, id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
             if let Some((order, text)) = row {
-                tx.execute("DELETE FROM presence_holds WHERE cogent=?1 AND json_extract(delivery_json,'$.id')=?2",params![cogent,id])?;
-                tx.execute("DELETE FROM domain_unread_updates WHERE cogent=?1 AND domain=?2 AND delivery_id=?3", params![cogent,domain,id])?;
                 out.push((order, id.clone(), text));
             }
         }

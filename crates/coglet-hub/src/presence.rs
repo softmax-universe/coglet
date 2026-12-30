@@ -226,8 +226,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             delivery_id TEXT NOT NULL,
             text TEXT NOT NULL,
             UNIQUE(cogent, delivery_id)
-        );
-        ",
+        );",
     )?;
     waiting::initialize(db)?;
     Ok(())
