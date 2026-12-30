@@ -146,8 +146,18 @@
   frame.addEventListener("load", publish);
   for (const type of ["focus", "blur", "pageshow"]) addEventListener(type, publish);
   document.addEventListener("visibilitychange", publish);
-  new MutationObserver(publish).observe(document.head, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ["content", "href", "rel"],
+  new MutationObserver((records) => {
+    // Compare selected inputs, not every head edit (titles/styles/scripts).
+    // A record-less callback retains the explicit full-refresh seam.
+    const next = describe();
+    if (!records || !description || next.icon !== description.icon) return publish();
+    if (next.name !== description.name) {
+      description = next;
+      frame.contentWindow?.postMessage({ ...facts(), icon }, page.origin);
+    }
+  }).observe(document.head, {
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ["content", "href", "rel", "name", "property", "data-icon"],
   });
   const show = () => document.body.append(frame);
   if (document.body) show(); else addEventListener("DOMContentLoaded", show);
