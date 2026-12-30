@@ -32,7 +32,7 @@ final class VoiceCueTests: XCTestCase {
         for _ in 0..<50 { last = analyzer.analyze(Array(repeating: Float(0), count: 480)[...], sampleRate: 24000).emphasis }
         XCTAssertLessThan(last, 0.001)
     }
-    @MainActor func testRenderedCursorNotArrivalAndStopClears() throws {
+    @MainActor func testRenderedCursorNotArrivalAndStopClears() async throws {
         let device = CueDevice()
         let sink = FaceSpeechSink(device: device)
         let token = sink.begin()
