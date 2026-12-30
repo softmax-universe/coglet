@@ -212,10 +212,11 @@ impl Accounts {
                 account.address = self.address(&account.id);
             }
         }
-        let mut chosen = {
+        let captured_choice = {
             let memory = self.gmail.lock().map_err(|_| "unavailable")?;
             memory.kept.chosen.clone()
         };
+        let mut chosen = captured_choice.clone();
         // Signed in again: the ended sign-in of the same mailbox goes. It is only forgotten,
         // because ending it at Google would end the new one too.
         let mut index = 0;
