@@ -57,7 +57,7 @@ try {
       window.Worker = class { postMessage() {} terminate() {} };
     });
     await page.goto(url);
-    await page.waitForFunction(() => globalThis.world);
+    await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
     assert.deepEqual(await page.evaluate(() => world.act(['place star on player'])), []);
     const placement = await page.evaluate(() => structuredClone(world.state.placements));
     assert.ok(placement.star);
@@ -104,7 +104,7 @@ try {
     await page.getByRole('tab', { name: 'Talk', exact: true }).click(); await page.waitForTimeout(600);
     assert.notEqual(await corner(), firstCorner, 'saved bear AND scheme reach the real corner');
     const savedCorner = await corner();
-    await page.reload(); await page.waitForFunction(() => globalThis.world);
+    await page.reload(); await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
     assert.equal(await corner(), savedCorner, 'account beats per-origin storage on reload');
     await page.getByRole('tab', { name: 'Customize', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
@@ -226,7 +226,7 @@ try {
     localStorage.setItem('babybear-appearance-v1', JSON.stringify({ bear: 10, scheme: 'midnight' }));
     window.Worker = class { postMessage() {} terminate() {} };
   });
-  await fresh.goto(url); await fresh.waitForFunction(() => globalThis.world);
+  await fresh.goto(url); await fresh.waitForFunction(() => globalThis.world); await fresh.evaluate(() => initialWear);
   assert.equal(await fresh.evaluate(() => bear.shadowRoot.querySelector('details').hidden), true, 'saved classic overrides this origin');
   await fresh.evaluate(() => { world.home = false; document.body.classList.remove('home'); document.body.dataset.bear = 'ours'; });
   assert.equal(await fresh.locator('#tag').isVisible(), true);
@@ -266,7 +266,7 @@ try {
   saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf' };
   const page = await browser.newPage();
   await page.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
-  await page.goto(url); await page.waitForFunction(() => globalThis.world);
+  await page.goto(url); await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
   await page.getByRole('tab', { name: 'Customize', exact: true }).click();
   await page.getByText('future-colors (unavailable)').waitFor();
   await page.locator('#look-colors [data-value="panda"]').click();
