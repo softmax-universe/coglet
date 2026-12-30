@@ -138,7 +138,7 @@ public enum WhiteboardNotation {
         }
         var result = nodes.map { id, label -> DisplayWhiteboard.Element in
             let p = point(id)
-            return .init(id: prefix + "." + id, kind: .box, points: [p, .init(p.x + 200, p.y + 80)], text: label, step: step)
+            return .init(id: prefix + "." + id, kind: .box, points: [p, .init(p.x + 280, p.y + 80)], text: label, step: step)
         }
         for (index, edge) in edges.enumerated() {
             let a = point(edge.0), b = point(edge.1)
