@@ -30,6 +30,8 @@ public enum DisplaySurfaceError: Error, Equatable, Sendable {
 extension DisplaySurfaceWindow {
     public func updateWidget(_ widget: DisplayWidget) -> Bool { false }
     public func updateMap(_ map: DisplayMap) -> Bool { false }
+    public func updateScene(_ scene: DisplayScene3D) -> Bool { false }
+    public var sceneParts: [String]? { nil }
 }
 
 /// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
