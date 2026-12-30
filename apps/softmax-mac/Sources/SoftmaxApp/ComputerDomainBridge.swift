@@ -330,7 +330,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
         try frame.withUnsafeBytes { bytes in
             var offset = 0
             while offset < bytes.count {
-                let n = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+                let n = Darwin.send(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset,
+                                    nonblocking ? MSG_DONTWAIT : 0)
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw WireError.invalid }
                 offset += n
