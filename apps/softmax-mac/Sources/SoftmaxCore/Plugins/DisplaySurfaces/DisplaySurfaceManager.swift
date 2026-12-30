@@ -120,13 +120,10 @@ extension DisplaySurfaceWindow {
             if case .failure(let rejection) = policy.validate(url) { throw DisplaySurfaceError.rejected(rejection) }
         }
         switch content {
-<<<<<<< 49d2d8250607151b74202aea4b22fbb107a828aa
         case .liveStream(let stream):
             try stream.validate(policy: policy)
             guard liveStreams[stream.id]?.surface == stream else { throw LiveStreamError.denied }
-=======
         case .imageCollection(let collection): try collection.validate(policy: policy)
->>>>>>> a895900830bdd5c3aa8825af7cead62a68307e33
         case .code(let code): try code.validate()
         case .diff(let diff): try diff.validate()
         case .widget(let widget): try widget.validate()
