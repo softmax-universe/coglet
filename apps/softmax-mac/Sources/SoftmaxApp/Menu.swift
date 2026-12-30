@@ -114,6 +114,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         add(BabybearCommand.title(visible: false), id: "menu.summon_coglet") { [weak self] in
             if self?.titleHidesBabybear == true { hideFace() } else { summonCoglet() }
         }
+        add("Stop Hands-Free", id: "menu.stop_hands_free", action: model.stopHandsFree)
         add("Type to Babybear", id: "menu.type_to_babybear", action: typeToBabybear)
         add("Cogent signed out — Sign In…", id: "menu.cogent_sign_in", sensitive: true,
             adapterSynchronous: false) { model.cogentConnection.signIn() }
@@ -163,6 +164,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = command.item.identifier?.rawValue else { continue }
             if ["menu.needs_attention", "menu.permissions", "menu.check_updates"].contains(id), id != action?.controlID { continue }
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
+            if id == "menu.stop_hands_free", !model.handsFree { continue }
             if id == "menu.cogent_sign_in", !model.cogentConnection.offersSignIn { continue }
             if id == "menu.summon_coglet" {
                 titleHidesBabybear = model.faceHost.visible
@@ -263,12 +265,14 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private func refreshStatus() {
         guard let button = statusItem.button else { return }
         let state = model.menuPresentation
-        let label = "Softmax, \(state.label), \(model.hubStatus)"
+        let label = "Softmax, \(model.handsFreeMicLive ? "Microphone live, " : "")\(state.label), \(model.hubStatus)"
         if button.toolTip != label {
             button.setAccessibilityTitle(label)
             button.setAccessibilityLabel(label)
             button.toolTip = label
         }
+        button.title = model.handsFreeMicLive ? "●" : ""
+        statusItem.length = model.handsFreeMicLive ? NSStatusItem.variableLength : NSStatusItem.squareLength
         guard presentation != state else { return }
         presentation = state
         animation?.invalidate()

@@ -358,6 +358,12 @@ struct SettingsView: View {
                         return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
+            SettingsRow(title: "Hands-Free", subtitle: "Keep the microphone live, including during replies. Audio goes to the selected provider. Press the talk key or Escape to stop.") {
+                // Native-only consent: a provider or app-control invocation cannot enable capture.
+                Toggle("Hands-Free", isOn: $model.handsFree).labelsHidden()
+                    .accessibilityIdentifier("settings.audio.hands_free")
+                    .disabled(model.handsFreeTransitioning || (model.preferredVoiceRoute != .openaiRealtime && model.preferredVoiceRoute != .geminiLive))
+            }
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
@@ -376,8 +382,8 @@ struct SettingsView: View {
     private func voiceRouteDescription(_ value: String) -> String {
         switch value {
         case "local_mac": "Speech stays on this Mac."
-        case "openai_realtime": "Sends push-to-talk audio to OpenAI."
-        case "gemini_live": "Sends push-to-talk audio to Google."
+        case "openai_realtime": "Sends captured audio to OpenAI."
+        case "gemini_live": "Sends captured audio to Google."
         default: "Use chat without a voice provider."
         }
     }
