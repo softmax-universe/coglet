@@ -15,6 +15,10 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     var onChatFrameChange: (() -> Void)?
     var chatFrame: CGRect? { chat?.isVisible == true ? chat?.frame : nil }
     var orbFrame: CGRect? { orb?.isVisible == true ? orb?.frame : nil }
+    private lazy var listeningThought = ListeningThoughtBubble(model: model) { [weak self] in
+        guard let self else { return nil }
+        return conversationAnchor?() ?? orbFrame
+    }
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var chatSize = CGSize(width: 320, height: 96)
@@ -61,6 +65,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         self.preferences = preferences ?? (model.testing ? nil : OrbPreferences())
         self.screens = screens
         super.init()
+        _ = listeningThought
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -73,6 +78,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             // Retire the presentation before native hide; queued requests must
             // not acquire the same NSPanel's next presentation.
             retireControls()
+            listeningThought.hide()
             orb?.orderOut(nil)
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
@@ -165,6 +171,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
 
     func positionChat() {
+        listeningThought.position()
         guard let chat, var anchor = conversationAnchor?() ?? orb?.frame else { return }
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
