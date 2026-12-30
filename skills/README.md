@@ -1,8 +1,9 @@
 # Skills
 
-[avatar-maker](avatar-maker/README.md) is an offline **guide skill** for authoring
-validated data packs, not a strategy module. A trusted host indexes its README
-explicitly; no runner or new permissions are registered by adding the guide.
+[avatar-maker](avatar-maker/CALLABLE.md) supplies callable local MCP authoring
+tools with private alternatives, conversational data edits and separate explicit
+selection/undo. Its [offline guide](avatar-maker/README.md) remains available.
+A trusted host registers the server explicitly; adding it grants no permissions.
 
 ## Editable strategy skill packs
 

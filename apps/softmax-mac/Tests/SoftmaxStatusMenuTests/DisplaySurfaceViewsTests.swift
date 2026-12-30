@@ -1,4 +1,5 @@
 import AVKit
+import Darwin
 import SoftmaxCore
 import SwiftUI
 import WebKit
@@ -89,12 +90,99 @@ final class DisplaySurfaceViewsTests: XCTestCase {
         XCTAssertEqual(WebSurfaceView.readAccessScope(for: outside, surfacesFolder: surfaces), outside)
     }
 
-    func testImageLoaderRejectsOversizedLocalFile() throws {
+    /// A sparse file of `size` zero bytes.
+    private func imageFile(size: Int) throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        try Data(count: 16).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        XCTAssertEqual(try ImageSurfaceLoader.readFile(file).count, 16)
-        XCTAssertLessThan(16, ImageSurfaceLoader.maxBytes)
+        try Data().write(to: file)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        try resize(file, to: size)
+        return file
+    }
+
+    private func resize(_ file: URL, to size: Int) throws {
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(size))
+    }
+
+    private func assertTooLarge(_ expression: @autoclosure () throws -> Data, line: UInt = #line) {
+        XCTAssertThrowsError(try expression(), line: line) {
+            XCTAssertEqual(($0 as? URLError)?.code, .dataLengthExceedsMaximum, line: line)
+        }
+    }
+
+    func testImageLoaderAcceptsALocalFileAtTheLimit() throws {
+        let file = try imageFile(size: ImageSurfaceLoader.maxBytes)
+        XCTAssertEqual(try ImageSurfaceLoader.readFile(file).count, ImageSurfaceLoader.maxBytes)
+    }
+
+    func testImageLoaderRejectsOversizedLocalFile() throws {
+        let file = try imageFile(size: ImageSurfaceLoader.maxBytes + 1)
+        assertTooLarge(try ImageSurfaceLoader.readFile(file, didInspect: { XCTFail("refused before reading") }))
+    }
+
+    func testImageLoaderBoundsAFileThatGrowsAfterInspection() throws {
+        let file = try imageFile(size: 16)
+        assertTooLarge(try ImageSurfaceLoader.readFile(file, didInspect: {
+            try self.resize(file, to: ImageSurfaceLoader.maxBytes + 1)
+        }))
+    }
+
+    func testImageLoaderReadsTheOpenedFileWhenThePathIsReplaced() throws {
+        let file = try imageFile(size: 16)
+        let larger = try imageFile(size: ImageSurfaceLoader.maxBytes + 1)
+        let data = try ImageSurfaceLoader.readFile(file, didInspect: {
+            XCTAssertEqual(rename(larger.path, file.path), 0)
+        })
+        XCTAssertEqual(data.count, 16)
+        assertTooLarge(try ImageSurfaceLoader.readFile(file))
+    }
+
+    func testImageLoaderRefusesNonregularFilesWithoutBlocking() async throws {
+        let fifo = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        XCTAssertEqual(mkfifo(fifo.path, 0o600), 0)
+        addTeardownBlock { try? FileManager.default.removeItem(at: fifo) }
+        for url in [fifo, FileManager.default.temporaryDirectory] {
+            let refused = expectation(description: url.lastPathComponent)
+            Task.detached {
+                XCTAssertThrowsError(try ImageSurfaceLoader.readFile(url))
+                refused.fulfill()
+            }
+            await fulfillment(of: [refused], timeout: 5)
+        }
+        // Lets a reader that did block on the FIFO go; with none this fails and does nothing.
+        let writer = open(fifo.path, O_WRONLY | O_NONBLOCK)
+        if writer >= 0 { close(writer) }
+    }
+
+    func testClosingTheSurfaceCancelsItsLocalReadWithoutPublishing() async throws {
+        let file = try imageFile(size: 16)
+        let inspected = expectation(description: "inspected")
+        let finished = expectation(description: "reader finished")
+        let resume = DispatchSemaphore(value: 0)
+        let recovery = ImageSurfaceRecovery(load: { url, policy in
+            do {
+                let data = try await ImageSurfaceLoader.load(url, policy: policy, didInspect: {
+                    inspected.fulfill()
+                    XCTAssertEqual(resume.wait(timeout: .now() + 5), .success)
+                })
+                XCTFail("a cancelled read returned \(data.count) bytes")
+                finished.fulfill()
+                return data
+            } catch {
+                XCTAssertTrue(error is CancellationError, "\(error)")
+                finished.fulfill()
+                throw error
+            }
+        })
+        recovery.open(file, policy: DisplayURLPolicy(allowedFolders: [FileManager.default.temporaryDirectory]))
+        await fulfillment(of: [inspected], timeout: 5)
+        let task = try XCTUnwrap(recovery.task)
+        recovery.close()
+        resume.signal()
+        await fulfillment(of: [finished], timeout: 5)
+        await task.value
+        guard case .idle = recovery.phase else { return XCTFail("published after close") }
     }
 
     func testImageZoomIsClamped() {

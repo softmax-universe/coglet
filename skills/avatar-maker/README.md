@@ -1,5 +1,9 @@
 # Avatar maker — an agent authoring guide
 
+For executable Cogent tools, private alternatives, conversational edits and
+explicit selection/undo, use the [callable MCP server](CALLABLE.md). The guide
+below remains the offline manual workflow, not the server's tool contract.
+
 Read the [pack contract](../../spec/avatar-pack.md) before exporting. This is a
 **guide skill**, not an executable strategy pack. A Cogent's trusted host may
 index this README as `avatar-maker` for requests such as “make me an avatar”,

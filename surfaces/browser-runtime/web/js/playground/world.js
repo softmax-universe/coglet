@@ -293,6 +293,9 @@ export class World extends EventTarget {
   // Restore relations against this layout, not coordinates from a different screen.
   // Visit targets first; corrupt/cyclic saves or relations that no longer fit lose contact.
   #reflow() {
+    // A hidden tab has no geometry. Keep saved relations until ResizeObserver
+    // reports the rendered world again; zero-size goals would erase them.
+    if (!this.#world.clientWidth || !this.#world.clientHeight) return;
     const { placements, resting } = this.state, visiting = new Set(), done = new Set();
     const restore = (id) => {
       if (done.has(id)) return;

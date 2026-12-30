@@ -346,43 +346,6 @@ impl Store {
         Ok((snapshot, outbox))
     }
 
-    /// Return absent coglets due for periodic check-in under router cadence
-    /// (slower cadence when hold is empty and dropped == 0).
-    pub fn presence_due_check_ins(
-        &mut self,
-        cogent: &str,
-        sample: Option<&MonotonicSample>,
-    ) -> Result<Vec<String>> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let state = load_state(&tx, cogent)?;
-        let members = load_members(&tx, cogent)?;
-        let now_ms = advance_clock(&tx, sample)?;
-        let mut due = Vec::new();
-        for coglet in members.keys() {
-            if coglet == &state.attention || state.present.iter().any(|p| p == coglet) {
-                continue;
-            }
-            let holds = load_holds(&tx, cogent, coglet)?;
-            let (dropped, _, last_check_in_ms) = load_hold_meta(&tx, cogent, coglet)?;
-            let cadence = if !holds.is_empty() || dropped > 0 {
-                state.non_empty_cadence_ms
-            } else {
-                state.empty_cadence_ms
-            };
-            let is_due = match last_check_in_ms {
-                None => now_ms >= cadence,
-                Some(prev) => now_ms.saturating_sub(prev) >= cadence,
-            };
-            if is_due {
-                due.push(coglet.clone());
-            }
-        }
-        tx.commit()?;
-        Ok(due)
-    }
-
     /// Inspect retained outbox entries for retry with identical IDs and CBOR bytes.
     pub fn presence_pending_outbox(&self, cogent: &str) -> Result<Vec<PresenceOutboxEntry>> {
         let mut stmt = self.db.prepare(
@@ -494,7 +457,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND delivery_id=?2)",
+            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND delivery_id=?2 AND domain!='')",
             params![cogent, delivery_id],
             |r| r.get(0),
         )?;
@@ -510,7 +473,7 @@ impl Store {
         if !has_domain {
             loop {
                 let distinct: i64 = tx.query_row(
-                    "SELECT COUNT(DISTINCT domain) FROM domain_unread_updates WHERE cogent=?1",
+                    "SELECT COUNT(DISTINCT domain) FROM domain_unread_updates WHERE cogent=?1 AND domain!=''",
                     [cogent],
                     |r| r.get(0),
                 )?;
@@ -519,7 +482,7 @@ impl Store {
                 }
                 let victim: Option<String> = tx
                     .query_row(
-                        "SELECT domain FROM domain_unread_updates WHERE cogent=?1
+                        "SELECT domain FROM domain_unread_updates WHERE cogent=?1 AND domain!=''
                          GROUP BY domain ORDER BY MAX(id) ASC LIMIT 1",
                         [cogent],
                         |r| r.get(0),
@@ -556,7 +519,7 @@ impl Store {
     pub fn domain_pending_updates(&self, cogent: &str) -> Result<Vec<(String, u32)>> {
         let mut stmt = self.db.prepare(
             "SELECT domain, COUNT(*) FROM domain_unread_updates
-             WHERE cogent=?1 GROUP BY domain ORDER BY domain ASC LIMIT 8",
+             WHERE cogent=?1 AND domain!='' GROUP BY domain ORDER BY domain ASC LIMIT 8",
         )?;
         let rows = stmt.query_map([cogent], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
@@ -578,7 +541,7 @@ impl Store {
     ) -> Result<Vec<(String, String, String)>> {
         let mut stmt = self.db.prepare(
             "SELECT domain, delivery_id, text FROM domain_unread_updates
-             WHERE cogent=?1 ORDER BY id DESC LIMIT 128",
+             WHERE cogent=?1 AND domain!='' ORDER BY id DESC LIMIT 128",
         )?;
         let rows = stmt.query_map([cogent], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -601,13 +564,15 @@ impl Store {
         for id in ids {
             let row = tx
                 .query_row(
-                    "DELETE FROM domain_unread_updates
-                     WHERE cogent=?1 AND domain=?2 AND delivery_id=?3 RETURNING id, text",
+                    "SELECT id, text FROM domain_unread_updates
+                     WHERE cogent=?1 AND domain=?2 AND delivery_id=?3",
                     params![cogent, domain, id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
             if let Some((order, text)) = row {
+                tx.execute("DELETE FROM presence_holds WHERE cogent=?1 AND json_extract(delivery_json,'$.id')=?2", params![cogent,id])?;
+                tx.execute("DELETE FROM domain_unread_updates WHERE cogent=?1 AND domain=?2 AND delivery_id=?3", params![cogent,domain,id])?;
                 out.push((order, id.clone(), text));
             }
         }
@@ -639,7 +604,7 @@ impl Store {
     ) -> Result<Vec<(String, String, String)>> {
         let mut stmt = self.db.prepare(
             "SELECT delivery_id, domain, text FROM domain_unread_updates
-             WHERE cogent=?1 ORDER BY id DESC LIMIT 8",
+             WHERE cogent=?1 AND domain!='' ORDER BY id DESC LIMIT 8",
         )?;
         let rows = stmt.query_map([cogent], |r| {
             Ok((
@@ -696,11 +661,11 @@ impl Store {
                 out.push(row?);
             }
         }
+        clear_domain_holds(&tx, cogent, domain_coglet)?;
         tx.execute(
             "DELETE FROM domain_unread_updates WHERE cogent=?1 AND domain=?2",
             params![cogent, domain],
         )?;
-        clear_domain_holds(&tx, cogent, domain_coglet)?;
         tx.commit()?;
         Ok(out)
     }
