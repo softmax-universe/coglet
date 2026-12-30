@@ -183,6 +183,53 @@ fn retention_only_removes_owned_files_and_output_is_private() {
     );
 }
 #[test]
+fn availability_never_waits_and_probes_the_broker_once_at_a_time() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (answer, answers) = mpsc::channel::<bool>();
+    let (answers, counted) = (Mutex::new(answers), calls.clone());
+    let media = Media::new(Arc::new(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        match answers.lock().unwrap().recv_timeout(Duration::from_secs(30)) {
+            Ok(true) => Ok("fixture-key".into()),
+            _ => Err("broker down".into()),
+        }
+    }));
+    let settle = || {
+        let end = Instant::now() + Duration::from_secs(5);
+        while media.probe.lock().unwrap().running {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let asked = Instant::now();
+    for _ in 0..100 {
+        assert!(!media.available());
+    }
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    answer.send(false).unwrap();
+    settle();
+    // A failure stands for a while: no broker process for every catalog read.
+    assert!(!media.available());
+    settle();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    media.probe.lock().unwrap().due = Some(Instant::now());
+    assert!(!media.available());
+    answer.send(true).unwrap();
+    settle();
+    assert!(media.available());
+    // An old answer is still given at once while the next probe is held.
+    media.probe.lock().unwrap().due = Some(Instant::now());
+    assert!(media.available());
+    answer.send(false).unwrap();
+    settle();
+    assert!(!media.available());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+#[test]
 fn unavailable_and_cancelled_calls_do_not_write_and_errors_are_redacted() {
     let tmp = tempfile::tempdir().unwrap();
     let mut media = Media::new(Arc::new(|_| Err("private provider error".into())));
