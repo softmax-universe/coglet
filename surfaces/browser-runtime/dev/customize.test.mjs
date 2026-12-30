@@ -151,7 +151,17 @@ try {
         columns: new Set([...document.querySelectorAll('#look-avatar button')].map(b => b.offsetLeft)).size,
         clipped: [...document.querySelectorAll('#look-avatar button')].filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent) };
     });
-    assert.equal(layout.columns, 4); assert.deepEqual(layout.clipped, []);
+    assert.equal(layout.columns, width === 390 ? 4 : 5); assert.deepEqual(layout.clipped, []);
+    const swatches = await page.locator('#look-colors button').evaluateAll(buttons => buttons.map(b => {
+      const r = b.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    }));
+    for (const [i, a] of swatches.entries()) {
+      assert.ok(a.width >= 44 && a.height >= 44 && a.x >= 4 && a.right <= width - 4);
+      for (const b of swatches.slice(i + 1)) assert.ok(a.right + 8 <= b.x || b.right + 8 <= a.x || a.bottom + 8 <= b.y || b.bottom + 8 <= a.y, 'selection rings never overlap');
+    }
+    assert.equal(await page.locator('#look-colors [data-value=original]').evaluate(b => getComputedStyle(b, '::after').content), '"O"');
+    assert.equal(await page.locator('.look-later').count(), 1);
+    assert.equal(await page.locator('.look-later button, .look-later a').count(), 0);
     if (width === 390) {
       assert.ok(layout.stage.bottom <= layout.fields.top, 'the stage comes first');
       assert.deepEqual([layout.rows, layout.scrolls], [1, true], 'behaviors are one row that scrolls');
