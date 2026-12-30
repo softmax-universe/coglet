@@ -217,6 +217,7 @@ export function createObservabilityUI(container, options = {}) {
     onStatus: (text) => { statusRight.textContent = text; },
     onWindow: panel.setTimeRange,
     loadTrends: options.loadTrends,
+    fleet: options.fleet,
   });
   topbar.append(...[table.toolbar, options.toolbar, viewBtn, liveBtn].filter(Boolean));
   let showsTable = false;
@@ -226,7 +227,7 @@ export function createObservabilityUI(container, options = {}) {
     viewBtn.textContent = show ? 'Map' : 'Table';
     viewBtn.title = show ? 'Show who sends to whom, as a map' : 'Show one row per coglet, like top';
     // The bar cuts the help off in a narrow window: the title still has all of it.
-    statusLeft.textContent = statusLeft.title = show ? TABLE_HELP : MAP_HELP;
+    statusLeft.textContent = statusLeft.title = show ? options.fleet?.help ?? TABLE_HELP : MAP_HELP;
     canvas.setShown(!show);
     table.show(show);
   };
@@ -353,6 +354,10 @@ export function createObservabilityUI(container, options = {}) {
   }
 
   return {
+    /** With `options.fleet`: the state that the table shares with the host's other views. */
+    viewState: table.view,
+    /** Says what came of a command on marked rows, see `fleetbar.mjs`. */
+    report: result => table.report(result),
     update(snapshot) {
       try {
         const next = normalizeSnapshot(snapshot);
