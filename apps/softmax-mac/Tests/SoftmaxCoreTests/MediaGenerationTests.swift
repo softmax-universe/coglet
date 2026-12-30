@@ -194,7 +194,7 @@ import FoundationNetworking
     func testSymlinksCannotRedirectSavingOrReferencePictures() throws {
         let surfaces = try folder(), outside = try folder()
         try FileManager.default.createSymbolicLink(at: surfaces.appendingPathComponent("media"), withDestinationURL: outside)
-        XCTAssertThrowsError(try MediaStore(surfaces: surfaces).save(mp4, suffix: "mp4"))
+        XCTAssertThrowsError(try MediaStore(surfaces: surfaces).stage(mp4, suffix: "mp4"))
         let picture = outside.appendingPathComponent("boat.png")
         try Data([0x89, 0x50, 0x4E, 0x47]).write(to: picture)
         let link = surfaces.appendingPathComponent("boat.png")
