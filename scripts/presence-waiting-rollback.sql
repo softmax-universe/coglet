@@ -2,7 +2,6 @@
 -- sqlite3 DATABASE < scripts/presence-waiting-rollback.sql before an older binary.
 -- The older initializer creates an index on domain_unread_updates and SQLite
 -- rejects that on a view, even if an index of that name already exists.
-.bail on
 BEGIN IMMEDIATE;
 CREATE TEMP TABLE rollback_holds AS SELECT * FROM presence_holds;
 CREATE TEMP TABLE rollback_unread AS SELECT * FROM domain_unread_updates;
