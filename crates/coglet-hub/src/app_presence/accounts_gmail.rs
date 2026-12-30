@@ -260,6 +260,17 @@ impl Accounts {
                 account.address = self.address(&account.id);
             }
         }
+        {
+            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            if memory.revision != revision {
+                return Ok(None);
+            }
+            if memory.load_failed {
+                // Still list working accounts so the person can choose, but never infer
+                // a default or overwrite damaged state just by opening Settings.
+                return Ok(Some((listed, None)));
+            }
+        }
         // Signed in again: the ended sign-in of the same mailbox goes. It is only forgotten,
         // because ending it at Google would end the new one too.
         let mut index = 0;
