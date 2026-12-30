@@ -438,16 +438,25 @@ private struct CompanionAppIconButton: View {
                             .offset(x: dot * 0.25, y: -dot * 0.25)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if icon.isConnected {
+                        // Hangs a little outside the icon, within the row's padding.
+                        let overhang = diameter * SoftmaxConnectedMark.scale * 0.25
+                        SoftmaxConnectedMark(diameter: diameter)
+                            .offset(x: overhang, y: overhang)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(icon.label)
+        .help(icon.isConnected ? "\(icon.label), connected to Softmax" : icon.label)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier("app_icon.\(icon.id)")
     }
 
     private var accessibilityLabel: String {
-        let name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        var name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        if icon.isConnected { name += ", connected to Softmax" }
         guard icon.unread > 0 else { return "\(name), click to open" }
         return "\(name), \(icon.unread) unread, click to open and \(isExpanded ? "hide" : "show") them"
     }

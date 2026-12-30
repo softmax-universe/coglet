@@ -289,9 +289,12 @@ semantic mouth/eye changes remain visible. VoiceOver has a state label and nativ
 buttons. Hiding suspends the render timer; expression expiry uses monotonic time.
 
 The bear and its color scheme are two saved choices (`BearPreferences`), drawn
-through `BearAvatarProvider`. No build bundles one yet, so today's Babybear is
-drawn and no picker, menu or command for them appears. An unknown id or a bear
-that fails to load also draws today's Babybear.
+through `BearAvatarProvider`. The app bundles the ten BearKit models and eight
+schemes; choose them in Settings → General, from the right-click menu on
+Babybear or with **Next bear** in the command list. Babybear stays the default.
+An unknown id, or a model or Metal that fails, draws today's Babybear and keeps
+the saved choice. A bear that waits more than 12 seconds for an answer changes
+to its long wait; Reduce Motion holds one still pose.
 
 Runtime integration owns synthesis, grants, deadlines and action outcomes. Its
 `RuntimeSpeechPlayback` feeds mono Float32 PCM through
@@ -481,6 +484,7 @@ may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 
 (`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
 router answers with a new `presence_update`.
 
+<<<<<<< 173be65e22f3764e62a73193f495f3c2acbe7546
 Version 10 adds what a turn is doing before it has words. `turn_progress` (`turn_id`,
 `step`: `thinking`, `searching`, `reading` or `working`) is sent when the router's runtime
 starts such a step, at most every 250 ms, and carries nothing else. It holds until the next
@@ -488,6 +492,12 @@ one, words, `turn_done` or `conversation_error`. A turn that another coglet answ
 known to be `working`. `face_mood` names then come from `MOODS` in
 `coglet_proto::conversation` (emotions and gestures, any number of them in one reply). For
 older versions the router sends the listed name's fallback among the six above.
+=======
+With a version 9 router the icon of the place in front carries a small Softmax mark while
+the router lists a live connection there: a registered app or game, or a connected page. An
+ordinary app keeps its own icon without the mark, and older routers show no mark. The mark
+means connected, not permitted.
+>>>>>>> a0ed729ce304f19e70eb32a38cd66d3aa43f77ea
 
 The app in front shows its unread updates as text bubbles above Babybear: the newest three,
 each with a close button, and the rest in a stack that opens on click. Other apps show a dot

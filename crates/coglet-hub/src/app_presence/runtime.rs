@@ -4,6 +4,7 @@ use super::{
     accounts::{self, Accounts},
     bridge::Bridge,
     cogent::{self, Cogent},
+    media_call::{bind_media_call, media_wait},
     secret_talk::{self, Quiet},
     socket::DomainSocket,
     turn_log::{Logs, TurnLog},
@@ -37,7 +38,7 @@ const BROWSER_REPLY: Duration = Duration::from_secs(75);
 const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
 /// Kept free so a turn whose card nobody answers still ends with an answer.
 /// Shorter than the planner's own wrap-up time, so it takes no further step.
-const AFTER_BROWSER: Duration = Duration::from_secs(50);
+pub(super) const AFTER_BROWSER: Duration = Duration::from_secs(50);
 /// Less than this is no time to read a card, so none is shown.
 const SHORTEST_CARD: Duration = Duration::from_secs(30);
 /// Left after the coglets' work in Chrome, so that the planner can still answer.
@@ -75,7 +76,7 @@ struct AppCalls {
     unanswered: bool,
 }
 impl AppCalls {
-    /// Sends one browser call and waits for its answer. An error code in place
+    /// Sends one browser or media call and waits for its answer. An error code in place
     /// of an answer lets the planner say what happened instead of losing the turn.
     async fn browser<F: Future<Output = Result<serde_json::Value, String>>>(
         &mut self,
@@ -700,6 +701,16 @@ async fn run_turn(
                             .await?
                         } else if app.unanswered {
                             not_sent()
+                        } else if cap.starts_with("media.") {
+                            let left =
+                                deadline.saturating_duration_since(std::time::Instant::now());
+                            let wait = media_wait(left);
+                            bind_media_call(&mut call, &app_turn, wait);
+                            app.browser(wait, || async {
+                                let mut reply = bridge.request("computer", call).await?;
+                                reply.next_within(COMPUTER_TURN).await
+                            })
+                            .await?
                         } else {
                             bridge.request("computer", call).await?.next().await?
                         };

@@ -44,6 +44,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
     private let handler: Handler
+    private let currentTurn: @MainActor @Sendable () -> String?
     private let registrationTimeout: TimeInterval
     /// Extra catalog entries (enabled plugin tools), read at every registration. Not part of the frozen surface catalog.
     private let pluginCatalog: @Sendable () -> Payloads
@@ -54,11 +55,13 @@ final class ComputerDomainBridge: @unchecked Sendable {
     init(registrationTimeout: TimeInterval = 2,
          pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
          wholeBrowserTasks: @escaping @Sendable () -> Bool = { true },
+         currentTurn: @escaping @MainActor @Sendable () -> String? = { nil },
          handler: @escaping Handler) {
         self.registrationTimeout = registrationTimeout
         self.pluginCatalog = pluginCatalog
         self.wholeBrowserTasks = wholeBrowserTasks
         self.handler = handler
+        self.currentTurn = currentTurn
     }
 
     /// Plugin tool names offered in the current registration (empty until registered).
@@ -236,6 +239,16 @@ final class ComputerDomainBridge: @unchecked Sendable {
     @MainActor
     private func dispatch(_ call: Payload, ticket: UInt64, ended: Ended) async -> Payload? {
         guard current(ticket), !Task.isCancelled, !ended.isSet else { return nil }
+        if let name = call.value["capability"] as? String, MediaGenerationCore.toolNames.contains(name) {
+            let deadline = (call.value["expires_at"] as? Double).flatMap {
+                $0.isFinite ? Date(timeIntervalSince1970: $0) : nil
+            }
+            return await MediaTurnCall.run(turn: call.value["turn_id"] as? String, deadline: deadline,
+                currentTurn: { [self] in
+                    current(ticket) && !ended.isSet ? currentTurn() : nil
+                }, operation: { [handler] in await handler(call) })
+                ?? Payload(value: ["error": "cancelled"])
+        }
         return await handler(call)
     }
     enum WireError: Error { case invalid }
