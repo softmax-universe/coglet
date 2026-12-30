@@ -317,6 +317,16 @@ try {
     const preview = () => three.locator('#look-preview').evaluate(c => c.toDataURL()), original = await preview();
     await three.locator('#look-colors [data-value=tuxedo]').click(); await drawn();
     assert.notEqual(await preview(), original, 'the 3D stage takes the selected palette');
+    const stationary = await preview(); await three.waitForTimeout(100);
+    assert.equal(await preview(), stationary, '3D Reduce Motion stays still');
+    if (width === 390) await hide(true);
+    await three.evaluate(() => window.previewGL.getExtension('WEBGL_lose_context').loseContext());
+    if (width === 390) {
+      await three.waitForTimeout(100); assert.equal(await preview(), stationary, 'context failure does not paint hidden preview');
+      await hide(false);
+    }
+    await three.waitForFunction(() => document.querySelector('#look-preview').dataset.renderer === 'compact');
+    assert.notEqual(await preview(), stationary, 'context loss repaints fallback without an interaction or draw call');
     await three.close();
   }
   console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
