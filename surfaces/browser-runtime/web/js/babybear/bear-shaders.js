@@ -164,3 +164,5 @@ void main() {
   }
   color = vec4(tone(shade(s, vWp, n, ao, vNode)), 1);
 }`;
+
+export { head, math, place, light, fragment, bearV, bearF };
