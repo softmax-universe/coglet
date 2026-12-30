@@ -2,9 +2,16 @@
 use serde_json::Value;
 
 pub(super) fn code(value: &Value) -> Option<&'static str> {
-    ["extension_off", "press_off", "bookmarks_off", "history_off", "cookies_off", "scripts_off"]
-        .into_iter()
-        .find(|known| value == known)
+    [
+        "extension_off",
+        "press_off",
+        "bookmarks_off",
+        "history_off",
+        "cookies_off",
+        "scripts_off",
+    ]
+    .into_iter()
+    .find(|known| value == known)
 }
 
 pub(super) fn advice(capability: &str, code: &str) -> Option<&'static str> {
