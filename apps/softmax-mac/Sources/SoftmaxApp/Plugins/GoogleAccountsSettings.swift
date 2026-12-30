@@ -66,9 +66,6 @@ struct GoogleAccountsSettings: View {
                                   signInAgain: { accounts.signInAgain(.gmail, account: account.id) },
                                   disconnect: { accounts.disconnect(.gmail, account: account.id) })
             }
-            if !linked.isEmpty && state != .connected {
-                SettingsSectionFooter(AccountRow.disconnectReach)
-            }
             // Warnings remain visible even when an operation retains an earlier account list.
             ForEach(AccountRow.notes(.gmail, state), id: \.self) { note in
                 if note.isError {
