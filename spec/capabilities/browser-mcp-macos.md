@@ -522,7 +522,6 @@ never page text: `conflict` (the part is no longer on the page),
 `unsupported`, `unavailable` or `internal`. Older extensions omit it;
 results without it remain valid.
 
-<<<<<<< 3d4e399ec159f506c96ce91fd497dfc4941850c2
 ### Named own-page changes and targeted undo
 
 This additive contract extends `browser.edit` and every response containing a
@@ -596,7 +595,7 @@ adapter. Do not enable targeted undo on an older adapter or infer support from
 success of legacy undo. Older requests and snapshots remain valid; callers
 must tolerate the optional snapshot field and only send new variants after
 consumer synchronization. This contract neither implements nor releases an adapter.
-=======
+
 ### Selector-free ad hiding
 
 `browser.batch` step `{kind: "hide"}` (without `ref`) hides the ad boxes that the
@@ -648,7 +647,6 @@ new field. A result without `ads` is not a count, and not zero-found. An
 executor without `report` refuses the step, which is a failure to say, not a
 reason to guess selectors. The catalog and its SHA-256 pin MUST be updated
 together in every consumer that validates them before a caller sends `report`.
->>>>>>> 9316f1df03253d80cacc9c63ebfc1e385761c262
 
 **`scroll_into_view`** takes exactly one `ref` from a snapshot or query of this
 page. It takes no text, XPath or offset, so it never chooses between several

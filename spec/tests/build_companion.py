@@ -230,18 +230,14 @@ def fixtures(family, rules):
                 for key in required:
                     if key in full:
                         missing = deepcopy(full); del missing[key]
-<<<<<<< 3d4e399ec159f506c96ce91fd497dfc4941850c2
                         # Removing a targeted-undo selector yields valid legacy
                         # undo-all; it is a compatibility positive, not a negative.
                         legacy_undo = (family == 'browser' and rule == 'browser-edit'
                                        and key in ('change_id', 'label')
                                        and missing == {'kind': 'undo'})
-                        add(f'{rule}-missing-{i}-{key}', rule, legacy_undo, missing)
-=======
-                        # Without `report`, a reporting hide is the plain hide step.
+                        # Reporting hide without report remains plain hide.
                         plain_hide = missing == {'kind': 'hide'}
-                        add(f'{rule}-missing-{i}-{key}', rule, plain_hide, missing)
->>>>>>> 9316f1df03253d80cacc9c63ebfc1e385761c262
+                        add(f'{rule}-missing-{i}-{key}', rule, legacy_undo or plain_hide, missing)
     # Every top-level root union accepts each operation payload rule.
     for member in rules[family]['items']:
         add(f'root-{member["name"]}', family, True, sample(rules, member))

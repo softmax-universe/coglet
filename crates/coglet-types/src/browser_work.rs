@@ -4,11 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub const ROLE: &str = "browser-work/v1";
 pub const INTENT_PIN: &str = "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7";
-<<<<<<< 3d4e399ec159f506c96ce91fd497dfc4941850c2
 pub const BROWSER_PIN: &str = "1a8cbf543e8d709df720b6aa2d1ffd80f6b4038405bb44c4f688d7b2dfd865a6";
-=======
-pub const BROWSER_PIN: &str = "a27c73a422a9190e146a25a201349b3e428531bcfc6cb412c0306f6629064f95";
->>>>>>> 9316f1df03253d80cacc9c63ebfc1e385761c262
 pub const SUMMARY: &str = "Opened the requested page.";
 pub const TASK_LABEL: &str = "Face browser";
 pub const KEEP_REASON: &str = "result";
