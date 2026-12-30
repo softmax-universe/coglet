@@ -16,6 +16,7 @@ public struct HubPlace: Equatable, Sendable {
               url.path.isEmpty, let host = url.host, !host.isEmpty else { return nil }
         return host
     }
+    var isComputerUse: Bool { id == "app:\(CompanionApps.computerID)" }
     public var displayName: String { siteHost.map { "\(name) (\($0))" } ?? name }
 
     static func decode(_ value: [String: Any]) -> HubPlace? {
