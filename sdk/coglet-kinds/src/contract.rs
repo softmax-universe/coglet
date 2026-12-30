@@ -102,7 +102,23 @@ pub const EXCEPTION: Contract = Contract {
         ("exception.handled", Role::Close),
     ],
 };
-pub const CONTRACTS: [&Contract; 6] = [&ROUTER, &INTERFACE, &WORKER, &STORE, &JUDGE, &AGGREGATOR];
+/// A shared user inbox. Payloads and live rules belong to its owner, not the host.
+pub const INBOX: Contract = Contract {
+    name: "inbox",
+    version: 1,
+    messages: &[("inbox.ask", Role::Open), ("inbox.answer", Role::Close)],
+};
+pub const CONTRACTS: [&Contract; 7] = [
+    &ROUTER,
+    &INTERFACE,
+    &WORKER,
+    &STORE,
+    &JUDGE,
+    &AGGREGATOR,
+    &INBOX,
+];
+
+pub use crate::inbox::{Inbox, InboxEntry, InboxQuery, InboxReply, InboxRules};
 
 impl Contract {
     pub fn of(declared: &Declared) -> Option<&'static Contract> {
@@ -119,7 +135,7 @@ impl Contract {
     /// Whether a second coglet cannot stand in for one that ran for a while: it
     /// keeps data between requests, or holds a connection to the outside.
     pub fn has_history(&self) -> bool {
-        matches!(self.name, "store" | "aggregator" | "interface")
+        matches!(self.name, "store" | "aggregator" | "interface" | "inbox")
     }
     /// The message that has a coglet end a request before it is done, for the contracts
     /// that have one. `moved` says that it is no longer that of this coglet.

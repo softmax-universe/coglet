@@ -1,0 +1,9 @@
+# Test double only. Consumers register their own bridge with the same inbox suite.
+[[implementations]]
+name = "in-memory-inbox-test-double"
+suites = ["inbox"]
+transport = "stdio"
+command = ["target/debug/examples/inbox_conformance"]
+
+[implementations.fixtures.inbox-rules-example.env]
+COGLET_FIXTURE_INBOX_RULE_LANGUAGE = "example"
