@@ -135,20 +135,29 @@ async fn a_v10_app_sees_steps_and_moods_and_an_older_app_nothing_new() {
     let mut computer = UnixStream::connect(root_path.join("domains.sock"))
         .await
         .unwrap();
-    socket::write(&mut computer, &json!({
-        "kind":"register","domain":"computer","device":hub.id().to_string(),"match_rules":[],
-        "catalog":[{"name":"overlay.card","parameters":{"type":"object","properties":{}}}]
-    }))
+    socket::write(
+        &mut computer,
+        &json!({
+            "kind":"register","domain":"computer","device":hub.id().to_string(),"match_rules":[],
+            "catalog":[{"name":"overlay.card","parameters":{"type":"object","properties":{}}}]
+        }),
+    )
     .await
     .unwrap();
-    assert_eq!(socket::read(&mut computer).await.unwrap()["kind"], "registered");
+    assert_eq!(
+        socket::read(&mut computer).await.unwrap()["kind"],
+        "registered"
+    );
     let mut game = UnixStream::connect(root_path.join("domains.sock"))
         .await
         .unwrap();
-    socket::write(&mut game, &json!({
-        "kind":"register","domain":"minecraft","device":hub.id().to_string(),
-        "match_rules":[{"app_bundle_id":"net.minecraft"}]
-    }))
+    socket::write(
+        &mut game,
+        &json!({
+            "kind":"register","domain":"minecraft","device":hub.id().to_string(),
+            "match_rules":[{"app_bundle_id":"net.minecraft"}]
+        }),
+    )
     .await
     .unwrap();
     assert_eq!(socket::read(&mut game).await.unwrap()["kind"], "registered");
