@@ -87,8 +87,10 @@ export function customize({ bear, meet, stage }) {
   // The tiles' 3D pictures replace the compact ones. They need every model, so only here, on screen.
   function portray() {
     const scheme = painted;
-    if (panel.hidden || document.hidden || wanted === scheme) return;
-    wanted = scheme;
+    if (panel.hidden || document.hidden) { wanted = undefined; return; }
+    if (wanted?.scheme === scheme) return;
+    const run = wanted = { scheme };
+    const active = () => wanted === run && !panel.hidden && !document.hidden;
     const put = (id, picture) => {
       const canvas = $("look-avatar").children[bears.findIndex(b => b.id === id)].querySelector("canvas");
       const g = canvas.getContext("2d");
