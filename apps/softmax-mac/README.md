@@ -481,6 +481,11 @@ may list `items` (newest first, at most 16, each an `id` and `text` of 1 to 512 
 (`domain`, 1 to 16 `ids`, app to router) drops those updates without a reply, and the
 router answers with a new `presence_update`.
 
+With a version 9 router the icon of the place in front carries a small Softmax mark while
+the router lists a live connection there: a registered app or game, or a connected page. An
+ordinary app keeps its own icon without the mark, and older routers show no mark. The mark
+means connected, not permitted.
+
 The app in front shows its unread updates as text bubbles above Babybear: the newest three,
 each with a close button, and the rest in a stack that opens on click. Other apps show a dot
 until their icon is clicked. Clicking a bubble opens the app's updates as a reply. An older
