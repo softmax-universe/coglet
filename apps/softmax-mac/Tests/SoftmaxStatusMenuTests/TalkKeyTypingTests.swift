@@ -178,6 +178,8 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(talk.ptt.state, .listening)
         try talk.option(down: true, at: 30)
         try talk.option(down: false, at: 30.1)
+        XCTAssertEqual(talk.ptt.state, .listening, "stop tap is provisional")
+        talk.keys.time = 30.451; talk.ptt.tick()
         XCTAssertEqual(talk.ptt.state, .thinking)
         await assertFirstUtterance(talk, from: 20, to: 30)
         talk.ptt.shutdown()
