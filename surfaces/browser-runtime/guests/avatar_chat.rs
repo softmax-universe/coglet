@@ -1,6 +1,8 @@
 //! Closed model requests carried to the existing private Connect authoring transport.
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(any(feature = "cogent", test))]
+use serde_json::json;
 
 pub const RULES: &str = "You can prepare private avatar options using the supplied tools. They never install or select an appearance. Use avatar_make for new alternatives and avatar_edit with a candidate from this conversation for a revision. Brief grammar includes make main #123456, change main #abcdef, use biscuit, wear neckerchief and nod gently. Unsupported briefs are refused. Never claim a native or full preview: these are compact color previews only. Selection and undo are unavailable. Do not put candidate tokens or tool arguments in your spoken answer.";
 
@@ -33,6 +35,7 @@ pub fn tools() -> Value {
 }
 
 /// A malformed batch executes nothing. Text, action lines and role flags are not calls.
+#[cfg(any(feature = "cogent", test))]
 pub fn requests(outcome: &Value) -> Result<Vec<Value>, ()> {
     let payload: Value = serde_json::from_str(
         outcome["result"]["payload_json"]
