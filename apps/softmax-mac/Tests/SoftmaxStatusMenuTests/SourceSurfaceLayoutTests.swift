@@ -24,7 +24,10 @@ import XCTest
                     host.frame = NSRect(x: 0, y: 0, width: 320, height: 240)
                     host.layoutSubtreeIfNeeded()
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-                    let textViews = descendants(host).compactMap { $0 as? NSTextView }
+                    // Only the source views: a field editor or selectable label is not one.
+                    let textViews = descendants(host).compactMap { $0 as? NSTextView }.filter {
+                        ["Terminal output", "Read-only source with line numbers"].contains($0.accessibilityLabel() ?? "")
+                    }
                     XCTAssertFalse(textViews.isEmpty)
                     for text in textViews {
                         XCTAssertFalse(text.isEditable); XCTAssertTrue(text.isSelectable)
