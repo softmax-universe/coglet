@@ -292,6 +292,13 @@ func DecodeBrowserBookmarksResult(raw []byte) (BrowserBookmarksResult, error) {
 	return asBrowserBookmarksResult(v)
 }
 
+// BrowserChangeId is CDDL rule 'browser-change-id'; constraints are enforced by Encode/Decode.
+type BrowserChangeId = string
+
+func asBrowserChangeId(x any) (BrowserChangeId, error) {
+	return codec.AsString(x)
+}
+
 // BrowserCommit is CDDL rule 'browser-commit'. Optional fields are pointers; nil means absent.
 type BrowserCommit struct {
 	TabId   BrowserBrowserTabId
@@ -684,15 +691,19 @@ type BrowserEdit interface {
 
 // BrowserEdit1 is branch 1 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
 type BrowserEdit1 struct {
-	Kind string
-	Look string
+	Kind  string
+	Look  string
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit1) ToValue() map[string]any {
-	m := make(map[string]any, 2)
+	m := make(map[string]any, 3)
 	m["kind"] = v.Kind
 	m["look"] = v.Look
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -708,6 +719,13 @@ func asBrowserEdit1(x any) (BrowserEdit1, error) {
 	}
 	if out.Look, err = codec.AsString(m["look"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -734,15 +752,19 @@ func DecodeBrowserEdit1(raw []byte) (BrowserEdit1, error) {
 
 // BrowserEdit2 is branch 2 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
 type BrowserEdit2 struct {
-	Kind string
-	Css  string
+	Kind  string
+	Css   string
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit2) ToValue() map[string]any {
-	m := make(map[string]any, 2)
+	m := make(map[string]any, 3)
 	m["kind"] = v.Kind
 	m["css"] = v.Css
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -758,6 +780,13 @@ func asBrowserEdit2(x any) (BrowserEdit2, error) {
 	}
 	if out.Css, err = codec.AsString(m["css"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -788,11 +817,12 @@ type BrowserEdit3 struct {
 	Refs  *BrowserBrowserEditRefs
 	Xpath *BrowserBrowserXpath
 	Css   string
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit3) ToValue() map[string]any {
-	m := make(map[string]any, 4)
+	m := make(map[string]any, 5)
 	m["kind"] = v.Kind
 	if v.Refs != nil {
 		m["refs"] = *v.Refs
@@ -801,6 +831,9 @@ func (v BrowserEdit3) ToValue() map[string]any {
 		m["xpath"] = *v.Xpath
 	}
 	m["css"] = v.Css
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -831,6 +864,13 @@ func asBrowserEdit3(x any) (BrowserEdit3, error) {
 	if out.Css, err = codec.AsString(m["css"]); err != nil {
 		return out, err
 	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
+	}
 	return out, nil
 }
 
@@ -858,13 +898,17 @@ func DecodeBrowserEdit3(raw []byte) (BrowserEdit3, error) {
 type BrowserEdit4 struct {
 	Kind  string
 	Items []BrowserBrowserEditText
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit4) ToValue() map[string]any {
-	m := make(map[string]any, 2)
+	m := make(map[string]any, 3)
 	m["kind"] = v.Kind
 	m["items"] = v.Items
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -882,6 +926,13 @@ func asBrowserEdit4(x any) (BrowserEdit4, error) {
 		return codec.AsList(x, asBrowserBrowserEditText)
 	})(m["items"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -908,17 +959,21 @@ func DecodeBrowserEdit4(raw []byte) (BrowserEdit4, error) {
 
 // BrowserEdit5 is branch 5 of CDDL rule 'browser-edit'. Optional fields are pointers; nil means absent.
 type BrowserEdit5 struct {
-	Kind string
-	Find string
-	With string
+	Kind  string
+	Find  string
+	With  string
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit5) ToValue() map[string]any {
-	m := make(map[string]any, 3)
+	m := make(map[string]any, 4)
 	m["kind"] = v.Kind
 	m["find"] = v.Find
 	m["with"] = v.With
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -937,6 +992,13 @@ func asBrowserEdit5(x any) (BrowserEdit5, error) {
 	}
 	if out.With, err = codec.AsString(m["with"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -967,15 +1029,19 @@ type BrowserEdit6 struct {
 	Ref   BrowserBrowserRef
 	Where string
 	Html  string
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit6) ToValue() map[string]any {
-	m := make(map[string]any, 4)
+	m := make(map[string]any, 5)
 	m["kind"] = v.Kind
 	m["ref"] = v.Ref
 	m["where"] = v.Where
 	m["html"] = v.Html
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -997,6 +1063,13 @@ func asBrowserEdit6(x any) (BrowserEdit6, error) {
 	}
 	if out.Html, err = codec.AsString(m["html"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -1026,17 +1099,21 @@ type BrowserEdit7 struct {
 	Kind  string
 	Refs  *BrowserBrowserEditRefs
 	Xpath *BrowserBrowserXpath
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit7) ToValue() map[string]any {
-	m := make(map[string]any, 3)
+	m := make(map[string]any, 4)
 	m["kind"] = v.Kind
 	if v.Refs != nil {
 		m["refs"] = *v.Refs
 	}
 	if v.Xpath != nil {
 		m["xpath"] = *v.Xpath
+	}
+	if v.Label != nil {
+		m["label"] = *v.Label
 	}
 	return m
 }
@@ -1064,6 +1141,13 @@ func asBrowserEdit7(x any) (BrowserEdit7, error) {
 			return out, err
 		}
 		out.Xpath = &t
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -1095,11 +1179,12 @@ type BrowserEdit8 struct {
 	Xpath *BrowserBrowserXpath
 	To    BrowserBrowserRef
 	Where string
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit8) ToValue() map[string]any {
-	m := make(map[string]any, 5)
+	m := make(map[string]any, 6)
 	m["kind"] = v.Kind
 	if v.Refs != nil {
 		m["refs"] = *v.Refs
@@ -1109,6 +1194,9 @@ func (v BrowserEdit8) ToValue() map[string]any {
 	}
 	m["to"] = v.To
 	m["where"] = v.Where
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
 	return m
 }
 
@@ -1142,6 +1230,13 @@ func asBrowserEdit8(x any) (BrowserEdit8, error) {
 	if out.Where, err = codec.AsString(m["where"]); err != nil {
 		return out, err
 	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
+	}
 	return out, nil
 }
 
@@ -1169,14 +1264,18 @@ func DecodeBrowserEdit8(raw []byte) (BrowserEdit8, error) {
 type BrowserEdit9 struct {
 	Kind  string
 	Steps *uint64
+	Label *BrowserBrowserEditLabel
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserEdit9) ToValue() map[string]any {
-	m := make(map[string]any, 2)
+	m := make(map[string]any, 3)
 	m["kind"] = v.Kind
 	if v.Steps != nil {
 		m["steps"] = *v.Steps
+	}
+	if v.Label != nil {
+		m["label"] = *v.Label
 	}
 	return m
 }
@@ -1197,6 +1296,13 @@ func asBrowserEdit9(x any) (BrowserEdit9, error) {
 			return out, err
 		}
 		out.Steps = &t
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
 	}
 	return out, nil
 }
@@ -1409,6 +1515,13 @@ func DecodeBrowserEditArgs(raw []byte) (BrowserEditArgs, error) {
 		return zero, err
 	}
 	return asBrowserEditArgs(v)
+}
+
+// BrowserEditLabel is CDDL rule 'browser-edit-label'; constraints are enforced by Encode/Decode.
+type BrowserEditLabel = string
+
+func asBrowserEditLabel(x any) (BrowserEditLabel, error) {
+	return codec.AsString(x)
 }
 
 // BrowserEditRefs is CDDL rule 'browser-edit-refs'; constraints are enforced by Encode/Decode.
@@ -2264,6 +2377,57 @@ func DecodeBrowserOpenedTab(raw []byte) (BrowserOpenedTab, error) {
 	return asBrowserOpenedTab(v)
 }
 
+// BrowserPageChange is CDDL rule 'browser-page-change'. Optional fields are pointers; nil means absent.
+type BrowserPageChange struct {
+	Id    BrowserBrowserChangeId
+	Label *BrowserBrowserEditLabel
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserPageChange) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["id"] = v.Id
+	if v.Label != nil {
+		m["label"] = *v.Label
+	}
+	return m
+}
+
+func asBrowserPageChange(x any) (BrowserPageChange, error) {
+	var out BrowserPageChange
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asBrowserBrowserChangeId(m["id"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["label"]; ok {
+		t, err := asBrowserBrowserEditLabel(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Label = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserPageChange) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-page-change", v)
+}
+
+// DecodeBrowserPageChange strictly decodes and validates a browser-page-change item.
+func DecodeBrowserPageChange(raw []byte) (BrowserPageChange, error) {
+	var zero BrowserPageChange
+	v, err := schema.Decode("browser-page-change", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserPageChange(v)
+}
+
 // BrowserQueryArgs is CDDL rule 'browser-query-args'. Optional fields are pointers; nil means absent.
 type BrowserQueryArgs struct {
 	TabId    BrowserBrowserTabId
@@ -2757,17 +2921,21 @@ type BrowserSnapshotResult struct {
 	Title     BrowserBrowserTitle
 	Nodes     []BrowserBrowserNode
 	Truncated bool
+	Changes   *[]BrowserBrowserPageChange
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserSnapshotResult) ToValue() map[string]any {
-	m := make(map[string]any, 6)
+	m := make(map[string]any, 7)
 	m["tab_id"] = v.TabId
 	m["nav_seq"] = v.NavSeq
 	m["url"] = v.Url
 	m["title"] = v.Title
 	m["nodes"] = v.Nodes
 	m["truncated"] = v.Truncated
+	if v.Changes != nil {
+		m["changes"] = *v.Changes
+	}
 	return m
 }
 
@@ -2797,6 +2965,15 @@ func asBrowserSnapshotResult(x any) (BrowserSnapshotResult, error) {
 	}
 	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["changes"]; ok {
+		t, err := (func(x any) ([]BrowserBrowserPageChange, error) {
+			return codec.AsList(x, asBrowserBrowserPageChange)
+		})(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Changes = &t
 	}
 	return out, nil
 }
@@ -3840,6 +4017,13 @@ func asBrowserBrowserBookmarksResult(x any) (BrowserBrowserBookmarksResult, erro
 	return asBrowserBookmarksResult(x)
 }
 
+// BrowserBrowserChangeId is CDDL rule 'browser::browser-change-id'; constraints are enforced by Encode/Decode.
+type BrowserBrowserChangeId = BrowserChangeId
+
+func asBrowserBrowserChangeId(x any) (BrowserBrowserChangeId, error) {
+	return asBrowserChangeId(x)
+}
+
 // BrowserBrowserCommit is CDDL rule 'browser::browser-commit'; constraints are enforced by Encode/Decode.
 type BrowserBrowserCommit = BrowserCommit
 
@@ -3908,6 +4092,13 @@ type BrowserBrowserEditArgs = BrowserEditArgs
 
 func asBrowserBrowserEditArgs(x any) (BrowserBrowserEditArgs, error) {
 	return asBrowserEditArgs(x)
+}
+
+// BrowserBrowserEditLabel is CDDL rule 'browser::browser-edit-label'; constraints are enforced by Encode/Decode.
+type BrowserBrowserEditLabel = BrowserEditLabel
+
+func asBrowserBrowserEditLabel(x any) (BrowserBrowserEditLabel, error) {
+	return asBrowserEditLabel(x)
 }
 
 // BrowserBrowserEditRefs is CDDL rule 'browser::browser-edit-refs'; constraints are enforced by Encode/Decode.
@@ -4034,6 +4225,13 @@ type BrowserBrowserOpenedTab = BrowserOpenedTab
 
 func asBrowserBrowserOpenedTab(x any) (BrowserBrowserOpenedTab, error) {
 	return asBrowserOpenedTab(x)
+}
+
+// BrowserBrowserPageChange is CDDL rule 'browser::browser-page-change'; constraints are enforced by Encode/Decode.
+type BrowserBrowserPageChange = BrowserPageChange
+
+func asBrowserBrowserPageChange(x any) (BrowserBrowserPageChange, error) {
+	return asBrowserPageChange(x)
 }
 
 // BrowserBrowserQueryArgs is CDDL rule 'browser::browser-query-args'; constraints are enforced by Encode/Decode.

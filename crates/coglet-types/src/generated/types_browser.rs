@@ -84,6 +84,7 @@ impl BrowserBookmarksResult {
         crate::decode_typed("browser-bookmarks-result", raw)
     }
 }
+pub type BrowserChangeId = String;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
@@ -207,6 +208,8 @@ impl BrowserDownloadsResult {
 pub struct BrowserEdit1 {
     pub kind: String,
     pub look: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit1 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -222,6 +225,8 @@ impl BrowserEdit1 {
 pub struct BrowserEdit2 {
     pub kind: String,
     pub css: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit2 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -241,6 +246,8 @@ pub struct BrowserEdit3 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit3 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -256,6 +263,8 @@ impl BrowserEdit3 {
 pub struct BrowserEdit4 {
     pub kind: String,
     pub items: Vec<BrowserBrowserEditText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit4 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -273,6 +282,8 @@ pub struct BrowserEdit5 {
     pub find: String,
     #[serde(rename = "with")]
     pub with_: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit5 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -292,6 +303,8 @@ pub struct BrowserEdit6 {
     #[serde(rename = "where")]
     pub where_: String,
     pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit6 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -310,6 +323,8 @@ pub struct BrowserEdit7 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit7 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -331,6 +346,8 @@ pub struct BrowserEdit8 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit8 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -347,6 +364,8 @@ pub struct BrowserEdit9 {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserEdit9 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -403,6 +422,7 @@ impl BrowserEditArgs {
         crate::decode_typed("browser-edit-args", raw)
     }
 }
+pub type BrowserEditLabel = String;
 pub type BrowserEditRefs = Vec<BrowserBrowserRef>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -664,6 +684,22 @@ impl BrowserOpenedTab {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserPageChange {
+    pub id: BrowserBrowserChangeId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
+}
+impl BrowserPageChange {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-page-change", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-page-change", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserQueryArgs {
     pub tab_id: BrowserBrowserTabId,
     pub xpath: BrowserBrowserXpath,
@@ -808,6 +844,8 @@ pub struct BrowserSnapshotResult {
     pub title: BrowserBrowserTitle,
     pub nodes: Vec<BrowserBrowserNode>,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<BrowserBrowserPageChange>>,
 }
 impl BrowserSnapshotResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1182,6 +1220,7 @@ impl BrowserBrowserBookmarksResult {
         crate::decode_typed("browser::browser-bookmarks-result", raw)
     }
 }
+pub type BrowserBrowserChangeId = String;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
@@ -1305,6 +1344,8 @@ impl BrowserBrowserDownloadsResult {
 pub struct BrowserBrowserEdit1 {
     pub kind: String,
     pub look: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit1 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1320,6 +1361,8 @@ impl BrowserBrowserEdit1 {
 pub struct BrowserBrowserEdit2 {
     pub kind: String,
     pub css: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit2 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1339,6 +1382,8 @@ pub struct BrowserBrowserEdit3 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit3 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1354,6 +1399,8 @@ impl BrowserBrowserEdit3 {
 pub struct BrowserBrowserEdit4 {
     pub kind: String,
     pub items: Vec<BrowserBrowserEditText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit4 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1371,6 +1418,8 @@ pub struct BrowserBrowserEdit5 {
     pub find: String,
     #[serde(rename = "with")]
     pub with_: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit5 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1390,6 +1439,8 @@ pub struct BrowserBrowserEdit6 {
     #[serde(rename = "where")]
     pub where_: String,
     pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit6 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1408,6 +1459,8 @@ pub struct BrowserBrowserEdit7 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit7 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1429,6 +1482,8 @@ pub struct BrowserBrowserEdit8 {
     pub refs: Option<BrowserBrowserEditRefs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xpath: Option<BrowserBrowserXpath>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit8 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1445,6 +1500,8 @@ pub struct BrowserBrowserEdit9 {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
 }
 impl BrowserBrowserEdit9 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1501,6 +1558,7 @@ impl BrowserBrowserEditArgs {
         crate::decode_typed("browser::browser-edit-args", raw)
     }
 }
+pub type BrowserBrowserEditLabel = String;
 pub type BrowserBrowserEditRefs = Vec<BrowserBrowserRef>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1762,6 +1820,22 @@ impl BrowserBrowserOpenedTab {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserBrowserPageChange {
+    pub id: BrowserBrowserChangeId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BrowserBrowserEditLabel>,
+}
+impl BrowserBrowserPageChange {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-page-change", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-page-change", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserBrowserQueryArgs {
     pub tab_id: BrowserBrowserTabId,
     pub xpath: BrowserBrowserXpath,
@@ -1906,6 +1980,8 @@ pub struct BrowserBrowserSnapshotResult {
     pub title: BrowserBrowserTitle,
     pub nodes: Vec<BrowserBrowserNode>,
     pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<BrowserBrowserPageChange>>,
 }
 impl BrowserBrowserSnapshotResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
