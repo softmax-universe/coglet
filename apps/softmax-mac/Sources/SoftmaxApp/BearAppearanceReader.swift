@@ -28,6 +28,28 @@ import SoftmaxCore
         }
     }
 
+    private func synchronize(token: String) async {
+        guard let owner = BearAppearanceSync.account(token: token) else { return }
+        let sync = BearAppearanceSync()
+        sync.bind(owner: owner)
+        let generation = sync.generation
+        guard let appearance = try? await Self.read(token: token), !Task.isCancelled else { return }
+        // Refresh credentials after the read. Never send a queued choice with a
+        // newly selected account's token, nor apply a reply to a new local edit.
+        guard let current = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
+              BearAppearanceSync.account(token: current) == owner,
+              !Task.isCancelled else { return }
+        if let change = sync.read(appearance, owner: owner, generation: generation) {
+            guard let result = try? await Self.request(token: current, change: change), !Task.isCancelled,
+                  let latest = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
+                  BearAppearanceSync.account(token: latest) == owner else { return }
+            sync.finish(result.0, conflict: result.1 == 409, owner: owner, generation: generation)
+        }
+        if sync.generation == generation, !sync.hasPendingChoice, let saved = cache.saved {
+            looks?.receive(saved)
+        }
+    }
+
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse,
