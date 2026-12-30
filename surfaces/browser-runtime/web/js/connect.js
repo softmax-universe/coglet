@@ -15,7 +15,7 @@
 // script gives it one (look.js). Without the attribute nothing of the page goes into the
 // frame. The site learns when a look is asked for, and nothing of what is said.
 //
-// Site presence collection is disabled pending a privacy-safe handshake (ADR-0079).
+// Presence facts go only to the frame, on a schedule independent of listeners.
 (() => {
   const script = document.currentScript;
   const page = new URL("../connect.html", script.src);
