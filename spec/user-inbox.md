@@ -82,7 +82,7 @@ put, ordering, cursor boundaries, replacement, invalid limits and nonmutation.
 values and CBOR bytes; Rust and Python tests independently check those goldens.
 
 Rules have no common nonempty language. The `inbox-rules-example` fixture opts
-into the sample `{\"example_label\":\"new\"}` rule content used by the test double's
+into the sample `{"example_label":"new"}` rule content used by the test double's
 live replacement/readback case. Consumers may accept that sample as opaque test
 policy or leave that case explicitly skipped and add cases exercising their own
 valid/invalid rule language, atomic rejection and subsequent effects. A skipped
