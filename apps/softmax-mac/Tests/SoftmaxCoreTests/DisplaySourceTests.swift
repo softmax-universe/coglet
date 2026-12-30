@@ -71,7 +71,7 @@ import XCTest
     }
 
     func testToolsOwnTheirLogsAndDiffDecisionsAndCloseOnDisable() async throws {
-        let host = Host(), manager = DisplaySurfaceManager(host: Host())
+        let host = Host()
         let owned = DisplaySurfaceManager(host: host)
         let tools = DisplayTools(surfaces: owned), other = DisplayTools(surfaces: owned)
         let shown = try await call(tools, "display.append_log", ["text": "one"])
@@ -108,7 +108,6 @@ import XCTest
         XCTAssertTrue(host.windows.allSatisfy(\.closed)); XCTAssertTrue(owned.list().isEmpty)
         let disabled = try await call(tools, "display.append_log", ["text": "no"])
         XCTAssertEqual(disabled["error"] as? String, "Unavailable")
-        XCTAssertTrue(manager.list().isEmpty)
     }
 
     func testMalformedToolArgumentsHaveNoSideEffects() async throws {

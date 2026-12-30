@@ -34,7 +34,8 @@ extension DisplayTools {
             description: "Append literal ANSI/plain output to an agent-owned log window, or create one by omitting id. text <=8192 UTF-8 bytes per call. Retains newest 64 KiB/2000 lines, SGR foreground only; never executes commands. Copy/export saves the visible plain tail.",
             properties: ["text": PluginTool.string(8192), "id": PluginTool.string(128), "title": PluginTool.string(256)], required: ["text"],
             perform: { args in
-                let v = try AgentToolArguments.strings(args, required: ["text": 8192], optional: ["id": 128, "title": 256])
+                let v = try AgentToolArguments.strings(args, required: [:], optional: ["text": 8192, "id": 128, "title": 256])
+                guard v["text"] != nil else { throw AgentToolArguments.Failure.invalid }
                 self.prune()
                 guard self.surfaces.isEnabled else { return ["error": "Unavailable"] }
                 if let raw = v["id"] {

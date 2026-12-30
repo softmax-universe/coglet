@@ -142,7 +142,6 @@ struct SourceTextView: NSViewRepresentable {
         var dark = false
         var high = false
         var jump = -1
-        var follow = false
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSScrollView {
@@ -174,10 +173,8 @@ struct SourceTextView: NSViewRepresentable {
             scroll.contentView.scroll(to: origin)
             c.text = text; c.scale = scale; c.dark = dark; c.high = high
         }
-        if follow && (c.follow == false || text != c.text) { view.scrollToEndOfDocument(nil) }
         // Follow on every stream update; no automatic scrolling when paused.
         if follow { view.scrollToEndOfDocument(nil) }
-        c.follow = follow
         if language != "log", c.jump != jumpRevision {
             let lines = view.string.components(separatedBy: "\n")
             let offset = lines.prefix(max(0, min(line, lines.count) - 1)).reduce(0) { $0 + $1.utf16.count + 1 }
