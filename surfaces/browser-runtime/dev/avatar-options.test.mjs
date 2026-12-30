@@ -8,6 +8,19 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 const { chromium } = createRequire(import.meta.url)('playwright');
+// Optional compiled Rust test driver exercises the actual Cogent entry point.
+const guest = process.env.AVATAR_CHAT_GUEST && spawn(process.env.AVATAR_CHAT_GUEST,
+  ['--exact', 'picture_tests::avatar_chat_browser_driver', '--nocapture'],
+  { env: { ...process.env, AVATAR_CHAT_DRIVER: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+const guestLines = guest && createInterface({ input: guest.stdout })[Symbol.asyncIterator]();
+async function guestChat(turn, name, arguments_) {
+  guest.stdin.write(JSON.stringify({ turn, name, arguments: arguments_ }) + '\n');
+  for (;;) {
+    const { value, done } = await guestLines.next(); assert.equal(done, false);
+    const at = value.indexOf('AVATAR_WITNESS ');
+    if (at >= 0) return JSON.parse(value.slice(at + 15));
+  }
+}
 const root = new URL('../', import.meta.url);
 const child = spawn('python3', ['-B', '-u', '-c', `
 import sys, tempfile, json
@@ -145,8 +158,39 @@ try {
   });
   await page.evaluate(async response => { deliver({ ok: true, json: async () => response }); await pending; }, answer);
   assert.equal(await page.evaluate(() => connectHost.childElementCount), 0, 'closed session discards held response');
+  if (guest) {
+    await page.exposeFunction('guestChat', guestChat);
+    await page.evaluate(async () => {
+      const { avatarConversation } = await import('/js/avatar-conversation.js');
+      window.chatHost = document.createElement('div'); document.body.append(chatHost);
+      window.chat = avatarConversation(chatHost, { conversation: 'guest-chat', call: async (method, path, body) => {
+        const data = await connectRequest(body); return { ok: true, json: async () => data };
+      }});
+      window.chatTurn = async (text, name, args) => {
+        const witness = await guestChat({ text, avatar: chat.scope() }, name, args);
+        if (witness.request.tools.length !== 4) throw Error('missing real guest tools');
+        await chat.deliver(witness.delivered.avatar);
+      };
+      await chatTurn('Make me a blue avatar', 'avatar_make', { brief: 'make main #123456' });
+    });
+    assert.equal(await page.evaluate(() => chatHost.querySelectorAll('canvas').length), 3);
+    const made = await page.evaluate(() => chatHost.querySelector('canvas').toDataURL());
+    await page.evaluate(async () => {
+      const candidate = chat.scope().candidates[0];
+      await chatTurn('Make it lighter', 'avatar_edit', { candidate, brief: 'change main #abcdef' });
+    });
+    assert.notEqual(await page.evaluate(() => chatHost.querySelector('canvas').toDataURL()), made);
+    await page.evaluate(async () => {
+      const before = chatHost.querySelector('canvas').toDataURL();
+      await chat.deliver({ conversation: 'another-chat', calls: [{ name: 'avatar_make', arguments: {} }] });
+      if (chatHost.querySelector('canvas').toDataURL() !== before) throw Error('cross-session delivery');
+      chat.close();
+    });
+    assert.equal(await page.evaluate(() => chatHost.childElementCount), 0);
+    guest.stdin.end();
+  }
   assert.deepEqual(errors, []);
   console.log('PASS request → private canvas → revision → person selection → undo; owner isolation');
 } finally {
-  await browser.close(); server.close(); child.stdin.end();
+  await browser.close(); server.close(); child.stdin.end(); guest?.stdin.end();
 }

@@ -718,3 +718,25 @@ fn avatar_face_delivery_is_bound_to_the_current_cogent_and_turn() {
             .is_empty()
     );
 }
+
+/// Disposable browser driver: real guest entry point, fixture model outcomes, no provider.
+#[cfg(feature = "cogent")]
+#[test]
+fn avatar_chat_browser_driver() {
+    if std::env::var_os("AVATAR_CHAT_DRIVER").is_none() { return; }
+    use std::io::{BufRead, Write};
+    let wake: Wake = crate::cogent::wake::<Fake>;
+    let mut fake = Fake::new(&["chat.complete", "chat.step", "router.send"]);
+    for line in std::io::stdin().lock().lines() {
+        let input: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let actions = ask(&mut fake, input["turn"].clone());
+        assert_eq!(actions[0].1, "chat.step");
+        let request = inner(&actions[0].2, "request");
+        let model = json!({"choices":[{"message":{"content":null,"tool_calls":[{
+            "type":"function", "function":{"name":input["name"],"arguments":input["arguments"].to_string()}}]}}]});
+        let actions = fake.came_back(wake,json!({"result":{"payload_json":json!({"reply":model.to_string()}).to_string()}}),&actions[0].0);
+        let delivered = inner(&actions[0].2,"payload_json");
+        println!("AVATAR_WITNESS {}",json!({"request":request,"delivered":delivered}));
+        std::io::stdout().flush().unwrap();
+    }
+}
