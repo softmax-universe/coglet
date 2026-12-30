@@ -38,7 +38,7 @@ private final class HeldImageRender: @unchecked Sendable {
         XCTAssertFalse(session.busy)
     }
     func testHeldRenderAllowsMainActorEditsAndUndoCoalescesToNewest() async throws {
-        let held = HeldImageRender()
+        let held = HeldImageRender(fails: false)
         let session = ImageEditorSession(original: try fixture(), render: held.render)
         try await settle(session)
         let previous = try XCTUnwrap(session.preview)
