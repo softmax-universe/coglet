@@ -246,9 +246,7 @@ async fn naming_chrome_beats_the_game_in_front() {
     .await
     .unwrap();
     let (stream, first) = request(&llm, "/v1/chat/completions").await;
-    let facts = first["messages"][first["messages"].as_array().unwrap().len() - 2]["content"]
-        .as_str()
-        .unwrap();
+    let facts = screen_facts(&first);
     assert!(facts.contains("\"app_in_front\":\"Notes\""), "{facts}");
     // What was said to the cogent in Chrome is part of the conversation. The game's is its own.
     let earlier = first["messages"].to_string();
