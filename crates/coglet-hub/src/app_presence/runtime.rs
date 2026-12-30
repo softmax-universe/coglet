@@ -60,6 +60,7 @@ fn browser_wait(asks: bool, left: Duration) -> Option<Duration> {
     (usable >= shortest).then(|| usable.min(longest))
 }
 
+/// An exchange of the app's own conversation, as long as the person stays with this face.
 struct Remembered {
     said: (String, String),
     /// Where the person was.
@@ -68,6 +69,8 @@ struct Remembered {
     withheld: bool,
 }
 
+/// The app answers a turn's calls one at a time. Once one goes unanswered, any
+/// later call would only queue behind it and use up the turn.
 #[derive(Default)]
 struct AppCalls {
     unanswered: bool,
@@ -102,8 +105,8 @@ impl Drop for CancelOnDrop {
         self.0.store(true, Ordering::Release);
     }
 }
-
 pub struct Runtime {
+    /// Domain-scoped reference discovery for host planners; never merged into root policy.
     pub bridge: Arc<Bridge>,
     pub face: FacePresenceService,
     stop: Option<oneshot::Sender<()>>,
@@ -181,6 +184,8 @@ impl Runtime {
         let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
+            // Serialize each domain through history commit so immediate follow-ups
+            // after TurnDone see the completed reply, not a delayed JoinSet reap.
             let history = Arc::new(Mutex::new((0u64, VecDeque::<Remembered>::new())));
             let quiet = Quiet::default();
             let mut turn_gates =
@@ -471,6 +476,8 @@ impl Runtime {
             arbitration,
         })
     }
+    /// Keeps what is known of the requests that this stop cuts short. Call it first:
+    /// the app that started the hub may already be gone.
     pub fn log_interrupted(&self) {
         self.logs.finish(std::time::Duration::from_secs(1));
     }
@@ -490,6 +497,7 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
+        // Requests that came after `log_interrupted`.
         self.log_interrupted();
     }
 }
@@ -526,7 +534,6 @@ fn format_consumed_updates(label: &str, items: &[String]) -> String {
     }
     raw[..end].trim_end().to_owned()
 }
-
 struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
@@ -550,10 +557,8 @@ struct TurnRequest<'a> {
     /// supplies them yet, so their search is off.
     public_search_queries: super::chrome::PublicSearchQueries,
 }
-
 /// Facts that took longer describe a later moment than the one the person asked at.
 const LATE: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// What the person is looking at. Asked of the app as the request arrives, because
 /// it may then wait for an earlier one while the person moves on. Any failure only
 /// means a turn without it.
@@ -892,7 +897,6 @@ async fn run_turn(
 #[cfg(test)]
 mod browser_wait_tests {
     use super::*;
-
     #[test]
     fn a_wait_always_leaves_time_to_answer() {
         let seconds =
@@ -906,7 +910,6 @@ mod browser_wait_tests {
         assert_eq!(seconds(false, 50), None);
         assert_eq!(seconds(false, 0), None);
     }
-
     #[tokio::test(start_paused = true)]
     async fn nothing_is_sent_after_an_unanswered_call() {
         let mut app = AppCalls::default();
@@ -916,7 +919,6 @@ mod browser_wait_tests {
         assert!(!app.unanswered);
         let gone = app.browser(wait, || async { Err("gone".to_owned()) }).await;
         assert!(gone.is_err(), "a lost app still ends the turn");
-
         let start = tokio::time::Instant::now();
         let card = app.browser(wait, std::future::pending).await.unwrap();
         assert_eq!(card["result"]["error"], "deadline_exceeded");
@@ -931,7 +933,6 @@ mod browser_wait_tests {
         assert_eq!(next.unwrap(), not_sent());
         assert!(!sent);
     }
-
     #[tokio::test]
     async fn a_call_without_enough_time_is_not_sent() {
         let mut app = AppCalls::default();
@@ -945,7 +946,6 @@ mod browser_wait_tests {
 #[cfg(test)]
 mod cleaner_cancellation_tests {
     use super::*;
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn abort_during_secret_refresh_never_sends_transcript() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
