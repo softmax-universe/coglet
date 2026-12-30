@@ -55,9 +55,9 @@ extension FaceDriver {
             self.intensity = Double(intensity) / 1000
             gestureExpiry = now() + min(seconds, Double(durationMS) / 1000)
         } else {
-            mood = durationMS == 0 ? "neutral" : name
-            moodIntensity = durationMS == 0 ? 0 : Double(intensity) / 1000
-            expiry = durationMS == 0 ? nil : now() + Double(durationMS) / 1000
+            mood = name
+            moodIntensity = Double(intensity) / 1000
+            expiry = now() + Double(durationMS) / 1000
             if gestureExpiry == nil { behaviour = mood; self.intensity = moodIntensity }
         }
         expression = FaceExpression.nearest(behaviour)
