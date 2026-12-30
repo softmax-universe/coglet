@@ -38,10 +38,10 @@ final class BrowserExtensionRecoveryTests: XCTestCase {
         func requestConsent(_ request: BrowserConsentRequest) async -> Bool { approve }
         func cancelAll() async {}
     }
-    private func rig(approve: Bool = true) async -> (BrowserBridgeAdapter, Peer, UInt64) {
+    private func rig(approve: Bool = true, timeoutNs: UInt64 = BrowserBridgeAdapter.requestTimeoutNs) async -> (BrowserBridgeAdapter, Peer, UInt64) {
         _ = NSApplication.shared
         let peer = Peer()
-        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: Consent(approve: approve))
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: Consent(approve: approve), requestTimeoutNs: timeoutNs)
         let generation = await adapter.attach(peer)
         peer.deliver = { await adapter.receive($0, generation: generation) }
         return (adapter, peer, generation)
