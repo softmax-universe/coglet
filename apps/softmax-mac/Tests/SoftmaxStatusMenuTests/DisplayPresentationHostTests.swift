@@ -41,6 +41,24 @@ import XCTest
         XCTAssertFalse(surface.updatePresentation(value))
     }
 
+    func testGalleryStillUsesKeyedImageFactoryAndSharedHost() throws {
+        _ = NSApplication.shared
+        let content = DisplayContent.imageCollection(.init(images: [
+            .init(url: URL(string: "https://example.com/first.png")!, title: "First"),
+            .init(url: URL(string: "https://example.com/second.png")!, title: "Second")
+        ], showsInfo: true))
+        let factory = try XCTUnwrap(BuiltInDisplayViews.factories[content.kindName])
+        let presentation = try XCTUnwrap(factory(content, .standard()))
+        XCTAssertNil(presentation.player)
+        let surface = AppKitDisplaySurfaceWindow(id: UUID(), content: content, title: "Gallery",
+                                                 policy: .standard(), after: nil, onClosed: { _ in })
+        defer { surface.close() }
+        let window = try XCTUnwrap(surface.window)
+        XCTAssertEqual(window.title, "Gallery")
+        XCTAssertTrue(window.contentView is SoftmaxHostingView<AnyView>)
+        XCTAssertTrue(SoftmaxWindowExclusionRegistry.shared.currentExcludedWindowNumbers(includeApplicationWindows: false).contains(window.windowNumber))
+    }
+
     func testUserCloseReleasesSessionOnceAndNotifiesManager() throws {
         _ = NSApplication.shared
         let registry = DisplaySurfaceRegistry(), session = Session()
