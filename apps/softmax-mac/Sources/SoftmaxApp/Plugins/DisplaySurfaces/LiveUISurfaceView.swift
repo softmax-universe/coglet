@@ -216,7 +216,7 @@ import SoftmaxCore
 struct LiveUISurfaceView: NSViewRepresentable {
     let session: LiveUISession
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.sizeCategory) private var sizeCategory
+    @Environment(\.softmaxTextScale) private var textScale
     func makeNSView(context: Context) -> WKWebView { session.makeWebView() }
     func updateNSView(_ view: WKWebView, context: Context) {
         view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
