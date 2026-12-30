@@ -639,5 +639,6 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// SIGKILL the live `cogletd` child (a real process-fatal fault).
     @discardableResult public func killHelperForTesting() async -> pid_t? { await executor.killHelper() }
     public func helperPIDForTesting() async -> pid_t? { await executor.helperPID }
+    func captureModeForTesting() async -> SurfaceCaptureMode { await executor.captureModeForTesting() }
     #endif
 }
