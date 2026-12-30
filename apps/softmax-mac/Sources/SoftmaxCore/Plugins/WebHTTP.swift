@@ -130,7 +130,7 @@ public enum WebHTTP {
             child.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
             child.environment = ["PATH": "/usr/bin:/bin", "LANG": "C"]
             child.arguments = ["--disable", "--silent", "--globoff", "--noproxy", "*", "--proto", "=https",
-                               "--max-time", "15", "--connect-timeout", "5", "--max-filesize", String(maxBytes),
+                               "--max-time", String(remaining), "--connect-timeout", String(min(5, remaining)), "--max-filesize", String(maxBytes),
                                "--resolve", "\(host):443:\(address)", "--include", "--user-agent", "SoftmaxApp/1.0 (public web reader)", "--request", "GET",
                                "--header", "Accept: text/html,text/plain,application/json,text/markdown", "--url", url.absoluteString]
             child.standardOutput = pipe
