@@ -10,6 +10,7 @@ import SwiftUI
     private let onClosed: @MainActor (SurfaceID) -> Void
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
+    private var sceneSession: Scene3DSession?
     private(set) var audioSession: AudioSurfaceSession?
     private(set) var whiteboardSession: WhiteboardSession?
     private(set) var liveSession: LiveStreamSession?
@@ -86,6 +87,10 @@ import SwiftUI
             let session = MapSurfaceSession(map: map)
             mapSession = session
             root = AnyView(SoftmaxWindowRoot { MapSurfaceView(session: session) }); player = nil
+        case .scene3d(let scene):
+            let session = Scene3DSession(scene: scene)
+            sceneSession = session
+            root = AnyView(SoftmaxWindowRoot { Scene3DSurfaceView(session: session) }); player = nil
         case .audio(let audio):
             let session = AudioSurfaceSession(audio: audio, policy: policy)
             audioSession = session
@@ -155,6 +160,13 @@ import SwiftUI
         return true
     }
 
+    var sceneParts: [String]? { sceneSession.flatMap { $0.failure == nil ? $0.parts : nil } }
+
+    func updateScene(_ scene: DisplayScene3D) -> Bool {
+        guard !closing, let sceneSession else { return false }
+        return sceneSession.update(scene)
+    }
+
     func seekAudio(seconds: Double, span: Int?) -> Bool {
         guard !closing, let audioSession else { return false }
         return audioSession.seek(to: seconds, span: span)
@@ -166,6 +178,7 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
@@ -186,6 +199,7 @@ import SwiftUI
         stopObserving()
         sourceSession?.release(); sourceSession = nil
         mapSession?.release(); mapSession = nil
+        sceneSession?.release(); sceneSession = nil
         audioSession?.stopAndRelease(); audioSession = nil
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil

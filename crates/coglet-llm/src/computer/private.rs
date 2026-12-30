@@ -24,7 +24,13 @@ pub const REFUSED: &str = "Not available in a turn that has read private app dat
 
 /// Whether this result put private words in front of the model. An error holds none.
 pub fn read(capability: &str, result: &Value) -> bool {
+<<<<<<< 87312f78af7eb41c9fd5c9b14f0e91e5390512d6
     (TOOLS.contains(&capability) || capability == "display.read_whiteboard")
+=======
+    // Scene part names come from local model files and can contain a sender's instructions.
+    // These tools also change windows, so do not add them to TOOLS (allowed_after's read set).
+    (TOOLS.contains(&capability) || matches!(capability, "display.show_3d" | "display.update_3d"))
+>>>>>>> 42680a332e20c782cdb4cf09a3b4146ff210b31c
         && result.get("error").is_none()
 }
 

@@ -40,6 +40,8 @@ pub const CAPABILITIES: &[&str] = &[
     "media.edit_image",
     "display.close",
     "display.list",
+    "display.show_3d",
+    "display.update_3d",
     "display.show_audio",
     "display.seek_audio",
     "display.annotate_screen",
