@@ -42,6 +42,7 @@ import SwiftUI
         if let edgeObserver { NotificationCenter.default.removeObserver(edgeObserver) }
         edgeObserver = nil
         widgetModel = nil
+        whiteboardSession?.release(); whiteboardSession = nil
     }
 
     init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
