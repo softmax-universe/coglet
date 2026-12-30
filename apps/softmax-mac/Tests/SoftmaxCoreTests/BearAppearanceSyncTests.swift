@@ -211,6 +211,13 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertEqual(p.bear, "luna")
         _ = sync.read(look(4, avatar: "classic"), owner: "a", generation: sync.generation)
         XCTAssertEqual(p.bear, "biscuit", "a remote switch to the route's classic is Biscuit")
+
+        // The reply to a Babybear save is lost; the next read is its echo.
+        p.bear = "classic"; sync.choose(bear: true)
+        XCTAssertNotNil(sync.read(look(4, avatar: "classic"), owner: "a", generation: sync.generation))
+        XCTAssertNil(sync.read(look(5, avatar: "classic"), owner: "a", generation: sync.generation))
+        XCTAssertFalse(sync.hasPendingChoice)
+        XCTAssertEqual(p.bear, "classic")
     }
 
     func testAccountSwitchAndLateReadOrSaveCannotCarryQueuedChoice() {
