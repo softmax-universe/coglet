@@ -531,6 +531,14 @@ private final class HelperExitRelay: @unchecked Sendable {
             deliver(received); return accepted
         } catch { return false }
     }
+    /// Stops/drains the old SDK session and its work before replacement caps/grants.
+    /// Selection is local-only and deliberately never persisted as an automatic mic start.
+    public func selectCaptureMode(_ mode: SurfaceCaptureMode) async -> Bool {
+        await stop()
+        await executor.selectCaptureMode(mode)
+        await start()
+        return state == .running
+    }
     public func fenceSpeech(providerGeneration: String, generation expected: UInt64) async {
         guard generation == expected, state == .running, !isTerminating else { return }
         do {

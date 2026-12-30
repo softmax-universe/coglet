@@ -485,7 +485,7 @@ actor RuntimeExecutor {
             func makeSession() throws -> SurfaceSession {
                 try SurfaceSession(identity: identity, boundCoglets: [id], operations: speechDefs, store: store,
                     backend: composite, contractProfile: provision.profile, trustedCatalog: provision.catalog,
-                    initialGrants: [grant], clock: clock)
+                    initialGrants: [grant], captureMode: captureMode, clock: clock)
             }
             var surface = try makeSession()
             if surface.isKilled {
@@ -754,6 +754,8 @@ actor RuntimeExecutor {
         try pump()
         return (true, drainFaceActions())
     }
+    private var captureMode: SurfaceCaptureMode = .pushToTalk
+    func selectCaptureMode(_ mode: SurfaceCaptureMode) { captureMode = mode }
     func fenceSpeech(providerGeneration: String, generation expected: UInt64) throws -> Bool {
         guard generation == expected, let session, let token, providerWork[providerGeneration] != nil else { return false }
         if installedBrowser != nil { cleanup(); return true }
