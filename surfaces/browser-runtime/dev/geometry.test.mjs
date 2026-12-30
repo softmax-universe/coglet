@@ -141,7 +141,7 @@ try {
       w.load(JSON.parse(window.savedRoom));
       await w.act(['size star small']);
       const sized = !w.state.resting.star && !star.classList.contains('resting');
-      const old = JSON.parse(window.savedRoom); delete old.resting; delete old.placements; w.load(old);
+      const old = JSON.parse(window.savedRoom); delete old.resting; delete old.placements; old.things.star = [50, 30]; w.load(old);
       const legacy = !star.classList.contains('resting') && getComputedStyle(star.querySelector('svg')).animationName === 'bob';
       w.load({ ...old, resting: { star: 'true', unknown: true } });
       const filtered = Object.keys(w.state.resting).length === 0;
@@ -217,12 +217,12 @@ try {
           const missed = await w.act([`place star on ${target}`]);
           const e = document.querySelector('[data-thing=star]'), t = target === 'lamp' ? document.getElementById(target) : document.querySelector(`[data-thing=${target}]`);
           const a = anchor(e, 'foot'), b = anchor(t, 'support');
-          errors.push({ place, target, missed, error: Math.hypot(a.x - b.x, a.y - b.y) });
+          errors.push({ place, target, missed, error: Math.hypot(a.x - b.x, a.y - b.y), front: target === 'lamp' || +e.style.zIndex > +t.style.zIndex });
         }
       }
       return errors;
     });
-    for (const s of supports) { assert.deepEqual(s.missed, [], JSON.stringify(s)); assert.ok(s.error < 2, JSON.stringify(s)); }
+    for (const s of supports) { assert.deepEqual(s.missed, [], JSON.stringify(s)); assert.ok(s.error < 2, JSON.stringify(s)); assert.equal(s.front, true, JSON.stringify(s)); }
     await page.evaluate(() => room.load({ place: 'field' }));
     assert.ok(!await page.evaluate(() => room.snapshot().includes('window landmark')));
     assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true, unverified: true, cycle: true });

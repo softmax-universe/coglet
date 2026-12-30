@@ -239,13 +239,19 @@ export class World extends EventTarget {
   #supports() {
     const targets = new Set(Object.values(this.state.placements).filter(p => p.relation === "on").map(p => this.#geometry.target(p.target)));
     for (const e of [$("player"), $("lamp"), ...Object.values(this.#things)]) e.classList.toggle("supporting", targets.has(e));
+    const layer = (id, seen = new Set()) => {
+      const base = Math.round(this.state.things[id][1]), p = this.state.placements[id];
+      if (!p || p.relation !== "on" || !this.#things[p.target] || seen.has(id)) return base;
+      seen.add(id);
+      return Math.max(base, layer(p.target, seen) + 1);
+    };
+    for (const [id, e] of Object.entries(this.#things)) e.style.zIndex = layer(id);
   }
 
   /** Things farther back are smaller, and those above the ground float. */
   #lay(id, restore = false) {
     const [x, y] = this.state.things[id], element = this.#things[id];
     if (!restore) this.#unrest(id);
-    this.#supports();
     element.classList.toggle("resting", this.state.resting[id] === true);
     element.style.left = `${x}%`;
     element.style.top = `${y}%`;
@@ -255,6 +261,7 @@ export class World extends EventTarget {
     element.setAttribute("aria-description", this.state.sizes[id] ?? "");
     element.style.zIndex = Math.round(y);
     element.classList.toggle("floats", y < 60);
+    this.#supports();
   }
 
   #wear(id) {
