@@ -438,17 +438,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showCommands() {
         unhideForRequest()
         let hideFace: () -> Void = { [weak self] in self?.face.hide() }
-        let bears = model.bears
-        let nextBear: () -> Void = { bears.nextBear() }
-        let nextBearColors: () -> Void = { bears.nextScheme() }
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
             summonCoglet: { [weak self] in self?.showConversation() },
             about: { [weak self] in self?.showAbout() },
             openConsole: { [weak self] in self?.showConsole() },
-            hideFace: model.faceHost.visible ? hideFace : nil, typeToBabybear: { [weak self] in self?.typeToBabybear() },
-            nextBear: bears.offered ? nextBear : nil,
-            nextBearColors: bears.offered && bears.schemeApplies ? nextBearColors : nil), model: model)
+            hideFace: model.faceHost.visible ? hideFace : nil, typeToBabybear: { [weak self] in self?.typeToBabybear() }, bears: model.bears), model: model)
         invalidateAppControlSnapshots()
     }
 
