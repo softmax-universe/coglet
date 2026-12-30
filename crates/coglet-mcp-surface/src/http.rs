@@ -126,9 +126,15 @@ fn events(
     let (mut line, mut data) = (String::new(), None::<String>);
     loop {
         line.clear();
-        let read = body.read_line(&mut line);
+        // `read_line` alone can allocate without limit before seeing a newline.
+        let read = (&mut body)
+            .take(MAX_MESSAGE as u64 + 1)
+            .read_line(&mut line);
         if read.map_err(|e| Error::Broken(e.to_string()))? == 0 {
             return Ok(());
+        }
+        if line.len() > MAX_MESSAGE {
+            return Err(Error::Broken("oversized SSE line".into()));
         }
         let text = line.trim_end_matches(['\r', '\n']);
         if let Some(rest) = text.strip_prefix("data:") {
