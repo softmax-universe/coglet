@@ -366,8 +366,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
     }
     private func dismissOneLayer() {
         if onEscape?() == true { return }
-        if turnRunning { host.cancel(); return }
-
+        stopCurrentTurn()
     }
     private var turnRunning: Bool {
         shell.sendingText || host.hubConversation.turn != nil || host.speech.active
