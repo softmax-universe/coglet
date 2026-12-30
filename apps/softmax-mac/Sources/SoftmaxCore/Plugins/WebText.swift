@@ -79,6 +79,7 @@ public enum WebText {
         text = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         var result = Array(text.utf8.prefix(max(0, limit)))
         while String(bytes: result, encoding: .utf8) == nil, !result.isEmpty { result.removeLast() }
-        return String(bytes: result, encoding: .utf8) ?? ""
+        return Extraction(text: String(bytes: result, encoding: .utf8) ?? "",
+                          truncated: text.utf8.count > max(0, limit))
     }
 }
