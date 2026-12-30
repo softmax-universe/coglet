@@ -133,7 +133,7 @@ import FoundationNetworking
         let store = MediaStore(surfaces: surfaces)
         let retained = try (0..<20).map { _ in try save(store, mp4) }
         wire.body = try reply("video", mp4)
-        for invalid: Double? in [nil, .nan, 0, 90] {
+        for invalid in [nil, .nan, 0, 90] as [Double?] {
             let media = MediaGenerationCore(key: { "fixture" }, send: { wire.send($0) },
                                             store: store, duration: { _ in invalid })
             let result = try await media.generateVideo(["prompt": "a boat"])
