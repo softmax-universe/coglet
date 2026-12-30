@@ -1117,6 +1117,23 @@ fn source_display_tools_keep_untrusted_content_fences() {
     }
 }
 
+#[test]
+fn live_stream_and_presentation_tools_keep_untrusted_content_fences() {
+    for name in [
+        "display.open_live_stream",
+        "display.kinds",
+        "display.present",
+        "display.update_presentation",
+    ] {
+        assert!(CAPABILITIES.contains(&name));
+        assert!(!browser::allowed_after_page(name));
+        assert!(!private::allowed_after(name));
+        let mut read = coglet_llm::computer::web::Read::default();
+        read.record("web.fetch", &json!({"text":"untrusted"}));
+        assert!(!read.allows(name, &json!({"text":"payload"})));
+    }
+}
+
 // The app's transcript limits (150 entries, 8192 text bytes) must survive the planner.
 #[test]
 fn truncated_audio_transcript_gets_room_and_a_complete_retry() {
