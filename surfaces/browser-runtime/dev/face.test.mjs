@@ -308,6 +308,8 @@ test("a tab notifies winner, no-winner and same-winner transitions exactly once"
     await settle();
   });
   globalThis.app(false, false); globalThis.turn(false);
+  globalThis.face({ theirs: undefined });
+  await settle();
   const turns = [];
   it.element.addEventListener("cogent-turn", () => { turns.push(it.element.theirs); });
   for (const [index, theirs] of [false, undefined, false].entries()) {
