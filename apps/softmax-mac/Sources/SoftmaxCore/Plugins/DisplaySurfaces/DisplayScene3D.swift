@@ -113,14 +113,19 @@ public struct SceneOrbit: Equatable, Sendable {
         self.target = target; self.yaw = yaw; self.pitch = pitch; self.distance = distance
     }
 
-    /// The distance at which a sphere of `radius` fits the vertical field of view.
-    public static func framingDistance(radius: Double) -> Double {
-        max(radius, 0.05) / sin(fieldOfView / 2 * .pi / 180) * 1.1
+    /// Fit a bounding sphere inside both axes of a vertically specified perspective lens.
+    /// Before layout supplies a usable viewport, use a square projection.
+    public static func framingDistance(radius: Double, width: Double = 1, height: Double = 1) -> Double {
+        let aspect = width.isFinite && height.isFinite && width > 0 && height > 0 ? width / height : 1
+        let vertical = fieldOfView / 2 * .pi / 180
+        let limiting = atan(tan(vertical) * min(1, aspect))
+        return max(radius, 0.05) / sin(limiting) * 1.1
     }
 
-    /// The view a scene asks for. `center` and `radius` bound whatever it looks at.
-    public static func home(_ camera: DisplayScene3D.Camera?, center: SIMD3<Double>, radius: Double) -> SceneOrbit {
-        var orbit = SceneOrbit(target: center, distance: framingDistance(radius: radius))
+    /// The view a scene asks for. Explicit camera distances override automatic framing.
+    public static func home(_ camera: DisplayScene3D.Camera?, center: SIMD3<Double>, radius: Double,
+                            width: Double = 1, height: Double = 1) -> SceneOrbit {
+        var orbit = SceneOrbit(target: center, distance: framingDistance(radius: radius, width: width, height: height))
         if let t = camera?.target, t.count == 3 { orbit.target = SIMD3(t[0], t[1], t[2]) }
         orbit.yaw = camera?.yaw ?? orbit.yaw
         orbit.pitch = camera?.pitch ?? orbit.pitch
