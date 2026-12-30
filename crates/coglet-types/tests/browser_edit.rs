@@ -28,6 +28,8 @@ fn label_targeted_undo_selects_its_variant_in_both_enums() {
         let BrowserEdit::Variant11(target) = edit else {
             panic!("label-targeted undo decoded as another edit: {edit:?}");
         };
+        assert_eq!(target.kind, "undo");
+        assert_eq!(target.label, "Grey");
         assert_eq!(serde_json::to_value(&target).unwrap(), value);
     }
     for edit in [
