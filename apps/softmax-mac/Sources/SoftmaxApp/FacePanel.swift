@@ -358,9 +358,11 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         }
     }
     func handleGlobalEscape() {
+        let mutingHandsFree = shell.handsFree
         shell.stopHandsFree()
-        if escapeClock() < escapeSequenceUntil { dismissOneLayer() }
-        else { endEscapeSequence(); stopCurrentTurn() }
+        if mutingHandsFree || escapeClock() < escapeSequenceUntil {
+            dismissOneLayer(mutingHandsFree: mutingHandsFree)
+        } else { endEscapeSequence(); stopCurrentTurn() }
     }
     /// Returns true when Escape was meant for Babybear. Any other key window, such as
     /// Settings or the command palette, still receives it.
