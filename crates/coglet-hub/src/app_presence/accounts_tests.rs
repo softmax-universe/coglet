@@ -11,7 +11,7 @@ type Asked = (String, Value);
 
 /// Stands in for Composio. `answer` gets "METHOD path" and the body of each request.
 pub(super) fn composio(
-    answer: impl Fn(&str, &Value) -> (u16, Value) + Send + 'static,
+    answer: impl Fn(&str, &Value) -> (u16, Value) + Send + Sync + 'static,
 ) -> (Accounts, mpsc::Receiver<Asked>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
