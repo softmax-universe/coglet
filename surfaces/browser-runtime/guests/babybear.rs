@@ -251,11 +251,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if tasks && chrome.as_ref().is_some_and(|it| it["form"].is_object()) {
                     talk.form_from.clone_from(&cogent);
                 }
-                let fallback = (cogent.is_some() && can_fallback)
-                    .then(|| Turn {
-                        text: turn.text.clone(), voice: turn.voice, time: turn.time.clone(),
-                        page: turn.page.clone(), seen: turn.seen, image: None,
-                    });
+                let fallback = (cogent.is_some() && can_fallback).then(|| Turn {
+                    text: turn.text.clone(),
+                    voice: turn.voice,
+                    time: turn.time.clone(),
+                    page: turn.page.clone(),
+                    seen: turn.seen,
+                    image: None,
+                });
                 let id = match &cogent {
                     Some(path) => {
                         let mut ask = json!({"number": talk.asked});
@@ -309,7 +312,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     && definite_failure(&outcome)
                     && let Some(turn) = open.fallback
                 {
-                    let instructions = format!("{INSTRUCTIONS} The linked Cogent is unreachable. You have no access to its memory, stores, private details, pictures or Chrome tasks. Help only with this conversation and the listed page actions. Never pretend to remember or claim to have done anything for the Cogent; tasks outside this page need it.");
+                    let instructions = format!(
+                        "{INSTRUCTIONS} The linked Cogent is unreachable. You have no access to its memory, stores, private details, pictures or Chrome tasks. Help only with this conversation and the listed page actions. Never pretend to remember or claim to have done anything for the Cogent; tasks outside this page need it."
+                    );
                     let id = ask_model(ctx, &manifest, &instructions, &talk.past, &turn, event)?;
                     talk.open = Some(Open {
                         id,
