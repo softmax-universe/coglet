@@ -1045,7 +1045,8 @@ impl BrowserStep10 {
 #[allow(non_snake_case)]
 pub struct BrowserStep11 {
     pub kind: String,
-    pub report: bool,
+    #[serde(rename = "ref")]
+    pub ref_: BrowserBrowserRef,
 }
 impl BrowserStep11 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1060,8 +1061,7 @@ impl BrowserStep11 {
 #[allow(non_snake_case)]
 pub struct BrowserStep12 {
     pub kind: String,
-    #[serde(rename = "ref")]
-    pub ref_: BrowserBrowserRef,
+    pub report: bool,
 }
 impl BrowserStep12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -2218,7 +2218,8 @@ impl BrowserBrowserStep10 {
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep11 {
     pub kind: String,
-    pub report: bool,
+    #[serde(rename = "ref")]
+    pub ref_: BrowserBrowserRef,
 }
 impl BrowserBrowserStep11 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -2233,8 +2234,7 @@ impl BrowserBrowserStep11 {
 #[allow(non_snake_case)]
 pub struct BrowserBrowserStep12 {
     pub kind: String,
-    #[serde(rename = "ref")]
-    pub ref_: BrowserBrowserRef,
+    pub report: bool,
 }
 impl BrowserBrowserStep12 {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {

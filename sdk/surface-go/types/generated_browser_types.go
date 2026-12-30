@@ -3598,15 +3598,15 @@ func DecodeBrowserStep10(raw []byte) (BrowserStep10, error) {
 
 // BrowserStep11 is branch 11 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
 type BrowserStep11 struct {
-	Kind   string
-	Report bool
+	Kind string
+	Ref  BrowserBrowserRef
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserStep11) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["kind"] = v.Kind
-	m["report"] = v.Report
+	m["ref"] = v.Ref
 	return m
 }
 
@@ -3620,7 +3620,7 @@ func asBrowserStep11(x any) (BrowserStep11, error) {
 	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
 		return out, err
 	}
-	if out.Report, err = codec.AsBool(m["report"]); err != nil {
+	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
 		return out, err
 	}
 	return out, nil
@@ -3648,15 +3648,15 @@ func DecodeBrowserStep11(raw []byte) (BrowserStep11, error) {
 
 // BrowserStep12 is branch 12 of CDDL rule 'browser-step'. Optional fields are pointers; nil means absent.
 type BrowserStep12 struct {
-	Kind string
-	Ref  BrowserBrowserRef
+	Kind   string
+	Report bool
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserStep12) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["kind"] = v.Kind
-	m["ref"] = v.Ref
+	m["report"] = v.Report
 	return m
 }
 
@@ -3670,7 +3670,7 @@ func asBrowserStep12(x any) (BrowserStep12, error) {
 	if out.Kind, err = codec.AsString(m["kind"]); err != nil {
 		return out, err
 	}
-	if out.Ref, err = asBrowserBrowserRef(m["ref"]); err != nil {
+	if out.Report, err = codec.AsBool(m["report"]); err != nil {
 		return out, err
 	}
 	return out, nil
