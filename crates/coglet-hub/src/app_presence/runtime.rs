@@ -480,6 +480,9 @@ impl Runtime {
         self.logs.finish(std::time::Duration::from_secs(1));
     }
     pub async fn shutdown(mut self) {
+        if let Some(arbitration) = self.arbitration.take() {
+            arbitration.shutdown().await;
+        }
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
