@@ -17,6 +17,14 @@ final class PermissionRequestRecoveryTests: XCTestCase {
         try XCTUnwrap(buttons(content).first { $0.title == title }).performClick(nil)
     }
     private func settle() async throws { try await Task.sleep(for: .milliseconds(80)) }
+    /// The grant is polled, and a loaded runner can wake the poller after a fixed wait has
+    /// ended. So wait for what it does, and assert on that afterwards.
+    private func eventually(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
 
     func testClickWaitsForGrantThenSendsOnlyOriginalWordsOnce() async throws {
         _ = NSApplication.shared
