@@ -409,7 +409,7 @@ pub fn run<C: Coglet, H: Host>(
     events: &[Event],
 ) -> Result<(), HostError> {
     let coglet = C::open(&mut |path| ctx.read_file(path))?;
-    let mut saved = Saved::<C::State, IgnoredAny>::read(ctx)?;
+    let mut saved = Saved::<C::State, Value>::read(ctx)?;
     if saved.split.is_some() {
         return Err(encoding("the state is split: run_split reads it"));
     }
