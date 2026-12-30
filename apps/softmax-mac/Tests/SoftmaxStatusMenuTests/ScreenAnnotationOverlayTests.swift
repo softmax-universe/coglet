@@ -93,7 +93,7 @@ import XCTest
                     let mark = ScreenAnnotations.Mark(kind: kind,
                         frame: .init(x: global.minX, y: primary.maxY - global.maxY,
                                      width: global.width, height: global.height),
-                        label: "Read this explanation")
+                        label: kind == .callout ? nil : "Read this explanation")
                     let annotations = ScreenAnnotations(marks: [mark])
                     let overlay = ScreenAnnotationOverlay(screens: { screens }, escape: Escape())
                     defer { overlay.clear() }
