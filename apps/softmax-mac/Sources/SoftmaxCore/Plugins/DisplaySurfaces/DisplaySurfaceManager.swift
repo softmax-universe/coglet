@@ -46,6 +46,7 @@ extension DisplaySurfaceWindow {
 
     private let host: any DisplaySurfaceHost
     var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
+    var whiteboards: [SurfaceID: WhiteboardSession] = [:]
 
     public init(host: any DisplaySurfaceHost, policy: DisplayURLPolicy = .standard(), isEnabled: Bool = true) {
         self.host = host
