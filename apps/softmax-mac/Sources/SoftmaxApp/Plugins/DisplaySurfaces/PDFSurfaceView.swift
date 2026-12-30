@@ -15,7 +15,23 @@ import SwiftUI
     @Published private(set) var truncated = false
     private var callouts: [(PDFPage, PDFAnnotation)] = []
     private var released = false
-    @Published private(set) var searching = false
+    enum SearchOutcome: Equatable {
+        case idle
+        case pending
+        case completed(matches: Int, truncated: Bool)
+
+        var status: String? {
+            switch self {
+            case .idle: return nil
+            case .pending: return "Searching…"
+            case .completed(let matches, let truncated):
+                if matches == 0 && !truncated { return "No matches" }
+                return "\(matches) matches\(truncated ? " (search limit reached)" : "")"
+            }
+        }
+    }
+    @Published private(set) var searchOutcome: SearchOutcome = .idle
+    var searching: Bool { searchOutcome == .pending }
     private var searchData: Data?
     private let worker: PDFSearchWorker
     private var cancellation: PDFSearchWorker.Cancellation?
