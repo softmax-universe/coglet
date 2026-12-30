@@ -117,6 +117,7 @@ import FaceMac
         }
         session.onAudioEnd = { [weak self, weak shell] in
             // Unplayed audio has no playback callback to close the provider's output item.
+            self?.audioReplyStarted = false
             if let self, silentReply { silentReply = false; session.playbackEnded(cancelled: false) }
             shell?.faceHost.finishRealtime()
         }
