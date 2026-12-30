@@ -592,7 +592,10 @@ impl FaceHandle {
             .lock()
             .ok()
             .and_then(|mut t| t.remove(turn_id))
-            .is_some_and(|t| !*t.cancel.borrow() && (t.chunks_emitted > 0 || t.mood_emitted || Self::progressed(&t)));
+            .is_some_and(|t| {
+                !*t.cancel.borrow()
+                    && (t.chunks_emitted > 0 || t.mood_emitted || Self::progressed(&t))
+            });
         if spoke {
             send(
                 &writer,

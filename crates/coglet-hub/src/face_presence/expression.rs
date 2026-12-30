@@ -102,7 +102,10 @@ impl FaceHandle {
         let Ok(mut turns) = self.shared.turns.lock() else {
             return;
         };
-        let Some(turn) = turns.get_mut(turn_id).filter(|t| open(t) && t.progress.generation == self.generation()) else {
+        let Some(turn) = turns
+            .get_mut(turn_id)
+            .filter(|t| open(t) && t.progress.generation == self.generation())
+        else {
             return;
         };
         turn.progress.next = Some(step);
