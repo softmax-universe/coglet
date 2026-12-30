@@ -45,7 +45,14 @@ import SwiftUI
     }
     private(set) var outline: [Entry] = []
 
-    init(url: URL, policy: DisplayURLPolicy, worker: PDFSearchWorker = PDFSearchWorker()) {
+    static func prepare(url: URL, policy: DisplayURLPolicy, worker: PDFSearchWorker = PDFSearchWorker(),
+                        preparation: PDFPreparationWorker = PDFPreparationWorker()) async throws -> PDFSurfaceSession {
+        let snapshot = try await preparation.prepare(url: url, policy: policy)
+        try Task.checkCancellation()
+        return PDFSurfaceSession(snapshot: snapshot, worker: worker)
+    }
+
+    init(snapshot: PDFPreparationWorker.Snapshot, worker: PDFSearchWorker = PDFSearchWorker()) {
         self.worker = worker
         super.init()
         view.autoScales = true
