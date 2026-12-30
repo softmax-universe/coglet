@@ -116,11 +116,19 @@ import SwiftUI
         return true
     }
 
+    var sceneParts: [String]? { sceneSession.flatMap { $0.failure == nil ? $0.parts : nil } }
+
+    func updateScene(_ scene: DisplayScene3D) -> Bool {
+        guard !closing, let sceneSession else { return false }
+        return sceneSession.update(scene)
+    }
+
     func close() {
         guard !closing else { return }
         closing = true
         stopObserving()
         mapSession?.release(); mapSession = nil
+        sceneSession?.release(); sceneSession = nil
         player?.stopAndRelease()
         guard let win = window else { return }
         window = nil
