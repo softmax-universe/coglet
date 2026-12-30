@@ -136,7 +136,8 @@ impl Accounts {
             (Some("default"), Some(id)) => {
                 let (_, listed) = self.listed_of(service)?;
                 let found = listed.iter().find(|a| a.id == id && a.works());
-                found.ok_or("unknown_account")?;
+                let found = found.ok_or("unknown_account")?;
+                let address = self.address(id);
                 {
                     let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
                     let mut kept = memory.kept.clone();
