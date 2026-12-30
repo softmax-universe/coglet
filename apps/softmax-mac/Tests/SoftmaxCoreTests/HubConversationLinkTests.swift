@@ -132,7 +132,7 @@ final class HubConversationLinkTests: XCTestCase {
         let object: [String: Any] = ["type": "place_presence", "revision": 1, "places": [place], "pending_updates": []]
         let json = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
         let padded = json + String(repeating: " ", count: 20_000)
-        let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":9}\n" + padded + "\n" + json + "\n", in: directory)
+        let helper = try replayHelper("{\"state\":\"connected\",\"conversation_version\":\(version)}\n" + padded + "\n" + json + "\n", in: directory)
         let link = ProcessHubLink(executable: helper)
         defer { link.stop() }
         let received = expectation(description: "two snapshots with the same revision")
