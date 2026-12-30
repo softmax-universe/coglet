@@ -8,10 +8,16 @@ enum AudioSurfaceElement: Hashable { case waveform, back, play, forward, speed(F
 /// only when the window is too short for it. Host inside `SoftmaxWindowRoot`.
 struct AudioSurfaceView: View {
     @ObservedObject var session: AudioSurfaceSession
-    var onFrame: ((AudioSurfaceElement, CGRect) -> Void)? = nil
+    private let onFrame: ((AudioSurfaceElement, CGRect) -> Void)?
     @Environment(\.colorScheme) private var scheme
     @State private var showTranscript = true
-    @State private var playerHeight: CGFloat = 0
+    /// Until measured, the player gets all the room above the transcript.
+    @State private var playerHeight = CGFloat.infinity
+
+    init(session: AudioSurfaceSession, onFrame: ((AudioSurfaceElement, CGRect) -> Void)? = nil) {
+        self.session = session
+        self.onFrame = onFrame
+    }
 
     /// The least the transcript keeps when the player above it has to scroll.
     private static let transcriptHeight: CGFloat = 96
