@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Summarize downloaded Actions run/jobs JSON; no dispatch or credentials needed.
 
 Use GET actions/runs/ID and actions/runs/ID/jobs?per_page=100 (all pages).
