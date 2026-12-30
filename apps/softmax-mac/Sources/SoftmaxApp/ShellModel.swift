@@ -87,6 +87,7 @@ final class ShellModel: ObservableObject {
     }
     /// Set before `faceHost` is first used.
     lazy var bears = BearLooks()
+    lazy var bearAppearanceReader = BearAppearanceReader(looks: bears)
     lazy var faceHost = FaceHost(shell: self)
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools: BrowserTurnTools = BrowserTurnTools(
