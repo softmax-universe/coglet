@@ -11,11 +11,8 @@ import SwiftUI
     private var sourceSession: SourceSurfaceSession?
     private var mapSession: MapSurfaceSession?
     private(set) var audioSession: AudioSurfaceSession?
-<<<<<<< ca6fffb4ae899f9fbf97695381de2534f6386107
     private(set) var whiteboardSession: WhiteboardSession?
-=======
     private(set) var liveSession: LiveStreamSession?
->>>>>>> 807839282206ca75f4e2485a7f2158cdbedb8db0
     private let player: (any MoviePlayerHandle)?
     var onWindowClosed: (() -> Void)?
     var onPlacementChanged: (() -> Void)?
