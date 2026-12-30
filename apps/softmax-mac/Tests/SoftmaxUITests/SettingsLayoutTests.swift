@@ -42,6 +42,9 @@ final class SettingsLayoutTests: XCTestCase {
                 for _ in 0..<6 { scroll.scroll(byDeltaX: 0, deltaY: 2000) }
             }
             var previous = ""
+            // A scroll can leave the next snapshot unchanged before the end. Only
+            // several unchanged samples in a row are the bottom of the document.
+            var unchanged = 0
             var reachedEnd = false
             var seen = Set<String>()
             // Audit the whole document, not just the first (short) viewport.
