@@ -15,8 +15,8 @@ export function avatarOptions(host, { person }) {
   host.append(cards, undo, status);
   const buttons = () => host.querySelectorAll('button');
   function enable() {
-    for (const b of buttons()) b.disabled = busy;
-    undo.disabled = busy || !state || state.revision === 0;
+    for (const b of buttons()) b.disabled = busy || !person;
+    undo.disabled = busy || !person || !state || state.revision === 0;
   }
   async function choose(event, action, candidate) {
     // Synthetic events/model output are not person consent. The server must

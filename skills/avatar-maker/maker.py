@@ -250,8 +250,10 @@ def call(maker, name, arguments):
         raise Invalid('malformed arguments') from e
 
 
-def serve(maker, incoming, outgoing):
+def serve(maker, incoming, outgoing, *, dispatch=None):
     """MCP stdio JSON-RPC; supervisor owns process lifetime and owner binding."""
+    if dispatch is None:
+        dispatch = lambda name, arguments: call(maker, name, arguments)
     while True:
         line = incoming.readline(MAX_JSON + 2)
         if not line:
@@ -278,7 +280,7 @@ def serve(maker, incoming, outgoing):
             elif method == 'tools/call':
                 params = obj(request.get('params'), ['name', 'arguments'])
                 try:
-                    data = call(maker, params['name'], params['arguments'])
+                    data = dispatch(params['name'], params['arguments'])
                     result = {'content': [{'type': 'text', 'text': json.dumps(data)}]}
                 except (ValueError, TypeError, OSError, sqlite3.Error):
                     result = {'isError': True, 'content': [{'type': 'text', 'text': 'Avatar request refused; check arguments and private quotas.'}]}

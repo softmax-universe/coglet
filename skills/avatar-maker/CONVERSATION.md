@@ -1,6 +1,9 @@
 # Private conversation previews
 
 This is a reusable adapter, **not installed conversational-host integration**.
+[Connect binding](CONNECT.md) supplies the scoped producer entry point, closed
+tool registration and capability-gated browser mount, with remaining activation
+requirements spelled out.
 `conversation.py` wraps the existing Maker; `avatar-options.js` renders its
 responses as private compact color portraits using the gallery's shared bear
 catalog and drawing code. No changes to Customize, Stage or active-face ownership
