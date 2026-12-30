@@ -92,13 +92,6 @@ impl Bridge {
             catalog.retain(|e| !e["name"].as_str().is_some_and(super::media::handles));
         }
         Ok(catalog)
-=======
-        self.domain_catalog("computer")
-            .map_err(|_| "Computer disconnected".into())
-    }
-    /// A domain's advertisements are reference data, not grants or root instructions.
-    pub fn domain_catalog(&self, domain: &str) -> Result<Vec<Value>, String> {
-        Ok(self.peer(domain)?.catalog.clone())
     }
     pub fn domain_docs(&self, domain: &str) -> Result<Vec<AdapterResource>, String> {
         Ok(self.peer(domain)?.docs.clone())
