@@ -33,6 +33,8 @@ function payloadBytes(value, remaining, ancestors = new Set()) {
 export function startupBuffer(post) {
   let queue = [], bytes = 0;
   const refuse = (data, error) => {
+    // Joining or leaving the faces asks for no answer, and a failed start says so itself.
+    if (data.type.startsWith("face-")) return;
     if (data.type === "command") post({ type: "reply", reply: data.reply, error });
     else post({ type: "status", event: "refused", error });
   };
