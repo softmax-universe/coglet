@@ -73,6 +73,8 @@ export class BearPlayer {
     this.#over = this.#start(this.lib.find(name, this.num), k); this.#over.once = true;
   }
   get playing() { return this.#over?.tr.b.name; }
+  /** Ends a one-shot early. */
+  stop() { if (this.#over) this.#over.on = false; this.#over = undefined; }
   /** Long gaps (a sleeping window) are capped at a quarter of a second. */
   advance(seconds) {
     this.#carry += max(0, min(seconds, 0.25));
