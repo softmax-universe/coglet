@@ -30,6 +30,7 @@ const server = createServer(async (req, res) => {
   if (req.url === "/v1/runtimes/tab/coglets") return end("application/json", '{"coglet_id":"face"}');
   if (req.url === "/runtime/js/coglet-runtime.js") return end("text/javascript", runtime);
   if (req.url === "/runtime/js/babybear/expressions.js") return end("text/javascript", `export default ${await readFile(new URL("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", import.meta.url), "utf8")}`);
+  if (req.url === "/v1/runtimes/speak") return res.writeHead(204).end();
   if (req.url.startsWith("/v1/")) return res.writeHead(404).end();
   try {
     const path = req.url === "/" ? "pages/playground.html" : req.url.replace(/^\/runtime\//, "web/");
