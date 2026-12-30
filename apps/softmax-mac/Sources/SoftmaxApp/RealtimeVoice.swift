@@ -118,7 +118,7 @@ import FaceMac
         session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
         shell.ptt.onCancel = { [weak self, weak shell] in
             guard let self else { return }
-            shell?.stopHandsFree()
+            if self.handsFreeCapture?.isOpen == true { shell?.stopHandsFree() }
             localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
             transcriptHold?.cancel(); shell?.liveTranscript.clear()
             session.cancelTurn()
