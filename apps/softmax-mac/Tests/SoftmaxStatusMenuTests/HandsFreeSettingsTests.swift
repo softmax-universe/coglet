@@ -35,7 +35,9 @@ import SoftmaxAppSurface
     func testHandsFreeSettingsWrapAtMinimumDetailWidthInBothSchemes() throws {
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1.0, 1.6] {
-                let view = HandsFreeSettings(enabled: .constant(false), available: true, shortcut: "Right Option")
+                let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "hotkey" }
+                let view = HandsFreeSettings(enabled: .constant(false), available: true, shortcut: "Right Option",
+                    registry: registry, failure: { XCTFail("Registration failed: \($0)") })
                     .modifier(SoftmaxTheme(paintsBackground: true))
                     .environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme)
                     .padding(20).frame(width: 579, alignment: .leading)
