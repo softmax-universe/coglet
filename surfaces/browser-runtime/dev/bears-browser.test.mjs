@@ -18,6 +18,17 @@ const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_C
 try {
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
+  // Keep the real page adapter and its document handlers; replace only the Worker transport.
+  await page.addInitScript(() => {
+    window.runtimeMessages = [];
+    window.Worker = class {
+      constructor() {
+        setTimeout(() => this.onmessage?.({ data: { type: 'status', event: 'disconnected' } }));
+      }
+      postMessage(message) { window.runtimeMessages.push(message); }
+      terminate() {}
+    };
+  });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const bear = page.locator('coglet-babybear');
   await page.waitForTimeout(100);
