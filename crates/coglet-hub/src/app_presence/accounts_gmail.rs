@@ -157,6 +157,9 @@ impl Accounts {
     pub(super) fn chosen(&self, config: &str, mut active: Vec<Value>) -> Outcome<Option<String>> {
         let chosen = {
             let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            if memory.load_failed {
+                return Err("unavailable");
+            }
             memory.kept.chosen.clone()
         };
         if let Some(chosen) = chosen {
