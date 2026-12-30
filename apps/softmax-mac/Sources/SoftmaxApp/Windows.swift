@@ -361,7 +361,7 @@ struct SettingsView: View {
             }
             HandsFreeSettings(enabled: $model.handsFree,
                 available: model.preferredVoiceRoute == .openaiRealtime || model.preferredVoiceRoute == .geminiLive,
-                shortcut: model.hotkeyName)
+                shortcut: model.hotkeyName, registry: model.appControls, failure: model.appControlFailure)
             SpeechRecognitionSettings(readStatus: {
                 model.testing ? .authorized : LocalSpeechInput.authorizationStatus()
             }, openSettings: { model.openPrivacy("Privacy_SpeechRecognition") })
