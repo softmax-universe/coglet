@@ -112,7 +112,16 @@
     };
     image.src = icon;
   });
+  let icon, description;
+  const describe = () => ({
+    name: facts().name,
+    // Base changes can change a relative configured choice as well.
+    icon: JSON.stringify([script.dataset?.icon, script.dataset?.icon ? document.baseURI : undefined,
+      document.querySelector('link[rel~="icon"]')?.href]),
+  });
   const publish = async () => {
+    description = describe();
+    icon = undefined;
     const mine = ++generation;
     frame.contentWindow?.postMessage(facts(), page.origin);
     // Read on the same public events, never on a private listener interval edge.
@@ -129,13 +138,26 @@
       const favicon = document.querySelector('link[rel~="icon"]')?.href;
       if (favicon) try { png = await rasterIcon(favicon); } catch { /* Use a first-letter tile. */ }
     }
-    if (png && mine === generation) frame.contentWindow?.postMessage({ ...facts(), icon: png }, page.origin);
+    if (png && mine === generation) {
+      icon = png;
+      frame.contentWindow?.postMessage({ ...facts(), icon }, page.origin);
+    }
   };
   frame.addEventListener("load", publish);
   for (const type of ["focus", "blur", "pageshow"]) addEventListener(type, publish);
   document.addEventListener("visibilitychange", publish);
-  new MutationObserver(publish).observe(document.head, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ["content", "href", "rel"],
+  new MutationObserver((records) => {
+    // Compare selected inputs, not every head edit (titles/styles/scripts).
+    // A record-less callback retains the explicit full-refresh seam.
+    const next = describe();
+    if (!records || !description || next.icon !== description.icon) return publish();
+    if (next.name !== description.name) {
+      description = next;
+      frame.contentWindow?.postMessage({ ...facts(), icon }, page.origin);
+    }
+  }).observe(document.head, {
+    subtree: true, childList: true, attributes: true,
+    attributeFilter: ["content", "href", "rel", "name", "property", "data-icon"],
   });
   const show = () => document.body.append(frame);
   if (document.body) show(); else addEventListener("DOMContentLoaded", show);
