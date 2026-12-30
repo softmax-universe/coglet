@@ -48,7 +48,8 @@ import XCTest
         let source = try fixture()
         let document = try XCTUnwrap(PDFDocument(url: source))
         let data = try XCTUnwrap(document.dataRepresentation(options: [
-            .ownerPasswordOption: "fixture-owner", .userPasswordOption: userPassword]))
+            PDFDocumentWriteOption.ownerPasswordOption: "fixture-owner",
+            PDFDocumentWriteOption.userPasswordOption: userPassword]))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
         try data.write(to: url)
         addTeardownBlock { try FileManager.default.removeItem(at: url) }
