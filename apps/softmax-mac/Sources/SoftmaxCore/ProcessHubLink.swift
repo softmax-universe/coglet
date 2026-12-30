@@ -151,7 +151,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         }
         catch { stop(); throw HubError.unavailable }
     }
-    private func allowsLargePresenceLine() -> Bool { conversationVersion == 9 }
+    private func allowsLargePresenceLine() -> Bool { conversationVersion >= 9 }
     private func deliverLine(_ data: Data, generation current: UInt64) {
         guard current == generation, process != nil else { return }
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
