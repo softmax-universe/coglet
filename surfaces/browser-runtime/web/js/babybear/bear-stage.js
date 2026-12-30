@@ -90,11 +90,11 @@ export class Stage3D {
         const { lib, schemes } = this.#assets, scheme = schemes.find(s => s.name === this.look.scheme);
         let player;
         if (still) {
-          player = this.#still ??= settled(lib, header(this.#model), this.name);
+          player = this.#still ??= settled(lib, this.#model.h, this.name);
           this.#player = undefined;
         } else {
           if (!this.#player) {
-            this.#player = new BearPlayer(lib, header(this.#model));
+            this.#player = new BearPlayer(lib, this.#model.h);
             this.show(this.name, this.since); this.#last = undefined;
             this.#player.advance(0.25);
           }
@@ -131,7 +131,7 @@ export async function pictures(scheme, size, picture) {
     try {
       const model = await loadBear(id);
       renderer.use(model);
-      renderer.draw(size, assets.lib, assets.schemes.find(s => s.name === scheme), settled(assets.lib, header(model), "idle"));
+      renderer.draw(size, assets.lib, assets.schemes.find(s => s.name === scheme), settled(assets.lib, model.h, "idle"));
       if (renderer.lost) throw Error("WebGL context lost");
       g.drawImage(renderer.canvas, 0, 0);
     } catch {
