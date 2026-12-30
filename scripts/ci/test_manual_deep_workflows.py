@@ -1,7 +1,7 @@
 """Keep routine CI fast; allow explicitly requested native Mac qualification."""
 import unittest
 
-from test_ci_budget import budgeted_jobs, triggers
+from test_ci_budget import ROOT, budgeted_jobs, parse_jobs, triggers
 
 
 class ManualDeepWorkflowTests(unittest.TestCase):
