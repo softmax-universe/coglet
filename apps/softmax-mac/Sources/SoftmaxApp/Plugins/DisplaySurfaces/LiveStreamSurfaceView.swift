@@ -30,7 +30,24 @@ struct LiveStreamSurfaceView: View {
                 } else {
                     Text(session.ended ? "Drop-In ended" : "Connecting…").foregroundStyle(.white)
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .bottom) {
+                if !session.failures.isEmpty {
+                    GeometryReader { geometry in
+                        VStack {
+                            Spacer(minLength: 0)
+                            ScrollView {
+                                LiveStreamFailureView(failures: session.failures)
+                            }
+                            .frame(height: min(96, geometry.size.height))
+                            .background(.black)
+                            .accessibilityIdentifier("live.failures")
+                            .background { report("failures") }
+                        }
+                    }
+                }
+            }
+            .clipped()
             ScrollView(.horizontal) {
                 HStack(spacing: 12) {
                     Button(session.muted ? "Unmute room" : "Mute room") { session.setMuted(!session.muted) }
@@ -55,9 +72,6 @@ struct LiveStreamSurfaceView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .disabled(session.ended)
-            if let failure = session.failure {
-                Text(failure).fixedSize(horizontal: false, vertical: true)
-            }
             Button("End Drop-In", action: end)
                 .keyboardShortcut(.cancelAction)
                 .padding(.bottom, 8)
@@ -79,5 +93,24 @@ struct LiveStreamSurfaceView: View {
         if let onFrame {
             Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame(id, $0) }
         }
+    }
+}
+
+/// Explicit opaque colors keep actionable errors readable over any video in either appearance.
+/// The containing viewport scrolls, rather than taking space from the privacy strip or End action.
+struct LiveStreamFailureView: View {
+    let failures: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(failures, id: \.self) { failure in
+                Text(failure)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .softmaxFont(SoftmaxDesignTokens.fontBody)
+        .padding(8)
+        .foregroundStyle(.white)
+        .background(.black)
     }
 }

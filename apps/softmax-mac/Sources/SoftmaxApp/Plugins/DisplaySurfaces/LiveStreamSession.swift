@@ -7,7 +7,13 @@ import SoftmaxCore
 /// Snapshot frames deliberately avoid AVPlayer's unguarded HLS segment/redirect fetches.
 @MainActor final class LiveStreamSession: ObservableObject {
     @Published private(set) var image: NSImage?
-    @Published private(set) var failure: String?
+    // One bounded slot per independently recoverable subsystem; never a growing error log.
+    @Published private(set) var videoFailure: String?
+    @Published private(set) var microphoneFailure: String?
+    @Published private(set) var audioFailure: String?
+    @Published private(set) var controlFailure: String?
+    var failures: [String] { [videoFailure, microphoneFailure, audioFailure, controlFailure].compactMap { $0 } }
+    var failure: String? { failures.isEmpty ? nil : failures.joined(separator: "\n") }
     @Published private(set) var micActive = false
     @Published private(set) var requestingMic = false
     @Published private(set) var muted = true
@@ -59,10 +65,10 @@ import SoftmaxCore
                         throw URLError(.cannotDecodeContentData)
                     }
                     guard let self, !self.ended else { return }
-                    self.image = image; self.failure = nil
+                    self.image = image; self.videoFailure = nil
                 } catch {
                     guard !Task.isCancelled, let self, !self.ended else { return }
-                    self.failure = "Live video unavailable"
+                    self.videoFailure = "Live video unavailable"
                 }
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
@@ -112,9 +118,10 @@ import SoftmaxCore
                 }
             }
             player.play()
+            audioFailure = nil
         } catch {
             stopMicrophone() // Also discard a partially configured or failed output engine.
-            failure = "Room audio unavailable"
+            audioFailure = "Room audio unavailable"
         }
     }
 
@@ -142,7 +149,7 @@ import SoftmaxCore
             let granted = await permission()
             guard let self, !self.ended, self.micRequest == request else { return }
             self.requestingMic = false
-            guard granted else { self.failure = "Microphone permission denied"; return }
+            guard granted else { self.microphoneFailure = "Microphone permission denied"; return }
             do {
                 let engine = self.audioEngine()
                 engine.stop()
@@ -158,6 +165,7 @@ import SoftmaxCore
                 self.captureNode = input // Own the installed tap even if start throws.
                 try self.startAudio(engine)
                 self.micActive = true
+                self.microphoneFailure = nil
                 self.send = Task { [weak self] in
                     while !Task.isCancelled {
                         guard let self, self.micActive, !self.ended else { return }
@@ -165,7 +173,7 @@ import SoftmaxCore
                         do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
                     }
                 }
-            } catch { self.failure = "Microphone unavailable"; self.stopMicrophone() }
+            } catch { self.microphoneFailure = "Microphone unavailable"; self.stopMicrophone() }
         }
     }
 
@@ -184,8 +192,8 @@ import SoftmaxCore
 
     func control(_ id: String) {
         guard !ended, source.controls.contains(where: { $0.id == id }) else { return }
-        guard let companion else { failure = "Room control unavailable"; return }
-        do { try companion.control(id) } catch { failure = "Room control unavailable" }
+        guard let companion else { controlFailure = "Room control unavailable"; return }
+        do { try companion.control(id); controlFailure = nil } catch { controlFailure = "Room control unavailable" }
     }
 
     func end() {
@@ -195,7 +203,8 @@ import SoftmaxCore
         receive?.cancel(); receive = nil
         stopMicrophone()
         companion?.end(); companion = nil
-        image = nil; failure = nil; muted = true
+        image = nil; muted = true
+        videoFailure = nil; microphoneFailure = nil; audioFailure = nil; controlFailure = nil
     }
 }
 
