@@ -53,7 +53,7 @@ layout(location = 0) in vec3 aP; layout(location = 1) in vec4 aN; layout(locatio
 uniform mat4 pm; uniform mat3 pn;
 out vec3 vWp, vN; out vec2 vF; flat out uint vRole;
 void main() { vec4 w = pm * vec4(aP, 1); gl_Position = depth01(vp * w); vWp = w.xyz; vN = normalize(pn * (aN.xyz / 127.)); vF = aF; vRole = aR.x; }`;
-const propF = head + math + light + fragment.replace("uniform vec4 pal[32];", "uniform vec4 pal[64];") + `
+const propF = head + math + light + fragment.replace("uniform vec4 pal[32];", "uniform vec4 pal[96];") + `
 in vec3 vWp, vN; in vec2 vF; flat in uint vRole;
 void main() {
   Skin s = Skin(pal[vRole].xyz, vF.y, .5, vF.y < .45 ? .3 : 0., 0., .06, vec3(0), .4);
