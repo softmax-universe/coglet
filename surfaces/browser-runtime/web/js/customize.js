@@ -2,12 +2,12 @@
 import { bears, schemes } from "./babybear/catalog.js";
 import { appearance } from "./babybear/selection.js";
 import { Stage } from "./babybear/stage.js";
-import { DEFAULT, ROUTE, selectionOf, apply } from "./babybear/looks.js";
+import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
 
 export function customize({ bear, meet, stage = new Stage(document.getElementById("look-preview")) }) {
   const $ = id => document.getElementById(id), panel = $("customize");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  let saved, draft, busy = false, frame, loading;
+  let saved, draft, busy = false, frame, loading, painted;
   const say = text => { $("look-status").textContent = text; };
   const changed = () => JSON.stringify(draft) !== JSON.stringify(saved);
   function enabled() {
@@ -39,11 +39,11 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
       if (!buttons[next].disabled) { buttons[next].focus(); buttons[next].click(); }
     });
   }
-  radios($("look-avatar"), bears.map(b => ({ value: String(b.id), name: b.name })), value => {
-    draft.avatar = value; show(false); stage.show("hello"); paint(); say("Not saved yet.");
+  radios($("look-avatar"), bears.map(b => ({ value: avatarOf(b), name: b.name })), value => {
+    draft.avatar = value; show(); stage.show("hello"); paint(); say("Not saved yet.");
   });
   radios($("look-colors"), schemes.map(s => ({ value: s.name, name: s.label })), value => {
-    draft.colors = value; show(true); say("Not saved yet.");
+    draft.colors = value; show(); say("Not saved yet.");
   });
   for (const [name, label] of [["idle", "Resting"], ["happy", "Happy"], ["thinking", "Thinking"],
     ["speaking", "Speaking"], ["laughing", "Laughing"], ["hello", "Wave"], ["hug", "Hug"],
@@ -52,14 +52,15 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
     button.addEventListener("click", () => { stage.show(name); paint(); });
     $("look-behaviors").append(button);
   }
-  function show(tiles = true) {
+  function show() {
     const chosen = selectionOf(draft), look = appearance(chosen);
     stage.select(chosen);
     $("look-preview").style.background = look.colors.bg;
     $("look-name").textContent = look.name;
-    $("look-about").textContent = `Your ${look.kind} companion.`;
+    $("look-about").textContent = bearOf(draft.avatar) ? `Your ${look.kind} companion.` :
+      `Your saved bear, ${draft.avatar}, is not available here. It stays saved.`;
     $("look-scheme").textContent = schemes.find(s => s.name === draft.colors)?.label ?? `${draft.colors} (unavailable)`;
-    for (const [id, value] of [["look-avatar", draft.avatar === "classic" ? "1" : draft.avatar], ["look-colors", draft.colors]]) {
+    for (const [id, value] of [["look-avatar", draft.avatar === "classic" ? avatarOf(bears[0]) : draft.avatar], ["look-colors", draft.colors]]) {
       const buttons = [...$(id).children];
       for (const button of buttons) {
         const selected = button.dataset.value === value;
@@ -71,10 +72,11 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
       const palette = appearance({ ...chosen, scheme: button.dataset.value }).colors;
       button.style.background = `linear-gradient(135deg, ${palette.main} 50%, ${palette.muzzle} 50%)`;
     }
-    if (tiles) for (const button of $("look-avatar").children) {
+    if (painted !== chosen.scheme) for (const [index, button] of [...$("look-avatar").children].entries()) {
+      painted = chosen.scheme;
       const canvas = button.querySelector("canvas") ?? document.createElement("canvas");
       canvas.width = canvas.height = 160; canvas.setAttribute("aria-hidden", "true");
-      const tile = new Stage(canvas); tile.select({ ...chosen, bear: Number(button.dataset.value) });
+      const tile = new Stage(canvas); tile.select({ ...chosen, bear: bears[index].id });
       tile.draw(.5, true); button.prepend(canvas);
     }
     enabled(); paint();
@@ -114,7 +116,9 @@ export function customize({ bear, meet, stage = new Stage(document.getElementByI
   $("look-save").addEventListener("click", async () => {
     busy = true; enabled(); say("Saving…");
     try {
-      const answer = await fetch(ROUTE, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) });
+      const answer = await fetch(ROUTE, { method: "PUT", headers: { "content-type": "application/json" }, 
+        // A save is a choice: name today's bear, so that it is not taken for no choice.
+        body: JSON.stringify(draft.avatar === DEFAULT.avatar ? { ...draft, avatar: avatarOf(bears[0]) } : draft) });
       if (!answer.ok) throw new Error();
       saved = await answer.json(); draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
     } catch { say("Not saved. Your changes are still here; try Save again."); }

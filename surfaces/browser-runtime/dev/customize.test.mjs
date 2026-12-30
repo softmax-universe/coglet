@@ -45,6 +45,7 @@ const server = createServer(async (req, res) => {
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 const url = `http://127.0.0.1:${server.address().port}`;
+const avatars = ['biscuit','mochi','purl','pebble','pop','nimbus','bramble','cocoa','fig','luna'];
 const schemes = ['original','tuxedo','panda','cocoa','blossom','mint','midnight','sunshine'];
 try {
   for (const width of [1280, 390]) {
@@ -76,29 +77,29 @@ try {
     const pixels = () => canvas.evaluate(c => c.toDataURL());
     const first = await pixels();
     const renders = new Set();
-    for (let id = 1; id <= 10; id++) {
+    for (const id of avatars) {
       await page.locator(`#look-avatar [data-value="${id}"]`).click();
       for (const scheme of schemes) {
         await page.locator(`#look-colors [data-value="${scheme}"]`).click();
         renders.add(await pixels());
-        assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), String(id));
+        assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), id);
       }
     }
     assert.ok(renders.size > 60, `${renders.size} distinct renders`);
     await page.locator('#look-undo').click();
     assert.equal(await pixels(), first);
-    await page.locator('#look-avatar [data-value="2"]').focus();
+    await page.locator('#look-avatar [data-value="mochi"]').focus();
     await page.keyboard.press('ArrowRight');
-    assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), '3');
+    assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), 'purl');
     await page.locator('#look-colors [data-value="original"]').focus();
     await page.keyboard.press('End');
     assert.equal(await page.locator('#look-colors [aria-checked=true]').getAttribute('data-value'), 'sunshine');
     refuse = true; await page.locator('#look-save').click();
     await page.getByText('Not saved. Your changes are still here; try Save again.').waitFor();
-    assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), '3');
+    assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), 'purl');
     refuse = false; await page.locator('#look-save').click();
     await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
-    assert.deepEqual(saved, { avatar: '3', colors: 'sunshine', outfit: null });
+    assert.deepEqual(saved, { avatar: 'purl', colors: 'sunshine', outfit: null });
     assert.notEqual(await corner(), firstCorner, 'saved bear AND scheme reach the real corner');
     const savedCorner = await corner();
     await page.reload(); await page.waitForFunction(() => globalThis.world);

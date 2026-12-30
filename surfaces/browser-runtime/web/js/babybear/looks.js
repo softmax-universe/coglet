@@ -2,9 +2,13 @@
 import { bears, schemes } from "./catalog.js";
 export const DEFAULT = { avatar: "classic", colors: "original", outfit: null };
 export const ROUTE = "/v1/connect/appearance";
+/** The catalog ID that an API avatar stands for, or undefined if it is not known here. */
+export function bearOf(avatar) {
+  return avatar === "classic" ? 1 : bears.find(b => avatarOf(b) === avatar)?.id;
+}
+export const avatarOf = bear => bear.name.toLowerCase();
 export function selectionOf(choice) {
-  const id = choice?.avatar === "classic" ? 1 : Number(choice?.avatar);
-  return { bear: bears.some(b => String(b.id) === choice?.avatar) ? id : 1,
+  return { bear: bearOf(choice?.avatar) ?? 1,
     scheme: schemes.some(s => s.name === choice?.colors) ? choice.colors : "original" };
 }
 export function apply(bear, choice) { bear.appearance = selectionOf(choice); }
@@ -12,5 +16,6 @@ export async function wear(bear) {
   const answer = await fetch(ROUTE).catch(() => undefined);
   if (!answer?.ok) return;
   const choice = await answer.json().catch(() => undefined);
-  if (choice) apply(bear, choice);
+  // The service answers the default also where nobody chose: this origin's pick stays then.
+  if (choice && (choice.avatar !== DEFAULT.avatar || choice.colors !== DEFAULT.colors)) apply(bear, choice);
 }
