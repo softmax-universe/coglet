@@ -315,17 +315,6 @@ import FoundationNetworking
             skip = 0
             upload(rest)
         }
-        openai?.commitTurn(); gemini?.commitTurn()
-        nativeMedia?.enqueue(.commit)
-        if transcriptionOnly {
-            let current = generation
-            commitDeadline?.cancel()
-            commitDeadline = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(6)) } catch { return }
-                guard let self, generation == current, turn != nil, committed != nil else { return }
-                failed(reason: "transcription_timeout")
-            }
-        }
     }
     private func receive(_ text: String) {
         // Cancelled response fragments are drained before any item-overlap checks.
