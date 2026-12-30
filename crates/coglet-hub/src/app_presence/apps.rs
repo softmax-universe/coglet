@@ -259,9 +259,9 @@ mod tests {
     fn app_questions_are_withheld_or_scrubbed_before_routing() {
         let quiet = super::super::secret_talk::Quiet::default();
         assert!(super::shared_question(&quiet, "my password is blue horse").is_none());
-        let clean = super::shared_question(&quiet, "use sk-proj-abcdefghijklmnop ok").unwrap();
-        assert!(!clean.contains("abcdefghijklmnop"));
-        assert!(clean.contains("ok"));
+        let clean = super::shared_question(&quiet, "Cookie: sid=abcdef; b=c\nnext").unwrap();
+        assert!(!clean.contains("abcdef"));
+        assert!(clean.contains("next"));
     }
 
     use super::*;
