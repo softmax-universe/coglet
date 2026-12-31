@@ -13,6 +13,7 @@ const fresh = () => ({ name: "Pip", about: "", pronouns: "", voice: "", standing
   personality: { warmth: .5, curiosity: .5, energy: .5, humor: .5 }, auto_diary: false, diary_time: "", revision: 0 });
 const accounts = new Map([["ann", fresh()], ["bob", { ...fresh(), name: "Mo" }]]);
 const limits = { name: 24, about: 280, pronouns: 32, voice: 32, standing_instructions: 2000 };
+let drop = false, holdWrite = false;
 let denied = 0, uncertain = false, malformed = false, held, holding = false, puts = [], gets = 0;
 const failures = [];
 const server = createServer(async (req, res) => {
@@ -43,6 +44,8 @@ const server = createServer(async (req, res) => {
         if (Buffer.byteLength(JSON.stringify(next)) > 8192) return json(422, {});
         if (Object.keys(changes).some(k => changes[k] !== saved[k])) next.revision++;
         accounts.set(account, next);
+        if (holdWrite) { holdWrite = false; await new Promise(resolve => { held = resolve; }); }
+        if (drop) { drop = false; return res.destroy(); }
         if (uncertain) { uncertain = false; return json(503, {}); } // Canonical commit, failed mirror.
         if (malformed) { malformed = false; return res.writeHead(200).end("not JSON"); }
         return json(200, next);
@@ -213,6 +216,24 @@ try {
   assert.equal((await act(page, ["setting about malformed response", "settings-save"])).did, 1);
   assert.doesNotMatch(await status(page), /Settings saved/);
   await act(page, ["settings-refresh", "settings-reconcile"]);
+  drop = true;
+  assert.equal((await act(page, ["setting about disconnected save", "settings-save"])).did, 1);
+  assert.match(await status(page), /may have committed/);
+  const droppedWrites = puts.length;
+  assert.equal((await act(page, ["settings-save"])).did, 0); assert.equal(puts.length, droppedWrites);
+  await act(page, ["settings-refresh", "settings-reconcile"]);
+  holdWrite = true;
+  const saving = act(page, ["setting about held acknowledgement", "settings-save"]);
+  for (let i = 0; !held && i < 100; i++) await page.waitForTimeout(10);
+  assert.ok(held); assert.equal(await status(page), "Saving…");
+  assert.equal(await page.locator("#settings-save").isDisabled(), true);
+  held(); held = undefined;
+  assert.equal((await saving).did, 2); assert.equal(await status(page), "Settings saved.");
+  assert.equal((await act(page, Array(41).fill("setting voice calm"))).did, 40);
+  assert.equal((await act(page, ["setting instructions " + "x".repeat(4097)])).did, 0);
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, value: true }));
+  assert.equal((await bridge(page, ["settings-save"])).status, "failed");
+  await page.evaluate(() => delete document.hidden);
   // Strict fixture itself rejects unknown keys, malformed types and denied writes.
   for (const patch of [{ revision: 2, if_revision: 0 }, { personality: {}, if_revision: 0 }, { memory_paused: "yes", if_revision: 0 }]) {
     assert.equal(await page.evaluate(async patch => (await fetch('/v1/connect/settings', { method: 'PUT',
