@@ -396,6 +396,12 @@ import SoftmaxCore
                 // Diagnostic only, never a manifest entry or accepted reference.
                 // Preserve the actual failing raster so a failed settle can be
                 // inspected rather than guessed from a missing-actual report.
+                // Keep the adjacent sample too: a single last image cannot
+                // distinguish moving content from layout or PNG encoding drift.
+                // Both remain diagnostics, outside the accepted manifest.
+                if let penultimate {
+                    try penultimate.write(to: root.appendingPathComponent(key + "-unsettled-previous.png"))
+                }
                 if let previous {
                     try previous.write(to: root.appendingPathComponent(key + "-unsettled.png"))
                 }
