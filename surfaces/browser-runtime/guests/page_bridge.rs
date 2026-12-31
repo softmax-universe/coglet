@@ -179,8 +179,7 @@ mod tests {
         fn came_back(&mut self, mut outcome: Value) -> Vec<(String, Value)> {
             let pending: Vec<Pending> = serde_json::from_slice(&self.files[PENDING]).unwrap();
             outcome["id"] = pending.first().map_or("other", |p| &p.id).into();
-            let row =
-                json!({"id": format!("row-{}", self.step), "event": {"payload": outcome}});
+            let row = json!({"id": format!("row-{}", self.step), "event": {"payload": outcome}});
             let inbox = self.files.entry("/data/inbox.jsonl".into()).or_default();
             inbox.extend(format!("{row}\n").bytes());
             self.wake("runtime.inbox", json!({}))
