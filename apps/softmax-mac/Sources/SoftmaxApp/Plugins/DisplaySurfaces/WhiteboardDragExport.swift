@@ -79,6 +79,7 @@ final class WhiteboardDragExport: @unchecked Sendable {
 
     private func finish(_ output: Result<Data, Error>) {
         let pending: [Request] = lock.withLock {
+            worker = nil
             guard result == nil else { return [] }
             result = output
             let pending = Array(requests.values)
