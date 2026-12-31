@@ -134,3 +134,22 @@ fn direct_events_cannot_spoof_router_summary_or_observation() {
     assert!(st.observations.is_empty());
     assert!(st.recent_journal.is_empty());
 }
+
+#[test]
+fn open_reads_host_mount_and_stale_patch_baseline_is_absent() {
+    let config = serde_json::to_vec(&settings()).unwrap();
+    let log = bytes(native(1));
+    let opt = crate::CogentOpt::open(&mut |path| Ok(match path {
+        crate::state::SETTINGS_PATH => Some(config.clone()), PATH => Some(log.clone()), _ => None,
+    })).unwrap();
+    let mut st = State::default(); let mut cx = Cx::at(100);
+    opt.handle(&mut st, Input::Event { kind: "wake".into(), payload: json!({}) }, &mut cx).unwrap();
+    assert_eq!(st.observations.len(), 1);
+    assert_eq!(st.native.cursor, 1);
+    let mut cx = Cx::at(FRESH_US + 101);
+    let mut settings = settings(); settings.allowed_targets = vec!["coglet:child".into()];
+    let opt = crate::CogentOpt { settings, native_snapshot: Some(log) };
+    opt.handle(&mut st, Input::Message(Message { from: opt.settings.parent.clone(), from_id: "coglet:sender".into(), kind: "cogent_opt.patch".into(), body: json!({"target":"coglet:child","revision":"r2","summary":"test"}) }), &mut cx).unwrap();
+    assert_eq!(st.pending_reads.len(), 1);
+    assert!(st.pending_reads.values().next().unwrap().baseline.is_none());
+}
