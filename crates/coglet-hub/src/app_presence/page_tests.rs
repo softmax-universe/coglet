@@ -244,7 +244,11 @@ async fn discovery_refreshes_401_without_cogent_state_lock() {
         cloudflared: tool,
         stream_turn_logs: false,
     };
-    let page = Page::discover(Some(settings), "com.apple.Safari", &json!({"error":"off"})).await;
+    let page = Page::discover(
+        Some(settings),
+        "com.apple.Safari",
+        &json!({"app_in_front":"Safari", "chrome":{"in_front":false,"tab":"open","site":"other.example"}}),
+    ).await;
     assert!(page.is_some());
     server.await.unwrap();
 }
