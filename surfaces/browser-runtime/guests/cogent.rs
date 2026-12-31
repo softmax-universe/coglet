@@ -607,7 +607,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome,
                     form,
                     picture,
-                    helpers: may_ask && !store_scoped,
+                    helpers: may_ask,
                     takes_news: body["ask"]["news"] == true,
                     scoped,
                     store_scoped,

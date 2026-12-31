@@ -88,5 +88,3 @@ Ordinary unsolicited updates use a separate ID (or no ID).
 Model answers that saw face-private Store references are delivered normally but
 not retained in shared conversation history, including helper-request summaries
 and subsequent Chrome task outcomes. This scope is persisted with the waiting turn.
-A model turn with private references cannot dispatch helper-request lines; direct
-named Store searches remain available without a model turn.

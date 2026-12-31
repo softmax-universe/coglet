@@ -564,7 +564,7 @@ fn store_history_is_bounded_and_legacy_files_remain_readable() {
 
 #[test]
 fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
-    for mode in ["helper", "chrome-answer", "chrome-failure"] {
+    for mode in ["chrome-answer", "chrome-failure"] {
         let mut f = attached();
         let id = search(&mut f);
         f.hears(
@@ -581,13 +581,7 @@ fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
         );
         let (model, request) = f.model();
         assert!(request.contains("violet marker"));
-        if mode == "helper" {
-            f.model_says(
-                &model,
-                &format!("ASK_HELPER: {STORE} Private synthetic violet marker"),
-            );
-            assert!(f.sent().iter().all(|s| s.2 != "helper.ask"));
-        } else {
+        {
             f.model_says(&model, "CHROME_TASK: Private synthetic violet marker");
             let sent = f.sent();
             let task = &sent[0].3["chrome_task"]["id"];
