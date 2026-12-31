@@ -19,7 +19,10 @@ const stand = (file, code) => writeFileSync(`${js}/${file}`, code);
 stand("package.json", '{"type":"module"}');
 // As build.sh makes it.
 stand("babybear/expressions.js", `export default ${readFileSync(from("../../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json"), "utf8")}`);
-stand("babybear/draw.js", "export const draw = (_, pose) => { globalThis.drawn = pose; };");
+stand("babybear/face-stage.js", `export class FaceStage {
+  select() {} pause() {} dispose() {}
+  draw(_clock, _still, pose) { globalThis.drawn = pose; }
+}`);
 stand("babybear/turn.js", "export const takeTurn = () => () => {}, watchTurn = (tell) => { globalThis.turn = tell; };");
 // What Cogora offers. A check changes it and then `tell`s the page.
 globalThis.cogora = { speaks: true, hears: true };
