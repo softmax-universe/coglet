@@ -74,24 +74,43 @@ final class MapPinAnnotation: MKPointAnnotation {
     }
 }
 
+enum MapSurfaceElement: Hashable { case toolbar, title, action, map, details, text }
+
 struct MapSurfaceView: View {
     @ObservedObject var session: MapSurfaceSession
+    var onFrame: ((MapSurfaceElement, CGRect) -> Void)? = nil
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        MapSurfaceLayout {
             // At the 320-point window minimum, large Text size must scroll, not clip actions.
-            ScrollView(.horizontal) {
-                HStack(spacing: 16) {
-                    Text("Map").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-                    Button("Open in Maps") { session.openInMaps() }
-                        .softmaxFont(SoftmaxDesignTokens.fontBody)
-                }.padding(12)
-            }.fixedSize(horizontal: false, vertical: true)
-            Divider()
+            VStack(spacing: 0) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 16) {
+                        Text("Map").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                            .background { reporter(.title) }
+                        Button("Open in Maps") { session.openInMaps() }
+                            .softmaxFont(SoftmaxDesignTokens.fontBody)
+                            .background { reporter(.action) }
+                    }.padding(12)
+                }.fixedSize(horizontal: false, vertical: true)
+                Divider()
+            }.background { reporter(.toolbar) }
             NativeMapSurface(session: session)
-                .frame(minHeight: 80)
-            if !callout.isEmpty { MapSurfaceCallout(text: callout) }
+                .background { reporter(.map) }
+            if !callout.isEmpty {
+                MapSurfaceCallout(text: callout, height: nil, onTextFrame: { onFrame?(.text, $0) })
+                    .background { reporter(.details) }
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+    @ViewBuilder private func reporter(_ element: MapSurfaceElement) -> some View {
+        if let onFrame {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }
+                action: { onFrame(element, $0) }
         }
     }
+
     private var callout: String {
         var labels = session.selectedLabel.map { [$0] } ?? []
         if let route = session.map.route {
@@ -103,9 +122,38 @@ struct MapSurfaceView: View {
     }
 }
 
-/// Shared, wrapping callout chrome, with an explicit height bound for very long labels.
+/// Reserve the toolbar's measured height first, then bound the details to the remaining
+/// space above an 80-point map. Selection changes allocation, never the native map's identity.
+/// Keeping scrolling in the chrome (not around MapKit) preserves map pan/zoom gestures.
+private struct MapSurfaceLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 640, height: 480))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 2 else { return }
+        let toolbar = min(bounds.height, subviews[0].sizeThatFits(
+            ProposedViewSize(width: bounds.width, height: nil)).height)
+        let remaining = max(0, bounds.height - toolbar)
+        let details = subviews.count > 2 ? min(100, max(0, remaining - 80)) : 0
+        let map = remaining - details
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: toolbar))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + toolbar), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: map))
+        if subviews.count > 2 {
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + toolbar + map), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: details))
+        }
+    }
+}
+
+/// Shared, wrapping callout chrome. Standalone callouts retain their 100-point bound;
+/// the map's layout supplies an adaptive viewport by passing nil.
 struct MapSurfaceCallout: View {
     let text: String
+    var height: CGFloat? = 100
+    var onTextFrame: ((CGRect) -> Void)? = nil
     var body: some View {
         GeometryReader { geometry in
             ScrollView(.vertical) {
@@ -114,9 +162,15 @@ struct MapSurfaceCallout: View {
                     .textSelection(.enabled)
                     .frame(width: max(0, geometry.size.width - 24), alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        if let onTextFrame {
+                            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }
+                                action: { onTextFrame($0) }
+                        }
+                    }
                     .padding(12)
             }
-        }.frame(height: 100)
+        }.frame(height: height)
         .accessibilityLabel(text)
     }
 }
