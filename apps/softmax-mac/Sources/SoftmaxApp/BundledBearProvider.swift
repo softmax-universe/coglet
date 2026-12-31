@@ -94,6 +94,11 @@ import FaceMac
         failed = false
     }
 
+    func updateLocal(_ input: BearAvatarInput, provider: BundledBearProvider) {
+        if controller == nil { self.input = input }
+        else { update(input, provider: provider) }
+    }
+
     func update(_ input: BearAvatarInput, provider: BundledBearProvider) {
         guard !failed else { return }
         if preparing { self.input = input; return }
