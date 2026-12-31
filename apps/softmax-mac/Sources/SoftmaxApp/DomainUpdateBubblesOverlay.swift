@@ -139,7 +139,7 @@ final class DomainUpdateBubblesOverlay {
         if let lastInput, lastInput.apps.foreground != apps.foreground { pickedDomain = nil }
         lastInput = (apps, updates, anchor)
         let icons = CompanionApps.icons(context: apps, pending: updates)
-        syncImages(icons)
+        syncImages(icons, context: apps)
         if state.icons != icons { state.icons = icons }
         let shown = !icons.isEmpty && (model.faceHost.visible || model.orbEnabled) && anchor != nil
         if let pickedDomain, !updates.contains(where: { $0.domain == pickedDomain }) { self.pickedDomain = nil }
