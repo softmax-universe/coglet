@@ -10,6 +10,9 @@ struct DisplaySurfacesSettings: View {
     @ObservedObject private var manager: DisplaySurfaceManager
     @State private var failure: String?
     private let errorFrameChanged: ((CGRect) -> Void)?
+    private let layoutFrameChanged: ((String, CGRect) -> Void)?
+    @Environment(\.softmaxTextScale) private var scale
+    @Environment(\.colorScheme) private var scheme
 
     /// `failure` and `errorFrameChanged` are for layout tests.
     init(model: ShellModel, failure: String? = nil, errorFrameChanged: ((CGRect) -> Void)? = nil) {
