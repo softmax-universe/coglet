@@ -34,6 +34,9 @@ test('only same-origin top-level connected first-party client may submit; generi
   assert.deepEqual(Object.keys(posted[0]).sort(), ['reply','text','type']);
   context.handlers.reply({ reply:posted[0].reply, ok:{ admitted:true } });
   assert.equal((await pending).admitted, true);
+  const refused = context.submit({ measured_turns:4, covered_sources:1, patches_verified:0, patches_unverified:1, scheduled_receipts:0, unavailable_metrics:[] });
+  context.handlers.reply({ reply:posted[1].reply, error:'audit control not admitted' });
+  await assert.rejects(refused, /not admitted/);
 });
 test('actual Worker reserves the control, rechecks account, and ignores ordinary page injection', async () => {
   const start = worker.indexOf('function pageEvent('), end = worker.indexOf('/** One connection,', start);
