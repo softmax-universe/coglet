@@ -236,6 +236,7 @@ const fromPage = {
   },
   "face-leave"() {
     faceKind = undefined;
+    faceLeft ||= Boolean(face);
     if (face?.generation) send({ type: "face_leave", generation: face.generation });
     endFace();
   },
