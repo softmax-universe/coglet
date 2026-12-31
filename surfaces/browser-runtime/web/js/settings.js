@@ -11,7 +11,7 @@ function supported(value) {
     throw new Error("Invalid settings response.");
   const out = blank();
   for (const key of fields) if (Object.hasOwn(value, key)) {
-    if (typeof value[key] !== typeof out[key]) throw new Error("Invalid settings response.");
+    if (typeof value[key] !== typeof out[key] || (key in TEXT_LIMITS && [...value[key]].length > TEXT_LIMITS[key])) throw new Error("Invalid settings response.");
     out[key] = value[key];
   }
   return { ...value, ...out, revision: value.revision };

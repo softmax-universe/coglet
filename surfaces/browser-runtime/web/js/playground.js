@@ -142,22 +142,33 @@ bear.page = (unasked, voice) => {
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
   return ownerSettings.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
-bear.act = async (lines) => {
+let pageTurn = Promise.resolve();
+bear.act = (lines) => {
   since = [];
-  acts += 1;
-  try {
-    const missed = [];
-    let pending = [];
-    const flush = async () => { if (pending.length) missed.push(...await world.act(pending)); pending = []; };
-    for (const line of lines) {
-      if (/^(setting(?: |s-)|navigate )/.test(line)) {
-        await flush();
-        if (!await ownerSettings.act(line)) missed.push(line);
-      } else pending.push(line);
-    }
-    await flush();
-    return missed;
-  } finally { acts -= 1; }
+  let stopped = document.hidden;
+  const visibility = () => { stopped ||= document.hidden; };
+  document.addEventListener("visibilitychange", visibility);
+  const turn = pageTurn.then(async () => {
+    acts += 1;
+    try {
+      const missed = [];
+      let pending = [];
+      const flush = async () => {
+        if (pending.length) missed.push(...(stopped ? pending : await world.act(pending)));
+        pending = [];
+      };
+      for (const line of lines) {
+        if (/^(setting(?: |s-)|navigate )/.test(line)) {
+          await flush();
+          if (stopped || !await ownerSettings.act(line)) missed.push(line);
+        } else pending.push(line);
+      }
+      await flush();
+      return missed;
+    } finally { acts -= 1; }
+  }).finally(() => document.removeEventListener("visibilitychange", visibility));
+  pageTurn = turn.catch(() => {});
+  return turn;
 };
 // The bubble must not claim completion before the live geometry check finishes.
 bear.beforeAnswer = async (actions) => {
