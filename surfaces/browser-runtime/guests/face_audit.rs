@@ -48,9 +48,9 @@ fn show<H: Host>(
     // A stored observer has no page adapter. Its existing durable Pending is
     // the readback surface; do not introduce a status-forwarding capability.
     if cfg!(feature = "audit_observer")
-        && (!cfg!(test) || !manifest["required_capabilities"]
+        && !manifest["required_capabilities"]
             .as_array()
-            .is_some_and(|caps| caps.iter().any(|c| c == "page.render")))
+            .is_some_and(|caps| caps.iter().any(|c| c == "page.render"))
     {
         return Ok(());
     }
