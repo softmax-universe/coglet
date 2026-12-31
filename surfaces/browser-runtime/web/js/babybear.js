@@ -882,7 +882,7 @@ class Babybear extends HTMLElement {
     pose.yaw += 0.22 * gaze.x;
     pose.zip = this.#zipped;
     pose.appearance = this.#appearance;
-    this.#stage.draw(seconds(), calm.matches, pose, { name: this.#player.rendering, gaze: calm.matches ? [0, 0] : [gaze.x, gaze.y] });
+    this.#stage.draw(seconds(), calm.matches, pose, { name: this.#player.rendering, instance: this.#player.instance, gaze: calm.matches ? [0, 0] : [gaze.x, gaze.y] });
     this.posed?.(pose);
     const { showing } = this.#player;
     this.#button.setAttribute("aria-label", `Babybear, ${showing}`);
