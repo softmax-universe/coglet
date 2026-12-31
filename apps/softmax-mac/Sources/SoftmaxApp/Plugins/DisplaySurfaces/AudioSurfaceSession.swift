@@ -43,6 +43,7 @@ import SwiftUI
         self.policy = policy
         self.load = load
         self.decodeWaveform = decodeWaveform
+        self.preparePlayback = preparePlayback
         start()
     }
 
