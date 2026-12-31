@@ -7,11 +7,21 @@ struct Fake {
     files: BTreeMap<String, Vec<u8>>,
     actions: Vec<Action>,
     step: u64,
+    rejected: Vec<Value>,
 }
 impl Host for Fake {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
         if matches!(op, Operation::Emit) {
-            self.actions.push(Action::from_cbor(bytes).unwrap());
+            let action = Action::from_cbor(bytes).unwrap();
+            let args = serde_json::to_value(&action.args).unwrap();
+            if action.capability == "router.send"
+                && !valid_kind(args["kind"].as_str().unwrap_or_default())
+            {
+                self.rejected.push(json!({"id":action.id,"status":"failed",
+                    "error":{"code":"invalid_argument","message":"invalid kind"}}));
+            } else {
+                self.actions.push(action);
+            }
         }
         0
     }
@@ -86,7 +96,7 @@ impl Fake {
                     serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
                 // A store request is named by its `store` word.
                 let kind = match body["store"].as_str() {
-                    Some(op) if args["kind"] == "store" => format!("store.{op}"),
+                    Some(op) if args["kind"] == "store.ask" => format!("store.{op}"),
                     _ => args["kind"].as_str().unwrap().into(),
                 };
                 (kind, body)
@@ -266,7 +276,7 @@ fn no_form_means_no_store_disclosure_and_old_saved_talk_is_readable() {
     f.run(|ctx| crate::cogent::wake(ctx, &[e]).unwrap());
     assert!(f.actions.iter().all(|a| {
         let args = serde_json::to_value(&a.args).unwrap();
-        args["kind"] != "store"
+        args["kind"] != "store.ask"
     }));
     assert!(!f.files.contains_key(STATE));
 }
@@ -1074,3 +1084,7 @@ fn browser_timeout_does_not_claim_the_task_stopped_or_invite_resubmission() {
 
 #[path = "form_details_multi_tests.rs"]
 mod multi_tests;
+
+#[path = "form_details_send_tests.rs"]
+mod send_tests;
+use send_tests::valid_kind;

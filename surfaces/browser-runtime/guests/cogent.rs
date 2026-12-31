@@ -579,6 +579,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let mut talk: Talk = read(ctx)?;
                 let mut wanted = primer::waiting(ctx)?;
+                wanted.extend(form_details::waiting(ctx)?);
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
                 let helpers = helpers::configured(ctx)?;
                 if !helpers.is_empty() {
@@ -587,6 +588,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut answers = Vec::new();
                 let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
+                    form_details::came_back(ctx, &manifest, &outcome, event)?;
                     if !helpers.is_empty() {
                         let busy = busy(&talk);
                         helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;
