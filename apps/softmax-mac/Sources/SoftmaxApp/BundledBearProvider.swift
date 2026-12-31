@@ -153,6 +153,7 @@ private struct BundledBearFace: View {
         ZStack {
             if let controller = session.controller, !session.failed {
                 BundledBearHost(controller: controller, input: input, session: session)
+                    .id(ObjectIdentifier(controller))
                     .preference(key: BearDrawnKey.self, value: true)
             } else { fallback() }
         }
@@ -161,7 +162,9 @@ private struct BundledBearFace: View {
             else { session.update(input, provider: provider) }
         }
         .onDisappear { session.stop() }
-        .onChange(of: input) { _, value in session.update(value, provider: provider) }
+        .onChange(of: input) { _, value in
+            if pack == nil || session.controller != nil { session.update(value, provider: provider) }
+        }
         .task(id: input.behaviour) {
             guard input.behaviour == "thinking" else { return }
             do { try await Task.sleep(for: BundledBearSession.longWaitAfter) } catch { return }
