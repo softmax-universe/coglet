@@ -88,7 +88,8 @@ import XCTest
     private func assertViewport(_ frames: [MapSurfaceElement: CGRect], details: Bool,
                                 file: StaticString = #filePath, line: UInt = #line) throws {
         let viewport = CGRect(origin: .zero, size: minimum).insetBy(dx: -0.5, dy: -0.5)
-        for element in [.toolbar, .action, .map] + (details ? [.details] : []) as [MapSurfaceElement] {
+        let elements: [MapSurfaceElement] = [.toolbar, .title, .action, .map] + (details ? [.details] : [])
+        for element in elements {
             let frame = try XCTUnwrap(frames[element], file: file, line: line)
             XCTAssertTrue(viewport.contains(frame), "\(element): \(frame)", file: file, line: line)
             XCTAssertGreaterThan(frame.height, 0, file: file, line: line)
