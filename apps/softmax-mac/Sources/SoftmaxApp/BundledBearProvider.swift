@@ -163,9 +163,9 @@ private struct BundledBearFace: View {
                     .preference(key: BearDrawnKey.self, value: true)
             } else { fallback() }
         }
+        .onAppear { if pack == nil { session.update(input, provider: provider) } }
         .task {
             if let pack { await session.prepare(pack, input: input, provider: provider) }
-            else { session.update(input, provider: provider) }
         }
         .onDisappear { session.stop() }
         .onChange(of: input) { _, value in
