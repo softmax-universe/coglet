@@ -141,11 +141,11 @@ final class BearLooksTests: XCTestCase {
             .contains { $0.id.hasPrefix("next-bear") })
     }
 
-    func testSettingsBearMenusRegisterWithoutInvalidSelectionWires() throws {
+    func testSettingsAvatarTilesRegisterWithoutInvalidSelectionWires() throws {
         defer { forget() }
         let model = ShellModel(testing: true)
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
-        let host = NSHostingView(rootView: BearSettingsSection(looks: model.bears, model: model))
+        let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -156,8 +156,8 @@ final class BearLooksTests: XCTestCase {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         XCTAssertFalse(model.appControlRegistrationFailed)
         let entries = model.appControls.registrationInventory()
-        XCTAssertTrue(entries.contains { $0.id == "settings.general.bear" })
-        XCTAssertTrue(entries.contains { $0.id == "settings.general.bear_colors" })
+        XCTAssertTrue(entries.contains { $0.id == "settings.avatar.bear.classic" })
+        XCTAssertTrue(entries.contains { $0.id == "settings.avatar.colors.panda" })
     }
 
     func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {

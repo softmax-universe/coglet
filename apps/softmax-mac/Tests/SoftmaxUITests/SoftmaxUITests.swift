@@ -487,6 +487,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         let routes: [(String, String, XCUIElement)] = [
             ("general", "settings.tab.general", settings.descendants(matching: .any)["settings.general.login_toggle"]),
+            ("avatar", "settings.tab.avatar", settings.buttons["settings.avatar.bear.classic"]),
             ("hotkey", "settings.tab.voice", settings.buttons["settings.hotkey.record"]),
             ("privacy", "settings.tab.permissions", settings.buttons["settings.permissions.grant_all"]),
             ("plugins", "settings.tab.plugins", settings.descendants(matching: .any)["settings.plugins.voice.app-launcher.enabled"]),
