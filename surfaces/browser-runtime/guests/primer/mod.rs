@@ -246,8 +246,7 @@ pub fn heard<H: Host>(
     let ask: Value = serde_json::from_str(json).unwrap_or_default();
     // Reads still work. Even write/tend need a persisted waiting entry, so do not
     // start them while paused. An already pending tend is checked again on return.
-    let reading = ask["do"] == "recall"
-        || (ask["do"] == "look" && ask["look"].is_null());
+    let reading = ask["do"] == "recall" || (ask["do"] == "look" && ask["look"].is_null());
     if crate::settings::read(ctx)?.memory_paused && !reading {
         return reply(ctx, manifest, from, trouble("memory_paused"), cause);
     }

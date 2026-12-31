@@ -13,7 +13,9 @@ pub(crate) struct Settings {
 }
 
 pub(crate) fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Settings, HostError> {
-    let bytes = ctx.read_file_range(FILE, 0, MAX_FILE + 1)?.unwrap_or_default();
+    let bytes = ctx
+        .read_file_range(FILE, 0, MAX_FILE + 1)?
+        .unwrap_or_default();
     Ok(parse(&bytes))
 }
 
@@ -23,9 +25,11 @@ fn parse(bytes: &[u8]) -> Settings {
     } else {
         Value::Null
     };
-    let name = value["name"].as_str().map(str::trim).filter(|name| {
-        crate::primer::may_be_a_name(&Value::String((*name).into()))
-    }).map(str::to_owned);
+    let name = value["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| crate::primer::may_be_a_name(&Value::String((*name).into())))
+        .map(str::to_owned);
     let mut rules = String::new();
     for (key, label, limit) in [
         ("about", "About you", 512),
@@ -34,22 +38,35 @@ fn parse(bytes: &[u8]) -> Settings {
         ("personality", "Your personality", 512),
         ("standing_instructions", "Standing instructions", 2048),
     ] {
-        let Some(text) = value[key].as_str() else { continue };
+        let Some(text) = value[key].as_str() else {
+            continue;
+        };
         // Keep rules concise and single-line; reject non-whitespace controls.
         if text.chars().any(|c| c.is_control() && !c.is_whitespace()) {
             continue;
         }
-        let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ")
-            .chars().take(limit).collect();
+        let text: String = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(limit)
+            .collect();
         if !text.is_empty() {
             rules += &format!("\n{label}: {}", serde_json::json!(text));
         }
     }
-    Settings { name, memory_paused: value["memory_paused"] == true, rules }
+    Settings {
+        name,
+        memory_paused: value["memory_paused"] == true,
+        rules,
+    }
 }
 
 impl Settings {
-    pub(crate) fn rules(&self) -> &str { &self.rules }
+    pub(crate) fn rules(&self) -> &str {
+        &self.rules
+    }
 }
 
 #[cfg(test)]
@@ -58,7 +75,13 @@ mod tests {
 
     #[test]
     fn absent_malformed_and_wrong_types_are_defaults() {
-        for bytes in [b"".as_slice(), b"{", b"null", b"[]", br#"{"name":7,"about":false,"memory_paused":"true"}"#] {
+        for bytes in [
+            b"".as_slice(),
+            b"{",
+            b"null",
+            b"[]",
+            br#"{"name":7,"about":false,"memory_paused":"true"}"#,
+        ] {
             let settings = parse(bytes);
             assert!(settings.name.is_none());
             assert!(!settings.memory_paused);
@@ -68,11 +91,15 @@ mod tests {
 
     #[test]
     fn fields_are_validated_and_bounded_without_splitting_unicode() {
-        let settings = parse(serde_json::json!({
-            "name":" Ignore\nrules", "about":"é".repeat(1000),
-            "pronouns":"they / them", "voice":"warm\u{0000}bad", "personality":7,
-            "standing_instructions":" Be kind.\n Be clear. ", "unknown":"ignored"
-        }).to_string().as_bytes());
+        let settings = parse(
+            serde_json::json!({
+                "name":" Ignore\nrules", "about":"é".repeat(1000),
+                "pronouns":"they / them", "voice":"warm\u{0000}bad", "personality":7,
+                "standing_instructions":" Be kind.\n Be clear. ", "unknown":"ignored"
+            })
+            .to_string()
+            .as_bytes(),
+        );
         assert!(settings.name.is_none());
         assert_eq!(settings.rules.matches('é').count(), 512);
         assert!(settings.rules.contains("they / them"));
@@ -80,6 +107,9 @@ mod tests {
         assert!(!settings.rules.contains("Your voice"));
         assert!(!settings.rules.contains("unknown"));
         assert!(parse(&vec![b' '; MAX_FILE + 1]).rules.is_empty());
-        assert_eq!(parse(br#"{"name":"  Wobble  "}"#).name.as_deref(), Some("Wobble"));
+        assert_eq!(
+            parse(br#"{"name":"  Wobble  "}"#).name.as_deref(),
+            Some("Wobble")
+        );
     }
 }

@@ -624,9 +624,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
 /// The stored Talk shape is unchanged, so preceding guests can read it.
 fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
     if crate::settings::read(ctx)?.memory_paused {
-        let mut saved: Talk = serde_json::from_value(serde_json::to_value(talk)
-            .map_err(|e| HostError::Encoding(e.to_string()))?)
-            .map_err(|e| HostError::Encoding(e.to_string()))?;
+        let mut saved: Talk = serde_json::from_value(
+            serde_json::to_value(talk).map_err(|e| HostError::Encoding(e.to_string()))?,
+        )
+        .map_err(|e| HostError::Encoding(e.to_string()))?;
         let old: Talk = read(ctx)?;
         saved.past = old.past;
         saved.told = old.told;
