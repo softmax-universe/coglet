@@ -79,7 +79,7 @@ export class Stage3D {
   draw(clock, still = false, level = null, signals = {}) {
     if (document.hidden) { this.#last = undefined; return; }
     this.load();
-    if (!LOOPS.includes(this.name) && clock - this.since >= (behaviors[this.name] ?? behaviors.idle).dur) {
+    if (!signals.held && !LOOPS.includes(this.name) && clock - this.since >= (behaviors[this.name] ?? behaviors.idle).dur) {
       this.name = "idle"; this.since = clock; this.#still = undefined;
     }
     if (this.#model && this.#renderer && !this.#renderer.lost) {
