@@ -1,0 +1,63 @@
+import AppKit
+import SoftmaxCore
+import SwiftUI
+import XCTest
+@testable import Softmax
+
+@MainActor final class Scene3DStatusLayoutTests: XCTestCase {
+    func testLoadingAndFailureInShortWindowsAtEveryTextSizeAndAppearance() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for scale in [1.0, 1.3, 1.6] {
+                for message in ["Opening 3D model…", "This model could not be opened."] {
+                    let host = NSHostingView(rootView: Scene3DStatusCaption(text: message)
+                        .environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme))
+                    host.sizingOptions = []
+                    let size = CGSize(width: 320, height: 72)
+                    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                        styleMask: [.borderless], backing: .buffered, defer: false)
+                    window.isReleasedWhenClosed = false
+                    window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                    window.contentView = host
+                    host.frame = CGRect(origin: .zero, size: size)
+                    window.orderBack(nil)
+                    host.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+                    host.layoutSubtreeIfNeeded()
+                    XCTAssertEqual(host.fittingSize.height, 72, accuracy: 0.5)
+                    // Capture actual status ink at 1x, not a token-only contrast calculation.
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil,
+                        pixelsWide: 320, pixelsHigh: 72, bitsPerSample: 8, samplesPerPixel: 4,
+                        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                        bytesPerRow: 0, bitsPerPixel: 0))
+                    bitmap.size = size
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    let background = try luminance(bitmap, x: 2, y: 36)
+                    var ink = CGRect.null
+                    for y in 0..<72 {
+                        for x in 0..<320 {
+                            let value = try luminance(bitmap, x: x, y: y)
+                            let ratio = (max(value, background) + 0.05) / (min(value, background) + 0.05)
+                            if ratio >= 4.5 { ink = ink.union(CGRect(x: x, y: y, width: 1, height: 1)) }
+                        }
+                    }
+                    XCTAssertFalse(ink.isNull, "Status must have WCAG 4.5:1 ink at 1x")
+                    XCTAssertGreaterThanOrEqual(ink.minX, 11)
+                    XCTAssertLessThanOrEqual(ink.maxX, 309)
+                    XCTAssertGreaterThanOrEqual(ink.minY, 2)
+                    XCTAssertLessThanOrEqual(ink.maxY, 70)
+                    window.contentView = nil
+                    window.close()
+                }
+            }
+        }
+    }
+
+    private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
+        let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        func linear(_ value: CGFloat) -> Double {
+            value <= 0.04045 ? Double(value) / 12.92 : pow((Double(value) + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(color.redComponent) + 0.7152 * linear(color.greenComponent)
+            + 0.0722 * linear(color.blueComponent)
+    }
+}
