@@ -13,6 +13,7 @@ import XCTest
                         .environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme))
                     // Keep hosting size constraints enabled: fittingSize must measure the
                     // SwiftUI caption, not the zero constraint size produced by sizingOptions = [].
+                    host.sizingOptions = [.intrinsicContentSize]
                     let size = CGSize(width: 320, height: 84)
                     let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                         styleMask: [.borderless], backing: .buffered, defer: false)
