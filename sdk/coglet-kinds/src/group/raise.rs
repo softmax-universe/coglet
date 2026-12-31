@@ -504,9 +504,6 @@ impl<P: Policy> Group<P> {
             if !due || !raised.is_open() || raised.ours.is_some() {
                 continue;
             }
-            if let Some((old, _)) = elsewhere {
-                cx.send(old, "exception.withdrawn", json!({"id": id}));
-            }
             if (raised.sent.is_none() && raised.binding.is_none())
                 || raised.binding.as_ref().is_some_and(|b| b.route != *to)
             {
@@ -516,6 +513,9 @@ impl<P: Policy> Group<P> {
                     cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
                     continue;
                 }
+            }
+            if let Some((old, _)) = elsewhere {
+                cx.send(old, "exception.withdrawn", json!({"id": id}));
             }
             if raised.binding.is_none() {
                 cx.log(format!("legacy_binding_missing: {id}"));

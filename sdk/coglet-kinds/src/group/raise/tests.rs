@@ -184,7 +184,7 @@ fn a_job_that_waits_for_an_answer_blocks_nobody_and_is_not_taken_away() {
         kinds(&up),
         [("/a", "worker.job"), ("/gate", "exception.raised")]
     );
-    let id = up[0].2["id"].as_str().unwrap().to_owned();
+    let id = up[1].2["id"].as_str().unwrap().to_owned();
     lane.now += 5 * patience;
     let late = lane.feed(Input::Timer(BEAT.into()));
     let to_me = late.iter().filter(|m| m.0 == "/me");
