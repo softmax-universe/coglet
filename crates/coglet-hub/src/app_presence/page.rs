@@ -97,7 +97,7 @@ impl Page {
         .await
         .ok()?
         .ok()?;
-        page.target = select(listed.targets, context)?;
+        page.target = select(listed.targets, context, family)?;
         // Only canonical path segments may enter the URL; never queries, escapes or traversal.
         let path = &page.target.coglet_path;
         if !path.starts_with('/')
