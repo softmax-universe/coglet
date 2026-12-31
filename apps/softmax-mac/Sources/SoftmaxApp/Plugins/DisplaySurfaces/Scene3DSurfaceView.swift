@@ -550,7 +550,7 @@ struct Scene3DStatusCaption: View {
         ScrollView(.vertical) {
             Text(verbatim: text)
                 .softmaxFont(SoftmaxDesignTokens.fontBody)
-                .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.textPrimary : SoftmaxDesignTokens.Light.textPrimary)
+                .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)

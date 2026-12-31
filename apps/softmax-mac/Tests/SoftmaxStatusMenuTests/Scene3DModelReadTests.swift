@@ -88,7 +88,7 @@ import XCTest
         }
     }
 
-    func testByteLimitAndParserFailuresKeepShownSceneAndWindowsAtCapacity() throws {
+    func testByteLimitAndParserFailuresKeepShownSceneAndWindowsAtCapacity() async throws {
         final class Host: DisplaySurfaceHost {
             var windows: [AppKitDisplaySurfaceWindow] = []
             let policy: DisplayURLPolicy
@@ -101,7 +101,10 @@ import XCTest
                 return window
             }
         }
-        try withFolder { folder in
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
             let tooLarge = folder.appendingPathComponent("large.obj")
             let invalid = folder.appendingPathComponent("invalid.obj")
             try Data([0]).write(to: tooLarge)
@@ -121,25 +124,27 @@ import XCTest
             let manager = DisplaySurfaceManager(host: host, policy: policy)
             defer { host.windows.forEach { $0.close() } }
             for index in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep \(index)")) }
+            let sceneID = try manager.open(.scene3d(shown))
             let surfaces = manager.list()
             let windows = host.windows.compactMap(\.window)
             XCTAssertEqual(windows.count, DisplaySurfaceManager.maxSurfaces)
             for url in [tooLarge, invalid] {
                 let scene = DisplayScene3D(model: url.absoluteString)
-                XCTAssertFalse(session.update(scene))
+                XCTAssertTrue(session.update(scene))
+                await session.finishPreparation()
+                XCTAssertNotNil(session.failure)
                 XCTAssertEqual(session.description, shown)
                 XCTAssertEqual(session.parts, ["keep"])
                 XCTAssertEqual(session.orbit, orbit)
                 XCTAssertTrue(session.graph.rootNode.childNode(withName: "keep", recursively: true) === node)
-                XCTAssertThrowsError(try manager.open(.scene3d(scene))) {
-                    XCTAssertEqual($0 as? DisplaySurfaceError, .unreadableScene)
-                }
+                XCTAssertTrue(try manager.updateScene(sceneID, scene: scene))
+                await host.windows.last?.finishScenePreparation()
+                XCTAssertEqual(host.windows.last?.sceneParts, ["keep"])
                 XCTAssertEqual(manager.list(), surfaces)
                 for (surface, window) in zip(host.windows, windows) {
                     XCTAssertTrue(surface.window === window)
                     XCTAssertNotNil(window.contentView)
                 }
-                XCTAssertNil(try XCTUnwrap(host.windows.last).sceneParts)
             }
         }
     }

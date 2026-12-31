@@ -82,7 +82,7 @@ import XCTest
         view.scene = nil
     }
 
-    func testLocalOBJDoesNotFollowMaterialReferences() throws {
+    func testLocalOBJDoesNotFollowMaterialReferences() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -91,6 +91,7 @@ import XCTest
             .write(to: url, atomically: true, encoding: .utf8)
         let session = Scene3DSession(scene: DisplayScene3D(model: url.absoluteString))
         defer { session.release() }
+        await session.finishPreparation()
         XCTAssertNil(session.failure)
         XCTAssertEqual(session.parts, ["triangle"])
         XCTAssertNotNil(session.bounds(of: "triangle"))
@@ -105,7 +106,7 @@ import XCTest
         XCTAssertTrue(session.callouts.isEmpty)
     }
 
-    func testOBJGroupsFrameAndPinOnlyTheirReferencedVertices() throws {
+    func testOBJGroupsFrameAndPinOnlyTheirReferencedVertices() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).obj")
         defer { try? FileManager.default.removeItem(at: url) }
         try """
@@ -124,6 +125,7 @@ import XCTest
             pins: [.init(label: "Left", part: "left"), .init(label: "Right", part: "right")],
             camera: .init(part: "right")))
         defer { session.release() }
+        await session.finishPreparation()
         XCTAssertNil(session.failure)
         let left = try XCTUnwrap(session.bounds(of: "left"))
         let right = try XCTUnwrap(session.bounds(of: "right"))
@@ -140,7 +142,7 @@ import XCTest
         }
     }
 
-    func testAggregateOBJIndexBudgetPreservesSurfacesAtCapacity() throws {
+    func testAggregateOBJIndexBudgetPreservesSurfacesAtCapacity() async throws {
         final class Host: DisplaySurfaceHost {
             var windows: [AppKitDisplaySurfaceWindow] = []
             let policy: DisplayURLPolicy
@@ -172,6 +174,7 @@ import XCTest
         let manager = DisplaySurfaceManager(host: host, policy: policy)
         defer { host.windows.forEach { $0.close() } }
         for index in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep \(index)")) }
+        let sceneID = try manager.open(.scene3d(.init(parts: [.init(id: "keep", shape: .box)])))
         let original = manager.list()
         let originalWindows = host.windows.compactMap(\.window)
         // Also reject a quad when only one triangle remains: a face cannot overshoot the budget.
@@ -180,29 +183,33 @@ import XCTest
         for text in overBudget {
             XCTAssertLessThan(text.utf8.count, DisplayScene3D.maxModelBytes)
             try text.write(to: url, atomically: true, encoding: .utf8)
-            XCTAssertThrowsError(try manager.open(.scene3d(.init(model: url.absoluteString)))) {
-                XCTAssertEqual($0 as? DisplaySurfaceError, .unreadableScene)
-            }
+            XCTAssertTrue(try manager.updateScene(sceneID, scene: .init(model: url.absoluteString)))
+            await host.windows.last?.finishScenePreparation()
+            XCTAssertEqual(host.windows.last?.sceneParts, ["keep"])
             XCTAssertEqual(manager.list(), original)
             XCTAssertEqual(originalWindows.count, DisplaySurfaceManager.maxSurfaces)
             for (surface, window) in zip(host.windows, originalWindows) {
                 XCTAssertTrue(surface.window === window)
                 XCTAssertNotNil(window.contentView, "failed admission must not close an original window")
             }
-            XCTAssertNil(try XCTUnwrap(host.windows.last).sceneParts)
             let changedURL = folder.appendingPathComponent("changed.obj")
             try text.write(to: changedURL, atomically: true, encoding: .utf8)
-            XCTAssertFalse(session.update(DisplayScene3D(model: changedURL.absoluteString)))
+            XCTAssertTrue(session.update(DisplayScene3D(model: changedURL.absoluteString)))
+            await session.finishPreparation()
+            XCTAssertNotNil(session.failure)
             XCTAssertEqual(session.parts, ["first", "second"], "failed update retains the loaded scene")
         }
     }
 
-    func testUnreadableModelKeepsTheShownScene() {
+    func testUnreadableModelKeepsTheShownScene() async {
         let session = Scene3DSession(scene: DisplayScene3D(parts: parts))
-        XCTAssertFalse(session.update(DisplayScene3D(model: "file:///nonexistent/model.usdz")))
+        XCTAssertTrue(session.update(DisplayScene3D(model: "file:///nonexistent/model.usdz")))
+        await session.finishPreparation()
+        XCTAssertNotNil(session.failure)
         XCTAssertEqual(session.parts, ["base", "ball"])
         session.release()
         let broken = Scene3DSession(scene: DisplayScene3D(model: "file:///nonexistent/model.obj"))
+        await broken.finishPreparation()
         XCTAssertNotNil(broken.failure)
         broken.release()
     }
