@@ -338,7 +338,7 @@ def main():
         prefix=f'https://github.com/{REPOSITORY}/releases/download/{args.tag}/'
         sign_and_verify_appcast(tools, out, dmg, version, build, prefix, private, public)
         (out/'verification.json').write_text(json.dumps({'tag':args.tag,'version':version,'build':build,
-            'mode':args.mode,'source':os.environ.get('GITHUB_SHA'),'notarized':args.mode=='developer-id',
+            'mode':args.mode,'source':os.environ.get('SOURCE_SHA') or os.environ.get('GITHUB_SHA'),'notarized':args.mode=='developer-id',
             'sparkle_signature_verified':True,'sparkle_feed_signature_verified':True,'production_key':bool(os.environ.get('SPARKLE_PRIVATE_KEY'))},indent=2))
         print('VERIFIED:',out,flush=True)
     finally:

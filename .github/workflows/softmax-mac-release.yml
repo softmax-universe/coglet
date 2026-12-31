@@ -1,9 +1,10 @@
 name: Softmax Mac release
+# check-cut-commit.sh finds releases by this title.
+run-name: ${{ inputs.tag && format('Release {0}', inputs.tag) || '' }}
 on:
   push:
     branches: [main]
     paths: ['apps/softmax-mac/**', 'spec/catalogs/**', '.github/workflows/softmax-mac-release.yml']
-    tags: ['softmax-mac-v*']
   workflow_dispatch:
     inputs:
       adhoc:
@@ -14,6 +15,10 @@ on:
         description: 'From main: after the proof passes, tag the next RC and publish it'
         type: boolean
         default: false
+      tag:
+        description: 'From main: sign and publish this existing softmax-mac-v* tag. Ignores the other inputs'
+        type: string
+        default: ''
       commit:
         description: 'cut_rc only: full SHA of a main commit to release (default: newest main)'
         type: string
@@ -26,13 +31,13 @@ env:
   MACOSX_DEPLOYMENT_TARGET: '14.0'
   SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
 concurrency:
-  group: softmax-mac-release-${{ startsWith(github.ref, 'refs/tags/softmax-mac-v') && 'publish' || inputs.cut_rc && 'cut' || github.ref }}
+  group: softmax-mac-release-${{ inputs.tag && 'publish' || inputs.cut_rc && 'cut' || github.ref }}
   # Cancel superseded PR proofs, never interrupt signing/feed publication.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   select:
     # A cut ships only a commit that main contains and the full Mac run passed.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.adhoc && inputs.cut_rc
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.adhoc && inputs.cut_rc && !inputs.tag
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -55,7 +60,7 @@ jobs:
   proof:
     needs: select
     if: >-
-      !cancelled() && (needs.select.result == 'success' || (needs.select.result == 'skipped' && !inputs.commit
+      !cancelled() && (needs.select.result == 'success' || (needs.select.result == 'skipped' && !inputs.commit && !inputs.tag
       && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.adhoc))))
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 75
@@ -84,8 +89,8 @@ jobs:
           path: ${{ runner.temp }}/softmax-output/
           if-no-files-found: error
   cut:
-    # GITHUB_TOKEN tag pushes start no workflow, so dispatch the release on the
-    # new tag. This job never receives signing material.
+    # Only main may use the signing keys, so dispatch the release there and
+    # name the new tag. This job never receives signing material.
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.proof.result == 'success' }}
     needs: [select, proof]
     runs-on: ubuntu-latest
@@ -110,17 +115,38 @@ jobs:
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/softmax-mac-v" --jq '.[].ref')
           tag=$(python3 apps/softmax-mac/scripts/release_policy.py next-rc <<<"$refs")
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$COMMIT"
-          gh workflow run softmax-mac-release.yml --ref "$tag" -f adhoc=false
+          gh workflow run softmax-mac-release.yml --ref main -f tag="$tag"
           echo "Cut $tag from $COMMIT" >> "$GITHUB_STEP_SUMMARY"
+  check-tag:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Check the tag to release
+        id: check
+        env:
+          TAG: ${{ inputs.tag }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: bash apps/softmax-mac/scripts/check-release-tag.sh "$TAG" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
   release:
-    # No PR code ever receives signing material; no implicit ad-hoc fallback.
-    if: startsWith(github.ref, 'refs/tags/softmax-mac-v') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.adhoc))
+    # The signing keys belong to this environment, which GitHub gives to main only. No branch,
+    # tag or PR code ever receives them; no implicit ad-hoc fallback.
+    needs: check-tag
+    environment: softmax-mac-release
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 90
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check-tag.outputs.commit }}
       - uses: dtolnay/rust-toolchain@stable
       - name: Build universal helpers (production features only)
         run: bash apps/softmax-mac/scripts/prebuild-release-helpers.sh
@@ -139,12 +165,13 @@ jobs:
           PROVISIONING_PROFILE: ${{ secrets.SOFTMAX_MAC_PROVISIONING_PROFILE }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SOFTMAX_MAC_SPARKLE_PRIVATE_KEY }}
           SPARKLE_BIN: ${{ runner.temp }}/sparkle/bin
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ needs.check-tag.outputs.commit }}
         run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" python3 apps/softmax-mac/scripts/release.py --mode developer-id --tag "$RELEASE_TAG"
       - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           args=()
           if [[ "$RELEASE_TAG" == *-*rc* || "$RELEASE_TAG" == *-*beta* ]]; then args+=(--prerelease); fi
@@ -152,7 +179,7 @@ jobs:
             --verify-tag --title "Softmax ${RELEASE_TAG#softmax-mac-v}" \
             --notes 'Notarized Developer ID release. See verification.json and the workflow log for checks.' "${args[@]}"
       - name: Advance stable appcast (never RC/beta)
-        if: "!contains(github.ref_name, '-rc') && !contains(github.ref_name, '-beta')"
+        if: "!contains(inputs.tag, '-rc') && !contains(inputs.tag, '-beta')"
         run: bash apps/softmax-mac/scripts/publish-feed.sh stable "$RUNNER_TEMP/softmax-output/appcast.xml"
       # Opt-in feed for Macs that should follow every build, not just stable ones.
       - name: Advance preview appcast (every release)
