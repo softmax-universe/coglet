@@ -3,7 +3,8 @@
 //! `<hub root>/conversation-log-dir`; read again for every line, so it can be
 //! switched without a restart. Files stay on this Mac, and no entry reaches 30
 //! days while the hub runs. One thread of its own cleans and writes, so neither
-//! a slow disk nor a fault here reaches the conversation.
+//! a slow disk nor a fault here reaches the conversation. Only the summary that `stream` makes
+//! can be sent to the person's cogent, if they turned that on.
 //! See `docs/conversation-log.md`.
 use serde_json::{Map, Value, json};
 use std::{
