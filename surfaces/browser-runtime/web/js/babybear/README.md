@@ -37,7 +37,23 @@ These fixture measurements do not qualify every physical device or native GPU.
 
 ## 3D bears
 
-`bear-stage.js` draws BearKit's ten models with WebGL2, without a 3D library. The Customize page uses it.
+`bear-stage.js` draws BearKit's ten models with WebGL2, without a 3D library.
+Customize and every `<coglet-babybear>` use it. The element requests assets only
+while its face owns the turn, is revealed, intersects the viewport and the document
+is visible; no gallery is requested. `looks.js` still applies account choices on
+pages that load `/v1/connect/appearance`, without writing local or account choices.
+
+`FaceStage(canvas, ready)` in `face-stage.js` is the reusable rendering-only module
+for browser adapters. Call `select(choice)`; then `draw(seconds, reduceMotion, compactPose,
+{name, gaze: [x,y], level})` while visible, `pause()` while hidden, and `dispose()` on
+removal. `level` is optional voice loudness in 0…1, or null for authored speech;
+`compactPose.zip` closes and zips the mouth independently of mood. It imports no
+service, microphone or conversation code. The element's CompactPlayer continues
+to own beats, listening/speech priority and long-wait/work timing. No extension
+repository or deployed service needs to change for this web change to work.
+
+Run `NODE_PATH=<playwright-install>/node_modules node surfaces/browser-runtime/dev/face-3d-browser.test.mjs`
+for element-level 3D, choice, visibility, fallback and signal qualification.
 
 - `Stage3D(canvas, ready)`, which loads nothing before its first `draw`: `select({bear: 1..10, scheme})`, `show(behavior)`,
   `draw(clockSeconds, still, level)`, `dispose()`. The canvas is an ordinary 2D one; the compact
