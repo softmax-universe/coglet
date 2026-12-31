@@ -1,4 +1,5 @@
 //! Synthetic parent -> authenticated host routing -> optimizer, in native Wasm runtimes.
+#[allow(dead_code)] // Shared fixture also supports worker and code-management tests.
 mod host;
 use host::{Code, Host, build};
 use serde_json::{Value, json};
