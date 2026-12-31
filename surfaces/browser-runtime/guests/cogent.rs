@@ -727,9 +727,7 @@ fn only_promises(say: &str) -> bool {
         "i need to ",
         "let me ",
     ];
-    const DOES: [&str; 8] = [
-        "open", "switch", "change", "navigate", "go to", "observe", "do that", "do it",
-    ];
+    const DOES: [&str; 7] = ["open", "switch", "change", "navigate", "go to", "observe", "do"];
     if say.contains('?') {
         return false;
     }
