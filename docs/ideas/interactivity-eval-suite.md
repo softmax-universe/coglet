@@ -1,5 +1,5 @@
 ---
-status: ready
+status: in-progress
 priority: medium
 source: https://thinkingmachines.ai/blog/interaction-models/
 created: 2026-12-29
