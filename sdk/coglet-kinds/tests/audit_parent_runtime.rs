@@ -210,6 +210,7 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
         |n| json!({"audit_report":request(1)["audit_report"],"expected_number":n}).to_string();
     for n in 1..=2 {
         h.page_submit(&f, "babybear-audit", control(n));
+        h.page_submit(&f, "babybear-audit", control(n)); // two concurrent clients
         h.until(|h| {
             let files = h.files(&f);
             files.get("/data/face-audit.json").is_some_and(|s| {
@@ -228,6 +229,10 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
         h.replay_wal(&c);
         assert!(!h.files(&f).contains_key("/data/turn-telemetry.json"));
     }
+    let entries = h.state(CHILD)["recent_journal"].as_array().unwrap().iter()
+        .filter(|e| e["kind"] == "audit_summary").count();
+    assert_eq!(entries, 2);
+    assert!(h.outside.iter().all(|(from, kind, _)| from != STORED || kind != "page.render"));
     h.denied_sends.insert(PARENT.into());
     h.page_submit(&f, "babybear-audit", control(3));
     h.until(|h| {
