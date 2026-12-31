@@ -128,7 +128,7 @@ try {
     await page.waitForFunction(() => signal.name === 'working' && signal.gaze[0] > 0);
     await page.evaluate(() => bear.feel('poke'));
     await page.waitForFunction(() => signal.beat === 'poke');
-    await page.evaluate(() => bear.feel('listening'));
+    await page.evaluate(() => { window.clock += 1200; bear.feel('listening'); });
     await page.waitForFunction(() => signal.name === 'listening');
     await page.evaluate(() => bear.feel('speaking'));
     await page.waitForFunction(() => signal.name === 'speaking');
