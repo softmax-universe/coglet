@@ -33,7 +33,7 @@ stand("babybear/stream.js", `export const offer = async () => {}, ready = () => 
 stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => {}, warm = () => {},
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
   held = () => Boolean(globalThis.cogora.held),
-  utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
+  utter = (on) => { globalThis.uttered = on; return { write: (text) => { globalThis.spoken.push(text); return true; }, stop: () => { globalThis.stopped = true; } }; };`);
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
   emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; },
@@ -120,6 +120,7 @@ async function bear({ running = true, cogora = {}, onDevice = false, early = tru
   timers = [];
   globalThis.cogora = { speaks: true, hears: true, ...cogora };
   browsers.length = 0;
+  globalThis.spoken = [];
   page = new EventTarget(); // Earlier bears are gone.
   const element = new Babybear();
   if (!tab) element.setAttribute("always", "");
@@ -176,7 +177,7 @@ test("checked page actions finish before completion words, and failures replace 
   it.says('Placement could not be verified.');
 });
 
-test("news survives a checked answer without bypassing its completion gate", async () => {
+test("standalone news never joins a checked answer or bypasses its completion gate", async () => {
   const it = await bear();
   let finish, checks = 0;
   it.element.beforeAnswer = () => {
@@ -192,11 +193,12 @@ test("news survives a checked answer without bypassing its completion gate", asy
   assert.equal(checks, 1);
   finish("Placement could not be verified.");
   await settle();
-  it.says("Placement could not be verified.\n\nA new note arrived.");
+  it.says("Placement could not be verified.");
+  assert.deepEqual(globalThis.spoken, ["Placement could not be verified."], "news never joins completion speech");
 });
 
 for (const replacement of [undefined, "Placement could not be verified."]) {
-  test(`news received during checked actions survives their ${replacement ? "failure" : "success"}`, async () => {
+  test(`news received during checked actions stays separate from their ${replacement ? "failure" : "success"}`, async () => {
     const it = await bear();
     let finish, checks = 0;
     it.element.beforeAnswer = () => {
@@ -214,8 +216,10 @@ for (const replacement of [undefined, "Placement could not be verified."]) {
     assert.ok(it.element.engaged);
     finish(replacement);
     await settle();
-    it.says(`${replacement ?? "Done."}\n\nA new note arrived.\n\nAnother note arrived.`);
-    // Once shown with the answer, the news is not pending any more.
+    it.says(replacement ?? "Done.");
+    assert.ok(globalThis.spoken.includes(replacement ?? "Done."), "completion is spoken independently");
+    assert.ok(globalThis.spoken.every(text => !text.includes("\n\n")), "no news is concatenated into speech");
+    // Independently shown news is never buffered for this answer or a later one.
     it.element.beforeAnswer = undefined;
     it.element.ask("anything else?");
     it.told({ say: "Nothing else." });

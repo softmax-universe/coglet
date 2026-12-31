@@ -11,9 +11,10 @@ test("superseded helper news preserves the current question, timer and streaming
   try {
     const page = await browser.newPage();
     const stubs = {
+      "babybear/face-stage.js": "export class FaceStage { select() {} pause() {} dispose() {} draw() {} }",
       "babybear/draw.js": "export const draw = () => {};",
       "babybear/expressions.js": "export default {};",
-      "babybear/pose.js": "export class Player { showing = 'idle'; show(n) { this.showing = n; } pose() { return {}; } }",
+      "babybear/pose.js": "export const poseOf = () => ({}); export class Player { showing = 'idle'; show(n) { this.showing = n; } pose() { return {}; } }",
       "babybear/turn.js": "export const takeTurn = () => () => {}, watchTurn = () => {};",
       "babybear/stream.js": "export const offer = () => {};",
       "babybear/aloud.js": `export const offer = () => {}, warm = () => {}, speaks = () => true;
@@ -68,12 +69,12 @@ test("superseded helper news preserves the current question, timer and streaming
       const streaming = bubble.textContent === "Second answer streaming";
       bear.textContent = JSON.stringify({ say: "Second answer", do: [] });
       await new Promise(resolve => queueMicrotask(resolve));
-      const repeated = bubble.textContent === `Second answer\n\n${news}` && answers[0].say === "Second answer";
-      return { kept, streaming, repeated, settled: !bear.engaged && timer.cleared && reader.stopped && answers.length === 1 };
+      const separate = bubble.textContent === "Second answer" && answers[0].say === "Second answer";
+      return { kept, streaming, separate, settled: !bear.engaged && timer.cleared && reader.stopped && answers.length === 1 };
     });
-    assert.deepEqual(result, { kept: true, streaming: true, repeated: true, settled: true });
+    assert.deepEqual(result, { kept: true, streaming: true, separate: true, settled: true });
     assert.equal(await page.evaluate(() => submits.at(-1).cogent), "/user/test/cogent/babybear");
-    // News during listening is told after the next answer, or at once if nothing was said.
+    // News renders independently, including during listening, never on the next answer.
     assert.deepEqual(await page.evaluate(async () => {
       const bubble = bear.shadowRoot.querySelector("#bubble"), mic = bear.shadowRoot.querySelector("#mic");
       const render = async (shown) => { bear.textContent = JSON.stringify(shown); await null; };
@@ -86,7 +87,7 @@ test("superseded helper news preserves the current question, timer and streaming
         shown.push(bubble.textContent);
       }
       return shown;
-    }), ["Answer\n\nNews", "Answer\n\nJoined", "News", "Old.\n\nJoined", "Answer\n\nNews"]);
+    }), ["Answer", "Answer", "News", "Old.\n\nJoined", "Answer"]);
     // A news-only update must not cancel the unanswered question's actual deadline.
     assert.equal(await page.evaluate(async () => {
       bear.ask("third");
@@ -95,6 +96,6 @@ test("superseded helper news preserves the current question, timer and streaming
       await new Promise(resolve => queueMicrotask(resolve));
       timer.run();
       return bear.shadowRoot.querySelector("#bubble").textContent;
-    }), "I got no answer. Please ask me again.\n\nAnother helper update");
+    }), "I got no answer. Please ask me again.");
   } finally { await browser.close(); }
 });

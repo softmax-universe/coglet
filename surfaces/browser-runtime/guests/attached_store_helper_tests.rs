@@ -111,15 +111,18 @@ fn store_answer_survives_new_question_before_or_after_send_outcome() {
             json!({"id":id,"text":"Blue note after question"}),
         );
         f.hears(STORE, ANSWER, json!({"id":id,"text":"duplicate"}));
-        assert!(f.actions.is_empty());
+        let news = f.sent();
+        assert_eq!(news.len(), 1);
+        assert_eq!(news[0].1, FACE);
+        assert_eq!(
+            news[0].3["news"],
+            "From my helper notes: Blue note after question"
+        );
         f.model_says(&model, "Hello.");
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].3["number"], 2);
-        assert_eq!(
-            sent[0].3["say"],
-            "Hello.\n\nFrom my helper notes: Blue note after question"
-        );
+        assert_eq!(sent[0].3["say"], "Hello.");
     }
 }
 
@@ -297,7 +300,12 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
                 ANSWER,
                 json!({"id": id, "text": "Blue private fixture"}),
             );
-            assert!(f.actions.is_empty());
+            let news = f.sent();
+            assert_eq!(news[0].1, FACE);
+            assert_eq!(
+                news[0].3["news"],
+                "From my helper notes: Blue private fixture"
+            );
         }
         f.hears(
             OTHER,
@@ -311,18 +319,14 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
         assert_eq!(sent[0].3["say"], "Still other.");
         assert!(sent[0].3["helper_news"].is_null());
         let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-        assert_eq!(state.news.len(), 1);
-        assert_eq!(state.news[0].origin.as_deref(), Some(FACE));
+        assert!(state.news.is_empty());
         f.now = WAIT + NEWS_TTL - 1;
         f.owner_asks(2, "Back on the original face");
         let (model, _) = f.model();
         f.model_says(&model, "Welcome back.");
         let sent = f.sent();
         assert_eq!(sent[0].1, FACE);
-        assert_eq!(
-            sent[0].3["say"],
-            "Welcome back.\n\nFrom my helper notes: Blue private fixture"
-        );
+        assert_eq!(sent[0].3["say"], "Welcome back.");
     }
 }
 
@@ -338,7 +342,7 @@ fn store_news_without_news_opt_in_expires_before_origin_returns() {
     );
     let sent = f.sent();
     let id = sent[0].3["id"].clone();
-    f.timer(WAIT);
+    f.timer(DIRECT_WAIT);
     f.sent();
     f.hears(
         STORE,
@@ -378,4 +382,418 @@ fn legacy_pending_without_origin_never_sends_store_news_to_another_face() {
     let (model, _) = f.model();
     f.model_says(&model, "Hello.");
     assert_eq!(f.sent()[0].3["say"], "Hello.");
+}
+
+#[test]
+fn private_store_history_is_face_bound_not_shared_or_exported_and_pause_preserves_it() {
+    const OTHER: &str = "/user/example/faces/other";
+    let mut f = attached();
+    let id = search(&mut f);
+    f.hears(
+        STORE,
+        ANSWER,
+        json!({"id":id,"text":"Private synthetic violet marker"}),
+    );
+    f.sent();
+    let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert!(!saved["past"].to_string().contains("violet marker"));
+    assert_eq!(saved["store_past"][0]["face"], FACE);
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":1,"ask":{"text":"Hello","news":true}}),
+    );
+    let (_, request) = f.model();
+    assert!(!request.contains("violet marker"));
+    f.hears(
+        FACE,
+        "vulcan.ask",
+        json!({"number":2,"ask":{"text":"Hello"}}),
+    );
+    let (_, request) = f.model();
+    assert!(!request.contains("violet marker"));
+    f.hears(
+        FACE,
+        "cogent.ask",
+        json!({"number":3,"catch_up":{"told":[]}}),
+    );
+    assert!(!f.sent()[0].3.to_string().contains("violet marker"));
+    f.owner_asks(4, "Summarize");
+    let (model, request) = f.model();
+    let messages: Value = serde_json::from_str(&request).unwrap();
+    assert!(
+        messages["messages"][0]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("store-reference")
+            || request.contains("store-reference")
+    );
+    assert!(request.contains("violet marker") && request.contains(FROM));
+    // Complete the private-reference turn: derived words must not re-enter shared past.
+    f.model_says(&model, "Private synthetic violet marker");
+    assert_eq!(f.sent()[0].3["say"], "Private synthetic violet marker");
+    let derived: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert!(!derived["past"].to_string().contains("violet marker"));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":2,"ask":{"text":"Repeat the note"}}),
+    );
+    let (_, request) = f.model();
+    assert!(!request.contains("violet marker"));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":3,"catch_up":{"told":[]}}),
+    );
+    assert!(!f.sent()[0].3.to_string().contains("violet marker"));
+    f.put("/data/settings.json", &json!({"memory_paused":true}));
+    let id = search(&mut f);
+    f.hears(STORE, ANSWER, json!({"id":id,"text":"Paused fixture"}));
+    f.sent();
+    let paused: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert_eq!(paused["store_past"], derived["store_past"]);
+    f.now = NEWS_TTL + 1;
+    f.owner_asks(5, "Expired reference");
+    let (_, request) = f.model();
+    assert!(!request.contains("violet marker"));
+}
+
+#[test]
+fn expired_bindings_and_legacy_unheld_errands_never_deliver_or_record() {
+    for mode in ["answer", "failure", "legacy"] {
+        let mut f = attached();
+        let id = search(&mut f);
+        let mut state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+        let send = state["errands"][0]["send"].clone();
+        state["errands"][0]["held"] = Value::Null;
+        if mode == "legacy" {
+            state.as_object_mut().unwrap().remove("pending");
+        }
+        state["face"] = json!("/user/example/faces/other");
+        f.put(STATE, &state);
+        f.now = NEWS_TTL + 1;
+        if mode == "failure" {
+            f.came_back(json!({"id":send,"status":"failed"}));
+        } else {
+            f.hears(
+                STORE,
+                ANSWER,
+                json!({"id":id,"text":"Expired private fixture"}),
+            );
+        }
+        assert!(f.actions.is_empty());
+        let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+        assert!(state.pending.is_empty());
+        assert!(
+            !String::from_utf8_lossy(&f.files["/data/talk.json"])
+                .contains("Expired private fixture")
+        );
+    }
+}
+
+#[test]
+fn failure_notices_use_original_consent_and_origin_not_last_face() {
+    for takes_news in [true, false] {
+        let mut f = attached();
+        f.hears(
+            FACE,
+            "cogent.ask",
+            json!({"number":1,"ask":{"text":"Find blue notes","news":takes_news}}),
+        );
+        let (model, _) = f.model();
+        f.model_says(&model, &format!("ASK_HELPER: {STORE} Find blue notes"));
+        let ask = f.sent();
+        f.hears(
+            "/user/example/faces/other",
+            "cogent.ask",
+            json!({"number":1,"ask":{"text":"Hello","news":true}}),
+        );
+        f.model();
+        // Remove the held answer by asking again, including a non-news probe.
+        f.hears(
+            FACE,
+            "cogent.ask",
+            json!({"number":2,"ask":{"text":"Probe"}}),
+        );
+        f.model();
+        let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+        assert_eq!(state.face.as_deref(), Some("/user/example/faces/other"));
+        f.came_back(json!({"id":ask[0].0,"status":"failed"}));
+        let sent = f.sent();
+        assert_eq!(sent.len(), usize::from(takes_news));
+        if takes_news {
+            assert_eq!(sent[0].1, FACE);
+            assert!(
+                sent[0].3["news"]
+                    .as_str()
+                    .unwrap()
+                    .contains("could not reach")
+            );
+        }
+    }
+}
+
+#[test]
+fn store_history_is_bounded_and_legacy_files_remain_readable() {
+    let mut f = attached();
+    f.put(
+        "/data/talk.json",
+        &json!({"past":[["Old question","Old answer"]],"waiting":[]}),
+    );
+    f.put(
+        STATE,
+        &json!({"errands":[],"news":[{"text":"legacy"}],"face":FACE}),
+    );
+    for _ in 0..6 {
+        let id = search(&mut f);
+        f.hears(STORE, ANSWER, json!({"id":id,"text":"z".repeat(2048)}));
+        f.sent();
+    }
+    let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert!(saved["past"].to_string().contains("Old answer"));
+    assert!(saved["store_past"].as_array().unwrap().len() <= 4);
+    assert!(saved["store_past"].to_string().len() <= 8192);
+    assert!(
+        serde_json::from_slice::<State>(&f.files[STATE])
+            .unwrap()
+            .news
+            .is_empty()
+    );
+}
+
+#[test]
+fn private_reference_scope_survives_chrome_outcomes() {
+    for mode in ["chrome-answer", "chrome-failure"] {
+        let mut f = attached();
+        let id = search(&mut f);
+        f.hears(
+            STORE,
+            ANSWER,
+            json!({"id":id,"text":"Private synthetic violet marker"}),
+        );
+        f.sent();
+        f.hears(
+            FACE,
+            "cogent.ask",
+            json!({"number":2,"ask":{
+            "text":"Use the note", "chrome":{"tasks":true}}}),
+        );
+        let (model, request) = f.model();
+        assert!(request.contains("violet marker"));
+        {
+            f.model_says(&model, "CHROME_TASK: Private synthetic violet marker");
+            let sent = f.sent();
+            let task = &sent[0].3["chrome_task"]["id"];
+            let result = if mode == "chrome-answer" {
+                json!({"id":task,"answer":"Private synthetic violet marker"})
+            } else {
+                json!({"id":task,"failed":"interrupted"})
+            };
+            f.hears(
+                FACE,
+                "cogent.ask",
+                json!({"number":3,"chrome_task_result":result}),
+            );
+            if mode == "chrome-failure" {
+                let (model, _) = f.model();
+                f.model_says(&model, "Private synthetic violet marker");
+            }
+            f.sent();
+        }
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(
+            !saved["past"].to_string().contains("violet marker"),
+            "{mode}"
+        );
+        f.hears(
+            "/user/example/faces/other",
+            "cogent.ask",
+            json!({"number":4,"catch_up":{"told":[]}}),
+        );
+        assert!(
+            !f.sent()[0].3.to_string().contains("violet marker"),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+fn evicting_private_binding_retires_held_delivery_authority() {
+    const OTHER: &str = "/user/example/faces/other";
+    const MARKER: &str = "Private synthetic violet marker";
+    let mut f = attached();
+    f.put(
+        SETTINGS,
+        &json!({
+            "stores":[{"name":"notes","path":STORE,"use":"Search blue notes.","details":true}],
+            "helpers":{HELPER:"Processes invented notes."}
+        }),
+    );
+    let id = search(&mut f);
+    f.hears(STORE, ANSWER, json!({"id":id,"text":MARKER}));
+    f.sent();
+    f.owner_asks(2, "Process the note through the ordinary helper");
+    let (model, prompt) = f.model();
+    assert!(prompt.contains(MARKER));
+    f.model_says(
+        &model,
+        &format!("Processing.\nASK_HELPER: {HELPER} {MARKER}"),
+    );
+    let sent = f.sent();
+    let (send, _, _, request) = &sent[0];
+    let private_id = request["id"].clone();
+    f.came_back(json!({"id":send,"status":"ok"}));
+    let state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+    assert_eq!(state["pending"][0]["store_scoped"], true);
+    assert!(state["errands"][0]["held"].is_object());
+
+    // Superseded model turns create unheld requests. Acknowledging their sends
+    // removes only their errands, forcing pending eviction before errand eviction.
+    let mut models = Vec::new();
+    for number in 1..=9 {
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":number,"ask":{"text":"Check invented cards","news":true}}),
+        );
+        let (model, prompt) = f.model();
+        assert!(!prompt.contains(MARKER));
+        if number < 9 {
+            models.push(model);
+        }
+    }
+    for model in models {
+        f.model_says(
+            &model,
+            &format!("Checking.\nASK_HELPER: {HELPER} Check invented cards."),
+        );
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, HELPER);
+        f.came_back(json!({"id":sent[0].0,"status":"ok"}));
+        assert!(f.sent().is_empty());
+    }
+    let state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+    assert_eq!(state["pending"].as_array().unwrap().len(), 8);
+    assert!(
+        !state["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == private_id)
+    );
+    assert!(state["errands"].as_array().unwrap().is_empty());
+    f.hears(HELPER, ANSWER, json!({"id":private_id,"text":MARKER}));
+    assert!(f.sent().is_empty());
+    let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+    assert!(!saved["past"].to_string().contains(MARKER));
+    assert!(!saved["store_past"].to_string().contains(HELPER));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":10,"ask":{"text":"Repeat the note"}}),
+    );
+    let (_, prompt) = f.model();
+    assert!(!prompt.contains(MARKER));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":11,"catch_up":{"told":[]}}),
+    );
+    assert!(!f.sent()[0].3.to_string().contains(MARKER));
+}
+
+#[path = "private_followup_tests.rs"]
+mod private_followup_tests;
+
+#[test]
+fn private_scope_follows_ordinary_helper_round_trip() {
+    const OTHER: &str = "/user/example/faces/other";
+    const MARKER: &str = "Private synthetic violet marker";
+    for late in [false, true] {
+        let mut f = attached();
+        f.put(
+            SETTINGS,
+            &json!({
+                "stores":[{"name":"notes","path":STORE,"use":"Search blue notes.","details":true}],
+                "helpers":{HELPER:"Processes invented notes."}
+            }),
+        );
+        let id = search(&mut f);
+        f.hears(STORE, ANSWER, json!({"id":id,"text":MARKER}));
+        f.sent();
+        f.owner_asks(2, "Process the note through the ordinary helper");
+        let (model, prompt) = f.model();
+        assert!(prompt.contains(MARKER));
+        f.model_says(
+            &model,
+            &format!("Processing.\nASK_HELPER: {HELPER} {MARKER}"),
+        );
+        let sent = f.sent();
+        assert_eq!(sent[0].1, HELPER);
+        let id = sent[0].3["id"].clone();
+        let state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+        assert_eq!(state["pending"][0]["store_scoped"], true);
+        let send = state["errands"][0]["send"].clone();
+        f.came_back(json!({"id":send,"status":"ok"}));
+        if late {
+            f.timer(WAIT);
+            f.sent();
+            f.hears(
+                OTHER,
+                "cogent.ask",
+                json!({"number":1,"ask":{"text":"Hello","news":true}}),
+            );
+            let (_, prompt) = f.model();
+            assert!(!prompt.contains(MARKER));
+        }
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":MARKER}));
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, FACE);
+        assert!(
+            sent[0].3[if late { "news" } else { "say" }]
+                .as_str()
+                .unwrap()
+                .contains(MARKER)
+        );
+        // A second answer retains the private scope and original face, even after
+        // another face became the news destination. It is never an unsolicited update.
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":20,"ask":{"text":"Hello","news":true}}),
+        );
+        f.model();
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":MARKER}));
+        let followup = f.sent();
+        assert_eq!(followup.len(), 1);
+        assert_eq!(followup[0].1, FACE);
+        assert!(followup[0].3["news"].as_str().unwrap().contains(MARKER));
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(!saved["past"].to_string().contains(MARKER));
+        assert_eq!(saved["store_past"][1]["helper"], HELPER);
+        assert_eq!(saved["store_past"][1]["face"], FACE);
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":2,"ask":{"text":"Repeat the note"}}),
+        );
+        let (_, prompt) = f.model();
+        assert!(!prompt.contains(MARKER));
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":3,"catch_up":{"told":[]}}),
+        );
+        assert!(!f.sent()[0].3.to_string().contains(MARKER));
+        f.owner_asks(3, "Repeat the processed note");
+        let (model, prompt) = f.model();
+        assert!(prompt.contains(HELPER) && prompt.contains(MARKER));
+        f.model_says(&model, MARKER);
+        f.sent();
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(!saved["past"].to_string().contains(MARKER));
+    }
 }
