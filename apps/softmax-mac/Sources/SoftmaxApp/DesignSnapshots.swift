@@ -360,7 +360,6 @@ import SoftmaxCore
             var previous: Data?
             var identicalFrames = 0
             var stable: Data?
-            var penultimate: Data?
             while Date().timeIntervalSince(started) < 2 {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.05))
                 // AppKit can initially reserve a legacy scroller gutter before
