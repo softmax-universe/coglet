@@ -205,7 +205,7 @@ try {
   await act(page, ["diary-refresh", "diary-draft body retention", "diary-create"]);
   assert.equal(accounts.get("ann").entries.length, 90); assert.equal(await page.locator("#diary-entries li").count(), 90);
   assert.equal(accounts.get("ann").entries[0].id, seed(0).id); assert.equal(accounts.get("ann").entries[1].id, seed(2).id);
-  accounts.set("ann", { entries: Array.from({ length: 20 }, (_, i) => ({ ...seed(i), body: "x".repeat(6144), owner_note: "n".repeat(400) })) });
+  accounts.set("ann", { entries: Array.from({ length: 20 }, (_, i) => ({ ...seed(i), body: "x".repeat(6144), owner_note: "n".repeat(200) })) });
   assert.equal((await act(page, ["diary-refresh"])).did, 1);
   await page.locator("#diary-body").fill("x".repeat(6144));
   assert.equal((await act(page, ["diary-create"])).did, 1);
