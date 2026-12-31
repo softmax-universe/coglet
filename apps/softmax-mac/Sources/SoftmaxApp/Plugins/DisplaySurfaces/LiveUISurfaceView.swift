@@ -5,8 +5,15 @@ import SoftmaxCore
 
 /// Each instance has a private ephemeral store and an opaque-origin, script-only sandbox frame.
 /// No caller HTML is inserted into the privileged parent document.
-@MainActor final class LiveUISession: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
-    private(set) var webView: WKWebView?
+@MainActor final class LiveUISession: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    enum Phase: Equatable { case loading, ready, failed, closed }
+    @Published private(set) var phase: Phase = .loading
+    @Published private(set) var webView: WKWebView?
+    typealias CompileRules = (@escaping @MainActor (WKContentRuleList?) -> Void) -> Void
+    private let compileRules: CompileRules
+    private var attempt = UUID()
+    private var navigation: WKNavigation?
+    private var readinessTimeout: Task<Void, Never>?
     private(set) var receivedMessageCount = 0
     private static let bridgeWorld = WKContentWorld.world(name: "SoftmaxLiveUIBridge")
     private var state: DisplayUIState
@@ -17,9 +24,18 @@ import SoftmaxCore
     private var tokens = 20
     private var tokenTime = ProcessInfo.processInfo.systemUptime
     private let ui: DisplayLiveUI
-    init(ui: DisplayLiveUI) { self.ui = ui; state = ui.state; super.init() }
+    init(ui: DisplayLiveUI, compileRules: CompileRules? = nil) {
+        self.ui = ui; state = ui.state
+        self.compileRules = compileRules ?? { completion in
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "softmax-live-ui-deny-network",
+                encodedContentRuleList: #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^data:image/","resource-type":["image"]},"action":{"type":"ignore-previous-rules"}}]"#) { rules, _ in
+                Task { @MainActor in completion(rules) }
+            }
+        }
+        super.init()
+    }
 
-    func configure(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) { self.handler = handler }
+    func configure(_ handler: @escaping @MainActor (DisplayUIEvent) -> Void) { if !closed { self.handler = handler } }
     func update(_ state: DisplayUIState) -> Bool {
         guard !closed else { return false }
         self.state = state
@@ -33,6 +49,9 @@ import SoftmaxCore
     }
     func makeWebView() -> WKWebView {
         if let webView { return webView }
+        // Representable callbacks after close must not resurrect the session or its bridge.
+        guard !closed else { return WKWebView(frame: .zero) }
+        let currentAttempt = attempt
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         // WebKit disables PeerConnection at the page/process boundary in Lockdown Mode,
@@ -50,18 +69,63 @@ import SoftmaxCore
         view.navigationDelegate = self; view.uiDelegate = self
         view.setAccessibilityLabel("Interactive UI — offline sandbox")
         webView = view
-        // Install before loading; on failure show nothing, never fall back to an unfiltered page.
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "softmax-live-ui-deny-network",
-            encodedContentRuleList: #"[{"trigger":{"url-filter":".*"},"action":{"type":"block"}},{"trigger":{"url-filter":"^data:image/","resource-type":["image"]},"action":{"type":"ignore-previous-rules"}}]"#) { [weak self, weak view] rules, _ in
-            Task { @MainActor in
-                guard let self, let view, let rules, !self.closed else { return }
-                view.configuration.userContentController.add(rules)
-                self.started = true
-                view.loadHTMLString(Self.document(self.ui.html), baseURL: nil)
-            }
+        // Never load an unfiltered fallback. Every retry recompiles before admitting HTML.
+        compileRules { [weak self, weak view] rules in
+            guard let self, let view, self.isCurrent(view), self.attempt == currentAttempt,
+                  self.phase == .loading else { return }
+            guard let rules else { self.fail(view); return }
+            view.configuration.userContentController.add(rules)
+            self.started = true
+            self.navigation = view.loadHTMLString(Self.document(self.ui.html), baseURL: nil)
+        }
+        readinessTimeout = Task { [weak self, weak view] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled, let self, let view, self.attempt == currentAttempt,
+                  self.phase == .loading else { return }
+            self.fail(view)
         }
         return view
     }
+    private func isCurrent(_ view: WKWebView) -> Bool {
+        !closed && webView === view && phase != .failed
+    }
+
+    private func detachWebView() {
+        readinessTimeout?.cancel(); readinessTimeout = nil
+        webView?.stopLoading()
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "liveUI", contentWorld: Self.bridgeWorld)
+        webView?.configuration.userContentController.removeAllUserScripts()
+        webView?.navigationDelegate = nil; webView?.uiDelegate = nil
+        navigation = nil
+    }
+
+    private func fail(_ view: WKWebView) {
+        guard isCurrent(view) else { return }
+        ready = false; started = false
+        phase = .failed
+        detachWebView()
+    }
+
+    func retry() {
+        guard !closed, phase == .failed else { return }
+        detachWebView()
+        attempt = UUID(); ready = false; started = false
+        // Do not reset the native event budget: retry must not increase its rate limit.
+        webView = nil
+        phase = .loading
+        _ = makeWebView()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard navigation === self.navigation else { return }
+        fail(webView)
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard navigation === self.navigation else { return }
+        fail(webView)
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail(webView) }
+
     static func document(_ html: String) -> String {
         let csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
         let bootstrap = """
@@ -171,13 +235,15 @@ import SoftmaxCore
         })();
         """
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let source = message.webView, isCurrent(source), started,
+              userContentController === source.configuration.userContentController else { return }
         receivedMessageCount += 1
-        guard !closed, message.frameInfo.isMainFrame, let value = message.body as? [String: Any] else { return }
+        guard message.frameInfo.isMainFrame, let value = message.body as? [String: Any] else { return }
         if value.count == 1, value["ready"] as? Bool == true {
             // Defense in depth: readiness cannot schedule another state transfer,
             // even if a duplicate reaches native code outside the parent relay.
             guard !ready else { return }
-            ready = true; sendState(); return
+            ready = true; readinessTimeout?.cancel(); phase = .ready; sendState(); return
         }
         let now = ProcessInfo.processInfo.systemUptime
         if now - tokenTime >= 1 { tokens = 20; tokenTime = now }
@@ -193,7 +259,7 @@ import SoftmaxCore
         // Only the initial local parent and srcdoc frame. No links, downloads, redirects or external schemes.
         let initial = started && action.navigationType == .other &&
             ["about:blank", "about:srcdoc"].contains(action.request.url?.absoluteString ?? "")
-        decisionHandler(!closed && initial ? .allow : .cancel)
+        decisionHandler(isCurrent(webView) && initial ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
@@ -206,25 +272,49 @@ import SoftmaxCore
                  decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
     func release() {
         guard !closed else { return }
-        closed = true; handler = nil; ready = false
-        webView?.stopLoading()
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "liveUI", contentWorld: Self.bridgeWorld)
-        webView?.configuration.userContentController.removeAllUserScripts()
-        webView?.navigationDelegate = nil; webView?.uiDelegate = nil
+        closed = true; handler = nil; ready = false; started = false
+        attempt = UUID(); phase = .closed
+        detachWebView()
         webView = nil
     }
 }
 
-struct LiveUISurfaceView: NSViewRepresentable {
+struct LiveUISurfaceView: View {
+    @ObservedObject var session: LiveUISession
+    var body: some View {
+        ZStack {
+            LiveUIContent(session: session)
+                .opacity(session.phase == .ready ? 1 : 0)
+                .accessibilityHidden(session.phase != .ready)
+                .allowsHitTesting(session.phase == .ready)
+            if session.phase == .failed {
+                SurfaceFailureView(source: "live-ui", message: "Unable to load Interactive UI") { session.retry() }
+            } else if session.phase == .loading {
+                ProgressView("Loading Interactive UI…")
+                    .accessibilityIdentifier("live-ui.loading")
+            }
+        }
+    }
+}
+
+private struct LiveUIContent: NSViewRepresentable {
     let session: LiveUISession
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.softmaxTextScale) private var textScale
-    func makeNSView(context: Context) -> WKWebView { session.makeWebView() }
-    func updateNSView(_ view: WKWebView, context: Context) {
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ container: NSView, context: Context) {
+        guard session.phase != .closed else {
+            container.subviews.forEach { $0.removeFromSuperview() }; return
+        }
+        let view = session.makeWebView()
+        if view.superview !== container {
+            container.subviews.forEach { $0.removeFromSuperview() }
+            view.frame = container.bounds
+            view.autoresizingMask = [.width, .height]
+            container.addSubview(view)
+        }
         view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        // Zoom the existing document (including caller-sized text and controls),
-        // not its state or srcdoc. The 13px sandbox base is the 1× size; applying
-        // the setting here once also keeps fixed-pixel caller UI in proportion.
+        // Settings updates zoom the current document without discarding edits or state.
         if view.pageZoom != textScale { view.pageZoom = textScale }
     }
 }
