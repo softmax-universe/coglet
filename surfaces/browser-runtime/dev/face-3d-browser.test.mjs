@@ -105,6 +105,34 @@ try {
     await page.evaluate(() => { bear.removeAttribute('words'); bear.appearance={bear:1,scheme:'tuxedo'}; bear.feel('poke'); });
     assert.equal(await page.locator('coglet-babybear').locator('#bubble').textContent(), 'Keep this conversation');
   });
+  await check('signals reach the 3D player without replacing conversation', async page => {
+    await page.evaluate(async () => {
+      const { BearRenderer } = await import('/js/babybear/bear-renderer.js');
+      const draw = BearRenderer.prototype.draw;
+      BearRenderer.prototype.draw = function(size, lib, scheme, player) {
+        window.signal = { name: player.baseName, beat: player.playing, gaze: player.gaze, level: player.level, zip: player.zip };
+        return draw.call(this, size, lib, scheme, player);
+      };
+    });
+    await add(page); await solid(page); await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.evaluate(() => { bear.look(1,-1); bear.feel('working'); });
+    await page.waitForFunction(() => signal.name === 'working' && signal.gaze[0] > 0);
+    await page.evaluate(() => bear.feel('poke'));
+    await page.waitForFunction(() => signal.beat === 'poke');
+    await page.evaluate(() => bear.feel('listening'));
+    await page.waitForFunction(() => signal.name === 'listening');
+    await page.evaluate(() => bear.feel('speaking'));
+    await page.waitForFunction(() => signal.name === 'speaking');
+    // Optional renderer inputs are independent of service/audio ownership.
+    assert.deepEqual(await page.evaluate(async () => {
+      const { FaceStage } = await import('/js/babybear/face-stage.js');
+      const c = document.createElement('canvas'), stage = new FaceStage(c);
+      stage.select({bear:1,scheme:'original'});
+      const pose = {name:'speaking',zip:true}; stage.draw(0,false,pose,{level:.7,gaze:[1,0]});
+      await new Promise(r => setTimeout(r,100)); stage.draw(.1,false,pose,{level:.7,gaze:[1,0]});
+      const result = {zip:signal.zip,level:signal.level}; stage.dispose(); return result;
+    }), {zip:true,level:.7});
+  });
   await check('no request until visible, including offscreen', async (page, requests) => {
     await add(page, undefined, false); await page.waitForTimeout(200); assert.deepEqual(requests, []);
     await page.evaluate(() => { bear.style.marginTop='2000px'; bear.setAttribute('early',''); bear.remove(); document.body.append(bear); });
