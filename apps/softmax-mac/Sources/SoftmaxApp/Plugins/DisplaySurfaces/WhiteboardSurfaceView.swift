@@ -11,6 +11,7 @@ struct WhiteboardSurfaceView: View {
     @State private var message = ""
     @State private var zoom = 1.0
     @StateObject private var saver = WhiteboardSaveController()
+    var dragFrames: ([String: CGRect]) -> Void = { _ in }
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal) {
@@ -30,10 +31,10 @@ struct WhiteboardSurfaceView: View {
                         Button("Save PNG…") { save(png: true) }
                         Button("Save SVG…") { save(png: false) }
                     }
-                    Text("Drag SVG").onDrag { provider(png: false) }
-                    Text("Drag PNG").onDrag { provider(png: true) }
                 }.padding(12)
             }.fixedSize(horizontal: false, vertical: true)
+            WhiteboardDragControls(provider: provider, frames: dragFrames)
+                .padding(.horizontal, 12).padding(.bottom, 8)
             HStack {
                 TextField("Sticky note (then click canvas)", text: $note).textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Sticky note text")
@@ -54,16 +55,8 @@ struct WhiteboardSurfaceView: View {
         do { try session.apply([command], user: true); message = "" }
         catch { message = "Cannot edit this whiteboard: it is closed or full." }
     }
-    private func export(png: Bool) -> Data? {
-        png ? WhiteboardPainter.png(session.board) : WhiteboardExport.svg(session.board)
-    }
     private func provider(png: Bool) -> NSItemProvider {
-        let item = NSItemProvider()
-        guard let data = export(png: png) else { message = "Could not render export."; return item }
-        item.suggestedName = png ? "Whiteboard.png" : "Whiteboard.svg"
-        item.registerDataRepresentation(forTypeIdentifier: png ? UTType.png.identifier : UTType.svg.identifier,
-                                         visibility: .all) { completion in completion(data, nil); return nil }
-        return item
+        WhiteboardDragExport(board: session.board, png: png).provider()
     }
     private func save(png: Bool) {
         saver.save(session: session, png: png) { message = $0 }
