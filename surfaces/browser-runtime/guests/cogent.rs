@@ -509,6 +509,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         rules += "\n\n";
                     }
+                    // With tasks, `PAGE_FIRST` has said it.
+                    if OWNERS.contains(&kind) && !turn.page.is_empty() && !turn.seen && !tasks {
+                        rules += "\n\n";
+                        rules += APP_ACTS;
+                    }
                     // A site sees only its current turn, not the owner's conversation.
                     let empty = Past::default();
                     let past = if scoped { &empty } else { &talk.past };
