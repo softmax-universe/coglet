@@ -55,7 +55,7 @@ struct AvatarSettings: View {
     }
 
     var body: some View {
-        Section("Local avatar pack") {
+        Section {
             Button("Choose Local Pack…") {
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = true
@@ -73,7 +73,7 @@ struct AvatarSettings: View {
             if let message = looks.packMessage {
                 Text(message).fixedSize(horizontal: false, vertical: true)
             }
-        } footer: {
+        } header: { Text("Local avatar pack") } footer: {
             SettingsSectionFooter("Choose an exported local pack folder. Avatar, colors and idle behavior are supported; style and outfit are not drawn. Bundled choices below stay saved.")
         }
         Section {
