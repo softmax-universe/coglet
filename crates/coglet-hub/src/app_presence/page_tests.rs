@@ -184,3 +184,27 @@ async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
         .await;
     assert_eq!(timed["error"], "deadline_exceeded");
 }
+
+#[tokio::test]
+async fn discovery_refreshes_401_without_cogent_state_lock() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let tool = dir.path().join("token");
+    std::fs::write(&tool, "#!/bin/sh\necho aa.bb.cc\n").unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for status in [401, 200] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req = [0;4096]; let size = stream.read(&mut req).await.unwrap();
+            assert!(std::str::from_utf8(&req[..size]).unwrap().starts_with("GET /v1/runtimes/page-coglets "));
+            let body = json!({"targets":[{"coglet_path":"/user/example/runtimes/tab/page","origin":"https://shop.example","visible":true,"here":true}]}).to_string();
+            stream.write_all(format!("HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let settings = Settings { url, cloudflared: tool, stream_turn_logs:false };
+    let page = Page::discover(Some(settings), "com.apple.Safari", &json!({"error":"off"})).await;
+    assert!(page.is_some()); server.await.unwrap();
+}
