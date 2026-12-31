@@ -117,6 +117,7 @@ import SoftmaxCore
         return suppressedOption != nil
     }
     func stop() {
+        resetTypingChord()
         _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
