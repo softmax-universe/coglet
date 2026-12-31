@@ -649,20 +649,26 @@ export class World extends EventTarget {
 
   /** Carries out what the Cogent wrote, one step after the other, with its paw. Each line
    *  is read when its turn comes, as it may be about what the one before it changed.
-   *  Resolves to the lines that made no sense. */
+   *  Resolves to the lines that made no sense or were refused when the page hid. */
   act(lines) {
     const pace = lines.length > 5 ? 0.5 : lines.length > 2 ? 0.75 : 1;
+    // Watch from submission, including time queued behind another batch. Once hidden,
+    // this batch must not resume its remaining steps even if the page becomes visible.
+    let stopped = document.hidden;
+    const visibility = () => { stopped ||= document.hidden; };
+    document.addEventListener("visibilitychange", visibility);
     const all = this.#turn.then(async () => {
       const missed = [];
-      for (const line of lines) {
+      for (const [index, line] of lines.entries()) {
+        if (stopped || document.hidden) { missed.push(...lines.slice(index)); break; }
         const step = this.#parse(line);
         if (!step) { missed.push(line); continue; }
         try { await this.#perform(step, pace); }
         catch (error) { missed.push(line); console.warn("the Cogent's step failed:", error); }
       }
-      await this.#paw.rest();
+      if (!stopped && !document.hidden) await this.#paw.rest();
       return missed;
-    });
+    }).finally(() => document.removeEventListener("visibilitychange", visibility));
     this.#turn = all.catch(() => {});
     return all;
   }
