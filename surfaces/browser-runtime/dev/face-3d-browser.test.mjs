@@ -30,7 +30,7 @@ async function check(name, test) {
   page.on('request', r => { if (r.url().includes('/models/')) requests.push(r.url().split('/').pop()); });
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
-    window.Worker = class { postMessage() {} terminate() {} };
+    window.Worker = class { constructor() { setTimeout(() => this.onmessage?.({ data: { type: 'status', event: 'disconnected' } })); } postMessage() {} terminate() {} };
     const get = HTMLCanvasElement.prototype.getContext;
     window.contexts = [];
     HTMLCanvasElement.prototype.getContext = function(kind, options) {
