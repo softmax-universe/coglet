@@ -50,6 +50,7 @@ struct DisplaySurfacesSettings: View {
                 .font(.system(size: SettingsTypography.labelSize * scale, weight: .medium))
                 .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(DisplaySurfaceTextPixelAlignment())
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     layoutFrameChanged?("title", $0)
                 }
@@ -59,6 +60,7 @@ struct DisplaySurfacesSettings: View {
                 .font(.system(size: SettingsTypography.subtitleSize * scale, weight: SettingsTypography.secondaryWeight))
                 .foregroundStyle(SettingsTypography.secondaryInk(scheme))
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(DisplaySurfaceTextPixelAlignment())
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     layoutFrameChanged?("status", $0)
                 }
@@ -74,7 +76,7 @@ struct DisplaySurfacesSettings: View {
     }
 
     private var urlButton: some View {
-        Button("Open URL in Surface…") { promptForURL() }
+        Button(action: promptForURL) { actionLabel("Open URL in Surface…", id: "urlLabel") }
             .fixedSize()
             .disabled(!manager.isEnabled)
             .localOnlySetting(id: "settings.connections.display_surface_open_url", registry: model.appControls,
@@ -86,7 +88,7 @@ struct DisplaySurfacesSettings: View {
     }
 
     private var fileButton: some View {
-        Button("Open File in Surface…") { chooseFile() }
+        Button(action: chooseFile) { actionLabel("Open File in Surface…", id: "fileLabel") }
             .fixedSize()
             .disabled(!manager.isEnabled)
             .localOnlySetting(id: "settings.connections.display_surface_open_file", registry: model.appControls,
@@ -94,6 +96,14 @@ struct DisplaySurfacesSettings: View {
                 failure: model.appControlFailure)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 layoutFrameChanged?("file", $0)
+            }
+    }
+
+    private func actionLabel(_ label: String, id: String) -> some View {
+        Text(label)
+            .fixedSize()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                layoutFrameChanged?(id, $0)
             }
     }
 
@@ -147,5 +157,22 @@ struct DisplaySurfacesSettings: View {
             catch DisplaySurfaceError.rejected { failure = "That URL is not allowed." }
             catch { failure = "Unable to open the surface." }
         }
+    }
+}
+
+/// Match SettingsRow's whole-backing-pixel text placement without changing the
+/// shared row. ViewThatFits can center the heading on a half point at 1x.
+private struct DisplaySurfaceTextPixelAlignment: ViewModifier {
+    @Environment(\.displayScale) private var displayScale
+    @State private var correction = CGSize.zero
+
+    func body(content: Content) -> some View {
+        content
+            .offset(correction)
+            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
+                correction = CGSize(
+                    width: (origin.x * displayScale).rounded() / displayScale - origin.x,
+                    height: (origin.y * displayScale).rounded() / displayScale - origin.y)
+            }
     }
 }

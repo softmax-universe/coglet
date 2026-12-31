@@ -63,7 +63,7 @@ import XCTest
         window.display()
 
         let viewport = host.bounds.insetBy(dx: 19.5, dy: 19.5)
-        for id in ["title", "status", "url", "file"] {
+        for id in ["title", "status", "url", "file", "urlLabel", "fileLabel"] {
             let frame = try XCTUnwrap(frames[id], "\(context) \(id)")
             XCTAssertGreaterThan(frame.width, 0, context)
             XCTAssertGreaterThan(frame.height, 0, context)
@@ -92,18 +92,25 @@ import XCTest
             XCTAssertGreaterThanOrEqual(file.minY, url.maxY, context)
         }
 
-        func buttons(_ view: NSView) -> [NSButton] {
-            (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) }
+        // SwiftUI's grouped Form may draw a Button without creating NSButton.
+        // Inspect its public accessibility contract, not its private NSView tree.
+        func elements(_ element: NSAccessibilityProtocol) -> [NSAccessibilityProtocol] {
+            [element] + (element.accessibilityChildren() ?? []).flatMap { child in
+                (child as? NSAccessibilityProtocol).map { elements($0) } ?? []
+            }
         }
-        let native = buttons(host)
-        for label in ["Open URL in Surface…", "Open File in Surface…"] {
-            let button = try XCTUnwrap(native.first { $0.title == label }, context)
-            XCTAssertEqual(button.isEnabled, enabled, context)
-            let textFont = try XCTUnwrap(button.font)
-            let labelSize = (label as NSString).size(withAttributes: [.font: textFont])
-            XCTAssertGreaterThanOrEqual(button.bounds.width, labelSize.width, "Complete label: \(context)")
-            XCTAssertGreaterThanOrEqual(button.bounds.height + 1, labelSize.height, context)
-            XCTAssertTrue(host.bounds.contains(button.convert(button.bounds, to: host)), context)
+        let accessible = elements(host)
+        for (id, label) in [("url", "Open URL in Surface…"), ("file", "Open File in Surface…")] {
+            let button = try XCTUnwrap(accessible.first {
+                $0.accessibilityRole() == .button && $0.accessibilityLabel() == label
+            }, context)
+            XCTAssertEqual(button.isAccessibilityEnabled(), enabled, context)
+            let labelFrame = try XCTUnwrap(frames[id + "Label"])
+            let buttonFrame = try XCTUnwrap(frames[id])
+            // Fixed-size Text is measured before clipping; require its complete
+            // layout rectangle inside both its button and the detail viewport.
+            XCTAssertTrue(buttonFrame.insetBy(dx: -1, dy: -1).contains(labelFrame), context)
+            XCTAssertTrue(viewport.contains(labelFrame), "Complete label: \(context)")
         }
         let ids = model.appControls.registrationInventory().map(\.id)
         for id in ["settings.connections.display_surface_open_url", "settings.connections.display_surface_open_file"] {
@@ -120,9 +127,8 @@ import XCTest
         // Native disabled controls are WCAG-exempt; status/title must remain readable
         // in both states. Enabled button labels must also retain readable ink.
         for id in enabled ? ["title", "status", "url", "file"] : ["title", "status"] {
-            let bounds = try XCTUnwrap(frames[id])
-            // Exclude native button borders: chrome is not evidence of readable text.
-            let frame = (id == "url" || id == "file") ? bounds.insetBy(dx: 8, dy: 4) : bounds
+            // Sample the label itself, never native button borders or chrome.
+            let frame = try XCTUnwrap(frames[(id == "url" || id == "file") ? id + "Label" : id])
             var readable = 0
             for y in max(0, Int(frame.minY))..<min(540, Int(frame.maxY)) {
                 for x in max(0, Int(frame.minX))..<min(Int(width), Int(frame.maxX)) {
