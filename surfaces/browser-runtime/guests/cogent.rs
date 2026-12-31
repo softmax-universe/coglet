@@ -351,6 +351,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut picture = false;
                 let mut may_ask = false;
                 let mut avatar = None;
+                let mut acts = false;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
