@@ -50,7 +50,7 @@ const add = (page, choice, visible = true) => page.evaluate(([choice, visible]) 
   document.body.append(b); window.frames = 0; b.posed = () => window.frames++;
 }, [choice, visible]);
 const canvas = page => page.locator('coglet-babybear').locator('canvas').first();
-const solid = page => page.waitForFunction(() => bear.shadowRoot.querySelector('canvas').dataset.renderer === '3d', { timeout: 20000 });
+const solid = page => page.waitForFunction(() => bear.shadowRoot.querySelector('canvas').dataset.renderer === '3d', null, { timeout: Number(process.env.FACE_TIMEOUT ?? 20000) });
 try {
   for (let id = 1; id <= 10; id++) await check(`element bear ${id}`, async (page, requests) => {
     await add(page, { bear: id, scheme: 'mint' }); await solid(page);
