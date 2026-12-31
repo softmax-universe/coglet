@@ -76,6 +76,8 @@ public final class OverlayCardStore {
 
     private var cardsByID: [String: OverlayCardState] = [:]
     private var hostedViews: [String: NSView] = [:]
+    // Frames are canvas-local; global display origins must not enter drag arithmetic.
+    private var displayBoundsByID: [String: CGRect] = [:]
     private weak var canvasByCardIDLookup: OverlayWindowManager?
 
     /// Read once per shown card.
@@ -169,14 +171,11 @@ public final class OverlayCardStore {
             CGPoint(x: max(8, min(point.x, max(8, display.frame.size.width - cardSize.width - 8))),
                     y: max(8, min(point.y, max(8, display.frame.size.height - cardSize.height - 8))))
         }
-        var origin = clamped(originPoint)
-        // A replacement keeps its drag offset. If its size changed, keep the new size on the display.
-        if let existing, existing.resolvedFrame.size != cardSize {
-            let offset = existing.dragOffset
-            let dragged = clamped(CGPoint(x: origin.x + offset.width, y: origin.y + offset.height))
-            origin = CGPoint(x: dragged.x - offset.width, y: dragged.y - offset.height)
-        }
-        let state = makeState(frame: CGRect(origin: origin, size: cardSize))
+        let bounds = CGRect(origin: .zero, size: display.frame.size)
+        displayBoundsByID[id] = bounds
+        var state = makeState(frame: CGRect(origin: clamped(originPoint), size: cardSize))
+        // Re-clamp every replacement, even at the same size (the anchor/display may change).
+        Self.constrain(&state, to: bounds)
         layouts[id] = (cardStyle, layout.scrollsActions)
 
         cardsByID[id] = state
@@ -229,8 +228,19 @@ public final class OverlayCardStore {
             width: card.dragOffset.width + delta.width,
             height: card.dragOffset.height + delta.height
         )
+        if let bounds = displayBoundsByID[id] { Self.constrain(&card, to: bounds) }
         cardsByID[id] = card
         hostedViews[id]?.frame = card.effectiveFrame
+    }
+
+    /// Keep the actual offset bounded, not just the hosted frame, so reversing a drag
+    /// responds immediately instead of unwinding an arbitrarily large overshoot.
+    private static func constrain(_ card: inout OverlayCardState, to bounds: CGRect) {
+        let frame = card.effectiveFrame
+        let x = max(8, min(frame.minX, max(8, bounds.width - frame.width - 8)))
+        let y = max(8, min(frame.minY, max(8, bounds.height - frame.height - 8)))
+        card.dragOffset = CGSize(width: x - card.resolvedFrame.minX,
+                                 height: y - card.resolvedFrame.minY)
     }
 
     /// Toggles pin state on a pinnable card.
@@ -259,6 +269,7 @@ public final class OverlayCardStore {
     public func removeCard(id: String) -> Bool {
         guard let removed = cardsByID.removeValue(forKey: id) else { return false }
         layouts[id] = nil
+        displayBoundsByID[id] = nil
         images[id] = nil
         unmountCardView(id: id, displayID: removed.displayID)
         return true
@@ -277,6 +288,7 @@ public final class OverlayCardStore {
         cardsByID.removeAll()
         images.removeAll()
         layouts.removeAll()
+        displayBoundsByID.removeAll()
         for displayID in affectedDisplays {
             canvasByCardIDLookup?.setInteractiveCardCount(0, for: displayID)
         }
@@ -390,6 +402,8 @@ public struct OverlayCardStyle: Sendable {
 /// Parts of a card whose laid-out frames native tests read.
 public enum OverlayCardElement: Hashable, Sendable {
     case title
+    case pin
+    case dismiss
     case action(String)
 }
 
@@ -520,6 +534,7 @@ public struct OverlayCardView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(card.isPinned ? "Unpin card" : "Pin card")
+                .background { frameReporter(.pin) }
             }
             Button(action: onClose) {
                 Image(systemName: "xmark")
@@ -527,6 +542,7 @@ public struct OverlayCardView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss card")
+            .background { frameReporter(.dismiss) }
         }
         .contentShape(Rectangle())
         .gesture(
