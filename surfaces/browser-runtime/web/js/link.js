@@ -3,6 +3,7 @@
 // if that is known to be why and else "lost", and return a function that sends a frame.
 // Its `end` gives the connection up.
 
+const ESTABLISH = 15_000; // Opening the socket or receiving stream registration headers.
 const SILENCE = 45_000; // Cogora pings every 15 s.
 const ANSWER = 15_000; // For the question after a silent socket.
 
@@ -11,7 +12,9 @@ export function openSocket(cogora, register, { frame, closed }) {
   const url = new URL("/v1/runtimes/ws", cogora);
   url.protocol = url.protocol.replace("http", "ws");
   const socket = new WebSocket(url);
-  const send = (message) => socket.send(JSON.stringify(message));
+  const send = (message) => {
+    if (!gone.signal.aborted) socket.send(JSON.stringify(message));
+  };
   const gone = new AbortController();
   let id, silence, probe;
   const cancelProbe = () => { probe?.abort(); probe = undefined; };
@@ -50,7 +53,12 @@ export function openSocket(cogora, register, { frame, closed }) {
     heard();
   }
   send.end = end;
-  socket.onopen = () => { heard(); send(register); };
+  silence = setTimeout(end, ESTABLISH);
+  socket.onopen = () => {
+    if (gone.signal.aborted) return;
+    heard();
+    send(register);
+  };
   socket.onmessage = ({ data }) => {
     if (gone.signal.aborted) return;
     heard();
@@ -101,6 +109,7 @@ export function openStream(cogora, register, { frame, closed }) {
       method: "POST", headers: { "content-type": "application/json" }, body,
       credentials: "include", redirect: "manual", cache: "no-store", signal: gone.signal,
     });
+    if (gone.signal.aborted) throw new Error("connection ended");
     if (signedOut(response)) end("signed-out");
     return response;
   };
@@ -149,6 +158,7 @@ export function openStream(cogora, register, { frame, closed }) {
     if (gone.signal.aborted) return;
     if (!response.ok) {
       const { error, code } = await response.json().catch(() => ({}));
+      if (gone.signal.aborted) return;
       if (error && !signedOut(response)) frame({ type: "error", message: error, code });
       return;
     }
@@ -183,6 +193,7 @@ export function openStream(cogora, register, { frame, closed }) {
       text += decoder.decode(chunk.subarray(from), { stream: true });
     }
   }
+  silence = setTimeout(end, ESTABLISH, "lost");
   listen().catch(() => {}).then(() => end());
   const send = (message) => {
     if (gone.signal.aborted) return;

@@ -65,7 +65,7 @@ const { openSocket } = await import(pathToFileURL(`${js}/link.js`));
 const registered = { type: "registered", runtime_id: "r1" };
 
 /** A new socket that is open. */
-function open() {
+function open(connect = true) {
   timers = [];
   now = 0;
   asked = [];
@@ -75,7 +75,7 @@ function open() {
     frame: (message) => frames.push(message),
     closed: (reason) => closed.push(reason),
   });
-  socket.onopen();
+  if (connect) socket.onopen();
   return { send, frames, closed };
 }
 
@@ -92,6 +92,37 @@ async function over({ send, frames, closed }) {
   assert.equal(asked.length, questions);
   assert.equal(timers.length, 0);
 }
+
+socketTest("a socket stuck connecting expires once and late callbacks cannot revive it", async () => {
+  const it = open(false);
+  assert.equal(timers.length, 1);
+  await pass(14_999);
+  assert.deepEqual(it.closed, []);
+  await pass(1);
+  assert.deepEqual(it.closed, ["lost"]);
+  assert.equal(socket.closes, 1);
+  assert.equal(timers.length, 0);
+  socket.onopen();
+  socket.says(registered);
+  it.send({ toJSON() { assert.fail("serialized after end"); } });
+  assert.deepEqual(socket.sent, []);
+  assert.deepEqual(it.frames, []);
+  assert.equal(timers.length, 0);
+  await over(it);
+});
+
+socketTest("opening replaces the establishment deadline with the silence deadline", async () => {
+  const it = open(false);
+  await pass(14_000);
+  socket.onopen();
+  assert.deepEqual(socket.sent, [{ type: "register" }]);
+  assert.equal(timers.length, 1);
+  await pass(44_999);
+  assert.deepEqual(it.closed, []);
+  await pass(1);
+  assert.deepEqual(it.closed, ["lost"]);
+  await over(it);
+});
 
 socketTest("a socket that opens and hears nothing closes once after the silence bound", async () => {
   const it = open();
@@ -284,7 +315,7 @@ const { openStream } = await import(`data:text/javascript;base64,${Buffer.from(s
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const FRAMES = 1024, BYTES = 4 * 1024 * 1024;
 
-async function connection(t, answer = () => new Response(null, { status: 503 })) {
+async function connection(t, answer = () => new Response(null, { status: 503 }), headers) {
   const originals = { fetch, setTimeout, clearTimeout };
   t.after(() => Object.assign(globalThis, originals));
   let now = 0, next = 0, input, signal;
@@ -301,7 +332,7 @@ async function connection(t, answer = () => new Response(null, { status: 503 }))
     assert.equal(signal.aborted, false, "no fetch after end");
     if (url.pathname.endsWith("/stream")) {
       signal.addEventListener("abort", () => input.error(new Error("aborted")), { once: true });
-      return new Response(stream);
+      return headers ? headers(stream) : new Response(stream);
     }
     posts.push(options.body);
     return answer(posts.length, options);
@@ -314,7 +345,7 @@ async function connection(t, answer = () => new Response(null, { status: 503 }))
     await settle();
   };
   const feed = (message) => raw(`data: ${JSON.stringify(message)}\n\n`);
-  await feed({ type: "registered", runtime_id: "r1" });
+  if (!headers) await feed({ type: "registered", runtime_id: "r1" });
   t.after(() => send.end());
   return {
     send, feed, raw, posts, closed, received, timers,
@@ -347,6 +378,54 @@ async function ended(it) {
   assert.equal(it.timers.size, 0);
   assert.deepEqual(it.closed, ["lost"]);
 }
+
+for (const late of [200, 401, 503, "failure"]) {
+  test(`registration without headers expires automatically; late ${late} cannot revive it`, async (t) => {
+    let resolve, reject;
+    const it = await connection(t, undefined, () => new Promise((yes, no) => {
+      resolve = yes; reject = no;
+    }));
+    // Observe the actual registration request signal, not an outbound frames POST.
+    assert.equal(it.aborted, false);
+    assert.equal(it.timers.size, 1);
+    await it.tick(14_999);
+    assert.deepEqual(it.closed, []);
+    await it.tick(1);
+    assert.deepEqual(it.closed, ["lost"]);
+    assert.equal(it.aborted, true);
+    assert.equal(it.timers.size, 0);
+    const response = { ok: late === 200, status: late,
+      get body() { assert.fail("read body after end"); },
+      json() { assert.fail("read error after end"); } };
+    if (late === "failure") reject(new Error("late failure"));
+    else resolve(response);
+    await settle();
+    assert.deepEqual(it.received, []);
+    assert.equal(it.posts.length, 0);
+    assert.equal(it.timers.size, 0);
+    await ended(it);
+  });
+}
+
+test("successful headers replace establishment with the existing silence deadline", async (t) => {
+  let reply, stream;
+  const it = await connection(t, undefined, (body) => {
+    stream = body;
+    return new Promise((resolve) => { reply = resolve; });
+  });
+  await it.tick(14_000);
+  reply(new Response(stream));
+  await settle();
+  assert.equal(it.timers.size, 1);
+  await it.tick(44_999);
+  assert.deepEqual(it.closed, []);
+  await it.feed({ type: "registered", runtime_id: "r1" });
+  await it.tick(44_999);
+  assert.deepEqual(it.closed, []);
+  await it.tick(1);
+  assert.deepEqual(it.received, [{ type: "registered", runtime_id: "r1" }]);
+  await ended(it);
+});
 
 // The inbound budget counts all wire bytes, including the prefix and delimiter.
 const EVENT_BYTES = 4 * 1024 * 1024;
