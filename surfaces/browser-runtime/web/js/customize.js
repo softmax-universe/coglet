@@ -121,7 +121,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     for (const [id, selected] of [["tab-talk", !custom && !settings], ["tab-customize", custom], ...($("tab-settings") ? [["tab-settings", settings]] : [])]) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
-    onNavigate(settings ? "settings" : custom ? "customize" : "talk");
+    await onNavigate(settings ? "settings" : custom ? "customize" : "talk");
     cancelAnimationFrame(frame);
     if (!custom) { wanted = undefined; return; }
     if (!draft) {
