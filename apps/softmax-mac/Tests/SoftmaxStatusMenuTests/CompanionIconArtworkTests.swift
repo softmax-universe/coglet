@@ -73,8 +73,7 @@ final class CompanionIconArtworkTests: XCTestCase {
     func testCompanionRowSnapshotWithoutLetterTiles() throws {
         let native = try XCTUnwrap(NSRunningApplication.current.icon)
         let game = RunningCompanionApp(bundleID: "java:minecraft-client", name: "Minecraft", pid: 43)
-        var context = context(babybear, domain: "babybear", front: true, bytes: nil)
-        context.updateApps(from: .init(foreground: babybear, running: [babybear, game]))
+        var context = CompanionAppContext(foreground: babybear, running: [babybear, game], domains: ["minecraft"])
         context.routerReported(places: [
             .init(id: "app:babybear", name: "Babybear", icon: nil, inFront: true),
             .init(id: "app:minecraft", name: "Minecraft", icon: nil, inFront: false)
