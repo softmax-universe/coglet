@@ -240,6 +240,27 @@ final class BearLooksTests: XCTestCase {
         XCTAssertTrue(provider.drawn.isEmpty, "tiles never ask for a live provider view")
     }
 
+    func testClassicPreviewHasTransparentCornersInsteadOfFaceBackdrop() throws {
+        defer { forget() }
+        let looks = BearLooks(preferences: try preferences(), provider: FakeBears())
+        let pictures = AvatarPictures()
+        pictures.load(looks: looks)
+        let image = try XCTUnwrap(pictures.classicPreview)
+        let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        for y in [0, image.height - 1] {
+            for x in [0, image.width - 1] {
+                XCTAssertEqual(pixels[(y * image.width + x) * 4 + 3], 0,
+                               "Settings preview must not paint the face renderer's square backdrop")
+            }
+        }
+        XCTAssertGreaterThan(pixels[((image.height / 2) * image.width + image.width / 2) * 4 + 3], 0,
+                             "the transparent preview still contains the face")
+    }
+
     func testFrozenAvatarPreviewUsesRasterWithoutMountingLiveProvider() async throws {
         defer { forget() }
         let provider = FakeBears()
