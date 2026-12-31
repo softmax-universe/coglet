@@ -5,7 +5,9 @@
 //! without the tools that only the app has.
 use crate::act;
 use coglet_guest_rust::{Context, Event, Host, HostError};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
+#[cfg(any(feature = "cogent", feature = "chat", test))]
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 const TALK: &str = "/data/talk.json";

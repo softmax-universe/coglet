@@ -140,3 +140,15 @@ fn refused_delivery_can_be_replaced_without_counter_reuse() {
         2
     );
 }
+
+#[test]
+fn overflow_or_corrupt_counter_fails_closed() {
+    use coglet_guest_rust::{Context, Event};
+    for bytes in [b"{".to_vec(), json!({"past":[],"asked":u64::MAX,"open":null}).to_string().into_bytes()] {
+        let mut f=fake();f.files.insert("/data/talk.json".into(),bytes.clone());
+        let event: Event = serde_json::from_value(json!({"source":format!("surface:{}","2".repeat(64)),"kind":"page.submit","seq":1,"logical_time":1,"payload":{"target":"babybear-audit","text":report().to_string()},"correlation_id":"3".repeat(32)})).unwrap();
+        assert!(crate::babybear::wake(&mut Context::new(&mut f,1,1,7),&[event]).is_err());
+        assert_eq!(f.files["/data/talk.json"],bytes);
+        assert!(!f.files.contains_key("/data/face-audit.json"));
+    }
+}
