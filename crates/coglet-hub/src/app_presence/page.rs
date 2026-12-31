@@ -66,7 +66,7 @@ impl Page {
         bundle: &str,
         context: &Value,
     ) -> Option<Self> {
-        browser_family(bundle)?;
+        let family = browser_family(bundle)?;
         let _ = rustls::crypto::ring::default_provider().install_default();
         let settings = settings?;
         let mut page = Self {
