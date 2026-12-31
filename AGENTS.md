@@ -103,7 +103,8 @@ weaken security, required tests, independent review, or merge-queue gates.
   that check. Move slow work to main, a label or a dispatch instead of raising the
   limit. The time `actions/checkout` took is GitHub's, not the job's own work: the
   check leaves it out and warns when it is long. `timeout-minutes` still bounds it.
-  Selected Mac tests therefore run on main in `softmax-mac-deep.yml` (the fast
+  Selected Mac tests therefore run on main in `softmax-mac-deep.yml`, every two
+  hours (the fast
   `softmax-mac.yml` context does not repeat those tests),
   so run the affected Swift tests locally or request `softmax-mac-deep.yml`
   with the `mac-ci` PR label (or dispatch on your branch) before merging a Mac
@@ -154,9 +155,11 @@ weaken security, required tests, independent review, or merge-queue gates.
   and 15 minutes per job. Use measured cold builds or platform requirements
   to justify exceptions. Keep the fast Linux budget checks.
 - **Required invariant — latest-main CI without cross-event cancellation.**
-  Softmax Mac deep finishes one active `main` push and keeps only the latest
-  pending push. Check the full diff since the last successful main run so
-  replacing a pending push cannot drop a native change. Run all five Mac jobs
+  Softmax Mac deep runs newest `main` every two hours when it changed since the
+  last qualified commit, finishes one active run and keeps only the latest
+  pending one. Check the full diff since the last fully qualified run so a later
+  commit cannot drop a native change. `softmax-mac-deep-signal` repeats the
+  latest scheduled result on each main push (not required). Run all five Mac jobs
   for relevant or uncertain changes. A skipped build produces no native evidence.
   WAMR platforms also finishes its active run and keeps only the latest pending
   matching push. Swift may cancel an active run for a newer one. Preserve

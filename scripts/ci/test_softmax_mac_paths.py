@@ -190,7 +190,7 @@ class MacPathsTests(unittest.TestCase):
             ('success', 'true', '', 'false', 'pull_request', 'success', 'skipped', False),
             # Reuse is limited to explicit labels or full exact-commit dispatches.
             ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'skipped', False),
-            ('success', 'true', 'true', 'true', 'push', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'schedule', 'skipped', 'skipped', False),
             ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', True),
             ('success', 'true', 'true', 'true', 'pull_request', 'failure', 'skipped', False),
             ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'failure', False),
@@ -252,7 +252,8 @@ class MacPathsTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         triggers = workflow.split('permissions:', 1)[0]
         self.assertIn('  workflow_dispatch:', triggers)
-        self.assertIn('  push:\n    branches: [main]\n', triggers)
+        self.assertNotIn('  push:', triggers)
+        self.assertIn("  schedule:\n    - cron: '41 */2 * * *'\n", triggers)
         self.assertIn('  pull_request:\n    types: [labeled]\n', triggers)
         self.assertNotIn('  merge_group:', triggers)
         self.assertNotIn('paths:', triggers)

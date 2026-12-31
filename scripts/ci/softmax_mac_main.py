@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -87,17 +88,18 @@ def verified_baseline(
     current_run: str,
     now: datetime | None = None,
 ) -> str:
-    """Return a recent full verified push ancestor, or refuse optimization.
+    """Return a recent full verified scheduled ancestor, or refuse optimization.
 
-    Failed or partially executed cancelled pushes block older green evidence.
-    Cancelled pushes with no jobs in any attempt may be traversed: the interval
+    A successful run of `head` itself returns `head`: main has not changed.
+    Failed or partially executed cancelled runs block older green evidence.
+    Cancelled runs with no jobs in any attempt may be traversed: the interval
     from the older baseline still covers their commits. Successful partial/docs
     runs can also be traversed, but never become the baseline. Bound API work.
     """
     now = now or datetime.now(UTC)
     runs = client.get_json(
         f"/repos/{slug}/actions/workflows/softmax-mac-deep.yml/runs"
-        "?branch=main&event=push&status=completed&per_page=20"
+        "?branch=main&event=schedule&status=completed&per_page=50"
     )["workflow_runs"]
     for run in runs:
         if str(run["id"]) == current_run:
@@ -106,7 +108,7 @@ def verified_baseline(
             run["status"] != "completed"
             or run["conclusion"] not in ("success", "cancelled")
             or run["path"] != WORKFLOW
-            or run["event"] != "push"
+            or run["event"] != "schedule"
             or run["head_branch"] != "main"
             or run["repository"]["full_name"] != slug
             or run["head_repository"]["full_name"] != slug
@@ -135,6 +137,8 @@ def verified_baseline(
             if jobs["total_count"] == 0 and jobs["jobs"] == []:
                 continue
             return ""
+        if sha == head:
+            return head
         jobs = client.get_json(f"/repos/{slug}/actions/runs/{run_id}/jobs?per_page=100")
         if jobs["total_count"] > 100:
             return ""
@@ -181,7 +185,7 @@ def verified_baseline(
             if (
                 payload.get("universal") is True
                 and payload["checked_out_sha"] == sha
-                and payload["event_name"] == "push"
+                and payload["event_name"] == "schedule"
                 and str(payload["run_attempt"]) == str(run["run_attempt"])
             ):
                 return sha
@@ -211,3 +215,38 @@ def main_selection(repo: Path, env: dict) -> dict[str, bool]:
     ) as exc:
         print(f"Cannot verify main baseline: {type(exc).__name__}", file=sys.stderr)
     return dict.fromkeys(FAMILIES, True)
+
+
+def deep_signal(client, slug: str) -> tuple[bool, str]:
+    """Whether the latest scheduled deep run of main passed, and which it was."""
+    runs = client.get_json(
+        f"/repos/{slug}/actions/workflows/softmax-mac-deep.yml/runs"
+        "?branch=main&event=schedule&per_page=50"
+    )["workflow_runs"]
+    for run in runs:
+        # A first attempt has no result yet; a rerun has not replaced its failure.
+        if run["status"] != "completed" and run["run_attempt"] == 1:
+            continue
+        result = run["conclusion"] or "being rerun"
+        if result == "cancelled":
+            # A pending run that a newer one replaced never started a job.
+            jobs = client.get_json(
+                f"/repos/{slug}/actions/runs/{run['id']}/jobs?filter=all&per_page=100"
+            )
+            if jobs["total_count"] == 0:
+                continue
+        return result == "success", (
+            f"Softmax Mac deep {result} on {run['head_sha']}: {run['html_url']}"
+        )
+    if runs:
+        return False, f"No finished run among the last {len(runs)} scheduled runs"
+    return True, "No scheduled Softmax Mac deep run yet"
+
+
+if __name__ == "__main__":
+    ok, message = deep_signal(
+        GitHubActionsClient("https://api.github.com", os.environ["GITHUB_TOKEN"]),
+        os.environ["GITHUB_REPOSITORY"],
+    )
+    print(message if ok else f"::error::{message}")
+    raise SystemExit(0 if ok else 1)

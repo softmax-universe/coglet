@@ -25,7 +25,7 @@ Security & fail-closed guarantees:
   qualification job (`rust`), execution step (`conformance`) or Mac shard,
   aggregate attestation and selected snapshot step (`softmax-mac`) succeeded.
 - Commit-SHA fallback (`Strategy 2`) never trusts `pull_request` `head_sha`
-  (only `push`, `merge_group`, and `workflow_dispatch` runs whose exact commit
+  (only `push`, `schedule`, `merge_group`, and `workflow_dispatch` runs whose exact commit
   exists locally with identical suite tree digest).
 """
 from __future__ import annotations
@@ -490,7 +490,7 @@ def check_reuse(
                     continue
                 if current_run_id and str(run_id) == str(current_run_id):
                     continue
-                if run.get("event") not in ("push", "merge_group", "workflow_dispatch"):
+                if run.get("event") not in ("push", "schedule", "merge_group", "workflow_dispatch"):
                     continue
                 if run.get("conclusion") != "success":
                     continue

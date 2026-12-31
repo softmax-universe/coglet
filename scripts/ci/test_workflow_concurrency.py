@@ -10,7 +10,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-MAIN_WORKFLOWS = ("softmax-mac-deep.yml", "swift.yml", "wamr-platforms.yml",
+MAIN_WORKFLOWS = ("swift.yml", "wamr-platforms.yml",
                   "hub-work-host.yml")
 PR_WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml", "softmax-mac-deep.yml",
                 "rust-deep.yml", "conformance-deep.yml", "go-deep.yml", "docs-browser.yml",
@@ -54,6 +54,11 @@ class WorkflowConcurrencyTests(unittest.TestCase):
                 other = concurrency(name, "push", ref="refs/heads/other")
                 self.assertNotEqual(first[0], other[0])
                 self.assertFalse(other[1])
+
+    def test_scheduled_mac_runs_share_a_slot_and_finish_active_work(self):
+        first = concurrency("softmax-mac-deep.yml", "schedule")
+        self.assertEqual(first, concurrency("softmax-mac-deep.yml", "schedule", sha="b" * 40))
+        self.assertFalse(first[1])
 
     def test_pr_updates_cancel_only_the_same_pr(self):
         for name in PR_WORKFLOWS:
