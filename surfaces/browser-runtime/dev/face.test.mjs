@@ -193,7 +193,8 @@ test("standalone news never joins a checked answer or bypasses its completion ga
   assert.equal(checks, 1);
   finish("Placement could not be verified.");
   await settle();
-  it.says("Placement could not be verified.\n\nA new note arrived.");
+  it.says("Placement could not be verified.");
+  assert.deepEqual(globalThis.spoken, ["Placement could not be verified."], "news never joins completion speech");
 });
 
 for (const replacement of [undefined, "Placement could not be verified."]) {
