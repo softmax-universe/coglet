@@ -95,6 +95,8 @@ impl Provisioning {
                         | "device.dispatch"
                         | "device.list"
                         | "peer.policy.set"
+                        | "peer.policy.admit_pair"
+                        | "issuance.get"
                         | "peer.revoke"
                         | "peer.allow"
                         | "private_row.get"
