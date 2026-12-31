@@ -79,12 +79,17 @@ pub fn heard<H: Host>(
 }
 #[cfg(feature = "audit_observer")]
 pub fn heard_stored<H: Host>(
-    ctx: &mut Context<'_, H>, manifest: &Value, event: &Event,
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    event: &Event,
 ) -> Result<bool, HostError> {
     heard_mode(ctx, manifest, event, true)
 }
 fn heard_mode<H: Host>(
-    ctx: &mut Context<'_, H>, manifest: &Value, event: &Event, stored: bool,
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    event: &Event,
+    stored: bool,
 ) -> Result<bool, HostError> {
     let payload = serde_json::to_value(&event.payload).unwrap_or_default();
     if event.kind == "page.submit" && payload["target"] == "babybear-audit" {

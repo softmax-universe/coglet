@@ -30,9 +30,9 @@ use crate::talk::{
     MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, split,
 };
 use crate::{act, inbox, manifest};
-use coglet_guest_rust::{Context, Event, Host, HostError};
 #[cfg(not(feature = "audit_observer"))]
 use coglet_guest_rust::coglet;
+use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
