@@ -147,7 +147,9 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
 bear.page = (unasked, voice) => {
   if (["activity-log", "diary", "settings"].some(id => !$(id).hidden)) return owners();
   const selection = getSelection();
-  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings, #activity-log, #growth"));
+  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings, #activity-log, #growth"))
+    // A selection can also begin and end outside Growth, with its private text in between.
+    || (!$("growth").hidden && selection.containsNode($("growth"), true));
   const picked = unasked || privateSelection ? "" : String(selection).trim().slice(0, 500);
   return owners() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
