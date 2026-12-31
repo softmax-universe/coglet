@@ -241,7 +241,8 @@ public struct AvatarPack {
     private static func strings(_ file: URL, _ list: String, key: String?) throws -> Set<String> {
         let root = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         let items = root?[list] as? [Any] ?? []
-        return Set(items.compactMap { key.map { name in ($0 as? [String: Any])?[name] } ?? $0 } .compactMap { $0 as? String })
+        guard let key else { return Set(items.compactMap { $0 as? String }) }
+        return Set(items.compactMap { ($0 as? [String: Any])?[key] as? String })
     }
 
     /// Palette and attachment points of a trusted bundled file: "BEA1", three sizes, then the JSON header.
