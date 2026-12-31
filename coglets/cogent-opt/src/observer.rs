@@ -93,9 +93,13 @@ impl AuditDigest {
     /// Only dated samples within two audit intervals are current. Undated and
     /// future samples cannot establish current coverage.
     pub fn recent(obs: &VecDeque<TurnRecord>, now: u64, interval: u64) -> Self {
-        let recent = obs.iter().filter(|r| {
-            r.at_us > 0 && r.at_us <= now && now - r.at_us <= interval.saturating_mul(2)
-        }).cloned().collect();
+        let recent = obs
+            .iter()
+            .filter(|r| {
+                r.at_us > 0 && r.at_us <= now && now - r.at_us <= interval.saturating_mul(2)
+            })
+            .cloned()
+            .collect();
         let mut digest = Self::from_observations(&recent);
         if digest.turns == 0 && !obs.is_empty() {
             digest.coverage = Coverage::Stale;
@@ -110,7 +114,10 @@ impl AuditDigest {
     }
 
     pub fn unavailable_summary(&self) -> String {
-        format!("Telemetry unavailable ({:?} observations); success, latency and health cannot be assessed.", self.coverage)
+        format!(
+            "Telemetry unavailable ({:?} observations); success, latency and health cannot be assessed.",
+            self.coverage
+        )
     }
 
     pub fn metric_point(&self, ts_ms: u64, simplifications: u32) -> MetricPoint {

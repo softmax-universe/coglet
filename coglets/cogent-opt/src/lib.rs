@@ -68,7 +68,11 @@ impl Coglet for CogentOpt {
                 let _ = patcher::on_outcome(state, cx, &tag, result);
             }
             Input::Timer(_) => {
-                let digest = AuditDigest::recent(&state.observations, cx.now, self.settings.audit_interval_us);
+                let digest = AuditDigest::recent(
+                    &state.observations,
+                    cx.now,
+                    self.settings.audit_interval_us,
+                );
                 let point = digest.available_point(cx.now / 1_000, state.simplifications_applied);
                 if let Some(point) = point {
                     state.push_metric(point);
@@ -80,32 +84,46 @@ impl Coglet for CogentOpt {
                     digest.unavailable_summary()
                 } else {
                     format!(
-                            "Audit: {} turns, {}% success, p50 {}ms, {} findings",
-                            digest.turns,
-                            digest.success_pct,
-                            digest.p50_ms,
-                            findings.len()
-                        )
+                        "Audit: {} turns, {}% success, p50 {}ms, {} findings",
+                        digest.turns,
+                        digest.success_pct,
+                        digest.p50_ms,
+                        findings.len()
+                    )
                 };
                 // Emit a coverage transition immediately, then one heartbeat
                 // every twelve audit intervals instead of identical empty digests.
-                let previous = state.recent_journal.iter().rev().find(|e|
-                    e.kind == "digest" || e.kind == "coverage");
-                let emit = point.is_some() || previous.is_none_or(|e|
-                    e.summary != summary || (cx.now / 1_000).saturating_sub(e.ts_ms)
-                        >= self.settings.audit_interval_us.saturating_mul(12) / 1_000);
+                let previous = state
+                    .recent_journal
+                    .iter()
+                    .rev()
+                    .find(|e| e.kind == "digest" || e.kind == "coverage");
+                let emit = point.is_some()
+                    || previous.is_none_or(|e| {
+                        e.summary != summary
+                            || (cx.now / 1_000).saturating_sub(e.ts_ms)
+                                >= self.settings.audit_interval_us.saturating_mul(12) / 1_000
+                    });
                 if emit {
-                journal::record(state, cx, GrowthEntry {
-                        ts_ms: cx.now / 1_000,
-                        kind: if point.is_some() { "digest" } else { "coverage" }.into(),
-                        axis: "meta".into(),
-                        summary,
-                        target: None,
-                        lane: None,
-                        dedup_key: None,
-                        metrics: point,
-                    },
-                );
+                    journal::record(
+                        state,
+                        cx,
+                        GrowthEntry {
+                            ts_ms: cx.now / 1_000,
+                            kind: if point.is_some() {
+                                "digest"
+                            } else {
+                                "coverage"
+                            }
+                            .into(),
+                            axis: "meta".into(),
+                            summary,
+                            target: None,
+                            lane: None,
+                            dedup_key: None,
+                            metrics: point,
+                        },
+                    );
                 }
                 cx.timer("audit", self.settings.audit_interval_us);
                 state.audit_timer_armed = true;
@@ -153,8 +171,13 @@ impl Coglet for CogentOpt {
                         return Ok(());
                     }
                     if let Ok(req) = serde_json::from_value::<PatchRequest>(msg.body) {
-                        let digest = AuditDigest::recent(&state.observations, cx.now, self.settings.audit_interval_us);
-                        let baseline = digest.available_point(cx.now / 1_000, state.simplifications_applied);
+                        let digest = AuditDigest::recent(
+                            &state.observations,
+                            cx.now,
+                            self.settings.audit_interval_us,
+                        );
+                        let baseline =
+                            digest.available_point(cx.now / 1_000, state.simplifications_applied);
                         let _ = patcher::request_patch(
                             &self.settings,
                             state,

@@ -246,14 +246,18 @@ pub fn verify_patches(
             // Never reuse the baseline or an overlapping aggregate as proof.
             // There is no target/revision attribution in TurnRecord yet, so
             // this proves only a sampled, fault-free cogent window, not causality.
-            let samples: std::collections::VecDeque<_> = state.observations.iter()
+            let samples: std::collections::VecDeque<_> = state
+                .observations
+                .iter()
                 .filter(|r| r.at_us > patch.applied_at_us && r.at_us <= cx.now)
-                .cloned().collect();
+                .cloned()
+                .collect();
             let first = samples.iter().map(|r| r.at_us).min();
             let last = samples.iter().map(|r| r.at_us).max();
             if !matches!((first, last), (Some(first), Some(last))
                 if last.saturating_sub(first) >= settings.verify_window_us
-                    && cx.now.saturating_sub(last) <= settings.audit_interval_us.saturating_mul(2)) {
+                    && cx.now.saturating_sub(last) <= settings.audit_interval_us.saturating_mul(2))
+            {
                 continue;
             }
             let metrics = crate::observer::AuditDigest::from_observations(&samples)
