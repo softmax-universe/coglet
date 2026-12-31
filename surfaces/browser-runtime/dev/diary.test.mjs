@@ -159,6 +159,10 @@ try {
     assert.equal(await page.locator("#diary-create").isDisabled(), true);
     await page.locator(`#diary-${key}`).fill(key === "body" ? "draft retained" : "");
   }
+  for (const [key, limit] of Object.entries(cap)) await page.locator(`#diary-${key}`).fill("🐝".repeat(limit / 4));
+  assert.equal((await act(page, ["diary-create"])).did, 1); // All exact UTF-8 caps in a real HTTP POST.
+  assert.equal(Buffer.byteLength(accounts.get("ann").entries.at(-1).body), 6144);
+  await act(page, ["diary-draft body draft retained"]);
   assert.equal((await act(page, [`diary-note ${id} ${"🐝".repeat(257)}`])).did, 0);
   assert.equal((await act(page, ["diary-draft title " + "x".repeat(4097)])).did, 0);
   assert.equal((await act(page, Array(41).fill("diary-draft mood calm"))).did, 40);
