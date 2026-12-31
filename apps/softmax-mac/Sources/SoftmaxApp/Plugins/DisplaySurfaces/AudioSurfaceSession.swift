@@ -53,25 +53,32 @@ import SwiftUI
         // A previously admitted local path may now resolve through an out-of-folder symlink.
         guard policy.allowsNavigation(to: audio.url) else { return fail() }
         phase = .loading
-        let url = audio.url, policy = policy, load = load
+        let url = audio.url, policy = policy, load = load, prepare = preparePlayback
         loading = Task { [weak self] in
             do {
                 let data = try await load(url, policy)
                 try Task.checkCancellation()
-                self?.finish(data)
+                // AVFoundation's synchronous construction/preparation has no interrupt API.
+                // Do not retain the session while it runs. Forward cancellation to cooperative
+                // preparers, and discard their result if they complete after close.
+                let worker = Task.detached(priority: .userInitiated) {
+                    try Task.checkCancellation()
+                    return try await prepare(data)
+                }
+                let prepared = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                try Task.checkCancellation()
+                self?.finish(prepared, data: data)
             } catch {
                 self?.fail()
             }
         }
     }
 
-    private func finish(_ data: Data) {
-        guard !released else { return }
-        guard let player = try? AVAudioPlayer(data: data), player.duration > 0,
-              player.duration <= Self.maxSeconds else { return fail() }
-        player.enableRate = true
+    private func finish(_ prepared: PreparedAudioPlayback, data: Data) {
+        guard !released, let player = prepared.takePlayer() else { return }
         player.rate = rate
-        player.prepareToPlay()
         self.player = player
         duration = player.duration
         phase = .ready
