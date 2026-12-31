@@ -102,6 +102,7 @@ struct MapSurfaceView: View {
                     .background { reporter(.details) }
             }
         }
+        .background(Color(nsColor: .windowBackgroundColor))
     }
     @ViewBuilder private func reporter(_ element: MapSurfaceElement) -> some View {
         if let onFrame {
