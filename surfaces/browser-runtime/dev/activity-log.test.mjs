@@ -98,9 +98,10 @@ const act = async (page, lines) => {
 };
 const status = page => page.locator('#log-status').textContent();
 async function heldRequest(page, lines, change) {
-  hold = true; const pending = act(page, lines);
+  hold = true; let finished = false;
+  const pending = act(page, lines).then(result => { finished = true; return result; });
   for (let i = 0; !held && i < 100; i++) await page.waitForTimeout(10);
-  assert.ok(held); assert.equal(await status(page), 'Loading activity…');
+  assert.ok(held); assert.equal(finished, false); assert.equal(await status(page), 'Loading activity…');
   await change(); held(); held = undefined; return pending;
 }
 try {
