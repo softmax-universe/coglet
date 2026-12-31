@@ -226,6 +226,54 @@ try {
     assert.ok(!await page.evaluate(() => room.snapshot().includes('window landmark')));
     assert.deepEqual(cleared, { moved: true, sized: true, legacy: true, filtered: true, unverified: true, cycle: true });
     console.log(`ok room placement + restore with motion + snapshot + privacy (${width}px)`);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const visibility = await page.evaluate(async () => {
+      const { pageAdapter } = await import('/runtime/js/playground/site.js');
+      const w = window.room;
+      w.home = false; w.guest(true, true);
+      const adapter = pageAdapter({ act: lines => w.act(lines) });
+      const act = async lines => JSON.parse((await adapter.act({ payload_json: JSON.stringify({ lines }) })).payload_json);
+      let hidden = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      const hide = value => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
+      const original = window.setTimeout;
+      const results = [];
+      try {
+        // Hold the real World's first move at its animation wait, then hide. Both
+        // the current batch's remainder and a second queued batch must be refused.
+        for (const reshow of [false, true]) {
+          w.load({ place: 'field' });
+          let release, entered;
+          const held = new Promise(resolve => { entered = resolve; });
+          window.setTimeout = (callback, delay, ...args) => {
+            if (delay !== 800) return original(callback, delay, ...args);
+            release = callback; entered(); return 0;
+          };
+          const first = act(['move ball 50 70', 'go den']);
+          await held;
+          const queued = act(['go den', 'hop ball']);
+          hide(true);
+          if (reshow) hide(false); // Hiding cancels, not merely pauses, this work.
+          release();
+          results.push({ first: await first, queued: await queued, place: w.state.place });
+          hide(false);
+        }
+        hide(true);
+        results.push({ hidden: await act(['go den']), place: w.state.place });
+        hide(false);
+        results.push({ fresh: await act(['go den']), place: w.state.place });
+      } finally {
+        window.setTimeout = original;
+        delete document.hidden;
+      }
+      return results;
+    });
+    for (const result of visibility.slice(0, 2)) assert.deepEqual(result, {
+      first: { did: 1, missed: ['go den'] }, queued: { did: 0, missed: ['go den', 'hop ball'] }, place: 'field',
+    });
+    assert.deepEqual(visibility[2], { hidden: { did: 0, missed: ['go den'] }, place: 'field' });
+    assert.deepEqual(visibility[3], { fresh: { did: 1, missed: [] }, place: 'den' });
+    console.log(`ok hidden-page batch cancellation + queued refusal + fresh recovery (${width}px)`);
     await page.close();
   }
 } finally { await browser.close(); server.close(); }
