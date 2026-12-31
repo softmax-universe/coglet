@@ -246,7 +246,7 @@
     #title { top: 14px; } #title h1 { font-size: 1.4rem; } #title p { margin-top: .3rem; font-size: .85rem; line-height: 1.4; }
   }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
-  #cogent-tabs { display: flex; gap: .5rem; padding: .7rem var(--edge); border-bottom: 1px solid var(--line); }
+  #cogent-tabs { display: flex; flex-wrap: wrap; gap: .5rem; padding: .7rem var(--edge); border-bottom: 1px solid var(--line); }
   #cogent-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; min-height: 44px; padding: .5rem 1rem; }
   #cogent-tabs [aria-selected=true] { border-color: var(--accent); color: var(--accent); }
   #customize { max-width: 1120px; margin: auto; padding: 2rem var(--edge) 0; }
@@ -292,6 +292,11 @@
     #look-status { min-width: 0; overflow-wrap: anywhere; }
     #look-save:disabled, #look-undo:disabled { background: var(--card); color: var(--muted); border-color: var(--line); opacity: .55; }
   }
+  #activity-log { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); overflow-wrap: anywhere; }
+  #activity-log label { display: grid; gap: .35rem; margin: 1rem 0; }
+  #activity-log input { width: 100%; min-width: 0; padding: .65rem; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; }
+  #log-entries p { white-space: pre-wrap; }
+  #log-refresh { min-height: 44px; }
   #diary { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); overflow-wrap: anywhere; }
   #diary label { display: grid; gap: .35rem; margin: 1rem 0; }
   #diary input, #diary textarea { width: 100%; min-width: 0; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; padding: .65rem; }
@@ -328,6 +333,16 @@
   <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
 </nav>
 <main>
+  <section id="activity-log" role="tabpanel" aria-labelledby="tab-log" hidden>
+    <h1>Activity snapshot</h1>
+    <p>This read-only view may be a bounded tail, not complete chronological history. Refresh replaces the snapshot. IDs are not stable cursors.</p>
+    <label>Kind (talk, task, diary or log; empty means all)<input id="log-kind" autocomplete="off"></label>
+    <label>Search (case-insensitive substring)<input id="log-q" autocomplete="off"></label>
+    <label>Limit (unsigned integer; 1–500, default 100)<input id="log-limit" inputmode="numeric" autocomplete="off" value="100"></label>
+    <button id="log-refresh" type="button">Refresh activity</button>
+    <p id="log-status" role="status" aria-live="polite"></p>
+    <ol id="log-entries" aria-label="Activity entries"></ol>
+  </section>
   <section id="diary" role="tabpanel" aria-labelledby="tab-diary" hidden>
     <h1>Your Cogent's diary</h1>
     <p>Write an entry, pin it, or add an owner note. Entries are shown oldest first. Drafts stay only in this page.</p>

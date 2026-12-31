@@ -1,6 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
+import { activityLog } from "./activity-log.js";
 import { diary } from "./diary.js";
 import { settings } from "./settings.js";
 import { customize } from "./customize.js";
@@ -26,7 +27,8 @@ const world = new World(bear);
 let looks;
 const ownerSettings = settings({ navigate: where => looks?.navigate(where) ?? false, renamed: name => world.call(name) });
 const ownerDiary = diary({ navigate: where => looks?.navigate(where) ?? false });
-const ownerSession = who => { ownerSettings.session(who); ownerDiary.session(who); };
+const ownerLog = activityLog({ navigate: where => looks?.navigate(where) ?? false });
+const ownerSession = who => { ownerSettings.session(who); ownerDiary.session(who); ownerLog.session(who); };
 const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
@@ -141,12 +143,13 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
   if (on && !on.thing) world.saw(`clicked on ${on.text}`, undefined, on.more); // The world tells about the rest.
 });
 bear.page = (unasked, voice) => {
-  if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
-  if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
+  if (!$("activity-log").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe();
+  if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe();
+  if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe();
   const selection = getSelection();
-  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings"));
+  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings, #activity-log"));
   const picked = unasked || privateSelection ? "" : String(selection).trim().slice(0, 500);
-  return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
+  return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 let pageTurn = Promise.resolve();
 bear.act = (lines) => {
@@ -164,9 +167,9 @@ bear.act = (lines) => {
         pending = [];
       };
       for (const line of lines) {
-        if (/^(setting(?: |s-)|diary-|navigate )/.test(line)) {
+        if (/^(setting(?: |s-)|diary-|log-|navigate )/.test(line)) {
           await flush();
-          const controller = line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
+          const controller = line.startsWith("log-") || line === "navigate log" ? ownerLog : line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
           if (stopped || !await controller.act(line)) missed.push(line);
         } else pending.push(line);
       }
@@ -363,7 +366,7 @@ async function begin() {
   ready = true;
   knows();
   wear(bear);
-  looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : where === "diary" ? ownerDiary.refresh() : undefined });
+  looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : where === "diary" ? ownerDiary.refresh() : where === "log" ? ownerLog.refresh() : undefined });
   if (world.home) { $("tab-talk").textContent = "Home"; $("tab-customize").textContent = "Avatar"; }
   document.body.classList.add("ready");
   photos().catch(() => {}); // The page works without, and may be left before they are there.
