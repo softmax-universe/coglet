@@ -35,6 +35,9 @@ final class EmptyKeychain: HubKeychain {
 @MainActor final class SpotifySignInFlow: ObservableObject {
     enum State: Equatable { case idle, waiting, failed(String) }
     static let patience: Duration = .seconds(300)
+    // This registered address must not change when another process owns the port.
+    static let callbackPort: UInt16 = 43827
+    static let callbackAddress = "http://127.0.0.1:\(callbackPort)\(SpotifySignIn.path)"
 
     @Published private(set) var state: State = .idle
     private let account: SpotifyAccount
@@ -67,7 +70,7 @@ final class EmptyKeychain: HubKeychain {
             return
         }
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: Self.callbackPort)!)
         guard let listener = try? NWListener(using: parameters) else { return fail() }
         self.listener = listener
         state = .waiting
@@ -76,7 +79,7 @@ final class EmptyKeychain: HubKeychain {
                 guard let self, let listener, self.listener === listener else { return }
                 switch change {
                 case .ready: self.ready(client: client, port: listener.port)
-                case .failed: self.fail()
+                case .waiting, .failed: self.fail()
                 default: break
                 }
             }
@@ -110,7 +113,8 @@ final class EmptyKeychain: HubKeychain {
     }
 
     private func ready(client: String, port: NWEndpoint.Port?) {
-        guard let port, let attempt = try? SpotifySignIn(clientID: client, port: port.rawValue) else { return fail() }
+        guard port?.rawValue == Self.callbackPort,
+              let attempt = try? SpotifySignIn(clientID: client, port: Self.callbackPort) else { return fail() }
         self.attempt = attempt
         openPage(attempt.page)
     }
@@ -240,7 +244,7 @@ struct SpotifyAccountRow: View {
         case .failed(let message): return message
         case .idle where isID(clientID): return "Lets you ask for a song, album, artist or playlist by name. Connect opens Spotify in your browser, where you approve it."
         case .idle where !clientID.isEmpty: return "That is not a client ID. It has 32 characters, 0 to 9 and a to f."
-        case .idle: return "Lets you ask for a song, album, artist or playlist by name. Use the client ID of your app at developer.spotify.com, with the redirect URI http://127.0.0.1:43827/spotify/callback."
+        case .idle: return "Lets you ask for a song, album, artist or playlist by name. Use the client ID of your app at developer.spotify.com, with the redirect URI \(SpotifySignInFlow.callbackAddress)."
         }
     }
 }

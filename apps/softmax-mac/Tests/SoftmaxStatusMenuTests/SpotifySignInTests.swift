@@ -1,3 +1,4 @@
+import Network
 import SoftmaxCore
 import XCTest
 @testable import Softmax
@@ -15,13 +16,18 @@ import XCTest
         return condition()
     }
 
-    private func make(status: Int = 200) throws -> (SpotifyAccount, OneItemKeychain) {
+    private func make(status: Int = 200, expectedRedirect: String? = nil) throws -> (SpotifyAccount, OneItemKeychain) {
         let suite = "SpotifySignInTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let keychain = OneItemKeychain()
-        let account = SpotifyAccount(keychain: keychain, defaults: defaults, send: { _ in
-            (Data(#"{"access_token":"A","expires_in":3600,"refresh_token":"R"}"#.utf8), status)
+        let account = SpotifyAccount(keychain: keychain, defaults: defaults, send: { request in
+            if let expectedRedirect {
+                let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+                let fields = URLComponents(string: "http://localhost/?" + body)?.queryItems
+                XCTAssertEqual(fields?.first { $0.name == "redirect_uri" }?.value, expectedRedirect)
+            }
+            return (Data(#"{"access_token":"A","expires_in":3600,"refresh_token":"R"}"#.utf8), status)
         })
         account.clientID = String(repeating: "0a", count: 16)
         return (account, keychain)
@@ -42,13 +48,20 @@ import XCTest
     }
 
     func testTheBrowsersAnswerSignsInAndAForeignOneDoesNot() async throws {
-        let (account, keychain) = try make()
+        let expected = "http://127.0.0.1:43827/spotify/callback"
+        let setup = SpotifyAccountRow.subtitle(signedIn: false, flow: .idle, signOutFailed: false, clientID: "")
+        XCTAssertTrue(setup.contains(expected))
+        let (account, keychain) = try make(expectedRedirect: expected)
         var pages: [URL] = []
         let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
+        defer { flow.cancel() }
         flow.start()
         let opened = await waitFor { !pages.isEmpty }
         XCTAssertTrue(opened)
         let page = try XCTUnwrap(pages.first)
+        let redirect = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "redirect_uri" }?.value
+        XCTAssertEqual(redirect, expected)
         let foreign = try await status(try returned(page, "code=c", state: "other"))
         XCTAssertEqual(foreign, 404)
         XCTAssertEqual(flow.state, .waiting)
@@ -75,6 +88,41 @@ import XCTest
         try? await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(pages.count, 1, "a cancelled sign-in opens no page")
         XCTAssertFalse(account.signedIn)
+    }
+
+    func testAnOccupiedCallbackPortFailsWithoutOpeningTheBrowserAndCanRetry() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: 43827)
+        let occupying = try NWListener(using: parameters)
+        defer { occupying.cancel() }
+        var listening = false
+        occupying.stateUpdateHandler = { change in
+            MainActor.assumeIsolated {
+                if case .ready = change { listening = true }
+            }
+        }
+        occupying.newConnectionHandler = { $0.cancel() }
+        occupying.start(queue: .main)
+        let ready = await waitFor { listening }
+        XCTAssertTrue(ready)
+        guard ready else { return }
+
+        let (account, keychain) = try make()
+        var pages: [URL] = []
+        let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
+        defer { flow.cancel() }
+        flow.start()
+        let failed = await waitFor { if case .failed = flow.state { return true }; return false }
+        XCTAssertTrue(failed, "an occupied registered port must fail instead of choosing another port")
+        XCTAssertTrue(pages.isEmpty)
+        XCTAssertFalse(account.signedIn)
+        XCTAssertNil(keychain.item)
+        occupying.cancel()
+        // Cancellation releases the listener asynchronously on its queue.
+        try? await Task.sleep(for: .milliseconds(200))
+        flow.start()
+        let retried = await waitFor { !pages.isEmpty }
+        XCTAssertTrue(retried, "the existing Connect Spotify action can retry after the port is released")
     }
 
     func testAWrongClientIDOpensNothing() throws {
