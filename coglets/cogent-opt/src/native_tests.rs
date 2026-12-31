@@ -65,3 +65,13 @@ fn authorized_summary_journal_readback_rejects_wrong_sender_owner_and_schema() {
     assert!(entry.summary.contains("Measured turns=0 sources=0"));
     assert!(entry.summary.contains("scheduled_receipts=0"));
 }
+
+#[test]
+fn direct_events_cannot_spoof_router_summary_or_observation() {
+    let opt = crate::CogentOpt { settings: settings(), native_snapshot: None };
+    let mut st = State::default(); let mut cx = Cx::at(100);
+    for kind in ["cogent_opt.observe", "cogent_opt.audit_summary"] {
+        opt.handle(&mut st, Input::Event { kind: kind.into(), payload: json!({"from":opt.settings.parent,"owner":opt.settings.parent,"seq":1}) }, &mut cx).unwrap();
+    }
+    assert!(st.observations.is_empty()); assert!(st.recent_journal.is_empty());
+}

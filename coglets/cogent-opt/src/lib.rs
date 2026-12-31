@@ -72,6 +72,7 @@ impl Coglet for CogentOpt {
                 let _ = patcher::on_outcome(state, cx, &tag, result);
             }
             Input::Timer(_) => {
+                native::coverage(state, cx);
                 let digest = AuditDigest::fresh(&state.observations, cx.now);
                 let point = digest.metric_point(cx.now / 1_000, state.simplifications_applied);
                 state.push_metric(point);

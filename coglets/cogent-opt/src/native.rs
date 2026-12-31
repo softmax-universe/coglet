@@ -111,3 +111,17 @@ pub fn summary(settings: &Settings, state: &mut State, cx: &mut Cx, body: serde_
         target: None, lane: None, dedup_key: None, metrics: None,
     });
 }
+
+#[cfg(test)]
+#[path = "native_tests.rs"]
+mod tests;
+
+pub fn coverage(state: &mut State, cx: &mut Cx) {
+    let c = state.native;
+    let fresh = c.stream_present && c.ingested_at_us.is_some_and(|at| at <= cx.now && cx.now - at <= FRESH_US);
+    journal::record(state, cx, GrowthEntry {
+        ts_ms: cx.now / 1000, kind: "native_coverage".into(), axis: "meta".into(),
+        summary: format!("Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync", c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected),
+        target: None, lane: None, dedup_key: None, metrics: None,
+    });
+}
