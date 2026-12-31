@@ -24,7 +24,8 @@ sequence gaps are counted (including an initially truncated tail). This does
 not deduplicate client HTTP retries which the host has assigned distinct
 sequences. Sequence reset requires a new coglet, not silent cursor reset.
 Observations remain capped at 128. `native_coverage` journal records report
-stream presence, ingestion freshness, accepted/rejected records and gaps, once a
+stream presence, ingestion freshness, accepted records, gaps and the lines
+rejected in the current tail, once a
 stream has been seen. Unchanged coverage repeats every twelve audit intervals.
 Native records have **no turn timestamp**: ingestion freshness does not prove
 original turn age. Turn age, prompt bytes, model rounds, reply class, heard

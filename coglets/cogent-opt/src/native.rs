@@ -111,8 +111,10 @@ impl NativeTurn {
 pub fn ingest(state: &mut State, bytes: Option<&[u8]>, now: u64) {
     state.native.stream_present = bytes.is_some();
     let Some(bytes) = bytes else { return };
+    // Every wake re-reads the tail, so this counts the current tail only.
+    state.native.rejected = 0;
     if bytes.len() > MAX_BYTES {
-        state.native.rejected = state.native.rejected.saturating_add(1);
+        state.native.rejected = 1;
         return;
     }
     // Process at most the rolling tail's lines; incomplete final lines wait for the next wake.
@@ -121,11 +123,11 @@ pub fn ingest(state: &mut State, bytes: Option<&[u8]>, now: u64) {
             break;
         }
         let Ok(turn) = serde_json::from_slice::<NativeTurn>(line) else {
-            state.native.rejected = state.native.rejected.saturating_add(1);
+            state.native.rejected += 1;
             continue;
         };
         if !turn.valid() {
-            state.native.rejected = state.native.rejected.saturating_add(1);
+            state.native.rejected += 1;
             continue;
         }
         if turn.seq <= state.native.cursor {

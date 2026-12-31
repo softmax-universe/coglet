@@ -54,6 +54,13 @@ fn absent_stale_and_invalid_streams_do_not_seed_metrics() {
         ingest(&mut st, Some(&bytes(v)), 100);
     }
     assert!(st.observations.is_empty());
+    // Re-reading the same invalid tail on another wake must not inflate counts.
+    let mut invalid = native(1);
+    invalid["prompt"] = json!("private");
+    for _ in 0..2 {
+        ingest(&mut st, Some(&bytes(invalid.clone())), 100);
+        assert_eq!(st.native.rejected, 1);
+    }
     ingest(&mut st, Some(&bytes(native(1))), 100);
     assert_eq!(
         crate::observer::AuditDigest::recent(&st.observations, 2 * INTERVAL + 101, INTERVAL).turns,
