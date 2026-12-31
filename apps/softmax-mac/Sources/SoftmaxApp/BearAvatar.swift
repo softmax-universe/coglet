@@ -103,12 +103,12 @@ extension BearAvatarProvider {
         self.preferences = preferences
         self.appearanceCache = preferences.appearanceCache
         self.provider = provider
-        if let selection = packPreferences.selection {
-            localPack = LocalAvatarPack(selection: selection, parent: LocalAvatarPackPreferences.directory)
-        }
         let bears = Self.bears(provider), schemes = Self.schemes(provider)
         bear = BearPreferences.resolve(preferences.bear, offered: bears, fallback: BearCatalog.classic.id)
         scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
+        if let selection = packPreferences.selection {
+            localPack = LocalAvatarPack(selection: selection, parent: LocalAvatarPackPreferences.directory)
+        }
     }
 
     /// Bind and display restored pending choices before any network read, including
