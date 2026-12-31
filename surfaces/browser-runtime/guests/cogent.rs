@@ -657,7 +657,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         .iter()
                         .any(|w| (w.older || w.scoped) && outcome["id"] == *w.id);
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
-                        && let Some((to, number, mut body)) = came_back(&mut talk, &outcome, ctx.logical_time)
+                        && let Some((to, number, mut body)) =
+                            came_back(&mut talk, &outcome, ctx.logical_time)
                     {
                         consumed = true;
                         if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
