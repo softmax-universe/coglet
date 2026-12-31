@@ -75,6 +75,17 @@ pub fn heard<H: Host>(
     manifest: &Value,
     event: &Event,
 ) -> Result<bool, HostError> {
+    heard_mode(ctx, manifest, event, false)
+}
+#[cfg(feature = "audit_observer")]
+pub fn heard_stored<H: Host>(
+    ctx: &mut Context<'_, H>, manifest: &Value, event: &Event,
+) -> Result<bool, HostError> {
+    heard_mode(ctx, manifest, event, true)
+}
+fn heard_mode<H: Host>(
+    ctx: &mut Context<'_, H>, manifest: &Value, event: &Event, stored: bool,
+) -> Result<bool, HostError> {
     let payload = serde_json::to_value(&event.payload).unwrap_or_default();
     if event.kind == "page.submit" && payload["target"] == "babybear-audit" {
         let raw = payload["text"].as_str().unwrap_or_default();
@@ -127,8 +138,8 @@ pub fn heard<H: Host>(
         let number = talk.asked;
         // The check and reservation run in the stored coglet's serialized step,
         // not in the tab. Held/replayed controls cannot reserve a fresh number.
-        if (cfg!(feature = "audit_observer") && control.expected_number != Some(number))
-            || (!cfg!(feature = "audit_observer") && control.expected_number.is_some())
+        if (stored && control.expected_number != Some(number))
+            || (!stored && control.expected_number.is_some())
         {
             return Ok(true);
         }
