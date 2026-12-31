@@ -358,6 +358,7 @@ import SoftmaxCore
             // This affects fixtures only; production keyboard focus stays unchanged.
             let started = Date()
             var previous: Data?
+            var penultimate: Data?
             var identicalFrames = 0
             var stable: Data?
             while Date().timeIntervalSince(started) < 2 {
