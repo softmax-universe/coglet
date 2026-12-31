@@ -115,6 +115,47 @@ fn report_routes_without_model_and_settles_after_restart() {
     }
 }
 #[test]
+fn corrupt_audit_state_does_not_block_conversation_outcomes() {
+    for configured in [true, false] {
+        let mut d = Disk::new();
+        d.hears(FACE, "cogent.ask", json!({"number":42,"ask":{"text":"Hello"}}));
+        assert_eq!(d.actions.len(), 1);
+        let model = d.actions.remove(0);
+        assert_eq!(model.capability, "chat.complete");
+        d.files.insert(STATE.into(), b"bad".to_vec());
+        if !configured {
+            d.put("/code/settings.json", json!({}));
+        }
+        let row = json!({"id":"conversation-result","event":{"payload":{
+            "id":model.id,"status":"ok","result":{"payload_json":json!({"text":"Hello back"}).to_string()}
+        }}});
+        d.files.insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
+        d.wake("runtime.inbox", json!({}));
+        let (_, args, body) = d.sent();
+        assert_eq!(args["target_path"], FACE);
+        assert_eq!(body["number"], 42);
+        assert_eq!(body["say"], "Hello back");
+        let talk = crate::talk::read(&mut Context::new(&mut d, 99, 99, 7)).unwrap();
+        assert!(talk.waiting.is_empty());
+        // Repeated wakes cannot reply twice or repair/reset the audit cursor.
+        d.wake("runtime.inbox", json!({}));
+        assert!(d.actions.is_empty());
+        assert_eq!(d.files[STATE], b"bad");
+        if configured {
+            // Audit safety still fails closed rather than starting again at seq 1.
+            let event: Event = serde_json::from_value(json!({
+                "source":format!("surface:{}", "2".repeat(64)),"kind":"router.message",
+                "seq":99,"logical_time":99,"payload":{},"correlation_id":"3".repeat(32)
+            })).unwrap();
+            assert!(heard(&mut Context::new(&mut d, 99, 99, 7), &json!({}), FACE,
+                "cogent.ask", &request(1).to_string(), &event).is_err());
+            assert!(d.actions.is_empty());
+            assert_eq!(d.files[STATE], b"bad");
+        }
+    }
+}
+
+#[test]
 fn closed_bounds_sender_kind_target_and_direct_event_refusals() {
     for change in [
         json!({"measured_turns":-1}),
