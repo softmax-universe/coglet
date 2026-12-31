@@ -279,7 +279,7 @@ import XCTest
         session.dispose()
     }
 
-    private func assertSearchingContrast(_ host: NSView, dark: Bool) throws {
+    private func assertSearchingContrast(_ host: NSView, dark: Bool, identifier: String = "pdf-searching") throws {
         // Render precisely 1 pixel per point. Sample only the searching label's region.
         let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == "pdf-searching" })
         let rect = label.convert(label.bounds, to: host)
