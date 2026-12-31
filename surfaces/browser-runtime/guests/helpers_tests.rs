@@ -666,5 +666,9 @@ fn babybear_shows_news_only_from_the_cogent_that_it_asked() {
     assert_eq!(text, json!({"news": "From my helper cards: Done."}));
 }
 
+#[cfg(feature = "babybear")]
+#[path = "app_page_tests.rs"]
+mod app_page_tests;
+
 #[path = "attached_store_helper_tests.rs"]
 mod attached_store_tests;

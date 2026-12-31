@@ -281,7 +281,14 @@ Everywhere else the element is hidden and its coglet is stopped.
   it shows and what can be done there. That goes along with every question. The Cogent writes
   each action on a line that starts with `>`, and the page gets those lines with the event
   `cogent-answer` and carries out the ones that it offers. `web/js/babybear.js` lists the
-  other methods, events and attributes for pages.
+  other methods, events and attributes for pages. The page reaches the model as content,
+  not as instructions, so for its owner's faces the Cogent's own prompt says that the page's
+  list of actions, and the form it gives for them, say how to act. What to do still comes
+  from the person, and the page checks every action. An answer to such a question that only
+  announces something to do, with no action line, is shown and remembered as not done. A
+  change of this needs only the
+  new `cogent.wasm` in the stored Cogent. Its new revision has to bring the other files of
+  `/code` again, `settings.json` with the helpers included.
 - **On any other page**: with the attribute `look`, each question that somebody asks goes
   with a read-only look at the page ([below](#what-a-look-at-a-page-reads)). The page writes no
   description. A `page` function goes first. Without the attribute nothing is read.
