@@ -32,6 +32,12 @@
     "subscriptions": ["page.submit", "router.message"],
     "required_capabilities": ["page.submit", "page.render", "router.message", "router.send"]
   },
+  "page": {
+    "wasm": "page_bridge.wasm",
+    "subscriptions": ["router.message"],
+    "required_capabilities": ["router.message", "router.send", "page.describe", "page.act"],
+    "forget_read_answers": true
+  },
   "echo": {
     "wasm": "chat.wasm",
     "subscriptions": ["router.message"],

@@ -137,3 +137,29 @@ test("Connect preserves origin-checked sizing and dismissal", () => {
   message("https://cogora.test", { cogent: "hidden" });
   assert.equal(removed, true);
 });
+
+for (const features of [undefined, ["page-adapter-v1"]]) test(`Worker forwards features and tells visibility only where taken (${features})`, async () => {
+  const say = await worker(features);
+  assert.deepEqual(sent, []);
+  say({ type: "page-visibility", visible: true });
+  say({ type: "page-visibility", visible: false });
+  assert.deepEqual(sent, features ? [true, false].map((visible) => ({ type: "page_visibility", visible })) : []);
+  serverFrame({ type: "registered", runtime_id: "r2", features });
+  assert.equal(sent.length, features ? 3 : 0, "a registration is told what the page last said");
+  const before = sent.length;
+  serverClose("lost");
+  say({ type: "page-visibility", visible: true });
+  assert.equal(sent.length, before);
+});
+
+test("Worker forwards Cogora's features with connected", async () => {
+  for (const [features, forwarded] of [[["page-adapter-v1"], ["page-adapter-v1"]], [undefined, []]]) {
+    globalThis.features = features;
+    const posted = [];
+    globalThis.self = { location: { href: "http://page.invalid/worker.js", origin: "http://page.invalid" },
+      postMessage: (m) => posted.push(m) };
+    await import(`${pathToFileURL(`${js}/worker.js`)}?${count++}`);
+    while (!posted.some(({ event }) => event === "connected")) await new Promise(setImmediate);
+    assert.deepEqual(posted.find(({ event }) => event === "connected").features, forwarded);
+  }
+});

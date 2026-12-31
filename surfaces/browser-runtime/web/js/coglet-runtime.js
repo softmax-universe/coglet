@@ -11,6 +11,9 @@
 //                                       with the value of its first field
 //   <p data-coglet-output="chat">       accepts page.render {target: "chat", text}
 //
+// A top-level page of Cogora's own origin can also give an adapter to `registerPageAdapter`,
+// which then answers page.describe and page.act.
+//
 // A page of the Softmax extension has a copy of these files and names Cogora:
 //
 //   <meta name="cogora" content="https://cogora.nexus.softmax.com">
@@ -32,6 +35,10 @@ const UNKNOWN_FACE = { active: false, theirs: undefined, winner_kind: null };
 const FACE_PATIENCE = 5000; // Without an answer by then the page goes by what it knows itself.
 const faces = new Set();
 let faceKind, face = NO_FACE, facePatience;
+let adapter; // what `registerPageAdapter` was given
+// As `core/src/page.catalog.json`. The core refuses a longer answer, and the coglet would
+// never hear of the action again.
+const MOST_DESCRIBED = 12 * 1024, MOST_PAYLOAD = 16 * 1024;
 
 function run() {
   const url = new URL("./worker.js", import.meta.url);
@@ -40,6 +47,7 @@ function run() {
   for (const name of packaged) url.searchParams.append("coglet", new URL(name, document.baseURI));
   const mine = worker = new Worker(url, { type: "module", name: "coglet-runtime" });
   if (faceKind) mine.postMessage({ type: "face-join", kind: faceKind });
+  if (adapter) tellVisibility();
   mine.onmessage = ({ data }) => {
     wait = 1000;
     if (mine === worker) handlers[data.type]?.(data);
@@ -92,6 +100,48 @@ function render({ target, text }) {
   return { status: "succeeded", result: {} };
 }
 
+function failed(code, message) {
+  return { status: "failed", error: { code, message, retryable: false } };
+}
+
+/** `page.describe` and `page.act`, by the page's adapter. It does not throw. */
+async function adapt({ capability, args }) {
+  if (!adapter) return failed("unavailable", "this page has no adapter");
+  const bytes = (text) => new TextEncoder().encode(text);
+  try {
+    if (capability === "page.describe") {
+      const { text } = await adapter.describe();
+      if (typeof text !== "string") return failed("internal", "the adapter gave no text");
+      // Cut at a whole character.
+      const whole = bytes(text.toWellFormed()).slice(0, MOST_DESCRIBED);
+      return { status: "succeeded", result: { text: new TextDecoder().decode(whole, { stream: true }) } };
+    }
+    // Hidden, not unfocused: somebody who types in another app can still watch this page.
+    if (document.hidden) return failed("unavailable", "the page is hidden");
+    if (bytes(args.payload_json).length > MOST_PAYLOAD) return failed("invalid_argument", "payload_json is over 16 KiB");
+    const { payload_json } = await adapter.act({ payload_json: args.payload_json });
+    if (typeof payload_json !== "string") return failed("internal", "the adapter gave no payload_json");
+    if (bytes(payload_json).length > MOST_PAYLOAD) return failed("resource_exhausted", "the answer is over 16 KiB");
+    return { status: "succeeded", result: { payload_json: payload_json.toWellFormed() } };
+  } catch (error) {
+    return failed("internal", String(error).slice(0, 500) || "the adapter failed");
+  }
+}
+
+function tellVisibility() {
+  worker.postMessage({ type: "page-visibility", visible: !document.hidden });
+}
+
+/** Lets coglets read and drive this page: `describe()` gives `{text}`, and
+ *  `act({payload_json})` gives `{payload_json}`. Both may be async. Only a top-level page of
+ *  Cogora's own origin may, never a frame or a copy elsewhere. Returns whether it may. */
+export function registerPageAdapter({ describe, act }) {
+  if (parent !== globalThis || !/^https?:$/.test(location.protocol) || location.origin !== cogora.origin) return false;
+  adapter = { describe, act };
+  tellVisibility();
+  return true;
+}
+
 // Private intervals never cross the parent boundary.
 function pageReporting(session) { presence?.interval(session); }
 function tellFace(state) {
@@ -102,13 +152,19 @@ function tellFace(state) {
 const handlers = {
   "page-reporting": ({ session }) => pageReporting(session),
   action({ action }) {
-    const done = action.capability === "page.render"
-      ? render(action.args)
-      : { status: "failed", error: { code: "permission_denied", message: "not offered", retryable: false } };
-    worker.postMessage({
-      type: "outcome",
-      outcome: { id: action.id, correlation_id: action.correlation_id, ...done },
-    });
+    const mine = worker;
+    // An answer that comes after a restart is for a Worker that is gone.
+    const answer = (done) => {
+      if (mine !== worker) return;
+      mine.postMessage({
+        type: "outcome",
+        outcome: { id: action.id, correlation_id: action.correlation_id, ...done },
+      });
+    };
+    if (action.capability === "page.describe" || action.capability === "page.act") {
+      return void adapt(action).then(answer);
+    }
+    answer(action.capability === "page.render" ? render(action.args) : failed("permission_denied", "not offered"));
   },
   "step-begin"({ coglet, wall }) {
     clearTimeout(overrun);
@@ -150,7 +206,10 @@ document.addEventListener("submit", (event) => {
 
 /** Look whether Cogora still knows this runtime, and connect again if not. */
 export function check() { worker.postMessage({ type: "check" }); }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+document.addEventListener("visibilitychange", () => {
+  if (adapter) tellVisibility();
+  if (!document.hidden) check();
+});
 // The connection of the last network is dead, but nobody says so.
 addEventListener("online", () => worker.postMessage({ type: "renew" }));
 

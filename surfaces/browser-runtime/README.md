@@ -128,7 +128,25 @@ runs or another page shows it.
 
 Each guest is its own WebAssembly instance with its own memory. It reaches the
 page only through elements that the page marked: `data-coglet-click` and
-`data-coglet-submit` send events, and `data-coglet-output` accepts text.
+`data-coglet-submit` send events, and `data-coglet-output` accepts text. The one other way
+is an adapter that the page itself registers.
+
+## A site that coglets can use
+
+A top-level page of Cogora's own origin can call `registerPageAdapter({ describe, act })` from
+`coglet-runtime.js`. `page.describe` then returns `describe()`'s `{ text }`, cut to 12 KiB, and
+`page.act` gives `act()` a `{ payload_json }` and returns its `{ payload_json }`, each at most
+16 KiB. A hidden page does not act. Framed pages and extension copies cannot register.
+
+`guests/page_bridge.rs` (`page` in `guests/manifests.json`) passes these on without a model. It
+takes a `router.message` with `{"op": "describe"}` or `{"op": "act", "payload_json": ...}` and
+sends the sender a `page.reply` with `{"status", "result"}` or `{"status", "error"}`.
+
+The playground registers an adapter, whose `payload_json` is `{"lines": [...]}` (at most 40
+actions) and answers `{"did", "missed"}`. For an account it also asks
+`POST /v1/runtimes/{id}/page` to run that coglet. It does so, and says whether it shows
+(`{"type": "page_visibility", "visible"}`), only if Cogora's `registered` lists the feature
+`page-adapter-v1`. A Cogora without it sees no change.
 
 ## A graph without Cogora
 
