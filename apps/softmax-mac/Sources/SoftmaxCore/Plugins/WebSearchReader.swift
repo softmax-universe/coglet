@@ -7,8 +7,33 @@ import FoundationXML
 /// Commons (images/video). Media results retain their source page for attribution.
 @MainActor public final class WebSearchReader: WebReading {
     public typealias Load = @Sendable (URL) async throws -> WebHTTP.Response
+    public typealias Backoff = @Sendable (Duration) async throws -> Void
     private let load: Load
-    public init(load: @escaping Load = { try await WebHTTP.get($0) }) { self.load = load }
+    private let backoff: Backoff
+    public init(load: @escaping Load = { try await WebHTTP.get($0) },
+                backoff: @escaping Backoff = { try await Task.sleep(for: $0) }) {
+        self.load = load
+        self.backoff = backoff
+    }
+
+    /// Cirrus can return HTTP 200 for overload. Retry only that transient failure,
+    /// with bounded, cancellable delays; never forward provider text as instructions.
+    private func media(_ url: URL) async throws -> [String: Any] {
+        for attempt in 0...2 {
+            try Task.checkCancellation()
+            let response = try await load(url)
+            let root = try JSONSerialization.jsonObject(with: response.data) as? [String: Any]
+            let code = (root?["error"] as? [String: Any])?["code"] as? String
+            if code == "cirrussearch-too-busy-error" || response.apiError == "cirrussearch-too-busy-error" {
+                guard attempt < 2 else { throw WebToolFailure.mediaSearchBusy }
+                try await backoff(.milliseconds(attempt == 0 ? 250 : 750))
+                continue
+            }
+            guard let root, root["error"] == nil, response.apiError == nil else { throw WebToolFailure.unavailable }
+            return root
+        }
+        throw WebToolFailure.mediaSearchBusy
+    }
 
     public func fetch(_ url: URL) async throws -> [String: Any] {
         let response = try await load(WebTools.publicURL(url.absoluteString))
