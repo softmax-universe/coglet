@@ -42,6 +42,8 @@ enum Unavailable {
 struct State {
     seq: u64,
     pending: Option<Pending>,
+    #[serde(default)]
+    requests: std::collections::BTreeMap<String, u64>,
 }
 #[derive(Deserialize, Serialize)]
 struct Pending {
@@ -96,10 +98,13 @@ pub fn heard<H: Host>(
         return Ok(true);
     }
     let mut s = state(ctx)?;
+    if s.requests.get(from).is_some_and(|n| r.number <= *n) { return Ok(true); }
     if s.pending.is_some() {
         crate::cogent::reply(ctx, manifest, from, r.number, json!({"audit_summary":{"status":"busy"}}), event)?;
         return Ok(true);
     }
+    s.requests.retain(|p, _| c.observers.contains(p));
+    s.requests.insert(from.into(), r.number);
     s.seq = s.seq.checked_add(1).ok_or(HostError::InvalidArgument)?;
     let mut summary = serde_json::to_value(r.audit_report).map_err(|_| HostError::InvalidArgument)?;
     summary["owner"] = json!(c.owner);
