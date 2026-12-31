@@ -88,3 +88,6 @@ mod audit;
 mod audit_report;
 #[cfg(feature = "babybear")]
 mod face_audit;
+
+#[cfg(feature = "audit_observer")]
+mod audit_observer;

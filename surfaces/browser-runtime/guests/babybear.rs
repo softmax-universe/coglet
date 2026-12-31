@@ -30,7 +30,9 @@ use crate::talk::{
     MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, split,
 };
 use crate::{act, inbox, manifest};
-use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
+use coglet_guest_rust::{Context, Event, Host, HostError};
+#[cfg(not(feature = "audit_observer"))]
+use coglet_guest_rust::coglet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -128,7 +130,7 @@ struct Submitted {
     news: bool,
 }
 
-#[coglet]
+#[cfg_attr(not(feature = "audit_observer"), coglet)]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     let manifest = manifest(ctx)?;
     let mut inbox_read = false;
