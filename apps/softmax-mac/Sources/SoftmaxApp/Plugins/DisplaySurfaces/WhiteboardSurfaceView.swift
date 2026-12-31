@@ -47,7 +47,7 @@ struct WhiteboardSurfaceView: View {
                                    message: $message)
             Text(message.isEmpty ? "Draw or circle to annotate. Pan with the Pan tool or scroll; pinch to zoom. Notes are included in the Cogent’s next snapshot." : message)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(10)
-        }.softmaxFont(SoftmaxDesignTokens.fontBody)
+        }.coordinateSpace(name: "whiteboard-surface").softmaxFont(SoftmaxDesignTokens.fontBody)
             .background(WhiteboardExportWindow(saver: saver))
             .onDisappear { saver.invalidate() }
     }

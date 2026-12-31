@@ -13,7 +13,6 @@ struct WhiteboardDragControls: View {
             target("Drag PNG", png: true)
             Spacer(minLength: 0)
         }
-        .coordinateSpace(name: "whiteboard-drag")
         .onPreferenceChange(WhiteboardDragFrames.self, perform: frames)
     }
     private func target(_ title: String, png: Bool) -> some View {
@@ -30,7 +29,7 @@ struct WhiteboardDragControls: View {
             .onDrag { provider(png) }
             .background(GeometryReader { geometry in
                 Color.clear.preference(key: WhiteboardDragFrames.self,
-                    value: [title: geometry.frame(in: .named("whiteboard-drag"))])
+                    value: [title: geometry.frame(in: .named("whiteboard-surface"))])
             })
     }
 }

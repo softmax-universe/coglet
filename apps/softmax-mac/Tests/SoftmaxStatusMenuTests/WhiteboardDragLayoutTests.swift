@@ -29,8 +29,9 @@ import XCTest
                     XCTAssertGreaterThan(rect.height, 24)
                     XCTAssertGreaterThan(rect.width, 60)
                     XCTAssertGreaterThanOrEqual(rect.minX, 0)
-                    XCTAssertLessThanOrEqual(rect.maxX, 296 + 1, "targets must not require horizontal scrolling")
+                    XCTAssertLessThanOrEqual(rect.maxX, 308 + 1, "targets must not require horizontal scrolling")
                     XCTAssertGreaterThanOrEqual(rect.minY, -1)
+                    XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(rect))
                 }
                 XCTAssertLessThanOrEqual(svg.maxX + 11, png.minX)
                 XCTAssertEqual(svg.height, png.height, accuracy: 1)
