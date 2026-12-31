@@ -35,6 +35,7 @@ import SoftmaxCore
     var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var allowsLiveFrames: Bool { !gesture.provisional(at: now()) }
     var recording = false { didSet {
+        resetTypingChord()
         _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
         down = false; pendingModifier = nil; onEvent?(.cancelled)
     } }
