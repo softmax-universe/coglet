@@ -563,7 +563,7 @@ fn store_history_is_bounded_and_legacy_files_remain_readable() {
 }
 
 #[test]
-fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
+fn private_reference_scope_survives_chrome_outcomes() {
     for mode in ["chrome-answer", "chrome-failure"] {
         let mut f = attached();
         let id = search(&mut f);
@@ -577,7 +577,7 @@ fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
             FACE,
             "cogent.ask",
             json!({"number":2,"ask":{
-            "text":"Use the note", "chrome":{"tasks":mode != "helper"}}}),
+            "text":"Use the note", "chrome":{"tasks":true}}}),
         );
         let (model, request) = f.model();
         assert!(request.contains("violet marker"));
