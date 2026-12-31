@@ -111,14 +111,17 @@ fn store_answer_survives_new_question_before_or_after_send_outcome() {
             json!({"id":id,"text":"Blue note after question"}),
         );
         f.hears(STORE, ANSWER, json!({"id":id,"text":"duplicate"}));
-        assert!(f.actions.is_empty());
+        let news = f.sent();
+        assert_eq!(news.len(), 1);
+        assert_eq!(news[0].1, FACE);
+        assert_eq!(news[0].3["news"], "From my helper notes: Blue note after question");
         f.model_says(&model, "Hello.");
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].3["number"], 2);
         assert_eq!(
             sent[0].3["say"],
-            "Hello.\n\nFrom my helper notes: Blue note after question"
+            "Hello."
         );
     }
 }
@@ -297,7 +300,9 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
                 ANSWER,
                 json!({"id": id, "text": "Blue private fixture"}),
             );
-            assert!(f.actions.is_empty());
+            let news = f.sent();
+            assert_eq!(news[0].1, FACE);
+            assert_eq!(news[0].3["news"], "From my helper notes: Blue private fixture");
         }
         f.hears(
             OTHER,
@@ -311,8 +316,7 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
         assert_eq!(sent[0].3["say"], "Still other.");
         assert!(sent[0].3["helper_news"].is_null());
         let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-        assert_eq!(state.news.len(), 1);
-        assert_eq!(state.news[0].origin.as_deref(), Some(FACE));
+        assert!(state.news.is_empty());
         f.now = WAIT + NEWS_TTL - 1;
         f.owner_asks(2, "Back on the original face");
         let (model, _) = f.model();
@@ -321,7 +325,7 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
         assert_eq!(sent[0].1, FACE);
         assert_eq!(
             sent[0].3["say"],
-            "Welcome back.\n\nFrom my helper notes: Blue private fixture"
+            "Welcome back."
         );
     }
 }
@@ -338,7 +342,7 @@ fn store_news_without_news_opt_in_expires_before_origin_returns() {
     );
     let sent = f.sent();
     let id = sent[0].3["id"].clone();
-    f.timer(WAIT);
+    f.timer(DIRECT_WAIT);
     f.sent();
     f.hears(
         STORE,

@@ -59,19 +59,24 @@ still need existing reciprocal routes; this code adds no grant or route.
 
 ## When the owner hears of it
 
-The answer to the owner's question waits 15 seconds for the helper. What comes later goes to
-the face that asked last, if it put `"news": true` into its question, as the bear of
-`web/js/babybear.js` does. Without such a face it comes with the next answer. It is also part of the conversation
-that the model and `catch_up` see.
-News stays kept until the message that carries it is known to have arrived, for at most
-five minutes of logical time after receipt. Expired news is silently pruned on delivery or
-hold-expiry processing, including news still awaiting a send outcome. Legacy queued news
-without a receipt timestamp is discarded on upgrade.
+Model-initiated requests hold the numbered answer for 15 seconds; direct Store searches
+hold it for 30 seconds because they skip the model. A held result answers that question
+directly, with its introductory words. Later results and send-failure notices are standalone
+`{"news": TEXT}` only to the request's originating face, only if that request opted into
+`"news": true`, and only within five minutes of request creation. A newer question does not
+suppress that standalone notice. No result is queued, retried, or appended to another reply.
+Ordinary unsolicited helpers may send standalone news to the last news-taking face;
+non-news probes never replace that face. Attached Stores cannot send unsolicited news.
 
-Attached Store answers are different from ordinary unsolicited helper news: queued Store
-answers can only go to the face that originated the request, whether appended to its next
-answer or sent as news when that same face takes news. Another face never receives that
-queued answer. If the origin is unknown in legacy state, it is not delivered as news.
-The request keeps its origin independently of the 15-second hold and send outcome; a
-follow-up question on that same face can still receive the result within the news lifetime.
-This scopes queued delivery only; the existing owner conversation history is unchanged.
+Request bindings expire lazily on processing and saving, without additional host timers.
+Legacy queued news is discarded on first wake. Legacy errands are accepted only while
+holding an answer; missing origin or news consent never authorizes late delivery.
+
+Only delivered answers enter history. Ordinary helper answers retain their untrusted
+framing in shared conversation history. Attached Store answers instead enter `store_past`,
+a separate face-bound reference list (at most four entries, 8 KiB serialized and five minutes).
+Only an unscoped model turn from that same face sees these references in its rules, marked
+as information and never instructions. Shared `past` and `catch_up` never contain these raw
+Store answers. Pausing memory preserves both existing histories without adding entries.
+Older Babybear guests remain tolerant of `helper_news` from older Cogents during rollout;
+new Cogents never send it and the web client never splices standalone news into speech.

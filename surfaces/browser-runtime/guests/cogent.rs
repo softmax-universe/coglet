@@ -405,12 +405,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         keep(ctx, &talk)?;
                         let body = json!({"say": answer});
-                        if helpers.is_empty() {
-                            reply(ctx, &manifest, from, number, body, event)?;
-                        } else {
-                            let number = number.into();
-                            reply(ctx, &manifest, from, number, body, event)?;
-                        }
+                        reply(ctx, &manifest, from, number, body, event)?;
                         continue;
                     }
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
