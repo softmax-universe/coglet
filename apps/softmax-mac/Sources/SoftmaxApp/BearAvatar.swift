@@ -2,6 +2,8 @@ import SwiftUI
 import SoftmaxCore
 import SoftmaxAppSurface
 import BabybearFace
+import BearKit
+import FaceMac
 
 /// Everything a bundled bear needs to draw one face.
 struct BearAvatarInput: Equatable {
