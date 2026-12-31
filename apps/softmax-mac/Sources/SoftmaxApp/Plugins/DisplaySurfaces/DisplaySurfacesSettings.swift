@@ -46,7 +46,7 @@ struct DisplaySurfacesSettings: View {
     static func urlPrompt() -> (alert: NSAlert, field: NSTextField) {
         let alert = NSAlert()
         alert.messageText = "Open URL in Surface"
-        alert.informativeText = "https:// pages, images and movies; http:// only for localhost."
+        alert.informativeText = "https:// pages, images, movies and audio; http:// only for localhost. For local PDFs, use Open File in Surface."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         field.placeholderString = "https://example.com"
         alert.accessoryView = field
