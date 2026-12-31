@@ -136,6 +136,36 @@ try {
       const result = {zip:signal.zip,level:signal.level}; stage.dispose(); return result;
     }), {zip:true,level:.7});
   });
+  await check('repeated poke restarts loaded animated playback', async page => {
+    await page.evaluate(async () => {
+      const { Stage3D } = await import('/js/babybear/bear-stage.js');
+      const { BearPlayer } = await import('/js/babybear/bear-player.js');
+      const show = Stage3D.prototype.show, play = BearPlayer.prototype.play;
+      window.pokes = []; window.plays = 0;
+      Stage3D.prototype.show = function(name, clock) {
+        if (name === 'poke') pokes.push(clock);
+        return show.call(this, name, clock);
+      };
+      BearPlayer.prototype.play = function(name, ...args) {
+        if (name === 'poke') window.plays++;
+        return play.call(this, name, ...args);
+      };
+    });
+    await add(page); await solid(page);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      window.clock = performance.now(); performance.now = () => window.clock;
+      bear.feel('poke'); window.firstPlays = plays;
+      window.clock += 900; bear.feel('poke');
+    });
+    const replay = await page.evaluate(() => ({ pokes, plays, firstPlays }));
+    assert.equal(replay.pokes.length, 2, 'same beat starts a second instance before expiry');
+    assert.ok(Math.abs(replay.pokes[1] - replay.pokes[0] - .9) < .001);
+    assert.equal(replay.plays, replay.firstPlays + 1, 'loaded BearPlayer really replays');
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => pokes.length), 2, 'ordinary draws do not restart');
+  });
   await check('no request until visible, including offscreen', async (page, requests) => {
     await add(page, undefined, false); await page.waitForTimeout(200); assert.deepEqual(requests, []);
     await page.evaluate(() => { bear.style.marginTop='2000px'; bear.setAttribute('early',''); bear.remove(); document.body.append(bear); });
