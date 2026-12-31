@@ -103,10 +103,9 @@ import XCTest
         }
         XCTAssertFalse(buttons.isEmpty, "\(context) AX tree: \(accessible.map { "\(type(of: $0)): \(accessibilityValue($0, .role) ?? "nil")" })")
         for (id, label) in [("url", "Open URL in Surface…"), ("file", "Open File in Surface…")] {
-            // AppKit exposes a text button's visible name as AXTitle. AXLabel
-            // describes an accessibility override and need not be populated by
-            // SwiftUI's native Form button. Require the full name in either
-            // public attribute, retaining the role and enabled-state assertions.
+            // Native text buttons expose AXTitle; an overridden accessible
+            // name can use AXDescription. Require the complete name, role and
+            // enabled value even for virtual SwiftUI elements.
             let button = try XCTUnwrap(buttons.first {
                 accessibilityValue($0, .title) as? String == label
                     || accessibilityValue($0, .description) as? String == label
