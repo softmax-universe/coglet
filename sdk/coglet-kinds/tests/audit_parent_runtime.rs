@@ -34,7 +34,7 @@ fn authenticated_parent_summary_reaches_persisted_journal_and_replays() {
     for n in 1..=2 {
         h.send(FACE,PARENT,"cogent.ask",request(n));
         h.until(|h|h.outside.iter().any(|(_,_,b)| b["number"]==n && b["audit_summary"]["status"]=="sent"));
-        h.until(|h|h.state(CHILD)["native"]["summary_cursor"]==n);
+        h.until(|h|h.files(&c).contains_key("/data/state.json") && h.state(CHILD)["native"]["summary_cursor"]==n);
         let journal=h.state(CHILD)["recent_journal"].clone();
         let entries:Vec<_>=journal.as_array().unwrap().iter().filter(|e|e["kind"]=="audit_summary").collect();
         assert_eq!(entries.len(),n as usize);
