@@ -108,6 +108,11 @@ import SoftmaxCore
                     model.onboardingStep = 2
                     try capture("onboarding-login-\(status.rawValue)", NSSize(width: 620, height: 600), OnboardingView(model: model, openSettings: {}, finish: {}))
                 }
+                // Prepare the real raster batch before mounting the hosting graph.
+                // Metal asset/pipeline creation is setup, not a changing frame. Keep
+                // the three-frame, two-second stability proof below unchanged.
+                let avatarPictures = AvatarPictures()
+                avatarPictures.load(looks: model.bears)
                 for tab in SettingsTab.allCases {
                     model.selectedTab = tab
                     // All of Plugins, because its widest rows are far down the page.
