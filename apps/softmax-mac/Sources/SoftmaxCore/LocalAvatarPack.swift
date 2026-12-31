@@ -9,6 +9,7 @@ import Glibc
 /// An explicit local import, not a Cogent storage/sync API. Only app-owned snapshots
 /// are persisted. A retired snapshot survives until outstanding readers release it.
 public final class LocalAvatarPack: @unchecked Sendable {
+    private struct ImportError: Error { let reason: String }
     public struct Selection: Codable, Equatable, Sendable {
         public let id: UUID
         public var choice: AvatarPack.Choice
@@ -39,23 +40,23 @@ public final class LocalAvatarPack: @unchecked Sendable {
         guard attrs[.type] as? FileAttributeType == .typeDirectory,
               (attrs[.posixPermissions] as? NSNumber)?.intValue == 0o700,
               (attrs[.ownerAccountID] as? NSNumber)?.uint32Value == getuid() else {
-            throw AvatarPackError(reason: "private local pack storage unavailable")
+            throw ImportError(reason: "private local pack storage unavailable")
         }
         let id = UUID(), target = parent.appendingPathComponent(id.uuidString)
         guard target.withUnsafeFileSystemRepresentation({ $0.map { mkdir($0, 0o700) } ?? -1 }) == 0 else {
-            throw AvatarPackError(reason: "new private snapshot required")
+            throw ImportError(reason: "new private snapshot required")
         }
         do {
             // Bound the second read too: the original folder may have changed since admission.
             let handle = try FileHandle(forReadingFrom: directory.appendingPathComponent("pack.json"))
             defer { try? handle.close() }
             let manifest = try handle.read(upToCount: (1 << 20) + 1) ?? Data()
-            guard manifest.count <= 1 << 20 else { throw AvatarPackError(reason: "manifest too large") }
+            guard manifest.count <= 1 << 20 else { throw ImportError(reason: "manifest too large") }
             try manifest.write(to: target.appendingPathComponent("pack.json"))
             let names = try files.contentsOfDirectory(atPath: bundled.path)
             for avatar in admitted.avatarIDs {
                 guard let name = names.first(where: { $0.hasSuffix("-\(avatar).bear") }) else {
-                    throw AvatarPackError(reason: "bundled avatar unavailable")
+                    throw ImportError(reason: "bundled avatar unavailable")
                 }
                 try files.copyItem(at: bundled.appendingPathComponent(name),
                                    to: target.appendingPathComponent(avatar + ".bear"))
