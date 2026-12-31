@@ -123,7 +123,7 @@ import XCTest
             let host = Host(policy: policy)
             let manager = DisplaySurfaceManager(host: host, policy: policy)
             defer { host.windows.forEach { $0.close() } }
-            for index in 0..<DisplaySurfaceManager.maxSurfaces { try manager.open(.text("Keep \(index)")) }
+            for index in 0..<(DisplaySurfaceManager.maxSurfaces - 1) { try manager.open(.text("Keep \(index)")) }
             let sceneID = try manager.open(.scene3d(shown))
             let surfaces = manager.list()
             let windows = host.windows.compactMap(\.window)
