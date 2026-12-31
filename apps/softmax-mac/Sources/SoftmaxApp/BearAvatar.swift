@@ -49,7 +49,49 @@ extension BearAvatarProvider {
         preferences.scheme = scheme
         preferences.appearanceSync.choose(bear: false)
     } }
+    @Published private(set) var localPack: LocalAvatarPack?
+    @Published var packMessage: String?
+    @Published private(set) var importingPack = false
+    private var packGeneration = UUID()
+    private let packPreferences = LocalAvatarPackPreferences()
     private var receiving = false
+
+    /// The file picker is the explicit local selection; never infer one from maker output.
+    func selectLocalPack(_ directory: URL) {
+        let generation = UUID()
+        packGeneration = generation
+        importingPack = true
+        packMessage = nil
+        Task { @MainActor in
+            let worker = Task.detached(priority: .userInitiated) {
+                let access = directory.startAccessingSecurityScopedResource()
+                defer { if access { directory.stopAccessingSecurityScopedResource() } }
+                return try LocalAvatarPack.importing(directory: directory, bundled: BearKitResources.folder,
+                                                     parent: LocalAvatarPackPreferences.directory)
+            }
+            do {
+                let pack = try await worker.value
+                guard packGeneration == generation else { pack.retire(); return }
+                localPack?.retire()
+                packPreferences.selection = pack.selection
+                localPack = pack
+                packMessage = "Local avatar, colors and idle behavior selected. Style and outfit are not drawn."
+            } catch {
+                guard packGeneration == generation else { return }
+                packMessage = "This local pack could not be used. Your current face is unchanged."
+            }
+            importingPack = false
+        }
+    }
+
+    func useBundledAppearance() {
+        packGeneration = UUID()
+        importingPack = false
+        localPack?.retire()
+        localPack = nil
+        packPreferences.selection = nil
+        packMessage = nil
+    }
     private let appearanceCache: BearAppearanceCache
     let provider: (any BearAvatarProvider)?
     private let preferences: BearPreferences
