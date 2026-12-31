@@ -773,6 +773,24 @@ fn only_promises(say: &str) -> bool {
         })
 }
 
+// Deliberately recognize only a single name/pronoun with a few UI noun suffixes.
+// Anything more complex is left intact: inferring English clauses by excluding
+// words kept erasing conditional offers and answers. Missing a promise is safer.
+fn promise_target(mut target: &str) -> bool {
+    for suffix in [" now", " from here", " cleanly"] {
+        target = target.strip_suffix(suffix).unwrap_or(target);
+    }
+    target = target.strip_prefix("to ").unwrap_or(target);
+    target = target.strip_prefix("the ").unwrap_or(target);
+    for suffix in [" lane and its chat", " lane", " forge"] {
+        if let Some(name) = target.strip_suffix(suffix) {
+            target = name;
+            break;
+        }
+    }
+    !target.is_empty() && target.chars().all(char::is_alphanumeric)
+}
+
 fn can(manifest: &Value, capability: &str) -> bool {
     let all = manifest["required_capabilities"].as_array();
     all.is_some_and(|all| all.iter().any(|it| it == capability))
