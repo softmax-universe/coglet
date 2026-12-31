@@ -80,3 +80,6 @@ mod avatar_chat;
 mod page_bridge;
 #[cfg(feature = "cogent")]
 mod settings;
+
+#[cfg(feature = "cogent")]
+mod audit;

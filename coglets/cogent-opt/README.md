@@ -36,6 +36,11 @@ ones; there is no stale baseline fallback. This is sampled source coverage, not 
 
 ## Structured audit summaries
 
+The deterministic parent producer and exact permitted invocation are documented in
+[parent audit reports](../../surfaces/browser-runtime/guests/audit-summary.md).
+It uses the existing authenticated router transport and configured child only;
+source changes do not install either stored guest.
+
 `cogent_opt.audit_summary` is accepted only as a host-authenticated router
 message from the existing parent/observer allowlist. Direct `Input::Event`
 payloads cannot assert sender authority. The body is closed:

@@ -229,6 +229,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let from = payload["sender_path"].as_str().unwrap_or_default();
                 let body: Value = serde_json::from_str(json).unwrap_or_default();
                 let kind = payload["kind"].as_str().unwrap_or_default();
+                if crate::audit::heard(ctx, &manifest, from, kind, json, event)? {
+                    continue;
+                }
                 if kind == "store.result" {
                     form_details::heard(ctx, &manifest, from, kind, &body, event)?;
                     continue;
@@ -604,6 +607,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 wanted.extend(form_details::waiting(ctx)?);
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
                 wanted.extend(apps::waiting(ctx)?);
+                // Audit is optional: unreadable audit state must not stall other
+                // outcomes. Do not reset its cursor or settle unrecognized sends.
+                let audit_waiting = crate::audit::waiting(ctx).unwrap_or_default();
+                wanted.extend(audit_waiting.iter().cloned());
                 let helpers = helpers::configured(ctx)?;
                 if !helpers.is_empty() {
                     wanted.extend(helpers::waiting(ctx)?);
@@ -611,6 +618,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut answers = Vec::new();
                 let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
+                    if audit_waiting.iter().any(|id| outcome["id"] == *id) {
+                        crate::audit::settled(ctx, &manifest, &outcome, event)?;
+                    }
                     if let Some((open, body)) = apps::refused(ctx, &outcome)? {
                         reply(ctx, &manifest, &open.from, open.number, body, event)?;
                         continue;
