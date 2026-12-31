@@ -92,17 +92,16 @@ import XCTest
             XCTAssertGreaterThanOrEqual(file.minY, url.maxY, context)
         }
 
-        // SwiftUI's grouped Form may draw a Button without creating NSButton.
-        // Inspect its public accessibility contract, not its private NSView tree.
-        func elements(_ element: NSAccessibilityProtocol) -> [NSAccessibilityProtocol] {
-            [element] + (element.accessibilityChildren() ?? []).flatMap { child in
-                (child as? NSAccessibilityProtocol).map { elements($0) } ?? []
-            }
+        // SwiftUI can vend virtual AX children that implement the informal
+        // NSObject accessibility API without conforming to NSAccessibilityProtocol.
+        // Do not drop those nodes with a protocol cast: that prunes the subtree
+        // before reaching its buttons. Read both public AppKit representations.
+        let accessible = accessibilityElements(window)
+        let buttons = accessible.filter { accessibilityValue($0, .role) as? String == "AXButton" }
+        let buttonDescriptions = buttons.map {
+            "title=\(accessibilityValue($0, .title) ?? "nil") description=\(accessibilityValue($0, .description) ?? "nil")"
         }
-        let accessible = elements(host)
-        let buttonDescriptions = accessible.filter { $0.accessibilityRole() == .button }.map {
-            "title=\($0.accessibilityTitle() ?? "nil") label=\($0.accessibilityLabel() ?? "nil")"
-        }
+        XCTAssertFalse(buttons.isEmpty, "\(context) AX tree: \(accessible.map { "\(type(of: $0)): \(accessibilityValue($0, .role) ?? "nil")" })")
         for (id, label) in [("url", "Open URL in Surface…"), ("file", "Open File in Surface…")] {
             // AppKit exposes a text button's visible name as AXTitle. AXLabel
             // describes an accessibility override and need not be populated by
