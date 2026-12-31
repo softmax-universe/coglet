@@ -91,7 +91,8 @@ pub(crate) fn revoke_in(tx: &Transaction<'_>, peer: EndpointId) -> Result<()> {
 
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS devices(
+        "CREATE TABLE IF NOT EXISTS paired_policy_pins(peer TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS devices(
             peer TEXT PRIMARY KEY,
             node_id TEXT NOT NULL,
             role TEXT NOT NULL,
