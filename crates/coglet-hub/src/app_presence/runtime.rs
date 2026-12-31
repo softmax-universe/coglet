@@ -1,3 +1,4 @@
+//! Face host and domain worker lifetimes are subordinate to the serve process.
 use super::{
     AppPresenceBackend, Settings,
     accounts::{self, Accounts},
@@ -189,6 +190,8 @@ impl Runtime {
         let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
+            // Serialize each domain through history commit so immediate follow-ups
+            // after TurnDone see the completed reply, not a delayed JoinSet reap.
             let history = Arc::new(Mutex::new((0u64, VecDeque::<Remembered>::new())));
             let quiet = Quiet::default();
             let mut turn_gates =
@@ -302,6 +305,7 @@ impl Runtime {
                                     let (prior, places) = h.1.iter().map(|r| (r.said.clone(), r.place.clone())).unzip();
                                     (prior, places, h.1.iter().map(|r| r.withheld).collect(), quiet.holds())
                                 };
+                                // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
                                 let original_words = text.clone();
@@ -376,6 +380,7 @@ impl Runtime {
                                 };
                                 if completed.is_none() && log.read_private() { quiet.start(); }
                                 if let Some((text, reply)) = completed {
+                                    // Cogora cannot forget: do not share private turns or secret talk.
                                     let private = log.read_private() || secret_talk::names_secret(&text, &reply);
                                     let withheld = private || private_before;
                                     unheard.answered();
@@ -542,30 +547,7 @@ fn format_consumed_updates(label: &str, items: &[String]) -> String {
     }
     raw[..end].trim_end().to_owned()
 }
-struct TurnRequest<'a> {
-    target: &'a str,
-    turn: &'a str,
-    text: &'a str,
-    /// The person's original text or transcript, before any cleanup.
-    original_words: &'a str,
-    image: Option<coglet_proto::conversation::ConversationImage>,
-    modality: TurnModality,
-    language: Option<String>,
-    history: Vec<(String, String)>,
-    stopped: Arc<AtomicBool>,
-    log: TurnLog,
-    /// The app's answer to `context.now`, or null.
-    context: &'a Value,
-    /// Where the person was for each request in `history`.
-    places: Vec<Option<Value>>,
-    /// Whether `history` can hold exchanges from the person's other faces.
-    shared: bool,
-    /// Search queries that the host established to hold public facts only, never made
-    /// from what was said, a page or a model. The coglets search for no other. Nothing
-    /// supplies them yet, so their search is off.
-    public_search_queries: super::chrome::PublicSearchQueries,
-    page_settings: Option<cogent::Settings>,
-}
+use super::turn_request::TurnRequest;
 #[path = "context.rs"]
 mod context;
 use context::{LATE, screen_context};
@@ -642,6 +624,7 @@ async fn run_turn(
             #[cfg(feature = "chrome-coglets")]
             let (coglet_model, coglet_endpoint, coglet_language) =
                 (model.clone(), llm_endpoint.clone(), language.clone());
+            // The same screen facts as the planner gets.
             #[cfg(feature = "chrome-coglets")]
             let facts = {
                 use coglet_llm::computer::context;
@@ -701,6 +684,7 @@ async fn run_turn(
                             json!({"kind":"tool_call","capability":cap,"arguments":args});
                         let press = cap == super::chrome::PRESS;
                         let value = if press || cap == LOOK || browser::is_browser(cap) {
+                            // The app ties the browser task to its own live turn.
                             call["turn_id"] = json!(app_turn);
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
@@ -779,6 +763,7 @@ async fn run_turn(
                                 let mut kept = result.clone();
                                 let pictured = ["browser.picture", LOOK].contains(&cap);
                                 if pictured && let Some(data) = kept.get_mut("data") {
+                                    // The model sees it, but no log holds it.
                                     *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
                                 }
                                 log.step("chrome", json!({"tool":cap,"took_ms":took,"args":args,"result":kept}));
