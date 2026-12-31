@@ -10,6 +10,7 @@ use coglet_proto::authority::{LocalConfiguration, LocalInvite};
 use rusqlite::Transaction;
 
 mod provision;
+pub(crate) mod paired;
 pub use provision::SpawnPolicy;
 
 impl Kernel {
