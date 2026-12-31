@@ -951,7 +951,9 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertFalse(palette.exists)
         onboarding.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(palette.waitForExistence(timeout: 5))
-        palette.typeKey(.downArrow, modifierFlags: [])
+        // Select the intended page explicitly: Avatar now follows General.
+        palette.typeText("hotkey")
+        XCTAssertTrue(palette.buttons["Settings → Voice & Shortcuts"].exists)
         palette.typeKey(.return, modifierFlags: [])
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
