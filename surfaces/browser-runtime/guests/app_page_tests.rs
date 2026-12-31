@@ -113,6 +113,10 @@ fn a_promise_without_an_action_is_said_to_have_failed_and_is_not_kept() {
         "I can open the garden or the home. Which one",
         "I will not open that.",
         "Let me know what to open.",
+        "Let me check: the garden is open.",
+        "I'll be here if you want to switch back.",
+        "I'll openly explain the choices.",
+        "Let me switch topics: the garden is open.",
         "I can open it, or shall I wait?",
     ] {
         let (_, shown) = turn(&mut cogent, &mut face, "Well?", reply);
