@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::{path::Path, process::Command, sync::OnceLock};
 const PARENT: &str = "/user/example/cogent/main";
 const CHILD: &str = "/user/example/cogent/main/cogent-opt";
-const FACE: &str = "/user/example/runtimes/one/babybear";
+const FACE: &str = "/user/example/audit-observer";
 fn guest_wasm(feature: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(
@@ -39,7 +39,7 @@ fn guest_wasm(feature: &str) -> Vec<u8> {
 }
 fn face_wasm() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| guest_wasm("babybear"))
+    WASM.get_or_init(|| guest_wasm("audit_observer"))
 }
 fn parent_wasm() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
@@ -143,18 +143,18 @@ fn genuine_face_control_routes_without_a_conversation_and_survives_restarts() {
     h.start(&c);
     h.restarts = true;
     h.check_wal = true;
-    let control = json!({"audit_report":request(1)["audit_report"]}).to_string();
-    let summary = |h: &Host, n: u64, status: &str| {
-        h.outside.iter().any(|(from, kind, b)| {
-            from == FACE && kind == "page.render" && b["target"] == "babybear-audit" && {
-                let text: Value = serde_json::from_str(b["text"].as_str().unwrap()).unwrap();
-                text["number"] == n && text["audit_summary"]["status"] == status
-            }
-        })
-    };
+    let control = |n| json!({"audit_report":request(1)["audit_report"],"expected_number":n}).to_string();
     for n in 1..=2 {
-        h.page_submit(&f, "babybear-audit", control.clone());
-        h.until(|h| summary(h, n, "sent"));
+        h.page_submit(&f, "babybear-audit", control(n));
+        h.until(|h| {
+            let files = h.files(&f);
+            files.get("/data/face-audit.json").is_some_and(|s| {
+                let s: Value = serde_json::from_str(s).unwrap();
+                s["number"] == n && s["summary"]["status"] == "sent"
+            })
+        });
+        // Reconnected/stale clients cannot turn the old control into a new report.
+        h.page_submit(&f, "babybear-audit", control(n));
         h.until(|h| {
             h.files(&c).contains_key("/data/state.json")
                 && h.state(CHILD)["native"]["summary_cursor"] == n
@@ -165,14 +165,11 @@ fn genuine_face_control_routes_without_a_conversation_and_survives_restarts() {
         assert!(!h.files(&f).contains_key("/data/turn-telemetry.json"));
     }
     h.denied_sends.insert(PARENT.into());
-    h.page_submit(&f, "babybear-audit", control);
+    h.page_submit(&f, "babybear-audit", control(3));
     h.until(|h| {
-        h.outside.iter().any(|(from, kind, b)| {
-            from == FACE
-                && kind == "page.render"
-                && b["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains("failed"))
+        h.files(&f).get("/data/face-audit.json").is_some_and(|s| {
+            let s: Value = serde_json::from_str(s).unwrap();
+            s["number"] == 3 && s["routing"] == "failed"
         })
     });
     assert_eq!(h.state(CHILD)["native"]["summary_cursor"], 2);
