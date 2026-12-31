@@ -152,6 +152,8 @@ try {
   await page.locator("#settings-save").click();
   await waitStatus(page, "too large");
   await page.locator("#setting-standing_instructions").fill("Local instructions");
+  assert.equal((await act(page, ["settings-save"])).did, 1);
+  await act(page, ["setting instructions My retained edit"]);
   // A stale revision gets full current settings, not an error envelope.
   accounts.get("ann").voice = "elsewhere"; accounts.get("ann").revision++;
   result = await act(page, ["settings-save"]); assert.equal(result.did, 0);
