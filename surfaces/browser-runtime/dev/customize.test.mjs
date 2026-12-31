@@ -283,21 +283,36 @@ try {
   await page.locator('#look-colors [data-value="panda"]').click();
   await page.locator('#look-save').click(); await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
   assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf' });
-  // The real 3D bears, on the stage and all ten tiles. No model loads before Customize opens.
+  // The corner loads its chosen 3D bear in Talk; the preview and ten tiles stay lazy.
   solid = true; saved = { avatar: 'bramble', colors: 'original', outfit: null };
   for (const width of [1280, 390]) {
     const three = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     const loaded = []; three.on('request', r => { if (r.url().includes('/models/')) loaded.push(r.url()); });
     await three.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
     await three.goto(url); await three.waitForFunction(() => globalThis.world); await three.evaluate(() => initialWear);
-    assert.deepEqual(loaded, []);
+    await three.waitForFunction(() => document.querySelector('coglet-babybear').shadowRoot.querySelector('canvas[data-renderer="3d"]'));
+    assert.deepEqual(loaded.map(url => url.split('/').pop()).sort(), ['07-bramble.js', 'library.js'],
+      'Talk loads only the saved corner bear and shared library, not the preview or other tiles');
+    assert.equal(await three.locator('#look-avatar canvas').count(), 0, 'hidden Customize has no portraits');
+    assert.equal(await three.locator('#look-preview').getAttribute('data-renderer'), null, 'hidden preview has not drawn');
     let release, requested;
     const held = new Promise(r => { release = r; }), started = new Promise(r => { requested = r; });
     await three.route('**/models/02-mochi.js', async route => { requested(); await held; await route.continue(); });
     await three.evaluate(async () => {
       const { BearRenderer } = await import('/runtime/js/babybear/bear-renderer.js'), draw = BearRenderer.prototype.draw;
+      const { Stage3D } = await import('/runtime/js/babybear/bear-stage.js'), stageDraw = Stage3D.prototype.draw;
+      let previewDrawing = false;
+      Stage3D.prototype.draw = function(...args) {
+        previewDrawing = this.canvas.id === 'look-preview';
+        try { return stageDraw.apply(this, args); } finally { previewDrawing = false; }
+      };
       window.portraits = 0;
-      BearRenderer.prototype.draw = function(size, ...args) { if (size === 160) window.portraits++; else window.previewGL = this.canvas.getContext('webgl2'); return draw.call(this, size, ...args); };
+      BearRenderer.prototype.draw = function(size, ...args) {
+        if (size === 160) window.portraits++;
+        // The corner now draws in 3D too: lose the preview's context, never its neighbor's.
+        if (previewDrawing) window.previewGL = this.canvas.getContext('webgl2');
+        return draw.call(this, size, ...args);
+      };
     });
     await three.getByRole('tab', { name: 'Customize', exact: true }).click(); await started;
     const hide = value => three.evaluate(value => {
