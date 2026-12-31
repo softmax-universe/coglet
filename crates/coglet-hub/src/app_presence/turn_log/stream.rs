@@ -111,8 +111,10 @@ fn call(step: &Value) -> Option<Value> {
         "tool_failed" => Some("tool_error"),
         _ => return None,
     };
-    Some(json!({"tool": known(TOOLS, &step["tool"], "other"), "error": error,
-        "ms": millis(step.get("took_ms"))}))
+    Some(
+        json!({"tool": known(TOOLS, &step["tool"], "other"), "error": error,
+        "ms": millis(step.get("took_ms"))}),
+    )
 }
 
 pub(super) fn summary(body: &Body) -> Value {
@@ -197,7 +199,10 @@ mod tests {
                 {"tool": "browser.open", "error": null, "ms": 0},
                 {"tool": "apps.launch", "error": "tool_error", "ms": 0}])
         );
-        assert_eq!((&out["route"], &out["prep_ms"]), (&json!("computer"), &json!(0)));
+        assert_eq!(
+            (&out["route"], &out["prep_ms"]),
+            (&json!("computer"), &json!(0))
+        );
         for (raw, sent) in [
             ("done", "ok"),
             ("failed", "error"),
