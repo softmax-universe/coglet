@@ -13,6 +13,7 @@ pub const MAX_FIELD_BYTES: usize = 256;
 pub const DEFAULT_ROLLBACK_COOLDOWN_US: u64 = 3_600_000_000;
 pub const DEFAULT_VERIFY_WINDOW_US: u64 = 300_000_000;
 pub const DEFAULT_AUDIT_INTERVAL_US: u64 = 300_000_000;
+pub const DEFAULT_HEARTBEAT_INTERVAL_US: u64 = 86_400_000_000;
 
 fn default_max_open_per_lane() -> usize {
     2
@@ -25,6 +26,9 @@ fn default_verify_window_us() -> u64 {
 }
 fn default_audit_interval_us() -> u64 {
     DEFAULT_AUDIT_INTERVAL_US
+}
+fn default_heartbeat_interval_us() -> u64 {
+    DEFAULT_HEARTBEAT_INTERVAL_US
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +61,8 @@ pub struct Settings {
     pub verify_window_us: u64,
     #[serde(default = "default_audit_interval_us")]
     pub audit_interval_us: u64,
+    #[serde(default = "default_heartbeat_interval_us")]
+    pub heartbeat_interval_us: u64,
 }
 
 impl Settings {
@@ -184,6 +190,8 @@ pub struct GrowthEntry {
     pub ts_ms: u64,
     pub kind: String,
     pub axis: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
     pub summary: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,

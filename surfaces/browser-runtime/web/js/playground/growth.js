@@ -20,7 +20,8 @@ export function parseGrowthEntries(raw) {
     const summary = typeof item.summary === "string" ? item.summary.trim() : "";
     if (!summary) continue;
     const ts = Number(item.ts_ms);
-    const axis = AXES.has(item.axis) ? item.axis : "meta";
+    const rawAxis = item.axis === "success" ? "reliability" : item.axis;
+    const axis = AXES.has(rawAxis) ? rawAxis : "meta";
     const status = STATUSES.has(item.status) ? item.status : "observed";
     const target = typeof item.target === "string" ? item.target.trim() : "";
     const metrics = item.metrics && typeof item.metrics === "object" ? item.metrics : undefined;

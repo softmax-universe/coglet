@@ -33,7 +33,8 @@ struct NativeTurn {
     cogent: String,
     steps: Vec<Step>,
     app_version: String,
-    extension_version: String,
+    #[serde(default)]
+    extension_version: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -68,7 +69,7 @@ impl NativeTurn {
             && code(&self.route)
             && code(&self.cogent)
             && version(&self.app_version)
-            && version(&self.extension_version)
+            && self.extension_version.as_deref().is_none_or(version)
             && self.prep_ms <= self.ms
             && self.steps.len() <= 64
             && self
@@ -186,6 +187,7 @@ pub fn summary(settings: &Settings, state: &mut State, cx: &mut Cx, body: serde_
             ts_ms: cx.now / 1000,
             kind: "audit_summary".into(),
             axis: "meta".into(),
+            status: None,
             summary: format!(
                 "Measured turns={} sources={} patch_verified={} patch_unverified={} scheduled_receipts={} unavailable={:?}",
                 s.measured_turns,
@@ -208,9 +210,15 @@ pub fn summary(settings: &Settings, state: &mut State, cx: &mut Cx, body: serde_
 mod tests;
 
 /// Journals source coverage once a stream has been seen. Unchanged coverage is
-/// repeated only every twelve audit intervals, like the audit digest. A source
-/// that never appeared is already reported by the digest as missing.
-pub fn coverage(state: &mut State, cx: &mut Cx, interval: u64) {
+/// repeated only once per `heartbeat_interval_us` (default 24h), while `ingest_fresh`
+/// uses `audit_interval_us * 2` (matching `AuditDigest::recent`). A source that never
+/// appeared is already reported by the digest as missing.
+pub fn coverage(
+    state: &mut State,
+    cx: &mut Cx,
+    audit_interval_us: u64,
+    heartbeat_interval_us: u64,
+) {
     let c = state.native;
     if !c.stream_present && c.cursor == 0 && c.rejected == 0 {
         return;
@@ -218,7 +226,7 @@ pub fn coverage(state: &mut State, cx: &mut Cx, interval: u64) {
     // Same window as `AuditDigest::recent`.
     let fresh = c.stream_present
         && c.ingested_at_us
-            .is_some_and(|at| at <= cx.now && cx.now - at <= interval.saturating_mul(2));
+            .is_some_and(|at| at <= cx.now && cx.now - at <= audit_interval_us.saturating_mul(2));
     let summary = format!(
         "Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync",
         c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected
@@ -232,7 +240,7 @@ pub fn coverage(state: &mut State, cx: &mut Cx, interval: u64) {
         .find(|e| e.kind == "native_coverage")
         .is_some_and(|e| {
             e.summary == stored
-                && (cx.now / 1000).saturating_sub(e.ts_ms) < interval.saturating_mul(12) / 1000
+                && (cx.now / 1000).saturating_sub(e.ts_ms) < heartbeat_interval_us / 1000
         });
     if unchanged {
         return;
@@ -244,6 +252,7 @@ pub fn coverage(state: &mut State, cx: &mut Cx, interval: u64) {
             ts_ms: cx.now / 1000,
             kind: "native_coverage".into(),
             axis: "meta".into(),
+            status: None,
             summary,
             target: None,
             lane: None,

@@ -1,6 +1,6 @@
 //! Sends turn summaries to the person's own cogent (`:logs`). Lossy on purpose: a thread of
 //! its own with a short queue, so that neither a turn nor the local log waits for Cogora.
-use super::{Cogent, PAUSE, State, WHOSE, refused};
+use super::{Cogent, CogentPath, PAUSE, State, WHOSE, refused};
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -58,7 +58,8 @@ impl Cogent {
         if state.token.is_none() {
             state.token.clone_from(&shared.token);
         }
-        let newer = |(_, at): &(String, Instant)| state.path.as_ref().is_none_or(|own| *at > own.1);
+        let newer =
+            |(_, at): &(CogentPath, Instant)| state.path.as_ref().is_none_or(|own| *at > own.1);
         if shared.path.as_ref().is_some_and(newer) {
             state.path.clone_from(&shared.path);
         }
@@ -68,19 +69,24 @@ impl Cogent {
         if state.token.is_none() {
             state.token = Some(self.token()?);
         }
-        let path = match &state.path {
-            Some((path, at)) if at.elapsed() < WHOSE => path.clone(),
+        let real_path = match &state.path {
+            Some((path, at)) if at.elapsed() < WHOSE => path.real_path.clone(),
             _ => {
                 let path = self.whose(state).inspect_err(|why| {
                     if *why == "signed_out" {
                         state.token = None;
                     }
                 })?;
-                state.path = Some((path.clone(), Instant::now()));
-                path
+                let real = path.real_path.clone();
+                state.path = Some((path, Instant::now()));
+                real
             }
         };
-        let response = self.send(state, &format!("/v1/coglets{path}:logs"), Some(summary))?;
+        let response = self.send(
+            state,
+            &format!("/v1/coglets{real_path}/cogent-opt:logs"),
+            Some(summary),
+        )?;
         let status = response.status().as_u16();
         if status == 204 {
             return Ok(());
@@ -133,9 +139,9 @@ mod tests {
         sender.send(json!({"type": "turn_log"})).unwrap();
         for path in [
             "get /v1/connect/cogent ",
-            "post /v1/coglets/user/dana/cogent-web:logs ",
+            "post /v1/coglets/user/dana/cogent-web/cogent-opt:logs ",
             "get /v1/connect/cogent ",
-            "post /v1/coglets/user/dana/cogent-web:logs ",
+            "post /v1/coglets/user/dana/cogent-web/cogent-opt:logs ",
         ] {
             let (head, body) = told.recv_timeout(Duration::from_secs(5)).unwrap();
             assert!(head.starts_with(path), "{head}");
@@ -159,5 +165,29 @@ mod tests {
             cogent.upload(receive);
             assert_eq!(told.try_iter().count(), 2);
         }
+    }
+
+    #[test]
+    fn linked_cogent_uploads_to_real_path_cogent_opt() {
+        let dir = tempfile::tempdir().unwrap();
+        let linked = (
+            200,
+            json!({
+                "path": "/user/dana/cogent",
+                "real_path": "/user/dana/cogent/custom-bear",
+            })
+            .to_string(),
+        );
+        let (url, told) = cogora(vec![linked, (204, String::new())]);
+        let sender = streaming(&dir, url).log_sender().unwrap();
+        sender.send(json!({"type": "turn_log"})).unwrap();
+        let (head1, _) = told.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(head1.starts_with("get /v1/connect/cogent "), "{head1}");
+        let (head2, body2) = told.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            head2.starts_with("post /v1/coglets/user/dana/cogent/custom-bear/cogent-opt:logs "),
+            "{head2}"
+        );
+        assert_eq!(body2, json!({"type": "turn_log"}));
     }
 }

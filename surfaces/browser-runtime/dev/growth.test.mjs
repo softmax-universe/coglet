@@ -31,15 +31,18 @@ test("parseGrowthEntries normalizes payloads and sorts newest-first", () => {
       { summary: "   " },
       { ts_ms: 1000, axis: "latency", status: "applied", summary: "Older patch" },
       { ts_ms: 3000, axis: "unknown", status: "unknown", summary: "Newest observation" },
+      { ts_ms: 2500, axis: "success", status: "rolled_back", target: "browser", summary: "Legacy axis alias" },
       { ts_ms: 2000, axis: "reliability", status: "rolled_back", target: "browser", summary: "Rolled back patch" },
     ],
   });
-  assert.equal(entries.length, 3);
+  assert.equal(entries.length, 4);
   assert.equal(entries[0].summary, "Newest observation");
   assert.equal(entries[0].axis, "meta");
   assert.equal(entries[0].status, "observed");
-  assert.equal(entries[1].summary, "Rolled back patch");
-  assert.equal(entries[2].summary, "Older patch");
+  assert.equal(entries[1].summary, "Legacy axis alias");
+  assert.equal(entries[1].axis, "reliability");
+  assert.equal(entries[2].summary, "Rolled back patch");
+  assert.equal(entries[3].summary, "Older patch");
   assert.deepEqual(parseGrowthEntries(null), []);
 });
 

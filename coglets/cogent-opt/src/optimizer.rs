@@ -30,7 +30,7 @@ pub fn diagnose(digest: &AuditDigest) -> Vec<Finding> {
             findings.push(Finding {
                 dedup_key: format!("cogent-opt:{lane}:{tool}:{error}"),
                 lane: lane.to_owned(),
-                axis: "success".into(),
+                axis: "reliability".into(),
                 title: format!("Fix recurring {tool} ({error}) failures"),
                 summary: format!("{tool} failed {count} times with {error} on route {route}"),
             });
@@ -41,7 +41,7 @@ pub fn diagnose(digest: &AuditDigest) -> Vec<Finding> {
         findings.push(Finding {
             dedup_key: "cogent-opt:cogora-dev:probe-unavailable-reply".into(),
             lane: "cogora-dev".into(),
-            axis: "success".into(),
+            axis: "reliability".into(),
             title: "Prevent literal UNAVAILABLE replies from probe history pollution".into(),
             summary: format!(
                 "Observed {} literal UNAVAILABLE replies in recent window",
@@ -165,6 +165,7 @@ pub fn schedule_findings(
                 ts_ms: cx.now / 1_000,
                 kind: "forge_scheduled".into(),
                 axis: f.axis.clone(),
+                status: Some("scheduled".into()),
                 summary: format!("Scheduled on {}: {}", f.lane, f.title),
                 target: None,
                 lane: Some(f.lane.clone()),
@@ -275,6 +276,7 @@ pub fn answer_question(
             ts_ms: cx.now / 1_000,
             kind: "answer".into(),
             axis: "meta".into(),
+            status: None,
             summary: format!("Answered self-diagnostic query ({} turns)", digest.turns),
             target: None,
             lane: None,
