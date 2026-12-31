@@ -29,14 +29,15 @@ enum HubPairingQRDecoder {
         let data = try read(url)
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         // The header gives the dimensions; refuse a large image before any pixel is decoded.
-        guard let source = CGImageSourceCreateWithData(data as CFData, options),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+        guard let source = CGImageSourceCreateWithData(data as CFData, options) else { throw HubPairingQRFailure.undecodable }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, options) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0 else { throw HubPairingQRFailure.undecodable }
         guard width <= maxSide, height <= maxSide, width * height <= maxPixels else { throw HubPairingQRFailure.tooLarge }
         try Task.checkCancellation()
-        guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
+        guard let image = CGImageSourceCreateImageAtIndex(source, index, options),
               let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
                                         options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
         else { throw HubPairingQRFailure.undecodable }
