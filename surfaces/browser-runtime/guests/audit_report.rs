@@ -26,6 +26,9 @@ impl Report {
     pub fn valid(&self) -> bool {
         let unavailable = &self.unavailable_metrics;
         unavailable.len() <= 6
-            && !unavailable.iter().enumerate().any(|(i, m)| unavailable[..i].contains(m))
+            && !unavailable
+                .iter()
+                .enumerate()
+                .any(|(i, m)| unavailable[..i].contains(m))
     }
 }

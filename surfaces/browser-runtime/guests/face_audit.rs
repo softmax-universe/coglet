@@ -1,12 +1,19 @@
 //! Face control: never a turn, never a fallback, never replay an uncertain send.
-use crate::{act, audit_report::{Report, MAX_BYTES}, babybear::Talk, talk::{read, keep}};
+use crate::{
+    act,
+    audit_report::{MAX_BYTES, Report},
+    babybear::Talk,
+    talk::{keep, read},
+};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 const FILE: &str = "/data/face-audit.json";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Control { audit_report: Report }
+struct Control {
+    audit_report: Report,
+}
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Pending {
@@ -23,10 +30,24 @@ fn state<H: Host>(ctx: &mut Context<'_, H>) -> Result<Option<Pending>, HostError
     }
 }
 fn save<H: Host>(ctx: &mut Context<'_, H>, s: &Pending) -> Result<(), HostError> {
-    ctx.write_file(FILE, &serde_json::to_vec(s).map_err(|_| HostError::InvalidArgument)?)
+    ctx.write_file(
+        FILE,
+        &serde_json::to_vec(s).map_err(|_| HostError::InvalidArgument)?,
+    )
 }
-fn show<H: Host>(ctx: &mut Context<'_, H>, manifest: &Value, status: Value, event: &Event) -> Result<(), HostError> {
-    act(ctx, manifest, "page.render", json!({"target":"babybear-audit", "text":status.to_string()}), event)?;
+fn show<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    status: Value,
+    event: &Event,
+) -> Result<(), HostError> {
+    act(
+        ctx,
+        manifest,
+        "page.render",
+        json!({"target":"babybear-audit", "text":status.to_string()}),
+        event,
+    )?;
     Ok(())
 }
 fn shown(s: &Pending) -> Value {
@@ -37,33 +58,74 @@ fn busy(s: &Pending) -> bool {
 }
 /// `page.submit` is a host event; the first-party client fences this reserved
 /// target from generic emits and accepts no page/model/helper invocation.
-pub fn heard<H: Host>(ctx: &mut Context<'_, H>, manifest: &Value, event: &Event) -> Result<bool, HostError> {
+pub fn heard<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    event: &Event,
+) -> Result<bool, HostError> {
     let payload = serde_json::to_value(&event.payload).unwrap_or_default();
     if event.kind == "page.submit" && payload["target"] == "babybear-audit" {
         let raw = payload["text"].as_str().unwrap_or_default();
-        let control = serde_json::from_str::<Control>(raw).ok().filter(|c| raw.len() <= MAX_BYTES && c.audit_report.valid());
+        let control = serde_json::from_str::<Control>(raw)
+            .ok()
+            .filter(|c| raw.len() <= MAX_BYTES && c.audit_report.valid());
         let Some(control) = control else {
             show(ctx, manifest, json!({"error":"invalid_report"}), event)?;
             return Ok(true);
         };
-        if let Some(s) = state(ctx)? && busy(&s) {
-            show(ctx, manifest, json!({"error":"pending", "current":shown(&s)}), event)?;
+        if let Some(s) = state(ctx)?
+            && busy(&s)
+        {
+            show(
+                ctx,
+                manifest,
+                json!({"error":"pending", "current":shown(&s)}),
+                event,
+            )?;
             return Ok(true);
         }
-        let bytes = ctx.read_file_range("/code/settings.json", 0, 16385)?.unwrap_or_default();
+        let bytes = ctx
+            .read_file_range("/code/settings.json", 0, 16385)?
+            .unwrap_or_default();
         let settings: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-        let Some(cogent) = settings["cogent"].as_str().filter(|p| bytes.len() <= 16384 && p.starts_with("/user/") && p.len() <= 256 && p.split('/').skip(1).all(|s| !s.is_empty() && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)))) else {
+        let Some(cogent) = settings["cogent"].as_str().filter(|p| {
+            bytes.len() <= 16384
+                && p.starts_with("/user/")
+                && p.len() <= 256
+                && p.split('/').skip(1).all(|s| {
+                    !s.is_empty()
+                        && s != "."
+                        && s != ".."
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+                })
+        }) else {
             show(ctx, manifest, json!({"error":"unconfigured"}), event)?;
             return Ok(true);
         };
         // Use the same durable counter, without replacing any open conversation.
         let mut talk: Talk = read(ctx)?;
-        talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
+        talk.asked = talk
+            .asked
+            .checked_add(1)
+            .ok_or(HostError::InvalidArgument)?;
         let number = talk.asked;
         let body = json!({"number":number,"audit_report":control.audit_report});
-        let action = act(ctx, manifest, "router.send", json!({"target_path":cogent,"kind":"cogent.ask","correlation_id":"","payload_json":body.to_string()}), event)?;
+        let action = act(
+            ctx,
+            manifest,
+            "router.send",
+            json!({"target_path":cogent,"kind":"cogent.ask","correlation_id":"","payload_json":body.to_string()}),
+            event,
+        )?;
         keep(ctx, &talk)?;
-        let s = Pending {action, cogent:cogent.into(), number, routing:"pending".into(), summary:None};
+        let s = Pending {
+            action,
+            cogent: cogent.into(),
+            number,
+            routing: "pending".into(),
+            summary: None,
+        };
         save(ctx, &s)?;
         show(ctx, manifest, shown(&s), event)?;
         return Ok(true);
@@ -73,9 +135,12 @@ pub fn heard<H: Host>(ctx: &mut Context<'_, H>, manifest: &Value, event: &Event)
         let body: Value = serde_json::from_str(raw).unwrap_or_default();
         if body.get("audit_summary").is_some() {
             if let Some(mut s) = state(ctx)?
-                && payload["kind"] == "cogent.answer" && payload["sender_path"] == s.cogent
-                && body["number"] == s.number && s.summary.is_none()
-                && let Some(summary) = summary(&body, raw.len()) {
+                && payload["kind"] == "cogent.answer"
+                && payload["sender_path"] == s.cogent
+                && body["number"] == s.number
+                && s.summary.is_none()
+                && let Some(summary) = summary(&body, raw.len())
+            {
                 s.summary = Some(summary);
                 save(ctx, &s)?;
                 show(ctx, manifest, shown(&s), event)?;
@@ -89,23 +154,51 @@ fn summary(body: &Value, bytes: usize) -> Option<Value> {
     let fields = body.as_object()?;
     let s = body["audit_summary"].as_object()?;
     let status = s.get("status")?.as_str()?;
-    if bytes > MAX_BYTES || fields.len() != 2 || !matches!(status, "sent" | "failed" | "unknown" | "busy") || s.keys().any(|k| k != "status" && k != "seq") {
+    if bytes > MAX_BYTES
+        || fields.len() != 2
+        || !matches!(status, "sent" | "failed" | "unknown" | "busy")
+        || s.keys().any(|k| k != "status" && k != "seq")
+    {
         return None;
     }
-    if status == "busy" { if s.len() != 1 { return None; } }
-    else if !s.get("seq").is_some_and(|n| n.as_u64().is_some_and(|n| n > 0)) { return None; }
+    if status == "busy" {
+        if s.len() != 1 {
+            return None;
+        }
+    } else if !s
+        .get("seq")
+        .is_some_and(|n| n.as_u64().is_some_and(|n| n > 0))
+    {
+        return None;
+    }
     Some(body["audit_summary"].clone())
 }
 pub fn waiting<H: Host>(ctx: &mut Context<'_, H>) -> Result<Vec<String>, HostError> {
-    Ok(state(ctx)?.filter(|s| s.routing == "pending").into_iter().map(|s| s.action).collect())
+    Ok(state(ctx)?
+        .filter(|s| s.routing == "pending")
+        .into_iter()
+        .map(|s| s.action)
+        .collect())
 }
-pub fn settled<H: Host>(ctx: &mut Context<'_, H>, manifest: &Value, outcome: &Value, event: &Event) -> Result<bool, HostError> {
-    let Some(mut s) = state(ctx)?.filter(|s| outcome["id"] == s.action) else { return Ok(false); };
+pub fn settled<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    outcome: &Value,
+    event: &Event,
+) -> Result<bool, HostError> {
+    let Some(mut s) = state(ctx)?.filter(|s| outcome["id"] == s.action) else {
+        return Ok(false);
+    };
     s.routing = match outcome["status"].as_str() {
         Some("ok" | "succeeded") => "sent",
-        Some("error" | "failed" | "rejected" | "cancelled" | "expired") if outcome["error"]["details"]["effect"] != "unknown" => "failed",
+        Some("error" | "failed" | "rejected" | "cancelled" | "expired")
+            if outcome["error"]["details"]["effect"] != "unknown" =>
+        {
+            "failed"
+        }
         _ => "unknown",
-    }.into();
+    }
+    .into();
     save(ctx, &s)?;
     show(ctx, manifest, shown(&s), event)?;
     Ok(true)
