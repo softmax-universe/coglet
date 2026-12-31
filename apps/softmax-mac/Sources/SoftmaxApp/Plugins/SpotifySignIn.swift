@@ -79,7 +79,7 @@ final class EmptyKeychain: HubKeychain {
                 guard let self, let listener, self.listener === listener else { return }
                 switch change {
                 case .ready: self.ready(client: client, port: listener.port)
-                case .failed: self.fail()
+                case .waiting, .failed: self.fail()
                 default: break
                 }
             }
