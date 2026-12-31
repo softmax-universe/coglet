@@ -716,6 +716,45 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
     Some((asked.from, asked.number, body))
 }
 
+/// Whether all that `say` does is announce something to do. It is narrow on purpose: a reply
+/// that also tells, asks, refuses or offers something stays as it is.
+fn only_promises(say: &str) -> bool {
+    const AGREES: [&str; 5] = ["okay", "ok", "sure", "got it", "on it"];
+    const OPENS: [&str; 7] = [
+        "i'll ",
+        "i will ",
+        "i can ",
+        "i'm going to ",
+        "i am going to ",
+        "i need to observe",
+        "let me ",
+    ];
+    const DOES: [&str; 8] = [
+        "open", "switch", "change", "navigate", "go to", "observe", "do that", "do it",
+    ];
+    if say.contains('?') {
+        return false;
+    }
+    let say = say.to_lowercase().replace('’', "'");
+    let mut sentences = say
+        .split(['.', '!', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !AGREES.contains(s))
+        .peekable();
+    sentences.peek().is_some()
+        && sentences.all(|mut s| {
+            for agrees in AGREES {
+                let rest = s.strip_prefix(agrees).and_then(|s| s.strip_prefix(", "));
+                s = rest.unwrap_or(s);
+            }
+            OPENS.iter().any(|it| s.starts_with(it))
+                && DOES.iter().any(|it| s.contains(it))
+                && ![" not ", "n't", "let me know"]
+                    .iter()
+                    .any(|it| s.contains(it))
+        })
+}
+
 fn can(manifest: &Value, capability: &str) -> bool {
     let all = manifest["required_capabilities"].as_array();
     all.is_some_and(|all| all.iter().any(|it| it == capability))
