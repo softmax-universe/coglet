@@ -70,6 +70,13 @@ struct Request {
     audit_report: Report,
 }
 
+fn path(p: &str) -> bool {
+    p.starts_with("/user/") && p.len() <= 256 && p.split('/').skip(1).all(|part| {
+        !part.is_empty() && part != "." && part != ".."
+            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b))
+    })
+}
+
 /// Returns true for reserved audit controls, including invalid/unauthorized ones.
 /// The host must already have authenticated router.message and admitted its kind.
 pub fn heard<H: Host>(
@@ -85,10 +92,11 @@ pub fn heard<H: Host>(
     let Ok(c) = serde_json::from_value::<Config>(settings["audit_summary"].clone()) else { return Ok(true); };
     // This is an additional restriction, not a routing grant. The target must
     // already be a configured helper and the direct child of the bound parent.
-    if !c.owner.starts_with("/user/") || c.owner.len() > 240
+    if !path(&c.owner) || c.owner.len() > 240
         || c.owner.contains(char::is_whitespace) || c.owner.ends_with('/')
         || c.target != format!("{}/cogent-opt", c.owner)
-        || c.observers.len() > 8 || !c.observers.iter().any(|p| p == from)
+        || c.observers.len() > 8 || c.observers.iter().any(|p| !path(p))
+        || !c.observers.iter().any(|p| p == from)
         || !helpers::configured(ctx)?.contains_key(&c.target)
         || helpers::configured(ctx)?.contains_key(from)
     { return Ok(true); }
