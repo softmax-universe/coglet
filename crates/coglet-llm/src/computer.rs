@@ -24,6 +24,8 @@ pub const CAPABILITIES: &[&str] = &[
     "web.search_images",
     "web.search_videos",
     "web.fetch",
+    "web_page.describe",
+    "web_page.act",
     "display.show",
     "display.show_code",
     "display.show_diff",
@@ -488,7 +490,12 @@ impl Planner {
         };
         let opens = names
             .iter()
-            .find(|(_, cap)| ["browser.use_open_tab", browser::TASK].contains(&cap.as_str()))
+            .find(|(_, cap)| cap.as_str() == "web_page.describe")
+            .or_else(|| {
+                names.iter().find(|(_, cap)| {
+                    ["browser.use_open_tab", browser::TASK].contains(&cap.as_str())
+                })
+            })
             .map(|(name, _)| name.clone());
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
         let edits = names.values().any(|cap| cap == "browser.edit");
@@ -584,8 +591,11 @@ impl Planner {
                 serde_json::to_string(&self.domain_updates).map_err(|_| "invalid domain updates")?
             )}));
         }
-        if let Some(facts) = &self.context {
-            messages.push(context::message(facts, opens.as_deref()));
+        if self.context.is_some() || opens.as_deref() == Some("web_page_describe") {
+            messages.push(context::message(
+                self.context.as_ref().unwrap_or(&Value::Null),
+                opens.as_deref(),
+            ));
         }
         messages.push(json!({"role":"system","content":format!(
             "Current host local wall-clock time: {time}. Use this context to answer date/time questions.{skill_index}"
@@ -740,7 +750,11 @@ impl Planner {
                 if let Some(tool) = opens.as_deref().filter(|_| {
                     calls == 0
                         && set_aside.is_none()
-                        && context::asks_which_page(text, self.context.as_ref())
+                        && context::asks_which_page_with_site(
+                            text,
+                            self.context.as_ref(),
+                            opens.as_deref() == Some("web_page_describe"),
+                        )
                 }) {
                     *set_aside = Some(text.to_owned());
                     self.trace("look_first", || json!({"instead_of":text}));
@@ -864,13 +878,13 @@ impl Planner {
                 let mut dispatched = false;
                 let result = if over {
                     json!({"error":"tool_budget_exceeded","note":"Answer now."})
-                } else if skill {
+                } else if skill && web.allows(cap, &args) {
                     // Our own text, so it is fine after a page has been read.
                     skills.answer(name, &args)
                 } else if read_private && !private::allowed_after(cap) {
                     json!({"error":"refused","note":private::REFUSED})
                 } else if !web.allows(cap, &args) {
-                    json!({"error":"refused","note":"After web content, only exact search-result fetch URLs or returned media display pairs are available; new searches and constructed URLs are refused."})
+                    json!({"error":"refused","note":web.refusal()})
                 } else if code {
                     dispatched = true; // Inner calls report their own pre-dispatch refusals.
                     let stop = || {

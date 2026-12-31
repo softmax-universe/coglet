@@ -319,3 +319,60 @@ fn pasted_picture_reaches_the_model_but_not_trace() {
     assert_eq!(reply, "Grounded reply.");
     server.join().unwrap();
 }
+
+#[test]
+fn hosted_page_opener_precedes_chrome_even_without_screen_context() {
+    use coglet_llm::computer::context;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for raw in [
+        json!({"error":"off"}),
+        json!({"app_in_front":"Safari"}),
+        json!({"app_in_front":"Firefox"}),
+        json!({"chrome":{"in_front":true,"tab":"open","site":"shop.example"}}),
+    ] {
+        let (endpoint, server) = fixture(|req| {
+            let messages = req["messages"].as_array().unwrap();
+            let steering = messages
+                .iter()
+                .filter_map(|m| m["content"].as_str())
+                .find(|m| m.contains("active browser page offers"))
+                .unwrap();
+            assert!(steering.contains("start with web_page_describe"));
+            assert!(!steering.contains("start with chrome_"));
+            let names: Vec<_> = req["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|t| t["function"]["name"].as_str())
+                .collect();
+            assert!(names.contains(&"web_page_describe"));
+            assert!(names.contains(&"web_page_act"));
+        });
+        let planner = Planner::with_endpoint("fixture".into(), endpoint)
+            .unwrap()
+            .with_context(&raw);
+        let catalog = ["browser.use_open_tab", "web_page.describe", "web_page.act"]
+            .map(|name| json!({"name":name,"parameters":{"type":"object"}}));
+        planner
+            .run_while_with_history(
+                "fixture",
+                "What is this?",
+                &[],
+                &catalog,
+                || true,
+                |_, _| panic!("unexpected tool"),
+            )
+            .unwrap();
+        server.join().unwrap();
+        assert!(context::asks_which_page_with_site(
+            "Which page do you mean?",
+            context::facts(&raw).as_ref(),
+            true
+        ));
+        assert!(!context::asks_which_page_with_site(
+            "It is Tuesday.",
+            None,
+            true
+        ));
+    }
+}

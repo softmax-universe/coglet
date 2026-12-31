@@ -8,7 +8,7 @@ use super::{
     media_call::{bind_media_call, media_wait},
     secret_talk::{self, Quiet},
     socket::DomainSocket,
-    turn_log::{Logs, TurnLog},
+    turn_log::Logs,
     unread,
 };
 use crate::face_presence::PresenceBackend;
@@ -186,6 +186,7 @@ impl Runtime {
             .web_presence
             .clone()
             .map(super::arbitration::Participation::start);
+        let page_settings = settings.web_presence.clone();
         let pages = settings
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
@@ -222,7 +223,6 @@ impl Runtime {
                     event=inbound.recv()=>match event {
                         Some(event @ FaceInbound::ForegroundChanged {..})=>{let _=handle.foreground_changed(&backend,event).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,image,focus_seq,generation})=>{
-                            // Counts if the request ends without an answer, however it does.
                             let unheard = quiet.unheard(&text);
                             let log = logs.begin(&turn_id);
                             log.set("source", json!(format!("{source:?}")));
@@ -237,8 +237,6 @@ impl Runtime {
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
                             let mut target=if image.is_some() { Ok(("computer".to_owned(), String::new())) } else { backend.route_with_context(focus_seq) };
-                            // Naming Chrome beats the app in front. A turn whose
-                            // focus is unknown still fails closed.
                             if let Ok((domain, _)) = &mut target
                                 && domain != "computer"
                                 && bridge.offers_browser()
@@ -246,6 +244,7 @@ impl Runtime {
                             {
                                 *domain = "computer".into();
                             }
+                            let page_settings = page_settings.clone();
                             let cleaner = cleaner.clone();
                             let cogent = cogent.clone();
                             let history = history.clone();
@@ -271,8 +270,6 @@ impl Runtime {
                                         context
                                     });
                                 }
-                                // Only the app's own answers are part of the talk with the cogent. In an
-                                // app with a coglet of its own, that one keeps its conversation.
                                 let cogent = cogent.filter(|_| target == "computer");
                                 let catching_up = cogent.clone().map(|c| {
                                     let observe = log.observer();
@@ -298,7 +295,6 @@ impl Runtime {
                                     }
                                 };
                                 log.phase("turn_custody", custody);
-                                // From here on it is noted before the next request can start.
                                 let mut unheard = unheard;
                                 if backend.computer_session() != epoch || handle.generation() != generation {
                                     log.set("outcome", json!("stale"));
@@ -331,8 +327,6 @@ impl Runtime {
                                 let guard = CancelOnDrop(stopped.clone());
                                 let original_words = text.clone();
                                 let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
-                                // The planner reads raw speech itself. Asking a second model first took
-                                // up to 1.5 s of every request.
                                 else if target == "computer" { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
                                 else {
                                     let asked = tokio::time::Instant::now();
@@ -381,7 +375,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -403,21 +397,18 @@ impl Runtime {
                                 };
                                 if completed.is_none() && log.read_private() { quiet.start(); }
                                 if let Some((text, reply)) = completed {
-                                    // Cogora can't forget. What the app's own log hides doesn't go there, nor does talk of a
-                                    // password, nor an answer that can still repeat it from the conversation.
+                                    // Cogora cannot forget: do not share private turns or secret talk.
                                     let private = log.read_private() || secret_talk::names_secret(&text, &reply);
                                     let withheld = private || private_before;
                                     unheard.answered();
                                     if private { quiet.start(); } else if private_before { quiet.count(); }
                                     if withheld && cogent.is_some() { log.set("cogent_told", json!(false)); }
                                     if let Some(cogent) = cogent.filter(|_| !withheld) {
-                                        // An app that starts again may use a turn's id again.
                                         let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
                                         cogent.note(id, &text, &reply);
                                         tokio::spawn(async move {
                                             let telling = cogent.clone();
                                             if tokio::task::spawn_blocking(move || telling.tell()).await.is_ok_and(|told| told.is_ok()) { return; }
-                                            // The person may go on in another face, with no turn here to try again.
                                             tokio::time::sleep(cogent::PAUSE).await;
                                             let _ = tokio::task::spawn_blocking(move || cogent.tell()).await;
                                         });
@@ -427,7 +418,6 @@ impl Runtime {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
                                         let said = (coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply));
                                         history.1.push_back(Remembered { said, place, withheld });
-                                        // Turning it off also forgets where earlier requests were made.
                                         if facts::turned_off(&context) { for r in history.1.iter_mut() { r.place = None; } }
                                     }
                                 }
@@ -534,7 +524,6 @@ impl Runtime {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
-        // Domain serve owns the socket and cleans connected presence before exit.
         if !self.tasks.is_empty() {
             let first = self.tasks.remove(0);
             let _ = first.await;
@@ -543,7 +532,6 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
-        // Requests that came after `log_interrupted`.
         self.log_interrupted();
     }
 }
@@ -557,29 +545,7 @@ impl Drop for Runtime {
         }
     }
 }
-struct TurnRequest<'a> {
-    target: &'a str,
-    turn: &'a str,
-    text: &'a str,
-    /// The person's original text or transcript, before any cleanup.
-    original_words: &'a str,
-    image: Option<coglet_proto::conversation::ConversationImage>,
-    modality: TurnModality,
-    language: Option<String>,
-    history: Vec<(String, String)>,
-    stopped: Arc<AtomicBool>,
-    log: TurnLog,
-    /// The app's answer to `context.now`, or null.
-    context: &'a Value,
-    /// Where the person was for each request in `history`.
-    places: Vec<Option<Value>>,
-    /// Whether `history` can hold exchanges from the person's other faces.
-    shared: bool,
-    /// Search queries that the host established to hold public facts only, never made
-    /// from what was said, a page or a model. The coglets search for no other. Nothing
-    /// supplies them yet, so their search is off.
-    public_search_queries: super::chrome::PublicSearchQueries,
-}
+use super::turn_request::TurnRequest;
 #[path = "context.rs"]
 mod context;
 use context::{LATE, screen_context};
@@ -616,11 +582,19 @@ async fn run_turn(
         places,
         shared,
         public_search_queries,
+        page_settings,
     } = request;
     let context = context.clone();
     let mut completed = None;
     if target == "computer" {
-        let (catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        let deadline = std::time::Instant::now() + COMPUTER_TURN;
+        let mut page =
+            super::page::Page::discover(page_settings, &backend.foreground_bundle(), &context)
+                .await;
+        let (mut catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        if page.is_some() {
+            super::page::offer(&mut catalog);
+        }
         if let Some(offered) = &mut coglets {
             super::chrome::offer_search(&catalog, offered, &public_search_queries);
         }
@@ -640,7 +614,6 @@ async fn run_turn(
         #[cfg(not(feature = "chrome-coglets"))]
         let _ = original_words;
         let runtime = tokio::runtime::Handle::current();
-        let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let app_turn = turn.to_owned();
         face.track_progress(turn);
         let (shown, shown_turn) = (face.clone(), turn.to_owned());
@@ -663,13 +636,11 @@ async fn run_turn(
                     facts
                 })
             };
-            // The coglets start before the planner asks for them where that is likely. It takes
-            // about a second of processor time, so not for every request.
             #[cfg(feature = "chrome-coglets")]
             let (mut task_done, mut warm) = {
                 use coglet_llm::computer::context::page_in_front;
                 let likely = facts.as_ref().is_some_and(page_in_front);
-                let offered = coglets.as_deref().filter(|_| likely);
+                let offered = coglets.as_deref().filter(|_| likely && page.is_none());
                 (false, offered.map(super::chrome::Warm::start))
             };
             #[cfg(not(feature = "chrome-coglets"))]
@@ -689,6 +660,12 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
+                if cap.starts_with("web_page.") {
+                    return Ok(match page.as_mut().filter(|_| active(Duration::ZERO)) {
+                        Some(page) => runtime.block_on(page.perform(cap, args, deadline)),
+                        None => json!({"error":"page_unavailable"}),
+                    });
+                }
                 if super::media::handles(cap) {
                     if !active(super::media::LONGEST) {
                         return Ok(json!({"error": "deadline_exceeded"}));
@@ -712,7 +689,6 @@ async fn run_turn(
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
                             let asks = press || coglet_llm::computer::browser::may_ask(cap);
-                            // The app withdraws an unanswered card when the turn ends.
                             app.browser(browser_wait(asks, left), || async {
                                 let mut reply = bridge.request("computer", call).await?;
                                 reply.next_within(COMPUTER_TURN).await
@@ -832,7 +808,6 @@ async fn run_turn(
                 json!({"kind":"conversation_turn","turn_id":turn,"text":text}),
             )
             .await?;
-        // All the hub knows of another coglet's turn: it is at work on it.
         face.track_progress(turn);
         face.progress(turn, ProgressStep::Working);
         let mut done = false;
@@ -850,7 +825,6 @@ async fn run_turn(
                     face.speak(turn, text, last)
                         .await
                         .map_err(|_| "speech failed")?;
-                    // Words are out and the coglet is still at it.
                     if !last {
                         face.progress(turn, ProgressStep::Working);
                     }
