@@ -95,6 +95,11 @@ function notify(event) {
 }
 
 function render({ target, text }) {
+  if (target === "babybear-audit") {
+    try { notify({ event: "audit-report", status: JSON.parse(text) }); }
+    catch { return failed("invalid_argument", "invalid audit status"); }
+    return { status: "succeeded", result: {} };
+  }
   const element = [...document.querySelectorAll("[data-coglet-output]")]
     .find((e) => e.dataset.cogletOutput === target);
   if (!element) return { status: "failed", error: { code: "not_found", message: "no such output", retryable: false } };
