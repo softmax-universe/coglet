@@ -58,7 +58,55 @@ final class AvatarPackTests: XCTestCase {
         XCTAssertEqual(colors["main"], "#557e90")
         XCTAssertEqual(colors.count, 23, "roles the sheet leaves out keep the avatar's colors")
         XCTAssertEqual(try list("behaviors.json", "behaviors").last?["name"] as? String, "pack:nod")
+        let original = try snapshot(bound)
         XCTAssertThrowsError(try loaded.bind(into: bound), "never overwrites")
+        XCTAssertEqual(try snapshot(bound), original, "a repeated bind must preserve the valid binding")
+    }
+
+    private func snapshot(_ directory: URL) throws -> [String: Data] {
+        var contents: [String: Data] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) {
+            contents[name] = try Data(contentsOf: directory.appendingPathComponent(name))
+        }
+        return contents
+    }
+
+    func testRefusesExistingDestinationsWithoutChangingThem() throws {
+        let loaded = try AvatarPack(directory: pack, bundled: bundled)
+        let files = FileManager.default
+        try files.createDirectory(at: bound, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try loaded.bind(into: bound))
+        XCTAssertEqual(try snapshot(bound), [:], "even an empty existing folder is not ours")
+        let sentinel = bound.appendingPathComponent("unrelated.txt")
+        try Data("keep me".utf8).write(to: sentinel)
+        let original = try snapshot(bound)
+        XCTAssertThrowsError(try loaded.bind(into: bound))
+        XCTAssertEqual(try snapshot(bound), original)
+
+        let link = root.appendingPathComponent("link")
+        try files.createSymbolicLink(at: link, withDestinationURL: bound)
+        XCTAssertThrowsError(try loaded.bind(into: link))
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: link.path), bound.path)
+        XCTAssertEqual(try snapshot(bound), original)
+
+        XCTAssertThrowsError(try loaded.bind(into: sentinel))
+        XCTAssertEqual(try snapshot(bound), original, "an existing file must also survive")
+        let dangling = root.appendingPathComponent("dangling")
+        let missing = root.appendingPathComponent("missing")
+        try files.createSymbolicLink(at: dangling, withDestinationURL: missing)
+        XCTAssertThrowsError(try loaded.bind(into: dangling))
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: dangling.path), missing.path)
+        XCTAssertFalse(files.fileExists(atPath: missing.path))
+    }
+
+    func testCleansUpOnlyNewDirectoryOnBindingFailure() throws {
+        let files = FileManager.default
+        let incomplete = root.appendingPathComponent("incomplete-bundle")
+        try files.copyItem(at: bundled, to: incomplete)
+        try files.removeItem(at: incomplete.appendingPathComponent("props.bear"))
+        let loaded = try AvatarPack(directory: pack, bundled: incomplete)
+        XCTAssertThrowsError(try loaded.bind(into: bound))
+        XCTAssertFalse(files.fileExists(atPath: bound.path), "remove our partial output on copy failure")
     }
 
     func testMissingPartsFallBackAndMissingAvatarKeepsBundledFace() throws {
