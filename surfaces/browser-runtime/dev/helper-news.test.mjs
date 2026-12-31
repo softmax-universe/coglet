@@ -13,7 +13,7 @@ test("superseded helper news preserves the current question, timer and streaming
     const stubs = {
       "babybear/draw.js": "export const draw = () => {};",
       "babybear/expressions.js": "export default {};",
-      "babybear/pose.js": "export class Player { showing = 'idle'; show(n) { this.showing = n; } pose() { return {}; } }",
+      "babybear/pose.js": "export const poseOf = () => ({}); export class Player { showing = 'idle'; show(n) { this.showing = n; } pose() { return {}; } }",
       "babybear/turn.js": "export const takeTurn = () => () => {}, watchTurn = () => {};",
       "babybear/stream.js": "export const offer = () => {};",
       "babybear/aloud.js": `export const offer = () => {}, warm = () => {}, speaks = () => true;
