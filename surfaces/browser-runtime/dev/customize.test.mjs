@@ -136,7 +136,12 @@ try {
       if (!stops.includes('rgba(41,41,45,1)')) throw Error('Tuxedo fur absent');
       const original = Stage.prototype.draw;
       window.draws = 0;
-      Stage.prototype.draw = function(...args) { window.draws++; return original.apply(this, args); };
+      // Count only the preview. The corner also uses Stage during fallback,
+      // and Talk deliberately keeps that independent face drawing.
+      Stage.prototype.draw = function(...args) {
+        if (this.canvas.id === 'look-preview') window.draws++;
+        return original.apply(this, args);
+      };
       const stage = new Stage(document.createElement('canvas'));
       stage.show('hello'); stage.draw(stage.since + 4); if (stage.name !== 'idle') throw Error('one-shot did not finish');
       for (const name of ['idle', 'thinking', 'speaking']) {
@@ -220,8 +225,16 @@ try {
     }
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Talk', exact: true }).click();
-    const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
-    assert.equal(await page.evaluate(() => window.draws), talkDraws, 'Talk stops preview drawing');
+    const talkDraws = await page.evaluate(async () => {
+      assertHidden();
+      function assertHidden() { if (!document.querySelector('#customize').hidden) throw Error('Talk not settled'); }
+      const before = window.draws;
+      // Cross two animation opportunities, not an arbitrary wall-clock delay.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      assertHidden(); return { before, after: window.draws };
+    });
+    assert.ok(talkDraws.before > 0, 'the counter observed the real preview');
+    assert.equal(talkDraws.after, talkDraws.before, 'Talk stops preview drawing');
     await page.evaluate(() => world.act(['place star on player']));
     const kept = await page.evaluate(() => structuredClone(world.state.placements));
     await page.getByRole('tab', { name: 'Customize', exact: true }).click(); await page.waitForTimeout(100);

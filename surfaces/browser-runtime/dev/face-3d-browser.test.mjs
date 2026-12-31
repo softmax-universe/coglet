@@ -115,24 +115,36 @@ try {
         return draw.call(this, size, lib, scheme, player);
       };
     });
-    await add(page); await solid(page); await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await add(page); await solid(page);
+    // Expression lifetimes use wall time, not render time. Software rendering
+    // can outlast a beat between two protocol calls: own the clock in this
+    // signal-routing test, while retaining the real player and renderer.
+    await page.evaluate(() => {
+      window.clock = performance.now(); performance.now = () => window.clock;
+      bear.say('Keep this conversation');
+    });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(() => { bear.look(1,-1); bear.feel('working'); });
     await page.waitForFunction(() => signal.name === 'working' && signal.gaze[0] > 0);
     await page.evaluate(() => bear.feel('poke'));
     await page.waitForFunction(() => signal.beat === 'poke');
-    await page.evaluate(() => bear.feel('listening'));
+    await page.evaluate(() => { window.clock += 1200; bear.feel('listening'); });
     await page.waitForFunction(() => signal.name === 'listening');
     await page.evaluate(() => bear.feel('speaking'));
     await page.waitForFunction(() => signal.name === 'speaking');
+    assert.equal(await page.locator('coglet-babybear').locator('#bubble').textContent(), 'Keep this conversation');
     // Optional renderer inputs are independent of service/audio ownership.
     assert.deepEqual(await page.evaluate(async () => {
       const { FaceStage } = await import('/js/babybear/face-stage.js');
-      const c = document.createElement('canvas'), stage = new FaceStage(c);
+      let ready;
+      const loaded = new Promise(resolve => { ready = resolve; });
+      const c = document.createElement('canvas'), stage = new FaceStage(c, ready);
       stage.select({bear:1,scheme:'original'});
       const { poseOf } = await import('/js/babybear/pose.js');
       const { behaviors } = await import('/js/babybear/catalog.js');
       const pose = {...poseOf(behaviors.speaking,0,0),name:'speaking',zip:true}; stage.draw(0,false,pose,{level:.7,gaze:[1,0]});
-      await new Promise(r => setTimeout(r,100)); stage.draw(.1,false,pose,{level:.7,gaze:[1,0]});
+      await loaded; stage.draw(.1,false,pose,{level:.7,gaze:[1,0]});
+      if (c.dataset.renderer !== '3d') throw Error('optional inputs did not reach 3D');
       const result = {zip:signal.zip,level:signal.level}; stage.dispose(); return result;
     }), {zip:true,level:.7});
   });
