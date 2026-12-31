@@ -63,7 +63,9 @@ import SoftmaxCore
             try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
             guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
             let process = Process(), output = Pipe()
-            process.executableURL = executable
+            // A failed launch can cache missing-file resource values on the URL on
+            // Darwin. Retry the path afresh: the helper may have appeared since then.
+            process.executableURL = URL(fileURLWithPath: executable.path)
             process.arguments = ["serve", root.path, url.path, "--watch-stdin"]
             let stdinPipe = Pipe()
             process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser)
