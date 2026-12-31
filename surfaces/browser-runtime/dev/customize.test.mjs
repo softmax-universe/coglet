@@ -233,6 +233,7 @@ try {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       assertHidden(); return { before, after: window.draws };
     });
+    assert.ok(talkDraws.before > 0, 'the counter observed the real preview');
     assert.equal(talkDraws.after, talkDraws.before, 'Talk stops preview drawing');
     await page.evaluate(() => world.act(['place star on player']));
     const kept = await page.evaluate(() => structuredClone(world.state.placements));
