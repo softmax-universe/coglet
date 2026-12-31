@@ -167,6 +167,7 @@ import XCTest
         try atLimit.write(to: url, atomically: true, encoding: .utf8)
         let session = Scene3DSession(scene: DisplayScene3D(model: url.absoluteString))
         defer { session.release() }
+        await session.finishPreparation()
         XCTAssertNil(session.failure, "exact aggregate limit must remain accepted")
         XCTAssertEqual(session.parts, ["first", "second"])
         let policy = DisplayURLPolicy(allowedFolders: [folder])
