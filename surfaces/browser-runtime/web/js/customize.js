@@ -112,17 +112,18 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
   }
-  async function tab(custom, settings = false, diary = false) {
-    panel.hidden = !custom; $("talk-content").hidden = custom || settings || diary;
+  async function tab(custom, settings = false, diary = false, log = false) {
+    panel.hidden = !custom; $("talk-content").hidden = custom || settings || diary || log;
     const ownerPanel = $("settings");
     if (ownerPanel) ownerPanel.hidden = !settings;
     if ($("diary")) $("diary").hidden = !diary;
-    document.body.classList.toggle("editing-settings", settings || diary);
+    if ($("activity-log")) $("activity-log").hidden = !log;
+    document.body.classList.toggle("editing-settings", settings || diary || log);
     document.body.classList.toggle("customizing", custom);
-    for (const [id, selected] of [["tab-talk", !custom && !settings && !diary], ["tab-customize", custom], ["tab-settings", settings], ["tab-diary", diary]].filter(([id]) => $(id))) {
+    for (const [id, selected] of [["tab-talk", !custom && !settings && !diary && !log], ["tab-customize", custom], ["tab-settings", settings], ["tab-diary", diary], ["tab-log", log]].filter(([id]) => $(id))) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
-    await onNavigate(diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
+    await onNavigate(log ? "log" : diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
     cancelAnimationFrame(frame);
     if (!custom) { wanted = undefined; return; }
     if (!draft) {
@@ -136,13 +137,14 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   $("tab-customize").addEventListener("click", () => tab(true));
   $("tab-settings")?.addEventListener("click", () => tab(false, true));
   $("tab-diary")?.addEventListener("click", () => tab(false, false, true));
-  for (const id of ["tab-talk", "tab-customize", "tab-settings", "tab-diary"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
+  $("tab-log")?.addEventListener("click", () => tab(false, false, false, true));
+  for (const id of ["tab-talk", "tab-customize", "tab-settings", "tab-diary", "tab-log"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const tabs = ["tab-talk", "tab-customize", "tab-settings", "tab-diary"].filter(id => $(id) && !$(id).hidden);
+    const tabs = ["tab-talk", "tab-customize", "tab-settings", "tab-diary", "tab-log"].filter(id => $(id) && !$(id).hidden);
     const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
-    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary");
+    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary", tabs[index] === "tab-log");
   });
   $("look-undo").addEventListener("click", () => { draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
@@ -159,7 +161,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   document.addEventListener("visibilitychange", paint);
   enabled();
   return { async navigate(where) {
-    if (!["talk", "customize", "settings", "diary"].includes(where) || (["settings", "diary"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
-    await tab(where === "customize", where === "settings", where === "diary"); return true;
+    if (!["talk", "customize", "settings", "diary", "log"].includes(where) || (["settings", "diary", "log"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
+    await tab(where === "customize", where === "settings", where === "diary", where === "log"); return true;
   } };
 }
