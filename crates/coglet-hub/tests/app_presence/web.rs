@@ -155,7 +155,6 @@ async fn cogora(status: &'static str) -> (String, mpsc::Receiver<String>, mpsc::
 }
 
 fn settings(root: &std::path::Path, url: String) -> Settings {
-            stream_turn_logs: false,
     let tool = root.join("cloudflared");
     std::fs::write(&tool, "#!/bin/sh\necho aa.bb.cc\n").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();

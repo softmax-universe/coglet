@@ -184,7 +184,6 @@ async fn naming_chrome_beats_the_game_in_front() {
         kernel,
         &hub,
         Settings {
-            stream_turn_logs: false,
             paired_device: device.id().to_string(),
             face_coglet: format!("coglet:{}", SecretKey::generate().public()),
             openai_scope: "openai.inference".into(),
@@ -526,7 +525,6 @@ async fn chrome_request_times() {
         kernel,
         &hub,
         Settings {
-            stream_turn_logs: false,
             paired_device: device.id().to_string(),
             face_coglet: format!("coglet:{}", SecretKey::generate().public()),
             openai_scope: "openai.inference".into(),
@@ -719,7 +717,6 @@ async fn coglets_do_a_whole_task_with_the_apps_catalog() {
         kernel,
         &hub,
         Settings {
-            stream_turn_logs: false,
             paired_device: device.id().to_string(),
             face_coglet: format!("coglet:{}", SecretKey::generate().public()),
             openai_scope: "openai.inference".into(),
