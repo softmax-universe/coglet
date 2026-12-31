@@ -307,5 +307,13 @@ final class HTTPFixture {
         if let held { send(held, status: 503, body: "<title>obsolete failure</title>"); self.held = nil }
     }
 
-    func stop() { connections.forEach { $0.cancel() }; listener.cancel() }
+    func stop() {
+        stopped = true
+        listener.stateUpdateHandler = nil
+        listener.newConnectionHandler = nil
+        connections.forEach { $0.cancel() }
+        connections.removeAll()
+        held = nil
+        listener.cancel()
+    }
 }
