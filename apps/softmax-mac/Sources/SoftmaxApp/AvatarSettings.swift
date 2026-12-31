@@ -164,7 +164,7 @@ struct AvatarSettings: View {
                 Text(message).fixedSize(horizontal: false, vertical: true)
             }
         } header: { Text("Local avatar pack") } footer: {
-            SettingsSectionFooter("Choose an exported local pack folder. Avatar, colors and idle behavior are supported; style and outfit are not drawn. Bundled choices below stay saved.")
+            SettingsSectionFooter("Choose an exported local pack folder. Avatar, colors and idle behavior are supported; style and outfit are not drawn. Bundled choices stay saved.")
         }
     }
 
