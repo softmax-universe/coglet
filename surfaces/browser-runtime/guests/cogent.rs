@@ -380,7 +380,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
                     let ended = ended(done.failed.as_deref(), done.may_have_acted);
                     let mut rules = format!("{}{} {ended}", instructions.trim(), settings.rules());
-                    if let Some(primer) = primer::about(ctx)? {
+                    if settings.name.is_some()
+                        && let Some(primer) = primer::about(ctx)?
+                    {
                         rules += "\n\n";
                         rules += &primer;
                     }
