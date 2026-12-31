@@ -40,8 +40,9 @@ fn select(targets: Vec<Target>, context: &Value) -> Option<Target> {
                         };
                         host = rest;
                     }
-                    let facts = coglet_llm::computer::context::facts(context).unwrap_or(Value::Null);
-                facts["chrome"]["site"].as_str() == Some(host)
+                    let facts =
+                        coglet_llm::computer::context::facts(context).unwrap_or(Value::Null);
+                    facts["chrome"]["site"].as_str() == Some(host)
                 }
                 None => t.here,
             }
