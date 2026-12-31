@@ -2,17 +2,22 @@ use super::*;
 
 pub(super) fn valid_kind(kind: &str) -> bool {
     let parts: Vec<_> = kind.split('.').collect();
-    parts.len() == 2 && parts.iter().all(|part| {
-        (1..=32).contains(&part.len())
-            && part.as_bytes()[0].is_ascii_lowercase()
-            && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    })
+    parts.len() == 2
+        && parts.iter().all(|part| {
+            (1..=32).contains(&part.len())
+                && part.as_bytes()[0].is_ascii_lowercase()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
 }
 impl Fake {
     fn settled(&mut self, outcome: Value) {
         self.with_manifest();
         let row = json!({"event":{"payload":outcome}});
-        self.files.entry("/data/inbox.jsonl".into()).or_default()
+        self.files
+            .entry("/data/inbox.jsonl".into())
+            .or_default()
             .extend(format!("{row}\n").bytes());
         let mut e = event();
         e.kind = "runtime.inbox".into();
@@ -24,14 +29,38 @@ impl Fake {
 }
 #[test]
 fn fake_refuses_real_host_invalid_kinds() {
-    for kind in ["store", "Store.ask", "store.Ask", "store.ask.more", ".ask", "store.",
-        "store.a-b", "1store.ask", "store.é", &format!("store.{}", "a".repeat(33))] {
+    for kind in [
+        "store",
+        "Store.ask",
+        "store.Ask",
+        "store.ask.more",
+        ".ask",
+        "store.",
+        "store.a-b",
+        "1store.ask",
+        "store.é",
+        &format!("store.{}", "a".repeat(33)),
+    ] {
         let mut f = Fake::setup();
-        f.run(|ctx| act(ctx, &manifest(), "router.send", json!({"kind":kind}), &event()).unwrap());
+        f.run(|ctx| {
+            act(
+                ctx,
+                &manifest(),
+                "router.send",
+                json!({"kind":kind}),
+                &event(),
+            )
+            .unwrap()
+        });
         assert!(f.actions.is_empty(), "{kind}");
         assert_eq!(f.rejected[0]["error"]["code"], "invalid_argument");
     }
-    for kind in ["store.ask", "helper.ask", "a.b_12", &format!("{}.{}", "a".repeat(32), "b".repeat(32))] {
+    for kind in [
+        "store.ask",
+        "helper.ask",
+        "a.b_12",
+        &format!("{}.{}", "a".repeat(32), "b".repeat(32)),
+    ] {
         assert!(valid_kind(kind));
     }
 }
@@ -60,9 +89,18 @@ fn failure_of_one_send_keeps_other_store_and_all_failed_is_unavailable() {
     for all_failed in [false, true] {
         let (mut f, qs) = multi_tests::attached(&["birthday"]);
         let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
-        let sends: Vec<_> = [multi_tests::A, multi_tests::B].iter().map(|path| {
-            state.pending[0].queries.iter().find(|q| q.path == *path).unwrap().send.clone()
-        }).collect();
+        let sends: Vec<_> = [multi_tests::A, multi_tests::B]
+            .iter()
+            .map(|path| {
+                state.pending[0]
+                    .queries
+                    .iter()
+                    .find(|q| q.path == *path)
+                    .unwrap()
+                    .send
+                    .clone()
+            })
+            .collect();
         f.fail_send(&sends[0]);
         assert!(f.messages().is_empty());
         if all_failed {
@@ -70,7 +108,11 @@ fn failure_of_one_send_keeps_other_store_and_all_failed_is_unavailable() {
             Fake::says(&f.messages()[0].1, "unavailable");
             f.closed();
         } else {
-            f.hear(multi_tests::B, "store.result", json!({"id":qs[1]["id"],"values":{"birthday":"1990-02-03"}}));
+            f.hear(
+                multi_tests::B,
+                "store.result",
+                json!({"id":qs[1]["id"],"values":{"birthday":"1990-02-03"}}),
+            );
             has_values(&f.task(), json!({"birthday":"1990-02-03"}));
         }
     }

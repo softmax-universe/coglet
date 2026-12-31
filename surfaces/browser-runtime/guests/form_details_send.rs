@@ -3,11 +3,16 @@ use super::*;
 
 pub fn waiting<H: Host>(ctx: &mut Context<'_, H>) -> Result<Vec<String>, HostError> {
     let state: State = json_file(ctx, STATE)?;
-    Ok(state.pending.iter().flat_map(|p| {
-        std::iter::once(&p.send)
-            .chain(p.queries.iter().filter(|q| !q.done).map(|q| &q.send))
-            .filter(|id| !id.is_empty()).cloned()
-    }).collect())
+    Ok(state
+        .pending
+        .iter()
+        .flat_map(|p| {
+            std::iter::once(&p.send)
+                .chain(p.queries.iter().filter(|q| !q.done).map(|q| &q.send))
+                .filter(|id| !id.is_empty())
+                .cloned()
+        })
+        .collect())
 }
 
 pub fn came_back<H: Host>(
@@ -20,9 +25,11 @@ pub fn came_back<H: Host>(
     let Some(id) = outcome["id"].as_str().filter(|id| !id.is_empty()) else {
         return Ok(());
     };
-    let Some(at) = state.pending.iter().position(|p| {
-        p.send == id || p.queries.iter().any(|q| !q.done && q.send == id)
-    }) else {
+    let Some(at) = state
+        .pending
+        .iter()
+        .position(|p| p.send == id || p.queries.iter().any(|q| !q.done && q.send == id))
+    else {
         return Ok(());
     };
     let p = &mut state.pending[at];
@@ -34,7 +41,11 @@ pub fn came_back<H: Host>(
             state.close(at, ctx.logical_time);
         }
     } else {
-        let q = p.queries.iter_mut().find(|q| !q.done && q.send == id).unwrap();
+        let q = p
+            .queries
+            .iter_mut()
+            .find(|q| !q.done && q.send == id)
+            .unwrap();
         q.send.clear();
         if failed {
             q.done = true;
