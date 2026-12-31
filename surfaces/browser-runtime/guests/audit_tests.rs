@@ -118,7 +118,11 @@ fn report_routes_without_model_and_settles_after_restart() {
 fn corrupt_audit_state_does_not_block_conversation_outcomes() {
     for configured in [true, false] {
         let mut d = Disk::new();
-        d.hears(FACE, "cogent.ask", json!({"number":42,"ask":{"text":"Hello"}}));
+        d.hears(
+            FACE,
+            "cogent.ask",
+            json!({"number":42,"ask":{"text":"Hello"}}),
+        );
         assert_eq!(d.actions.len(), 1);
         let model = d.actions.remove(0);
         assert_eq!(model.capability, "chat.complete");
@@ -129,7 +133,8 @@ fn corrupt_audit_state_does_not_block_conversation_outcomes() {
         let row = json!({"id":"conversation-result","event":{"payload":{
             "id":model.id,"status":"ok","result":{"payload_json":json!({"text":"Hello back"}).to_string()}
         }}});
-        d.files.insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
+        d.files
+            .insert("/data/inbox.jsonl".into(), format!("{row}\n").into_bytes());
         d.wake("runtime.inbox", json!({}));
         let (_, args, body) = d.sent();
         assert_eq!(args["target_path"], FACE);
@@ -146,9 +151,19 @@ fn corrupt_audit_state_does_not_block_conversation_outcomes() {
             let event: Event = serde_json::from_value(json!({
                 "source":format!("surface:{}", "2".repeat(64)),"kind":"router.message",
                 "seq":99,"logical_time":99,"payload":{},"correlation_id":"3".repeat(32)
-            })).unwrap();
-            assert!(heard(&mut Context::new(&mut d, 99, 99, 7), &json!({}), FACE,
-                "cogent.ask", &request(1).to_string(), &event).is_err());
+            }))
+            .unwrap();
+            assert!(
+                heard(
+                    &mut Context::new(&mut d, 99, 99, 7),
+                    &json!({}),
+                    FACE,
+                    "cogent.ask",
+                    &request(1).to_string(),
+                    &event
+                )
+                .is_err()
+            );
             assert!(d.actions.is_empty());
             assert_eq!(d.files[STATE], b"bad");
         }
