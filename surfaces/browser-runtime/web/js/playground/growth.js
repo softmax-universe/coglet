@@ -103,7 +103,7 @@ export function renderGrowth(container, snapshot, doc = globalThis.document) {
   if (!entries.length) part("Events", note("No events returned."));
   else {
     const summary = summarizeGrowth(entries);
-    const delta = ({ delta }, unit) => delta ? `${delta > 0 ? "+" : ""}${Math.round(delta)}${unit} since the earliest reported` : "";
+    const delta = ({ delta = 0 }, unit) => Math.round(delta) ? `${delta > 0 ? "+" : ""}${Math.round(delta)}${unit} since the earliest reported` : "";
     const value = ({ latest }, unit) => latest === undefined ? "Unavailable" : `${Math.round(latest)}${unit}`;
     const list = el("ol", "growth-timeline", undefined, ...entries.map(entry => {
       const meta = el("div", "growth-meta");
