@@ -95,6 +95,7 @@ export function extend(props) {
 /** Unknown names remain stored, but draw no accessory until supported. */
 export function wear(outfit) {
   return (h, P) => {
+    if (!outfits.some(([name]) => name === outfit)) return [];
     const r = h.rig, head = r.headR, body = r.bodyR, fur = r.fur ?? 0;
     const put = (mesh, bone, at, scale) => ({ mesh: `w_${mesh}`, m: mm(P.nodes[bone], transform(at, scale)) });
     switch (outfit) {
