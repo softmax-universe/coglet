@@ -148,6 +148,12 @@ try {
     assert.equal((await act(page, ['log-refresh'])).did, 0); assert.equal(requests.length, before);
     assert.match(await status(page), /Invalid unsigned/);
   }
+  accounts.get('ann').entries = Array.from({ length: 510 }, (_, i) => ({ id: `tail-${i}`, kind: 'log', ts_ms: i, summary: `row ${i}` }));
+  await act(page, ['log-filter limit 500', 'log-refresh']);
+  assert.equal(await page.locator('#log-entries li').count(), 500);
+  assert.match(await page.locator('#log-entries li').first().textContent(), /row 509/);
+  assert.match(await page.locator('#log-entries li').last().textContent(), /row 10/);
+  accounts.get('ann').entries = entries;
   await act(page, ['log-filter limit 100', 'log-refresh']);
   const description = (await bridge(page, [], 'page.describe')).result.text;
   assert.ok(Buffer.byteLength(description) <= 12288);
