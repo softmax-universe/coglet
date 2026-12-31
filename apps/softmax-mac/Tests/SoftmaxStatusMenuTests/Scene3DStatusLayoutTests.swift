@@ -52,6 +52,38 @@ import XCTest
         }
     }
 
+    func testLoadingAndFailureLeaveSceneInsideShortWindow() async throws {
+        func sceneView(_ view: NSView) -> OrbitSceneView? {
+            if let scene = view as? OrbitSceneView { return scene }
+            return view.subviews.lazy.compactMap { sceneView($0) }.first
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            for scale in [1.0, 1.3, 1.6] {
+                for failed in [false, true] {
+                    let session = Scene3DSession(scene: .init(model: "unreadable"), prepare: { _ in nil })
+                    if failed { await session.finishPreparation(); XCTAssertNotNil(session.failure) }
+                    else { XCTAssertTrue(session.loading) }
+                    let host = NSHostingView(rootView: Scene3DSurfaceView(session: session)
+                        .environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme))
+                    host.sizingOptions = []
+                    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                        styleMask: [.titled], backing: .buffered, defer: false)
+                    window.isReleasedWhenClosed = false
+                    window.contentView = host
+                    host.layoutSubtreeIfNeeded()
+                    let native = try XCTUnwrap(sceneView(host))
+                    let rect = native.convert(native.bounds, to: host)
+                    XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect))
+                    XCTAssertGreaterThanOrEqual(rect.height, 79.5)
+                    XCTAssertLessThanOrEqual(host.bounds.height, 240.5)
+                    session.release()
+                    window.contentView = nil
+                    window.close()
+                }
+            }
+        }
+    }
+
     private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
         let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
         func linear(_ value: CGFloat) -> Double {
