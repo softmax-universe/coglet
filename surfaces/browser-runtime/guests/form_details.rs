@@ -392,6 +392,7 @@ fn ready<H: Host>(
     e: &Event,
 ) -> Result<Ready, HostError> {
     p.request.clear();
+    p.send.clear();
     p.at = ctx.logical_time;
     let timer = ctx.next_id()?;
     ctx.timer(&timer, p.at.saturating_add(300_000_000))?;

@@ -1,8 +1,8 @@
 //! Invented attachments only; no real details file is read.
 use super::*;
-const A: &str = "/user/example/stores/notes";
-const B: &str = "/user/example/stores/work";
-fn attached(fs: &[&str]) -> (Fake, Vec<Value>) {
+pub(super) const A: &str = "/user/example/stores/notes";
+pub(super) const B: &str = "/user/example/stores/work";
+pub(super) fn attached(fs: &[&str]) -> (Fake, Vec<Value>) {
     let mut f = Fake::setup();
     f.files.insert("/code/settings.json".into(), json!({"stores":[
         {"name":"notes","path":A,"use":"Personal notes.","details":true},
