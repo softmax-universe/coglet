@@ -11,7 +11,8 @@ test("superseded helper news preserves the current question, timer and streaming
   try {
     const page = await browser.newPage();
     const stubs = {
-      "babybear/draw.js": "export const draw = () => {};",
+      "babybear/face-stage.js": "export class FaceStage { select() {} pause() {} dispose() {} draw() {} }",
+      "babybear/draw.js": "export const draw = () => {};" ,
       "babybear/expressions.js": "export default {};",
       "babybear/pose.js": "export const poseOf = () => ({}); export class Player { showing = 'idle'; show(n) { this.showing = n; } pose() { return {}; } }",
       "babybear/turn.js": "export const takeTurn = () => () => {}, watchTurn = () => {};",
