@@ -28,5 +28,18 @@ Add a Harbor task library at `evals/harbor/interactivity/` in `softmax-universe/
 
 ## Acceptance Criteria
 
-- [ ] `node bin/cogent-bench.mjs validate --library ../coglet/evals/harbor/interactivity` passes cleanly.
-- [ ] First 3 tasks (`turn-latency-and-ack`, `barge-in-heard-honesty`, `async-background-survival`) run deterministically via `cogent-bench run --executor local`, emit valid `[0, 1]` `subRewards`, and render cleanly in `cogent-bench serve` Observatory.
+- [x] `node bin/cogent-bench.mjs validate --library ../coglet/evals/harbor/interactivity` passes cleanly.
+- [x] First 3 tasks (`turn-latency-and-ack`, `barge-in-heard-honesty`, `async-background-survival`) run as scripted offline probes via `cogent-bench run --executor local`, emitting valid `[0, 1]` `subRewards`.
+- [ ] Inspect these runs in `cogent-bench serve` Observatory (not native/live qualification).
+- [ ] Add timed proactive audio and visual proactivity tasks.
+
+## First slice
+
+The [local library](../../evals/harbor/interactivity/README.md) uses production
+Face wake handling and runtime latency/heard leaf modules with scripted adapters,
+a router and an executor. The background timeline advances ten logical seconds;
+it does not contact a live service or wait ten wall-clock seconds. Prebuild the
+Rust driver before running the 60-second Harbor verifiers. Raw latency and heard
+state evidence stays in verifier logs; no replay/video is uploaded. Provider,
+audio-device and authenticated live-router qualification remain outside this
+first deterministic suite. No `cogent-bench` changes are needed.
