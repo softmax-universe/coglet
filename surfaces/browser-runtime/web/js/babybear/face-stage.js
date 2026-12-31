@@ -3,7 +3,7 @@
 import { Stage3D } from './bear-stage.js';
 import { draw } from './draw.js';
 export class FaceStage {
-  #stage; #name; #choice;
+  #stage; #name; #choice; #instance;
   constructor(canvas, ready) { this.canvas = canvas; this.#stage = new Stage3D(canvas, ready); }
   select(choice) { this.#choice = choice; this.#stage.select(choice); }
   pause() { this.#stage.pause(); }
