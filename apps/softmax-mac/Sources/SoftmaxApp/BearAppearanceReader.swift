@@ -26,7 +26,7 @@ import SoftmaxCore
             await previous?.value
             while !Task.isCancelled {
                 guard let self else { return }
-                if let token = await existingToken(),
+                if let token = await self.existingToken(),
                    !Task.isCancelled {
                     await self.synchronize(token: token)
                 }
