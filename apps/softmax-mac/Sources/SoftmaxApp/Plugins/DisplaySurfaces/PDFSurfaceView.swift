@@ -64,7 +64,7 @@ import SwiftUI
         view.delegate = self
         view.setAccessibilityLabel("PDF document")
         searchData = snapshot.data
-        document = snapshot.takeDocument()
+        document = preparedDocument
         outline = snapshot.outline.enumerated().map { Entry(id: $0.offset, title: $0.element.title, page: $0.element.page) }
         view.document = document
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .PDFViewPageChanged, object: view)
