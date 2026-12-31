@@ -194,6 +194,7 @@ impl Provisioning {
             Some("enrollment.invite") => self.permits_grants(&p["expected_device"], &p["grants"]),
             Some("peer.allow") => self.permits_grants(&p["peer"], &p["grants"]),
             Some(
+                "peer.policy.admit_pair" | "issuance.get" |
                 "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
                 | "private_row.put" | "peer.revoke",
             ) => true,
