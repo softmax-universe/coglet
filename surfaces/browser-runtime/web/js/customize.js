@@ -112,16 +112,17 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
   }
-  async function tab(custom, settings = false) {
-    panel.hidden = !custom; $("talk-content").hidden = custom || settings;
+  async function tab(custom, settings = false, diary = false) {
+    panel.hidden = !custom; $("talk-content").hidden = custom || settings || diary;
     const ownerPanel = $("settings");
     if (ownerPanel) ownerPanel.hidden = !settings;
-    document.body.classList.toggle("editing-settings", settings);
+    if ($("diary")) $("diary").hidden = !diary;
+    document.body.classList.toggle("editing-settings", settings || diary);
     document.body.classList.toggle("customizing", custom);
-    for (const [id, selected] of [["tab-talk", !custom && !settings], ["tab-customize", custom], ...($("tab-settings") ? [["tab-settings", settings]] : [])]) {
+    for (const [id, selected] of [["tab-talk", !custom && !settings && !diary], ["tab-customize", custom], ["tab-settings", settings], ["tab-diary", diary]].filter(([id]) => $(id))) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
-    await onNavigate(settings ? "settings" : custom ? "customize" : "talk");
+    await onNavigate(diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
     cancelAnimationFrame(frame);
     if (!custom) { wanted = undefined; return; }
     if (!draft) {
@@ -134,13 +135,14 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   bear.addEventListener("click", () => { if (!panel.hidden) tab(false); });
   $("tab-customize").addEventListener("click", () => tab(true));
   $("tab-settings")?.addEventListener("click", () => tab(false, true));
-  for (const id of ["tab-talk", "tab-customize", "tab-settings"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
+  $("tab-diary")?.addEventListener("click", () => tab(false, false, true));
+  for (const id of ["tab-talk", "tab-customize", "tab-settings", "tab-diary"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const tabs = ["tab-talk", "tab-customize", "tab-settings"].filter(id => $(id) && !$(id).hidden);
+    const tabs = ["tab-talk", "tab-customize", "tab-settings", "tab-diary"].filter(id => $(id) && !$(id).hidden);
     const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
-    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings");
+    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary");
   });
   $("look-undo").addEventListener("click", () => { draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
@@ -157,7 +159,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   document.addEventListener("visibilitychange", paint);
   enabled();
   return { async navigate(where) {
-    if (!["talk", "customize", "settings"].includes(where) || (where === "settings" && $("tab-settings")?.hidden)) return false;
-    await tab(where === "customize", where === "settings"); return true;
+    if (!["talk", "customize", "settings", "diary"].includes(where) || (["settings", "diary"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
+    await tab(where === "customize", where === "settings", where === "diary"); return true;
   } };
 }

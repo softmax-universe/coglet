@@ -292,6 +292,15 @@
     #look-status { min-width: 0; overflow-wrap: anywhere; }
     #look-save:disabled, #look-undo:disabled { background: var(--card); color: var(--muted); border-color: var(--line); opacity: .55; }
   }
+  #diary { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); overflow-wrap: anywhere; }
+  #diary label { display: grid; gap: .35rem; margin: 1rem 0; }
+  #diary input, #diary textarea { width: 100%; min-width: 0; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; padding: .65rem; }
+  #diary textarea { min-height: 6rem; resize: vertical; }
+  #diary button { min-height: 44px; border-radius: 10px; }
+  #diary :disabled { opacity: .55; }
+  #diary-entries { padding-left: 1.5rem; }
+  #diary-entries li { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1rem; }
+  .diary-body { white-space: pre-wrap; }
   /* Inline with the generated page: no separate stylesheet request. */
   #settings { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); }
   #settings h1 { color: var(--accent); }
@@ -319,6 +328,22 @@
   <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
 </nav>
 <main>
+  <section id="diary" role="tabpanel" aria-labelledby="tab-diary" hidden>
+    <h1>Your Cogent's diary</h1>
+    <p>Write an entry, pin it, or add an owner note. Entries are shown oldest first. Drafts stay only in this page.</p>
+    <p>Up to 90 entries and 128 KiB are retained. Creating an entry may evict the oldest unpinned entries. Pinned entries stay; if there is no room, creation is refused.</p>
+    <label>Title (120 UTF-8 bytes)<input id="diary-title" autocomplete="off"></label>
+    <label>Mood (32 UTF-8 bytes)<input id="diary-mood" autocomplete="off"></label>
+    <label>Entry (required, 6,144 UTF-8 bytes)<textarea id="diary-body"></textarea></label>
+    <label>Owner note (1,024 UTF-8 bytes)<textarea id="diary-owner_note"></textarea></label>
+    <p id="diary-status" role="status" aria-live="polite"></p>
+    <div class="settings-actions">
+      <button id="diary-create" type="button" disabled>Create entry</button>
+      <button id="diary-refresh" type="button">Fetch current diary</button>
+      <button id="diary-reconcile" type="button" hidden>I reviewed current entries; keep drafts for explicit retry</button>
+    </div>
+    <ol id="diary-entries" aria-label="Diary entries"></ol>
+  </section>
   <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
     <h1>Your Cogent's settings</h1>
     <p class="lead">A little about your companion, and how it remembers. Changes stay here until you save.</p>

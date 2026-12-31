@@ -1,6 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
+import { diary } from "./diary.js";
 import { settings } from "./settings.js";
 import { customize } from "./customize.js";
 import { wear } from "./babybear/looks.js";
@@ -24,6 +25,8 @@ const connect = (method, path = "") => fetch(`/v1/connect${path}`, { method, hea
 const world = new World(bear);
 let looks;
 const ownerSettings = settings({ navigate: where => looks?.navigate(where) ?? false, renamed: name => world.call(name) });
+const ownerDiary = diary({ navigate: where => looks?.navigate(where) ?? false });
+const ownerSession = who => { ownerSettings.session(who); ownerDiary.session(who); };
 const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
@@ -138,9 +141,12 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
   if (on && !on.thing) world.saw(`clicked on ${on.text}`, undefined, on.more); // The world tells about the rest.
 });
 bear.page = (unasked, voice) => {
-  if (!$("settings").hidden) return ownerSettings.describe();
-  const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
-  return ownerSettings.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
+  if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
+  if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
+  const selection = getSelection();
+  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings"));
+  const picked = unasked || privateSelection ? "" : String(selection).trim().slice(0, 500);
+  return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 let pageTurn = Promise.resolve();
 bear.act = (lines) => {
@@ -158,9 +164,10 @@ bear.act = (lines) => {
         pending = [];
       };
       for (const line of lines) {
-        if (/^(setting(?: |s-)|navigate )/.test(line)) {
+        if (/^(setting(?: |s-)|diary-|navigate )/.test(line)) {
           await flush();
-          if (stopped || !await ownerSettings.act(line)) missed.push(line);
+          const controller = line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
+          if (stopped || !await controller.act(line)) missed.push(line);
         } else pending.push(line);
       }
       await flush();
@@ -187,7 +194,7 @@ async function greet() {
   if (met?.ok) {
     const before = who.cogent;
     who = await met.json();
-    ownerSettings.session(who);
+    ownerSession(who);
     if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
     if (world.home !== (who.state === "account")) return again(); // Before anything here replaces what that one has.
     const mine = saved();
@@ -236,7 +243,7 @@ bear.addEventListener("cogent-ready", async () => {
   if (there?.at > at) load(world.joined(there));
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
-watch(({ event }) => { if (event === "signed-out") ownerSettings.session(undefined); if (event === "disconnected" || event === "terminated") running = false; });
+watch(({ event }) => { if (event === "signed-out") ownerSession(undefined); if (event === "disconnected" || event === "terminated") running = false; });
 for (const each of document.querySelectorAll("[data-actions]")) {
   each.addEventListener("click", async () => {
     touched = true;
@@ -301,9 +308,9 @@ $("tag").addEventListener("click", () => {
 for (const each of document.querySelectorAll("[data-over]")) each.addEventListener("click", async () => {
   // Said beside the button: with another bear here, `tell` writes on papers that a den hides.
   $("stayed").textContent = "";
-  ownerSettings.session(undefined);
+  ownerSession(undefined);
   const left = await connect("POST", "/sign-out").catch(() => undefined);
-  if (!left?.ok) { ownerSettings.session(who); return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again."); }
+  if (!left?.ok) { ownerSession(who); return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again."); }
   try { localStorage.removeItem("playground nobody"); } catch { /* Storage may be blocked. */ }
   location.replace(location.pathname);
 });
@@ -336,7 +343,7 @@ async function begin() {
   came = location.hash.slice(1);
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
-  ownerSettings.session(who);
+  ownerSession(who);
   world.home = who.state === "account";
   if (came === "adopted" && !saved()) {
     // They had only played before they signed in, and their Cogent is as new as the account.
@@ -356,7 +363,7 @@ async function begin() {
   ready = true;
   knows();
   wear(bear);
-  looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : undefined });
+  looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : where === "diary" ? ownerDiary.refresh() : undefined });
   if (world.home) { $("tab-talk").textContent = "Home"; $("tab-customize").textContent = "Avatar"; }
   document.body.classList.add("ready");
   photos().catch(() => {}); // The page works without, and may be left before they are there.
@@ -404,7 +411,7 @@ async function hello() {
 /** That bear speaks for the Cogent of this session, which may be newer than this page. */
 async function current() {
   const now = await connect("GET").then((r) => r.ok ? r.json() : who).catch(() => who);
-  ownerSettings.session(now);
+  ownerSession(now);
   if (now.state === who.state && now.cogent === who.cogent) return;
   if (now.state === "nobody") again(); else meet();
 }
