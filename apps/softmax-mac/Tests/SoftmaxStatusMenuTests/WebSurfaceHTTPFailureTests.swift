@@ -23,6 +23,14 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         return (owner, web)
     }
 
+    func testHTTPFixtureReturnsWithANonZeroLoopbackPort() async throws {
+        let server = try await HTTPFixture()
+        defer { server.stop() }
+        let url = server.url("/ready")
+        XCTAssertEqual(url.host, "127.0.0.1")
+        XCTAssertGreaterThan(try XCTUnwrap(url.port), 0)
+    }
+
     func testHTML404And503RetryTheRequestedURLAndRecoverTo200() async throws {
         for (status, fragment) in [(404, ""), (503, ""), (404, "#section"), (503, "#section")] {
             let server = try await HTTPFixture()
@@ -210,6 +218,8 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
 final class HTTPFixture {
     private let listener: NWListener
     private var connections: [NWConnection] = []
+    private var readiness: Result<Void, Error>?
+    private var stopped = false
     var status = 200
     private(set) var paths: [String] = []
     private(set) var held: NWConnection?
@@ -221,15 +231,47 @@ final class HTTPFixture {
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in self?.accept(connection) }
         }
+        listener.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self, !self.stopped else { return }
+                switch state {
+                case .ready:
+                    // A non-nil port can still be zero before the listener is ready.
+                    guard (self.listener.port?.rawValue ?? 0) > 0 else {
+                        self.readiness = .failure(NSError(domain: "HTTPFixture", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "Listener ready without a bound port"]))
+                        return
+                    }
+                    self.readiness = .success(())
+                case .failed(let error): self.readiness = .failure(error)
+                case .cancelled: self.readiness = .failure(CancellationError())
+                default: break
+                }
+            }
+        }
         listener.start(queue: .main)
-        let deadline = Date().addingTimeInterval(3)
-        while listener.port == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        guard listener.port != nil else { throw NSError(domain: "HTTPFixture", code: 1) }
+        do {
+            let deadline = Date().addingTimeInterval(3)
+            while readiness == nil, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try Task.checkCancellation()
+            guard let readiness else {
+                throw NSError(domain: "HTTPFixture", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for listener readiness"])
+            }
+            try readiness.get()
+            listener.stateUpdateHandler = nil
+        } catch {
+            stop()
+            throw error
+        }
     }
 
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)\(path)")! }
 
     private func accept(_ connection: NWConnection) {
+        guard !stopped else { connection.cancel(); return }
         connections.append(connection)
         connection.start(queue: .main)
         receive(connection, bytes: Data())
@@ -265,5 +307,13 @@ final class HTTPFixture {
         if let held { send(held, status: 503, body: "<title>obsolete failure</title>"); self.held = nil }
     }
 
-    func stop() { connections.forEach { $0.cancel() }; listener.cancel() }
+    func stop() {
+        stopped = true
+        listener.stateUpdateHandler = nil
+        listener.newConnectionHandler = nil
+        connections.forEach { $0.cancel() }
+        connections.removeAll()
+        held = nil
+        listener.cancel()
+    }
 }
