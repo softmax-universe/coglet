@@ -27,7 +27,7 @@ fn select(targets: Vec<Target>, context: &Value) -> Option<Target> {
     let mut matched = targets.into_iter().filter(|t| {
         t.visible
             && match chrome {
-                Some(c) => {
+                Some(_) => {
                     let Ok(url) = reqwest::Url::parse(&t.origin) else {
                         return false;
                     };
