@@ -96,3 +96,113 @@ const act = async (page, lines) => {
   const out = await bridge(page, lines); assert.equal(out.status, "succeeded", JSON.stringify(out));
   assert.ok(Buffer.byteLength(out.result.payload_json) <= 16384); return JSON.parse(out.result.payload_json);
 };
+const status = page => page.locator('#log-status').textContent();
+async function heldRequest(page, lines, change) {
+  hold = true; const pending = act(page, lines);
+  for (let i = 0; !held && i < 100; i++) await page.waitForTimeout(10);
+  assert.ok(held); assert.equal(await status(page), 'Loading activity…');
+  await change(); held(); held = undefined; return pending;
+}
+try {
+  const guest = await person();
+  assert.equal(await guest.page.locator('#tab-log').isVisible(), false);
+  assert.equal((await act(guest.page, ['navigate log', 'log-refresh'])).did, 0);
+  assert.equal(requests.length, 0);
+  const { page, context, errors } = await person('ann');
+  const entries = [
+    { id: 'untimed', kind: 'log', future: true },
+    { id: 'older', kind: 'talk', ts_ms: 1, summary: 'private older' },
+    { id: 'new', kind: 'diary', ts_ms: 100, title: '<img src=x onerror=alert(1)> Discovery', detail: 'private detail', status: 'private status' },
+    { id: 'text', kind: 'task', ts_ms: 10, text: 'Discovery body' },
+  ];
+  accounts.get('ann').entries = entries;
+  await page.getByRole('tab', { name: 'Activity', exact: true }).click();
+  await page.waitForFunction(() => document.getElementById('log-status').textContent.includes('loaded'));
+  assert.equal(await page.locator('#log-entries li').count(), 4);
+  assert.match(await page.locator('#log-entries li').first().textContent(), /Discovery/);
+  assert.match(await page.locator('#log-entries li').last().textContent(), /Time unavailable.*Status unavailable.*Summary unavailable.*Detail unavailable/s);
+  assert.equal(await page.locator('#log-entries img').count(), 0);
+  await page.locator('#log-kind').fill('diary'); await page.locator('#log-q').fill('discovery');
+  await page.locator('#log-refresh').click();
+  await page.waitForFunction(() => document.getElementById('log-entries').children.length === 1);
+  assert.ok(requests.at(-1).includes('kind=diary&q=discovery&limit=100'));
+  assert.equal((await act(page, ['log-filter kind task', 'log-filter q DISCOVERY', 'log-refresh'])).did, 3);
+  assert.equal(await page.locator('#log-entries li').count(), 1);
+  assert.match(await page.locator('#log-entries').textContent(), /Discovery body/);
+  for (const kind of ['talk', 'task', 'diary', 'log']) {
+    await act(page, [`log-filter kind ${kind}`, 'log-filter q', 'log-refresh']);
+    assert.equal(await page.locator('#log-entries li').count(), 1);
+  }
+  await act(page, ['log-filter kind DIARY', 'log-refresh']);
+  assert.equal(await page.locator('#log-entries li').count(), 0);
+  assert.match(await status(page), /does not mean.*past conversation/);
+  await act(page, ['log-filter kind', 'log-filter q']);
+  for (const [input, expected] of [['0', '1'], ['1', '1'], ['500', '500'], ['501', '500'], ['18446744073709551615', '500']]) {
+    assert.equal((await act(page, [`log-filter limit ${input}`, 'log-refresh'])).did, 2);
+    assert.equal(new URL(requests.at(-1), url).searchParams.get('limit'), expected);
+    assert.ok(await page.locator('#log-entries li').count() <= Number(expected));
+  }
+  for (const input of ['', '-1', '+1', '1.5', '1e2', '18446744073709551616', 'bad']) {
+    await act(page, [`log-filter limit ${input}`]); const before = requests.length;
+    assert.equal((await act(page, ['log-refresh'])).did, 0); assert.equal(requests.length, before);
+    assert.match(await status(page), /Invalid unsigned/);
+  }
+  await act(page, ['log-filter limit 100', 'log-refresh']);
+  const description = (await bridge(page, [], 'page.describe')).result.text;
+  assert.ok(Buffer.byteLength(description) <= 12288);
+  assert.doesNotMatch(description, /private|Discovery|untimed|older/);
+  // Selection and pointer descriptions cannot retain private text even after navigation.
+  await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('#log-entries')); getSelection().removeAllRanges(); getSelection().addRange(range); });
+  const privatePointer = await page.evaluate(async () => {
+    const { Pointer } = await import('/runtime/js/playground/pointer.js');
+    return new Pointer(() => true).name(document.querySelector('#log-entries p'), 0, 0);
+  });
+  assert.equal(privatePointer, undefined);
+  await act(page, ['navigate talk']);
+  assert.doesNotMatch((await bridge(page, [], 'page.describe')).result.text, /Discovery|private detail|private older/);
+  assert.equal((await act(page, ['log-refresh', 'log-filter q hidden'])).did, 0);
+  assert.equal((await act(page, ['weather snow'])).did, 1);
+  await act(page, ['navigate log']);
+  const before = requests.length;
+  assert.equal((await act(page, ['log-filter q ' + 'x'.repeat(4097)])).did, 0);
+  assert.equal((await act(page, Array(41).fill('log-filter q bounded'))).did, 40);
+  assert.equal(requests.length, before);
+  assert.equal((await bridge(page, [], 'page.act', JSON.stringify({ lines: ['🐝'.repeat(5000)] }))).status, 'failed');
+  await act(page, ['log-filter q']);
+  accounts.get('ann').entries = [{ id: 'replacement', kind: 'log', body: 'x'.repeat(300) }];
+  await act(page, ['log-refresh']); await act(page, ['log-refresh']);
+  assert.equal(await page.locator('#log-entries li').count(), 1);
+  assert.equal((await page.locator('#log-entries li p').nth(1).textContent()).length, 280);
+  assert.equal(accounts.get('ann').future, true); assert.equal(entries[0].future, true);
+  for (const code of [401, 403, 404, 500]) {
+    denied = code;
+    assert.equal((await act(page, ['log-refresh'])).did, 0);
+    assert.match(await status(page), /unavailable/); assert.equal(await page.locator('#log-entries li').count(), 0);
+  }
+  denied = 0; malformed = true;
+  assert.equal((await act(page, ['log-refresh'])).did, 0); assert.match(await status(page), /Invalid/); malformed = false;
+  let done = false;
+  await heldRequest(page, ['log-refresh'], async () => { assert.equal(done, false); assert.equal(await page.locator('#log-refresh').isDisabled(), true); }); done = true;
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, value: true }));
+  assert.equal((await bridge(page, ['log-refresh'])).status, 'failed');
+  await page.evaluate(() => delete document.hidden);
+  await act(page, ['log-filter q private filter']);
+  assert.equal(await page.evaluate(() => [localStorage, sessionStorage].some(store => Object.values(store).some(value => /private filter|private detail|replacement/.test(value)))), false);
+  await page.reload(); await page.locator('body.ready').waitFor();
+  await act(page, ['navigate log']); assert.equal(await page.locator('#log-q').inputValue(), '');
+  await heldRequest(page, ['log-refresh'], () => context.addCookies([{ name: 'account', value: 'bob', url }]));
+  assert.equal(await page.locator('#tab-log').isVisible(), false);
+  assert.equal(await page.locator('#log-entries li').count(), 0);
+  await page.reload(); await page.locator('body.ready').waitFor();
+  await act(page, ['navigate log']); assert.equal(await page.locator('#log-entries li').count(), 0);
+  await context.addCookies([{ name: 'account', value: 'ann', url }]);
+  const noFetch = requests.length; assert.equal((await act(page, ['log-refresh'])).did, 0); assert.equal(requests.length, noFetch); // pre-cookie fence
+  await page.reload(); await page.locator('body.ready').waitFor(); await act(page, ['navigate log']);
+  await heldRequest(page, ['log-refresh'], () => page.evaluate(() => workers[0].onmessage({ data: { type: 'status', event: 'signed-out' } })));
+  assert.equal(await page.locator('#log-entries li').count(), 0);
+  assert.deepEqual(errors, []); assert.deepEqual(failures, []);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await context.close(); await guest.context.close();
+  console.log(`Synthetic activity HTTP/controller/composite ${guestBridge ? '+ real guest roundtrip' : '(no guest)'}: passed`);
+} finally { guestBridge?.stdin.end(); held?.(); await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+
