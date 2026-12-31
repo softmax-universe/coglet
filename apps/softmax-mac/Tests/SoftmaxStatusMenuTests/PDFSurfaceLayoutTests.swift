@@ -310,6 +310,64 @@ import XCTest
         XCTAssertGreaterThanOrEqual(best, 4.5, "Searching text at 1x")
     }
 
+    func testThumbnailPlaceholderAndImageGeometryAndContrast() async throws {
+        let url = try fixture()
+        for scale in [1.0, 1.3, 1.6] {
+            for dark in [false, true] {
+                let entered = expectation(description: "thumbnail held")
+                let gate = DispatchSemaphore(value: 0)
+                let once = PDFSearchWorker.Cancellation()
+                let worker = PDFThumbnailWorker(beforeRender: {
+                    if !once.isCancelled {
+                        once.cancel(); entered.fulfill(); _ = gate.wait(timeout: .now() + 10)
+                    }
+                })
+                defer { gate.signal() }
+                let snapshot = try await PDFPreparationWorker().prepare(url: url, policy: .init(allowedFolders: [url]))
+                let session = PDFSurfaceSession(snapshot: snapshot, thumbnailWorker: worker)
+                defer { session.dispose() }
+                _ = session.apply(.init(sidebar: .thumbnails))
+                let host = NSHostingView(rootView: PDFSurfaceView(session: session).modifier(SoftmaxTheme())
+                    .environment(\.softmaxTextScale, scale).environment(\.colorScheme, dark ? .dark : .light))
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 480),
+                    styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = host; window.orderBack(nil)
+                defer { window.contentView = nil; window.close() }
+                host.sizingOptions = []; host.frame = NSRect(x: 0, y: 0, width: 320, height: 480)
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                host.layoutSubtreeIfNeeded()
+                await fulfillment(of: [entered], timeout: 2)
+                XCTAssertNil(session.thumbnails.images[1], "Placeholder while rasterization is held")
+                var before: NSRect?
+                for completed in [false, true] {
+                    if completed {
+                        gate.signal()
+                        for _ in 0..<200 where session.thumbnails.images[1] == nil {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        XCTAssertNotNil(session.thumbnails.images[1])
+                    }
+                    host.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(50))
+                    host.layoutSubtreeIfNeeded()
+                    let label = try XCTUnwrap(descendants(host).first {
+                        $0.accessibilityIdentifier() == "pdf-thumbnail-label-1"
+                    })
+                    let rect = label.convert(label.bounds, to: host)
+                    XCTAssertTrue(host.bounds.contains(rect))
+                    XCTAssertGreaterThan(rect.width, 40)
+                    if let before { XCTAssertEqual(rect, before, "No layout shift on completion") }
+                    else { before = rect }
+                    let pdf = session.view.convert(session.view.bounds, to: host)
+                    XCTAssertGreaterThan(pdf.height, 40); XCTAssertGreaterThan(pdf.width, 100)
+                    XCTAssertFalse(pdf.intersects(rect))
+                    try assertSearchingContrast(host, dark: dark, identifier: "pdf-thumbnail-label-1")
+                }
+            }
+        }
+    }
+
     func testWindowCloseReleasesDocument() async throws {
         let url = try fixture()
         let prepared = try await PDFSurfaceSession.prepare(url: url, policy: .init(allowedFolders: [url]))
