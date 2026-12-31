@@ -39,7 +39,7 @@
 //! It knows neither its owner nor its path, so both may change.
 use crate::talk::{
     NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url, detail_answer,
-    keep, read, split,
+    read, split,
 };
 use crate::{act, form_details, helpers, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
@@ -195,6 +195,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let manifest = manifest(ctx)?;
     let instructions = ctx.read_file("/code/instructions.md")?.unwrap_or_default();
     let instructions = String::from_utf8_lossy(&instructions);
+    let settings = crate::settings::read(ctx)?;
+    let instructions = format!("{}{}", instructions.trim(), settings.rules());
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
@@ -610,6 +612,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
     }
     Ok(())
+}
+
+/// Preserve existing history while paused, but still settle waiting actions and tasks.
+/// The stored Talk shape is unchanged, so preceding guests can read it.
+fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
+    if crate::settings::read(ctx)?.memory_paused {
+        let mut saved: Talk = serde_json::from_value(serde_json::to_value(talk)
+            .map_err(|e| HostError::Encoding(e.to_string()))?)
+            .map_err(|e| HostError::Encoding(e.to_string()))?;
+        let old: Talk = read(ctx)?;
+        saved.past = old.past;
+        saved.told = old.told;
+        crate::talk::keep(ctx, &saved)
+    } else {
+        crate::talk::keep(ctx, talk)
+    }
 }
 
 /// The faces whose latest question waits for the model.
