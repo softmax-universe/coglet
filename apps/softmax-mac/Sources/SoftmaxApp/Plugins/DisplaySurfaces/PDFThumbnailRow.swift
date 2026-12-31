@@ -19,8 +19,8 @@ private struct PDFThumbnailImage: NSViewRepresentable {
     let image: NSImage?
     let page: Int
     @Environment(\.colorScheme) private var scheme
-    func makeNSView(context: Context) -> NSImageView {
-        let view = NSImageView()
+    func makeNSView(context: Context) -> PDFThumbnailImageView {
+        let view = PDFThumbnailImageView()
         view.imageScaling = .scaleProportionallyUpOrDown
         return view
     }
