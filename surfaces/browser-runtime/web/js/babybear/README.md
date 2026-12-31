@@ -3,10 +3,10 @@
 The appearance menu on `<coglet-babybear>` selects BearKit IDs 1–10 and one of
 eight independent palettes. Both persist in origin-local `babybear-appearance-v1`
 as `{ "bear": 1, "scheme": "original" }`. Invalid data falls back independently;
-blocked storage leaves the picker usable for this page. The default retains the
-existing Clay/Plush face and legacy expression timings. Selecting another bear
-uses compact Canvas 2D silhouettes/textures, not the native Metal geometry.
-No mesh, gallery, upload, or release bundle is required.
+blocked storage leaves the picker usable for this page. The element draws the chosen
+BearKit 3D bear, including Biscuit (ID 1) for an unset or `classic` account choice.
+Compact Canvas 2D drawings retain the legacy expression timings as a loading,
+failed-load, unavailable-WebGL2 or lost-context fallback. Saved choices are not migrated.
 
 `catalog.js` is generated from the public BearKit assets by
 `python3 surfaces/browser-runtime/dev/compact-bears.py`; `--check` checks drift.
