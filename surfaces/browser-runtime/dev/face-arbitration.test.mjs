@@ -16,7 +16,8 @@ cpSync(new URL("../web/js", import.meta.url), js, { recursive: true });
 writeFileSync(`${js}/package.json`, '{"type":"module"}');
 writeFileSync(`${js}/core.js`, "export const loadCore = async () => ({ command: () => ({}) });");
 writeFileSync(`${js}/link.js`, `export const openSocket = (cogora, register, { frame, closed }) => {
-  const send = (message) => globalThis.sent.push(message);
+  const messages = [];
+  const send = (message) => { messages.push(message); globalThis.sent.push(message); };
   send.end = () => { globalThis.ended++; closed("lost"); };
   globalThis.server = { frame, closed };
   globalThis.connections.push({ sent: globalThis.sent, frame });
