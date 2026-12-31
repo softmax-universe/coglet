@@ -275,11 +275,11 @@ fn a_late_answer_reaches_the_owner() {
     assert_eq!(news[0].1, FACE);
     assert_eq!(news[0].3["news"], "From my helper cards: The card is done.");
     f.came_back(json!({"id": news[0].0, "status": "failed"}));
-    // Failure drops the notice; a later ordinary unsolicited update is independent.
+    // Failure drops the notice; a separate unsolicited update is independent.
     f.hears(
         HELPER,
         ANSWER,
-        json!({"id": id, "text": "It was reopened."}),
+        json!({"id": "unsolicited-reopened", "text": "It was reopened."}),
     );
     assert_eq!(
         f.sent()[0].3["news"],
@@ -720,4 +720,34 @@ fn ordinary_unsolicited_news_without_a_face_is_dropped_not_spliced() {
     let (model, _) = f.model();
     f.model_says(&model, "Hi.");
     assert_eq!(f.sent()[0].3["say"], "Hi.");
+}
+
+#[test]
+fn expired_ordinary_request_cannot_become_unsolicited_after_an_intervening_prune() {
+    for prune_first in [false, true] {
+        let mut f = Fake::configured();
+        let (id, send) = f.errand();
+        f.came_back(json!({"id":send,"status":"ok"}));
+        f.timer(WAIT);
+        f.sent();
+        f.now = NEWS_TTL + 1;
+        if prune_first {
+            f.timer(f.now);
+            let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+            assert!(state.pending.is_empty());
+        }
+        let other = "/user/example/faces/other";
+        f.hears(other, "cogent.ask", json!({"number":1,"ask":{"text":"Hello","news":true}}));
+        f.model();
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"Expired synthetic amber marker"}));
+        assert!(f.actions.is_empty());
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(!saved["past"].to_string().contains("amber marker"));
+        // Retiring a binding must not disable independent ordinary helper updates.
+        f.hears(HELPER, ANSWER, json!({"id":"ordinary-update","text":"Fresh synthetic note"}));
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, other);
+        assert_eq!(sent[0].3["news"], "From my helper cards: Fresh synthetic note");
+    }
 }
