@@ -1,0 +1,163 @@
+//! Sends turn summaries to the person's own cogent (`:logs`). Lossy on purpose: a thread of
+//! its own with a short queue, so that neither a turn nor the local log waits for Cogora.
+use super::{Cogent, PAUSE, State, WHOSE, refused};
+use serde_json::Value;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::Instant;
+
+/// Summaries waiting to be sent. More are dropped.
+const WAITING: usize = 16;
+
+impl Cogent {
+    /// Where the log writer hands finished summaries. `None` unless streaming was turned on.
+    pub(in super::super) fn log_sender(self: &Arc<Self>) -> Option<SyncSender<Value>> {
+        if !self.settings.stream_turn_logs {
+            return None;
+        }
+        let (send, receive) = sync_channel(WAITING);
+        let cogent = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("turn-log-upload".into())
+            .spawn(move || cogent.upload(receive));
+        if spawned.is_err() {
+            eprintln!("turn log: nothing can be sent");
+            return None;
+        }
+        Some(send)
+    }
+
+    fn upload(&self, summaries: Receiver<Value>) {
+        let mut state = State::default();
+        let mut paused: Option<Instant> = None;
+        for summary in summaries {
+            if paused.is_some_and(|at| at.elapsed() < PAUSE) {
+                eprintln!("turn log: dropped while Cogora is left alone");
+                continue;
+            }
+            self.borrow_sign_in(&mut state);
+            let mut sent = self.send_log(&mut state, &summary);
+            // The token ran out, or they picked another cogent. Ask anew, once.
+            if matches!(sent, Err("signed_out" | "nobody")) {
+                sent = self.send_log(&mut state, &summary);
+            }
+            if let Err(why) = sent {
+                eprintln!("turn log: dropped ({why})");
+            }
+            // As for the conversation, a sign-in can finish between turns.
+            paused = matches!(sent, Err(why) if why != "signed_out").then(Instant::now);
+        }
+    }
+
+    /// Takes the token and the cogent's path that the conversation has, if it is not busy:
+    /// its lock is never waited for, and never held during a request from here.
+    fn borrow_sign_in(&self, state: &mut State) {
+        let Ok(shared) = self.state.try_lock() else {
+            return;
+        };
+        if state.token.is_none() {
+            state.token.clone_from(&shared.token);
+        }
+        let newer = |(_, at): &(String, Instant)| state.path.as_ref().is_none_or(|own| *at > own.1);
+        if shared.path.as_ref().is_some_and(newer) {
+            state.path.clone_from(&shared.path);
+        }
+    }
+
+    fn send_log(&self, state: &mut State, summary: &Value) -> Result<(), &'static str> {
+        if state.token.is_none() {
+            state.token = Some(self.token()?);
+        }
+        let path = match &state.path {
+            Some((path, at)) if at.elapsed() < WHOSE => path.clone(),
+            _ => {
+                let path = self.whose(state).inspect_err(|why| {
+                    if *why == "signed_out" {
+                        state.token = None;
+                    }
+                })?;
+                state.path = Some((path.clone(), Instant::now()));
+                path
+            }
+        };
+        let response = self.send(state, &format!("/v1/coglets{path}:logs"), Some(summary))?;
+        let status = response.status().as_u16();
+        if status == 204 {
+            return Ok(());
+        }
+        let why = refused(status);
+        match why {
+            "signed_out" => (state.token, state.path) = (None, None),
+            "nobody" => state.path = None,
+            _ => {}
+        }
+        Err(why)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::super::Settings;
+    use super::super::tests::{cogora, tool, whose};
+    use super::*;
+    use serde_json::json;
+    use std::time::Duration;
+
+    fn streaming(dir: &tempfile::TempDir, url: String) -> Arc<Cogent> {
+        Arc::new(Cogent::new(Settings {
+            cloudflared: tool(dir, "echo aa.bb.cc"),
+            url,
+            stream_turn_logs: true,
+        }))
+    }
+
+    #[test]
+    fn streaming_is_off_unless_turned_on() {
+        let settings: Settings =
+            serde_json::from_value(json!({"cloudflared": "/missing"})).unwrap();
+        assert!(!settings.stream_turn_logs);
+        assert!(Arc::new(Cogent::new(settings)).log_sender().is_none());
+    }
+
+    #[test]
+    fn a_summary_goes_to_their_cogent_with_their_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        // The first token has run out.
+        let (url, told) = cogora(vec![
+            whose(),
+            (302, String::new()),
+            whose(),
+            (204, String::new()),
+        ]);
+        let sender = streaming(&dir, url).log_sender().unwrap();
+        sender.send(json!({"type": "turn_log"})).unwrap();
+        for path in [
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/user/dana/cogent-web:logs ",
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/user/dana/cogent-web:logs ",
+        ] {
+            let (head, body) = told.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(head.starts_with(path), "{head}");
+            assert!(head.contains("cf-access-token: aa.bb.cc"));
+            if path.starts_with("post") {
+                assert_eq!(body, json!({"type": "turn_log"}));
+            }
+        }
+    }
+
+    #[test]
+    fn a_refusal_drops_what_follows_without_asking_again() {
+        for status in [429, 503] {
+            let dir = tempfile::tempdir().unwrap();
+            let (url, told) = cogora(vec![whose(), (status, String::new()), (204, String::new())]);
+            let cogent = streaming(&dir, url);
+            let (send, receive) = sync_channel(WAITING);
+            send.send(json!({})).unwrap();
+            send.send(json!({})).unwrap();
+            drop(send);
+            cogent.upload(receive);
+            assert_eq!(told.try_iter().count(), 2);
+        }
+    }
+}

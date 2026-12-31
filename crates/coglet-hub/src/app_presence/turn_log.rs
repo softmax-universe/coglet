@@ -3,7 +3,8 @@
 //! `<hub root>/conversation-log-dir`; read again for every line, so it can be
 //! switched without a restart. Files stay on this Mac, and no entry reaches 30
 //! days while the hub runs. One thread of its own cleans and writes, so neither
-//! a slow disk nor a fault here reaches the conversation.
+//! a slow disk nor a fault here reaches the conversation. Only the summary that `stream` makes
+//! can be sent to the person's cogent, if they turned that on.
 //! See `docs/conversation-log.md`.
 use serde_json::{Map, Value, json};
 use std::{
@@ -18,6 +19,8 @@ use std::{
     },
     time::{Duration, Instant, SystemTime},
 };
+
+mod stream;
 
 pub const SWITCH: &str = "conversation-log-dir";
 /// A day's file goes 29 days after the day began, so before any entry is 30.
@@ -43,9 +46,21 @@ enum Message {
     Written(SyncSender<()>),
 }
 impl Logs {
-    pub fn start(root: PathBuf) -> std::io::Result<Self> {
+    pub(super) fn start(
+        root: PathBuf,
+        cogent: Option<Arc<super::cogent::Cogent>>,
+    ) -> std::io::Result<Self> {
+        let upload = cogent.and_then(|c| c.log_sender());
         Self::with(move |body| match body {
-            Some(body) => write(&root, body),
+            Some(body) => {
+                let summary = upload.as_ref().map(|_| stream::summary(&body));
+                write(&root, body);
+                if let (Some(send), Some(summary)) = (&upload, summary)
+                    && send.try_send(summary).is_err()
+                {
+                    eprintln!("turn log: upload queue full; dropped");
+                }
+            }
             None => expire(&root, SystemTime::now()),
         })
     }
@@ -568,7 +583,7 @@ mod tests {
         assert_eq!(step.as_object().unwrap().len(), 3);
     }
 
-    fn lines(dir: &Path) -> Vec<Value> {
+    pub(super) fn lines(dir: &Path) -> Vec<Value> {
         let mut out = Vec::new();
         for file in fs::read_dir(dir).unwrap().flatten() {
             let text = fs::read_to_string(file.path()).unwrap();
