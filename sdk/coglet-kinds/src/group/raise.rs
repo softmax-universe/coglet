@@ -168,7 +168,7 @@ impl<P: Policy> Group<P> {
             && self.config.raise_to.as_ref() == Some(&m.from)
             && !m.from_id.is_empty()
         {
-            for raised in state.raised.values_mut().filter(|r| r.sent.is_none()) {
+            for raised in state.raised.values_mut().filter(|r| r.sent.is_none() || r.binding.as_ref().is_some_and(|b| b.route != m.from)) {
                 raised.binding = Some(Binding {
                     route: m.from.clone(),
                     coglet: m.from_id.clone(),
@@ -381,13 +381,13 @@ impl<P: Policy> Group<P> {
         let Some(source) = raised.map(|r| r.source.clone()) else {
             return;
         };
-        if let Source::Below { coglet, job, .. } = &source {
+        if let Source::Below { coglet, .. } = &source {
             let known = state
                 .members
                 .values()
                 .chain(state.guarded.values())
                 .any(|m| !m.coglet.is_empty() && m.coglet == *coglet);
-            if !known || job.is_some_and(|job| !has(state, coglet, job)) {
+            if !known {
                 return cx.log(format!("source_binding_missing: {id}"));
             }
         }
@@ -505,7 +505,8 @@ impl<P: Policy> Group<P> {
             if let Some((old, _)) = elsewhere {
                 cx.send(old, "exception.withdrawn", json!({"id": id}));
             }
-            if raised.sent.is_none() && raised.binding.is_none() {
+            if (raised.sent.is_none() && raised.binding.is_none())
+                || raised.binding.as_ref().is_some_and(|b| b.route != *to) {
                 raised.binding = binding.clone();
                 if raised.binding.is_none() {
                     cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
