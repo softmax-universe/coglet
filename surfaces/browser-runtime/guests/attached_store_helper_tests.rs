@@ -704,6 +704,9 @@ fn evicting_private_binding_retires_held_delivery_authority() {
     assert!(!f.sent()[0].3.to_string().contains(MARKER));
 }
 
+#[path = "private_followup_tests.rs"]
+mod private_followup_tests;
+
 #[test]
 fn private_scope_follows_ordinary_helper_round_trip() {
     const OTHER: &str = "/user/example/faces/other";
