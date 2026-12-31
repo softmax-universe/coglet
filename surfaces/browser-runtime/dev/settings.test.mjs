@@ -158,7 +158,7 @@ try {
   accounts.get("ann").voice = "elsewhere"; accounts.get("ann").revision++;
   result = await act(page, ["settings-save"]); assert.equal(result.did, 0);
   await waitStatus(page, "changed elsewhere");
-  assert.equal(await page.locator("#setting-standing_instructions").inputValue(), "Local instructions");
+  assert.equal(await page.locator("#setting-standing_instructions").inputValue(), "My retained edit");
   const writes = puts.length;
   assert.equal((await act(page, ["settings-save"])).did, 0); assert.equal(puts.length, writes);
   await page.locator("#settings-reconcile").click();
