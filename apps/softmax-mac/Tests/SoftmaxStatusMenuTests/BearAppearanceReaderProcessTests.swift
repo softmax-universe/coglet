@@ -61,8 +61,10 @@ final class BearAppearanceReaderProcessTests: XCTestCase {
     func testExactOutputLimit() async throws {
         let (directory, path, witness) = try fixture("/bin/dd if=/dev/zero bs=65536 count=1 2>/dev/null")
         defer { try? FileManager.default.removeItem(at: directory) }
+        let start = ProcessInfo.processInfo.systemUptime
         let data = await BearAppearanceTokenCommand.collect(configuration(path))
         XCTAssertEqual(data?.count, 65_536)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 6)
         assertStopped(witness)
     }
 
