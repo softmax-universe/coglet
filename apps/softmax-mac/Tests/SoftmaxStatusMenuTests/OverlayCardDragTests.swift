@@ -100,8 +100,13 @@ final class OverlayCardDragTests: XCTestCase {
                         XCTAssertTrue(host.bounds.contains(local), "\(element), \(scale), \(appearance)")
                         // SwiftUI geometry is top-down; convert to the host's coordinates for hit testing.
                         let point = CGPoint(x: local.midX, y: host.isFlipped ? local.midY : host.bounds.height - local.midY)
-                        let canvasPoint = host.convert(point, to: canvas)
-                        XCTAssertNotNil(canvas.hitTest(canvasPoint))
+                        // NSView.hitTest takes a point in the receiver's superview,
+                        // not its bounds. The canvas is flipped but the window's
+                        // content-view parent need not be, so convert through AppKit.
+                        let parent = try XCTUnwrap(canvas.superview)
+                        let hitPoint = host.convert(point, to: parent)
+                        let hit = try XCTUnwrap(canvas.hitTest(hitPoint), "\(element), \(scale), \(appearance)")
+                        XCTAssertTrue(hit === host || hit.isDescendant(of: host))
                     }
                     try assertHeaderContrast(host, frames: frames, dark: appearance == "Dark")
                 }
