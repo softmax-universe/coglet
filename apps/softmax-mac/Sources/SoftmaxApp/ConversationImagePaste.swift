@@ -21,6 +21,9 @@ struct ConversationImagePaste {
         case file(URL), bytes(Data)
 
         func load() throws -> Decoded {
+            // This synchronous entry point owns file I/O and ImageIO work. Enforce
+            // its execution context even if the caller's task isolation changes.
+            dispatchPrecondition(condition: .notOnQueue(.main))
             switch self {
             case .bytes(let bytes): return try ConversationImagePaste.decodeImage(bytes)
             case .file(let url):
