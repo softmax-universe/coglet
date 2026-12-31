@@ -283,7 +283,7 @@ try {
   await page.locator('#look-colors [data-value="panda"]').click();
   await page.locator('#look-save').click(); await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
   assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf' });
-  // The real 3D bears, on the stage and all ten tiles. No model loads before Customize opens.
+  // The corner loads its chosen 3D bear in Talk; the preview and ten tiles stay lazy.
   solid = true; saved = { avatar: 'bramble', colors: 'original', outfit: null };
   for (const width of [1280, 390]) {
     const three = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
