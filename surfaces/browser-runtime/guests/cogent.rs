@@ -196,7 +196,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let instructions = ctx.read_file("/code/instructions.md")?.unwrap_or_default();
     let instructions = String::from_utf8_lossy(&instructions);
     let settings = crate::settings::read(ctx)?;
-    let instructions = format!("{}{}", instructions.trim(), settings.rules());
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
@@ -370,7 +369,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
                     let ended = ended(done.failed.as_deref(), done.may_have_acted);
-                    let rules = format!("{} {ended}", instructions.trim());
+                    let mut rules = format!("{}{} {ended}", instructions.trim(), settings.rules());
+                    if let Some(primer) = primer::about(ctx)? {
+                        rules += "\n\n";
+                        rules += &primer;
+                    }
                     let (voice, time) = (done.voice, done.time);
                     let turn = Turn {
                         text: said.clone(),
@@ -429,6 +432,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                     let mut rules = instructions.trim().to_owned();
+                    if !scoped {
+                        rules += settings.rules();
+                    }
                     if !scoped && elsewhere {
                         rules += "\n\n";
                         rules += ELSEWHERE;
