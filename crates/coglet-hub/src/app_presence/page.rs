@@ -19,8 +19,9 @@ pub(super) struct Target {
     here: bool,
 }
 
-fn select(targets: Vec<Target>, context: &Value) -> Option<Target> {
-    let chrome = context.get("chrome");
+fn select(targets: Vec<Target>, context: &Value, family: &str) -> Option<Target> {
+    // Background Chrome facts do not describe Safari or Firefox's foreground tab.
+    let chrome = context.get("chrome").filter(|_| family == "chrome");
     if chrome.is_some_and(|c| c["in_front"] != true || c["tab"] != "open") {
         return None;
     }
