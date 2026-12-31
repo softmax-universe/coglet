@@ -82,8 +82,10 @@ pub fn data_url(image: &Value) -> Option<String> {
 pub fn read<H: Host, T: DeserializeOwned + Default>(
     ctx: &mut Context<'_, H>,
 ) -> Result<T, HostError> {
-    let bytes = ctx.read_file(TALK)?.unwrap_or_default();
-    Ok(serde_json::from_slice(&bytes).unwrap_or_default())
+    match ctx.read_file(TALK)? {
+        None => Ok(T::default()),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument),
+    }
 }
 
 pub fn keep<H: Host, T: Serialize>(ctx: &mut Context<'_, H>, talk: &T) -> Result<(), HostError> {

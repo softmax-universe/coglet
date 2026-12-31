@@ -83,3 +83,8 @@ mod settings;
 
 #[cfg(feature = "cogent")]
 mod audit;
+
+#[cfg(any(feature = "babybear", feature = "cogent"))]
+mod audit_report;
+#[cfg(feature = "babybear")]
+mod face_audit;

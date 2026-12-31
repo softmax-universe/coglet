@@ -48,11 +48,11 @@ const MAX_NEWS: usize = 2_500;
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
-struct Talk {
+pub(crate) struct Talk {
     /// Page-only exchanges; a reachable cogent keeps its own conversation.
     past: Past,
     /// Questions so far.
-    asked: u64,
+    pub(crate) asked: u64,
     /// The answer to an older question is ignored.
     open: Option<Open>,
     /// The cogent that was asked what it keeps for the page.
@@ -132,6 +132,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
+        if crate::face_audit::heard(ctx, &manifest, event)? {
+            continue;
+        }
         let shown = match event.kind.as_str() {
             "page.click" if payload["target"] == "babybear" => json!({"show": "poke"}),
             "page.submit" if payload["target"] == "babybear" => {
@@ -140,7 +143,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // The newest question, though unreadable: an answer to the one
                     // before it would be taken for its answer.
                     let mut talk: Talk = read(ctx)?;
-                    talk.asked += 1;
+                    talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
                     talk.open = None;
                     keep(ctx, &talk)?;
                     let shown = json!({"trouble": "I could not read that. Please ask again."});
@@ -218,7 +221,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         "Those details must fit within 8 KiB. Nothing was sent."
                     };
                     let mut talk: Talk = read(ctx)?;
-                    talk.asked += 1;
+                    talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
                     talk.open = None;
                     keep(ctx, &talk)?;
                     render(ctx, &manifest, json!({"trouble": why}), event)?;
@@ -259,7 +262,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if let Some(why) = why {
                         // The newest question, so no older answer stands for it.
                         let mut talk: Talk = read(ctx)?;
-                        talk.asked += 1;
+                        talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
                         talk.open = None;
                         keep(ctx, &talk)?;
                         render(ctx, &manifest, json!({"trouble": why}), event)?;
@@ -270,7 +273,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let chrome = chrome.filter(|_| !picture);
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
-                talk.asked += 1;
+                talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
                 if tasks && chrome.as_ref().is_some_and(|it| it["form"].is_object()) {
                     talk.form_from.clone_from(&cogent);
                 }
@@ -321,8 +324,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "runtime.inbox" if !inbox_read => {
                 inbox_read = true;
                 let mut talk: Talk = read(ctx)?;
-                let wanted: Vec<_> = talk.open.iter().map(|open| open.id.clone()).collect();
-                let outcome = inbox::news(ctx, &wanted)?.pop().unwrap_or_default();
+                let mut wanted: Vec<_> = talk.open.iter().map(|open| open.id.clone()).collect();
+                wanted.extend(crate::face_audit::waiting(ctx)?);
+                let mut outcome = Value::Null;
+                for found in inbox::news(ctx, &wanted)? {
+                    if !crate::face_audit::settled(ctx, &manifest, &found, event)? {
+                        outcome = found;
+                    }
+                }
                 // That a cogent got the question is not its answer.
                 let Some(open) = talk.open.take_if(|open| {
                     outcome["id"] == *open.id

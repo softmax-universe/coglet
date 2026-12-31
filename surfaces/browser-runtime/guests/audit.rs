@@ -15,28 +15,6 @@ struct Config {
     observers: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Report {
-    measured_turns: u32,
-    covered_sources: u16,
-    unavailable_metrics: Vec<Unavailable>,
-    patches_verified: u16,
-    patches_unverified: u16,
-    scheduled_receipts: u16,
-}
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-enum Unavailable {
-    TurnAge,
-    PromptBytes,
-    ModelRounds,
-    ReplyClass,
-    HeardShape,
-    CogentSync,
-}
-
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct State {
@@ -131,13 +109,7 @@ pub fn heard<H: Host>(
     let Ok(r) = serde_json::from_str::<Request>(raw) else {
         return Ok(true);
     };
-    let unavailable = &r.audit_report.unavailable_metrics;
-    if unavailable.len() > 6
-        || unavailable
-            .iter()
-            .enumerate()
-            .any(|(i, m)| unavailable[..i].contains(m))
-    {
+    if !r.audit_report.valid() {
         return Ok(true);
     }
     let mut s = state(ctx)?;
