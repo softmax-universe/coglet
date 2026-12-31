@@ -1,0 +1,60 @@
+import XCTest
+import SwiftUI
+import FaceMac
+import SoftmaxCore
+import BearKit
+@testable import Softmax
+
+@MainActor final class LocalPackConsumerTests: XCTestCase {
+    func testActualAssetsControllerBehaviorAndTeardown() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("export")
+        try files.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        try files.copyItem(at: BearKitResources.folder.appendingPathComponent("01-biscuit.bear"),
+                           to: source.appendingPathComponent("biscuit.bear"))
+        let manifest = """
+        {"version":1,"id":"local","avatars":[{"id":"biscuit","file":"biscuit.bear","profile":"bearkit-1"}],
+        "styles":[],"colors":[{"id":"sea","roles":{"main":"#557e90"}}],
+        "behaviors":[{"id":"nod","length":1,"loop":true,"keys":{"h_pitch":[[0,0],[0.5,8],[1,0]]}}],
+        "outfits":[],"choice":{"avatar":"biscuit","style":"original","colors":"sea","behavior":"nod","outfit":"none"}}
+        """
+        try Data(manifest.utf8).write(to: source.appendingPathComponent("pack.json"))
+        let pack = try LocalAvatarPack.importing(directory: source, bundled: BearKitResources.folder,
+                                                parent: root.appendingPathComponent("private"))
+        let provider = BundledBearProvider()
+        let session = BundledBearSession()
+        var input = BearAvatarInput(bear: "bramble", scheme: "panda", behaviour: "idle",
+                                    intensity: 1, mouth: 0, still: false, visible: true)
+        await session.prepare(pack, input: input, provider: provider)
+        let controller = try XCTUnwrap(session.controller)
+        XCTAssertEqual(controller.renderer.bearNumber, 1)
+        XCTAssertEqual(controller.renderer.schemeName, "pack:sea")
+        XCTAssertEqual(controller.renderer.assets.schemes["pack:sea"]?.colors["main"], "#557e90")
+        XCTAssertEqual(session.stateName, "pack:nod")
+        input.still = true
+        session.update(input, provider: provider)
+        XCTAssertTrue(controller.isStill)
+        XCTAssertEqual(session.stateName, "idle", "Reduce Motion never settles into a custom pose")
+        input.still = false; input.behaviour = "speaking"; input.mouth = 0.7
+        session.update(input, provider: provider)
+        XCTAssertEqual(session.stateName, "speaking")
+        XCTAssertEqual(controller.voiceLevel?(), 0.7)
+        let folder = try XCTUnwrap(session.resources).binding.folder
+        session.stop()
+        XCTAssertNil(session.controller)
+        XCTAssertNil(session.resources)
+        XCTAssertNil(controller.voiceLevel)
+        XCTAssertFalse(controller.isVisible)
+        XCTAssertFalse(files.fileExists(atPath: folder.path))
+
+        // Missing/refused snapshots fall back to exactly the existing bundled selection.
+        try files.removeItem(at: pack.directory)
+        await session.prepare(pack, input: input, provider: provider)
+        XCTAssertEqual(session.controller?.renderer.bearNumber, 7)
+        XCTAssertEqual(session.controller?.renderer.schemeName, "panda")
+        XCTAssertNil(session.resources)
+        session.stop()
+    }
+}
