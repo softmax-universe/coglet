@@ -24,6 +24,14 @@ struct BearAvatarInput: Equatable {
     var behaviours: Set<String> { get }
     /// nil when this bear fails to load; today's Babybear is drawn instead.
     func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView?
+    /// A one-shot raster, not a mounted live renderer.
+    func thumbnail(bear: String, scheme: String) -> CGImage?
+    func swatches(scheme: String) -> [Color]
+}
+
+extension BearAvatarProvider {
+    func thumbnail(bear: String, scheme: String) -> CGImage? { nil }
+    func swatches(scheme: String) -> [Color] { [] }
 }
 
 /// The chosen bear and color scheme. Every face observes this, so a change shows at once
