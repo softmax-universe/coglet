@@ -46,7 +46,7 @@ struct DisplaySurfacesSettings: View {
     static func urlPrompt() -> (alert: NSAlert, field: NSTextField) {
         let alert = NSAlert()
         alert.messageText = "Open URL in Surface"
-        alert.informativeText = "https:// pages, images and movies; http:// only for localhost."
+        alert.informativeText = "https:// pages, images, movies and audio; http:// only for localhost. For local PDFs, use Open File in Surface."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         field.placeholderString = "https://example.com"
         alert.accessoryView = field
@@ -63,14 +63,26 @@ struct DisplaySurfacesSettings: View {
         open { try await model.displaySurfaces.openAsync(urlString: field.stringValue) }
     }
 
-    /// A file picked in the open panel is user-chosen, so its folder becomes an allowed `file://` root.
-    private func chooseFile() {
+    /// Keep the picker restricted to one supported file, never a directory or arbitrary data.
+    static func filePanel() -> NSOpenPanel {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.image, .movie, .audio, .html]
+        panel.allowsOtherFileTypes = false
+        panel.allowedContentTypes = [.image, .movie, .audio, .html, .pdf]
+        return panel
+    }
+
+    /// Called only for a confirmed panel selection. Grant the selected file, not its parent folder;
+    /// the manager still validates the URL and prepares PDFs asynchronously before publication.
+    static func openChosenFile(_ url: URL, manager: DisplaySurfaceManager) async throws -> SurfaceID {
+        manager.allowUserChosen(url)
+        return try await manager.openAsync(urlString: url.absoluteString)
+    }
+
+    private func chooseFile() {
+        let panel = Self.filePanel()
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.displaySurfaces.allowUserChosen(url)
-        open { try await model.displaySurfaces.openAsync(urlString: url.absoluteString) }
+        open { try await Self.openChosenFile(url, manager: model.displaySurfaces) }
     }
 
     private func open(_ action: @escaping @MainActor () async throws -> SurfaceID) {
