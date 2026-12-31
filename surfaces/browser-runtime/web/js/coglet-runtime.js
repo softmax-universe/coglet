@@ -194,10 +194,13 @@ const handlers = {
   status(data) {
     if (["connected", "disconnected", "signed-out", "terminated", "failed"].includes(data.event)) {
       clearInterval(focusTimer);
-      if (data.event === "connected" && adapter && data.features?.includes("page-focus-v1")) {
-        tellVisibility();
-        focusTimer = setInterval(() => { if (!document.hidden) tellVisibility(); }, 1000);
-        focusTimer.unref?.();
+      if (data.event === "connected" && adapter &&
+          data.features?.some(feature => ["page-adapter-v1", "page-focus-v1"].includes(feature))) {
+        tellVisibility(); // Sample again; the Worker drops stale facts on disconnect.
+        if (data.features.includes("page-focus-v1")) {
+          focusTimer = setInterval(() => { if (!document.hidden) tellVisibility(); }, 1000);
+          focusTimer.unref?.();
+        }
       }
     }
     if (faceKind && ["disconnected", "signed-out", "failed"].includes(data.event)) tellFace(NO_FACE);
