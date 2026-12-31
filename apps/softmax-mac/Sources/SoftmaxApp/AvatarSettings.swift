@@ -42,10 +42,10 @@ struct AvatarSettings: View {
     let model: ShellModel
     @StateObject private var pictures: AvatarPictures
 
-    init(looks: BearLooks, model: ShellModel, pictures: AvatarPictures = AvatarPictures()) {
+    @MainActor init(looks: BearLooks, model: ShellModel, pictures: AvatarPictures? = nil) {
         self.looks = looks
         self.model = model
-        _pictures = StateObject(wrappedValue: pictures)
+        _pictures = StateObject(wrappedValue: pictures ?? AvatarPictures())
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.softmaxFreezeMotion) private var freezeMotion
