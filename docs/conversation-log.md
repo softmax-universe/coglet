@@ -34,8 +34,7 @@ A summary says where the request went (`computer`, `domain` or `none`), how it
 ended, how long it and its preparation took, the hub's version, and at most 64
 tool calls with their time. Tool names and error codes come from fixed lists;
 anything else is sent as `other` or `tool_error`. No text of yours, address, path,
-argument, result or error message is sent. Cogora's format is in its
-`docs/turn-log-ingest.md`.
+argument, result or error message is sent.
 
 Sending uses the sign-in that `cloudflared` keeps and never delays a request or
 the local file. A summary that cannot be sent is dropped, and the hub says so on
