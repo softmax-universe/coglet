@@ -15,6 +15,7 @@ import CogletTypes
     let schemes: Set<String> = ["original", "panda"]
     let behaviours: Set<String> = ["idle", "speaking", "happy"]
     var thumbnailSchemes: [String] = []
+    var thumbnailsAvailable = true
     func thumbnail(bear: String, scheme: String) -> CGImage? {
         thumbnailSchemes.append(scheme)
         return CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
