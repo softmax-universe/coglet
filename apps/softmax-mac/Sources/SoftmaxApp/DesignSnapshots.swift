@@ -391,6 +391,12 @@ import SoftmaxCore
                 }
             }
             guard let bytes = stable else {
+                // Diagnostic only, never a manifest entry or accepted reference.
+                // Preserve the actual failing raster so a failed settle can be
+                // inspected rather than guessed from a missing-actual report.
+                if let previous {
+                    try previous.write(to: root.appendingPathComponent(key + "-unsettled.png"))
+                }
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Native snapshot did not settle: \(key)"])
             }
             try bytes.write(to: root.appendingPathComponent(key + ".png"))
