@@ -227,9 +227,7 @@ import SwiftUI
         return audioSession.seek(to: seconds, span: span)
     }
 
-    func close() {
-        guard !closing else { return }
-        closing = true
+    private func releaseResources() {
         stopObserving()
         liveUISession?.release(); liveUISession = nil
         imageSession?.release(); imageSession = nil
@@ -242,6 +240,12 @@ import SwiftUI
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
         liveWindowBox = nil
+    }
+
+    func close() {
+        guard !closing else { return }
+        closing = true
+        releaseResources()
         guard let win = window else { return }
         window = nil
         SoftmaxWindowExclusionRegistry.shared.unregister(win)
