@@ -576,6 +576,7 @@ pub fn heard<H: Host>(
             return Ok(true);
         }
         let p = &mut state.pending[at];
+        p.send.clear();
         let failed = !b["error"].is_null();
         let values = b["values"].as_object().filter(|v| {
             b.to_string().len() <= LIMIT
