@@ -335,7 +335,7 @@ impl Runtime {
                                 let context = tokio::select! {
                                     biased;
                                     _ = async { let _ = cancelled.wait_for(|v| *v).await; } => Value::Null,
-                                    seen = tokio::time::timeout(facts::WAIT.saturating_sub(asked.elapsed()), looking.join_next()) => match seen {
+                                    seen = tokio::time::timeout(context::remaining(facts::WAIT, asked), looking.join_next()) => match seen {
                                         Ok(Some(Ok(context))) => context,
                                         _ => Value::Null,
                                     },
@@ -344,7 +344,7 @@ impl Runtime {
                                 let context = if context.is_null() { facts::fallback(&foreground_name, asked.elapsed() > LATE) } else { context };
                                 let place = facts::place(&context);
                                 let (prior, places) = if let (Some(cogent), Some(catching_up)) = (&cogent, catching_up) {
-                                    let left = cogent::WAIT.saturating_sub(asked.elapsed());
+                                    let left = context::remaining(cogent::WAIT, asked);
                                     let state = match tokio::time::timeout(left, catching_up).await {
                                         Ok(Ok(Ok(()))) => "caught_up",
                                         Ok(Ok(Err(why))) => why,

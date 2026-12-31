@@ -29,3 +29,27 @@ pub(super) async fn screen_context(bridge: Arc<Bridge>) -> Value {
         _ => Value::Null,
     }
 }
+
+/// Optional preparation shares the time already spent on custody and cleaning.
+pub(super) fn remaining(budget: Duration, asked: tokio::time::Instant) -> Duration {
+    budget.saturating_sub(asked.elapsed())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn parallel_preparation_uses_remaining_not_sequential_budgets() {
+        let asked = tokio::time::Instant::now();
+        let budget = coglet_llm::computer::context::WAIT;
+        // Custody consumed 1 s while both optional workers were running.
+        tokio::time::advance(Duration::from_secs(1)).await;
+        assert_eq!(remaining(budget, asked), Duration::from_millis(500));
+        let context = tokio::time::sleep(remaining(budget, asked));
+        let catch_up = tokio::time::sleep(remaining(cogent::WAIT, asked));
+        tokio::join!(context, catch_up);
+        assert_eq!(asked.elapsed(), budget);
+        assert_eq!(remaining(budget, asked), Duration::ZERO);
+    }
+}
