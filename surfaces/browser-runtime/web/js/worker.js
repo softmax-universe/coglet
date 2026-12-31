@@ -38,6 +38,7 @@ let faceKind; // "web" or "extension", while the page wants to take part
 let faceFeature = false;
 let face; // This connection's one participation: undefined before it, null after it.
 let faceShown; // what the page was last told
+let faceLeft = false; // An explicit leave retired this connection's participation.
 
 /** `theirs` is false wherever Cogora does not arbitrate, and undefined while it has no winner. */
 function showFace(active, theirs, winner_kind = null) {
@@ -228,10 +229,14 @@ const fromPage = {
   "face-join"({ kind }) {
     faceKind = kind;
     faceShown = undefined; // The page waits to be told.
+    // One join per connection, and a retired generation cannot return. Renew only
+    // for an explicit leave, not a refusal: that still uses the local fallback.
+    if (runtime && faceLeft) return send.end();
     joinFace();
   },
   "face-leave"() {
     faceKind = undefined;
+    faceLeft ||= Boolean(face);
     if (face?.generation) send({ type: "face_leave", generation: face.generation });
     endFace();
   },
@@ -299,6 +304,7 @@ function connection() {
         pageFeature = pageAnnounced = false;
         endFace();
         face = undefined;
+        faceLeft = false;
         faceFeature = false;
         runtime = undefined;
         checked = -Infinity;

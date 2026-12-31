@@ -16,9 +16,11 @@ cpSync(new URL("../web/js", import.meta.url), js, { recursive: true });
 writeFileSync(`${js}/package.json`, '{"type":"module"}');
 writeFileSync(`${js}/core.js`, "export const loadCore = async () => ({ command: () => ({}) });");
 writeFileSync(`${js}/link.js`, `export const openSocket = (cogora, register, { frame, closed }) => {
-  const send = (message) => globalThis.sent.push(message);
+  const messages = [];
+  const send = (message) => { messages.push(message); globalThis.sent.push(message); };
   send.end = () => { globalThis.ended++; closed("lost"); };
   globalThis.server = { frame, closed };
+  globalThis.connections.push({ sent: messages, frame });
   queueMicrotask(() => frame({ type: "registered", runtime_id: "r1", features: globalThis.features }));
   return send;
 }, openStream = openSocket, signedOut = () => false;`);
@@ -51,7 +53,7 @@ let workers = 0;
 /** A connected Worker whose page asked for `kind`, or for nothing. */
 async function worker(kind, features = ["face-arbitration-v1"]) {
   [now, wall, timers] = [1000, 1000, []];
-  Object.assign(globalThis, { features, sent: [], ended: 0 });
+  Object.assign(globalThis, { features, sent: [], ended: 0, connections: [] });
   const posted = [];
   globalThis.fetch = async () => new Response(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), { headers: { "content-type": "application/wasm" } });
   globalThis.self = { location: { href: "http://page.invalid/worker.js", origin: "http://page.invalid" },
@@ -97,6 +99,42 @@ for (const kind of ["web", "extension"]) {
     assert.equal(it.faces().length, count);
     assert.equal(ended, 0);
   });
+}
+
+for (const kind of ["web", "extension"]) {
+  for (const pending of [false, true]) {
+    test(`${kind} rejoining after explicit leave ${pending ? "before" : "after"} admission gets a fresh connection`, async () => {
+      const it = await worker(kind);
+      const old = connections[0];
+      if (!pending) { joined(); it.answer(ME, kind); }
+      it.say({ type: "face-leave" });
+      assert.equal(ended, 0, "leaving alone does not interrupt runtime work");
+      it.say({ type: "face-join", kind });
+      assert.equal(ended, 1, "a terminal participation requires a fresh connection");
+      const count = old.sent.length;
+      await new Promise(setImmediate); // The reconnect delay is scheduled after close.
+      pass(1000);
+      await new Promise(setImmediate);
+      assert.equal(connections.length, 2);
+      assert.equal(old.sent.filter(({ type }) => type === "face_join").length, 1);
+      assert.equal(connections[1].sent.filter(({ type }) => type === "face_join").length, 1);
+      assert.deepEqual(it.state(), [false, undefined, null]);
+      old.frame({ type: "face_joined", generation: ME });
+      old.frame({ type: "face_state", generation: ME, request: 1, revision: 99,
+        winner_generation: ME, winner_kind: kind, lease_ms: 15000 });
+      assert.equal(old.sent.length, count, "late admission cannot send on the old connection");
+      assert.deepEqual(it.state(), [false, undefined, null], "old winner cannot activate the replacement");
+      server.frame({ type: "face_joined", generation: OTHER });
+      assert.deepEqual(it.faces().at(-1), { type: "face_poll", generation: OTHER, request: 1 });
+      it.answer(null, null, { generation: OTHER });
+      assert.deepEqual(it.state(), [false, undefined, null], "the new participation respects lease drain");
+      pass(4000);
+      it.answer(OTHER, kind, { generation: OTHER, lease_ms: 15000 });
+      assert.deepEqual(it.state(), [true, false, kind]);
+      it.say({ type: "face-leave" });
+      assert.deepEqual(it.faces().at(-1), { type: "face_leave", generation: OTHER });
+    });
+  }
 }
 
 test("a page that does not ask never joins", async () => {
@@ -181,6 +219,9 @@ for (const [name, features, then] of [
     then();
     assert.deepEqual(it.state(), [false, false, null]);
     const count = it.faces().length;
+    it.say({ type: "face-leave" });
+    it.say({ type: "face-join", kind: "web" });
+    assert.deepEqual(it.state(), [false, false, null], "reappearing preserves fallback without retrying refusal");
     pass(4000);
     assert.equal(it.faces().length, count);
     assert.equal(ended, 0);

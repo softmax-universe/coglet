@@ -156,7 +156,8 @@ A page that draws a face can also let Cogora choose between faces
 call nothing joins. The element in a tab and `web/connect.html` join as `web`. Where Cogora does
 not arbitrate, or refuses the join (as it does while no computer is enrolled), only the order
 below counts.
-After `leaveFace()`, joining takes effect on the next connection.
+After `leaveFace()`, joining renews the connection to obtain a fresh generation;
+it never sends a second join on the old connection. A refusal keeps the local fallback.
 
 Babybear shows in one place at a time, the first of these that there is:
 
