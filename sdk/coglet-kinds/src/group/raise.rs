@@ -160,6 +160,18 @@ fn needs_help(state: &mut State, job: Option<u64>) {
 }
 
 impl<P: Policy> Group<P> {
+    /// Bind only questions never yet sent, using the host-attested response to
+    /// our health probe at the configured supervisor route. No historical upgrade.
+    pub(super) fn bind_unsent(&self, state: &mut State, m: &Message) {
+        if m.kind == crate::step::PONG && m.body["id"] == "group.raise_binding"
+            && self.config.raise_to.as_ref() == Some(&m.from) && !m.from_id.is_empty()
+        {
+            for raised in state.raised.values_mut().filter(|r| r.sent.is_none()) {
+                raised.binding = Some(Binding { route: m.from.clone(), coglet: m.from_id.clone() });
+            }
+        }
+    }
+
     /// A message about an exception, from above or from a coglet of this group.
     pub(super) fn exception(&self, state: &mut State, m: Message, cx: &mut Cx) {
         let Some(id) = m.body["id"].as_str() else {
@@ -463,8 +475,12 @@ impl<P: Policy> Group<P> {
             if let Some((old, _)) = elsewhere {
                 cx.send(old, "exception.withdrawn", json!({"id": id}));
             }
-            if raised.sent.is_none() {
+            if raised.sent.is_none() && raised.binding.is_none() {
                 raised.binding = binding.clone();
+                if raised.binding.is_none() {
+                    cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
+                    continue;
+                }
             }
             if raised.binding.is_none() {
                 cx.log(format!("legacy_binding_missing: {id}"));

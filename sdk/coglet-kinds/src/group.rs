@@ -437,6 +437,7 @@ impl<P: Policy> Group<P> {
     }
 
     fn message(&self, state: &mut State, m: Message, cx: &mut Cx) {
+        self.bind_unsent(state, &m);
         // A host-attested message follows the member's incarnation across moves.
         // A replacement at its old path is not that member.
         if let Some(member) = state.members.values_mut()
