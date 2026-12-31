@@ -58,7 +58,7 @@ try {
     assert.ok(requests.some(n => n.startsWith(String(id).padStart(2, '0'))));
     assert.ok(await canvas(page).evaluate(c => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i) => i%4===3 && v>200)));
   });
-  await check('account choice overrides local without rewriting it', async page => {
+  await check('account choice overrides local without rewriting it', async (page, requests) => {
     await page.evaluate(() => localStorage.setItem('babybear-appearance-v1', JSON.stringify({bear:2,scheme:'panda'})));
     await page.route('**/v1/connect/appearance', r => r.fulfill({ json: { avatar: 'luna', colors: 'mint', outfit: null } }));
     await add(page);
