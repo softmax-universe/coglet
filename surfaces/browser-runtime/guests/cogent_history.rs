@@ -15,4 +15,3 @@ pub(super) fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(),
         crate::talk::keep(ctx, talk)
     }
 }
-
