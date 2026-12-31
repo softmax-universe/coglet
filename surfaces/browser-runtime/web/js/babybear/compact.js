@@ -5,6 +5,7 @@ import { behaviors, sequences, signatures } from "./catalog.js";
 export class CompactPlayer {
   #player; #sequence; #voice; #library; #state = "idle"; #since = 0;
   #step; #bear = 1; #attention;
+  get rendering() { return this.#attention ?? this.#step ?? this.showing; }
   constructor(legacy) {
     // Legacy names own both classification and expiry, even when their beat
     // duration comes from the expression's v2 block rather than from _beats.
