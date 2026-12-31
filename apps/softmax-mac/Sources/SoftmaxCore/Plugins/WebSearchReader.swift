@@ -22,7 +22,7 @@ import FoundationXML
         for attempt in 0...2 {
             try Task.checkCancellation()
             let response = try await load(url)
-            let root = try JSONSerialization.jsonObject(with: response.data) as? [String: Any]
+            let root = (try? JSONSerialization.jsonObject(with: response.data)) as? [String: Any]
             let code = (root?["error"] as? [String: Any])?["code"] as? String
             if code == "cirrussearch-too-busy-error" || response.apiError == "cirrussearch-too-busy-error" {
                 guard attempt < 2 else { throw WebToolFailure.mediaSearchBusy }
