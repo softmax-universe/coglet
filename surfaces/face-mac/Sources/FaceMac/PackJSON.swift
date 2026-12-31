@@ -80,7 +80,7 @@ struct PackJSON {
         if token == "false" { return false }
         // Foundation checks the number grammar; the written form decides integer or not.
         _ = try fragment(start)
-        if let integer = Int(token), abs(integer.magnitude) <= 1_000_000_000 { return integer }
+        if let integer = Int(token), integer.magnitude <= 1_000_000_000 { return integer }
         guard token.contains(where: { ".eE".contains($0) }), let number = Double(token), abs(number) <= 1e9
         else { throw AvatarPackError(reason: "number outside limits") }
         return number
