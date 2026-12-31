@@ -4,7 +4,10 @@
 //!
 //! The sign-in is the one that `cloudflared` keeps. Nothing here opens a browser to get one,
 //! and the token stays in memory.
+mod path;
 mod upload;
+
+use path::{CogentPath, valid_cogent, valid_home};
 
 use super::turn_log::scrub;
 use serde::Deserialize;
@@ -72,22 +75,6 @@ struct Talk {
     /// Those that it has not confirmed yet, the latest last.
     waiting: VecDeque<Exchange>,
     paused: Option<(Instant, Duration)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CogentPath {
-    /// Address returned by `/v1/connect/cogent` (may be a path link, e.g. `/user/<handle>/cogent`).
-    path: String,
-    /// Canonical target path (`real_path`), used for mutations such as `POST :logs` where links are not followed.
-    real_path: String,
-}
-impl From<&str> for CogentPath {
-    fn from(path: &str) -> Self {
-        Self {
-            path: path.to_owned(),
-            real_path: path.to_owned(),
-        }
-    }
 }
 
 #[derive(Default)]
@@ -537,25 +524,6 @@ fn refused(status: u16) -> &'static str {
     }
 }
 
-/// `/user/NAME`, and nothing that would lead elsewhere in an address.
-fn valid_home(path: &str) -> bool {
-    path.strip_prefix("/user/").is_some_and(valid_name)
-}
-/// `/user/NAME/NAME` or `/user/NAME/cogent/NAME`, in the same way.
-fn valid_cogent(path: &str) -> bool {
-    path.rsplit_once('/').is_some_and(|(parent, name)| {
-        valid_name(name)
-            && (valid_home(parent) || parent.strip_suffix("/cogent").is_some_and(valid_home))
-    })
-}
-fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-}
-
 /// Whether the cogent's `told` is this app's `own` text, or the start of it if that is long.
 fn is_cut(told: &str, own: &str) -> bool {
     let own = scrub(own);
@@ -886,11 +854,17 @@ mod tests {
 
     #[test]
     fn a_cogent_may_be_one_level_further_down() {
-        assert!(valid_cogent("/user/dana/cogent/babybear"));
+        for path in [
+            "/user/dana/cogent/babybear",
+            "/user/dana/cogent/custom-bear",
+        ] {
+            assert!(valid_cogent(path), "{path}");
+        }
         for path in [
             "/user/dana/x/babybear",
             "/user/../cogent/babybear",
-            "/user/dana/cogent/x",
+            "/user/dana/cogent/a/b",
+            "/user/dana/cogent/.hidden",
         ] {
             assert!(!valid_cogent(path), "{path}");
         }
