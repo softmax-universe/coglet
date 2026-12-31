@@ -48,6 +48,7 @@ enum Outcome {
 #[serde(deny_unknown_fields)]
 struct Step {
     tool: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     error: Option<String>,
     ms: u32,
 }
