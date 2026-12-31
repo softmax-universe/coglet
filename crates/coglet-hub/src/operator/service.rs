@@ -194,9 +194,14 @@ impl Provisioning {
             Some("enrollment.invite") => self.permits_grants(&p["expected_device"], &p["grants"]),
             Some("peer.allow") => self.permits_grants(&p["peer"], &p["grants"]),
             Some(
-                "peer.policy.admit_pair" | "issuance.get" |
-                "device.dispatch" | "device.list" | "peer.policy.set" | "private_row.get"
-                | "private_row.put" | "peer.revoke",
+                "peer.policy.admit_pair"
+                | "issuance.get"
+                | "device.dispatch"
+                | "device.list"
+                | "peer.policy.set"
+                | "private_row.get"
+                | "private_row.put"
+                | "peer.revoke",
             ) => true,
             _ => false, // A qualified saga owns downstream dispatch, never this configuration handler.
         }
@@ -891,9 +896,20 @@ impl Handler for Service {
             let id = request.value()["operation_id"].clone();
             let op = request.value()["op"].clone();
             if op == "issuance.get" {
-                return match self.kernel.operator_issuance_get(peer, request, provisioning.clone(), self.dynamic.clone()).await {
+                return match self
+                    .kernel
+                    .operator_issuance_get(
+                        peer,
+                        request,
+                        provisioning.clone(),
+                        self.dynamic.clone(),
+                    )
+                    .await
+                {
                     Ok(response) => Ok(Reply::Admitted(tokio::sync::watch::channel(response).1)),
-                    Err(error) => Ok(Reply::Rejected(json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&error)}))),
+                    Err(error) => Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&error)}),
+                    )),
                 };
             }
             if op == "peer.revoke" {

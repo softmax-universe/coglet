@@ -25,9 +25,12 @@ pub(super) fn admit_in(tx: &Transaction<'_>, p: &Value) -> Result<Value> {
             "SELECT EXISTS(SELECT 1 FROM peer_policies WHERE peer=?1)
               OR EXISTS(SELECT 1 FROM devices WHERE peer=?1)
               OR EXISTS(SELECT 1 FROM revoked_peers WHERE peer=?1)",
-            [&peer], |r| r.get(0),
+            [&peer],
+            |r| r.get(0),
         )?;
-        if bound { return Err(Error::Conflict(0)); }
+        if bound {
+            return Err(Error::Conflict(0));
+        }
     }
     for policy in policies {
         let peer = node(policy, "peer")?.to_string();
@@ -42,26 +45,40 @@ pub(super) fn admit_in(tx: &Transaction<'_>, p: &Value) -> Result<Value> {
 
 impl Kernel {
     pub(crate) async fn operator_issuance_get(
-        &self, peer: PeerIdentity, request: Request, provisioning: Provisioning,
+        &self,
+        peer: PeerIdentity,
+        request: Request,
+        provisioning: Provisioning,
         dynamic: DynamicEnrollment,
     ) -> Result<Value> {
         self.work(move |s| {
-            let id = request.value()["params"]["operation_id"].as_str().ok_or(Error::Invalid)?;
-            let saved: Option<(Vec<u8>, String)> = s.store.db.query_row(
-                "SELECT intent,response FROM operator_operations WHERE uid=?1 AND id=?2",
-                params![peer.uid,id], |r| Ok((r.get(0)?,r.get(1)?)),
-            ).optional()?;
-            let (intent,response) = saved.ok_or(Error::Denied)?;
+            let id = request.value()["params"]["operation_id"]
+                .as_str()
+                .ok_or(Error::Invalid)?;
+            let saved: Option<(Vec<u8>, String)> = s
+                .store
+                .db
+                .query_row(
+                    "SELECT intent,response FROM operator_operations WHERE uid=?1 AND id=?2",
+                    params![peer.uid, id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let (intent, response) = saved.ok_or(Error::Denied)?;
             let value = coglet_proto::wire::decode(&intent).map_err(|_| Error::Invalid)?;
             let mut value = value;
             value["timeout_ms"] = json!(1000);
             let original = Request::parse(&serde_json::to_vec(&value)?)?;
-            if !matches!(original.value()["op"].as_str(), Some("peer.policy.admit_pair" | "enrollment.window" | "enrollment.invite"))
-                || !provisioning.permits_with_dynamic(peer, &original, &dynamic) {
+            if !matches!(
+                original.value()["op"].as_str(),
+                Some("peer.policy.admit_pair" | "enrollment.window" | "enrollment.invite")
+            ) || !provisioning.permits_with_dynamic(peer, &original, &dynamic)
+            {
                 return Err(Error::Denied);
             }
             // Only the original receipt/result, never retained intent or invite hash.
             Ok(serde_json::from_str(&response)?)
-        }).await
+        })
+        .await
     }
 }

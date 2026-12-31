@@ -9,8 +9,8 @@ use crate::operator::{
 use coglet_proto::authority::{LocalConfiguration, LocalInvite};
 use rusqlite::Transaction;
 
-mod provision;
 pub(crate) mod paired;
+mod provision;
 pub use provision::SpawnPolicy;
 
 impl Kernel {

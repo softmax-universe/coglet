@@ -164,18 +164,31 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     }
     if op == "issuance.get" {
         closed(p, &["operation_id"])?;
-        return if valid("correlation-id", &p["operation_id"]) { Ok(()) } else { Err(Error::Invalid) };
+        return if valid("correlation-id", &p["operation_id"]) {
+            Ok(())
+        } else {
+            Err(Error::Invalid)
+        };
     }
     if op == "peer.policy.admit_pair" {
         closed(p, &["policies"])?;
         let policies = p["policies"].as_array().ok_or(Error::Invalid)?;
-        if policies.len() != 2 { return Err(Error::Invalid); }
+        if policies.len() != 2 {
+            return Err(Error::Invalid);
+        }
         for policy in policies {
             validate_params("peer.policy.set", policy)?;
-            if policy["role"].is_null() || policy["node_id"].is_null() { return Err(Error::Invalid); }
+            if policy["role"].is_null() || policy["node_id"].is_null() {
+                return Err(Error::Invalid);
+            }
         }
-        if policies[0]["peer"].as_str().and_then(|s| s.parse::<iroh::EndpointId>().ok())
-            == policies[1]["peer"].as_str().and_then(|s| s.parse::<iroh::EndpointId>().ok()) {
+        if policies[0]["peer"]
+            .as_str()
+            .and_then(|s| s.parse::<iroh::EndpointId>().ok())
+            == policies[1]["peer"]
+                .as_str()
+                .and_then(|s| s.parse::<iroh::EndpointId>().ok())
+        {
             return Err(Error::Invalid);
         }
         return Ok(());
