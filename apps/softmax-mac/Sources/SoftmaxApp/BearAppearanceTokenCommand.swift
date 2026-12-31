@@ -100,8 +100,10 @@ enum BearAppearanceTokenCommand {
         func cleanup() -> Bool {
             // Signal the group even when the direct child has already exited.
             kill(-pid, SIGTERM)
+            if !reaped { kill(pid, SIGTERM) }
             settle(until: ProcessInfo.processInfo.systemUptime + cleanupGrace)
             if groupExists() { kill(-pid, SIGKILL) }
+            if !reaped { kill(pid, SIGKILL) }
             settle(until: ProcessInfo.processInfo.systemUptime + cleanupGrace)
             reap()
             return reaped && !groupExists()
