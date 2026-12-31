@@ -231,10 +231,41 @@ final class HTTPFixture {
         listener.newConnectionHandler = { [weak self] connection in
             Task { @MainActor in self?.accept(connection) }
         }
+        listener.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self, !self.stopped else { return }
+                switch state {
+                case .ready:
+                    // A non-nil port can still be zero before the listener is ready.
+                    guard (self.listener.port?.rawValue ?? 0) > 0 else {
+                        self.readiness = .failure(NSError(domain: "HTTPFixture", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "Listener ready without a bound port"]))
+                        return
+                    }
+                    self.readiness = .success(())
+                case .failed(let error): self.readiness = .failure(error)
+                case .cancelled: self.readiness = .failure(CancellationError())
+                default: break
+                }
+            }
+        }
         listener.start(queue: .main)
-        let deadline = Date().addingTimeInterval(3)
-        while listener.port == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        guard listener.port != nil else { throw NSError(domain: "HTTPFixture", code: 1) }
+        do {
+            let deadline = Date().addingTimeInterval(3)
+            while readiness == nil, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try Task.checkCancellation()
+            guard let readiness else {
+                throw NSError(domain: "HTTPFixture", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for listener readiness"])
+            }
+            try readiness.get()
+            listener.stateUpdateHandler = nil
+        } catch {
+            stop()
+            throw error
+        }
     }
 
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)\(path)")! }
