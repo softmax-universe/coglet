@@ -162,9 +162,10 @@ bear.act = (lines) => {
         pending = [];
       };
       for (const line of lines) {
-        if (/^(setting(?: |s-)|navigate )/.test(line)) {
+        if (/^(setting(?: |s-)|diary-|navigate )/.test(line)) {
           await flush();
-          if (stopped || !await ownerSettings.act(line)) missed.push(line);
+          const controller = line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
+          if (stopped || !await controller.act(line)) missed.push(line);
         } else pending.push(line);
       }
       await flush();
