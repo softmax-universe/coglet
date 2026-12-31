@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import SwiftUI
 import XCTest
 @testable import SoftmaxCore
