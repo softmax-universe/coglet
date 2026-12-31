@@ -9,7 +9,9 @@ import BabybearFace
     private(set) var scheme: String?
 
     func load(looks: BearLooks) {
-        guard scheme != looks.scheme || images.count != looks.bearChoices.count else { return }
+        // A failed raster stays a placeholder for this palette, not a reason
+        // to repeatedly invalidate the Form and retry on every appearance.
+        guard scheme != looks.scheme else { return }
         scheme = looks.scheme
         var rendered: [String: CGImage] = [:]
         let palette = looks.scheme
