@@ -791,6 +791,12 @@ clock recovery, final CI/review/merge and `policy-v0` are still unfinished.
 
 ## Local operator configuration (not deployment qualification)
 
+For absent-only atomic admission of two immutable runtime policies and durable
+original-ID lookup of policy/window/invite outcomes, see
+[paired-policy admission and recovery](../../docs/paired-policy-admission.md).
+These operations require explicit local provisioning; they add no remote lookup
+or invitation-secret disclosure.
+
 `serve` now starts the production bounded AF_UNIX Handler at
 `<state-dir>/operator.sock`. OS credentials must match the service UID, including
 for root; the socket retains the exclusive state lock. Framing, capacity,

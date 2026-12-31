@@ -91,7 +91,8 @@ pub(crate) fn revoke_in(tx: &Transaction<'_>, peer: EndpointId) -> Result<()> {
 
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS devices(
+        "CREATE TABLE IF NOT EXISTS paired_policy_pins(peer TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS devices(
             peer TEXT PRIMARY KEY,
             node_id TEXT NOT NULL,
             role TEXT NOT NULL,
@@ -118,6 +119,8 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             generation TEXT NOT NULL
         );",
     )?;
+    #[cfg(unix)]
+    super::operator::paired::initialize(db)?;
     Ok(())
 }
 
@@ -303,6 +306,19 @@ impl Kernel {
                 .store
                 .db
                 .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let pinned: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM paired_policy_pins WHERE peer=?1)",
+                [peer.to_string()], |r| r.get(0),
+            )?;
+            if pinned {
+                let current: (Option<String>, Option<String>, bool) = tx.query_row(
+                    "SELECT allowed_role,node_id,browser_allowed FROM peer_policies WHERE peer=?1",
+                    [peer.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+                )?;
+                if current != (allowed_role.clone(), node_id.clone(), browser_allowed) {
+                    return Err(Error::Conflict(0));
+                }
+            }
             tx.execute(
                 "INSERT INTO peer_policies(peer, allowed_role, node_id, browser_allowed)
                  VALUES(?1, ?2, ?3, ?4)
