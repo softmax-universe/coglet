@@ -59,7 +59,7 @@ import XCTest
 
     func testHeldPreparationAllowsHeartbeatAndCloseAndReleasesLatePlayer() async {
         let gate = HeldPreparation()
-        let session = session { try await gate.prepare($0, enteredOnMainThread: Thread.isMainThread) }
+        let session = session { try await gate.prepare($0) }
         let loading = session.loading
         await gate.started()
         // This hop must finish while preparation is still held, not after it resumes.
@@ -89,7 +89,7 @@ import XCTest
 
     func testHeldPreparationAppliesPendingSeekAndLatestRateOnlyWhenReady() async throws {
         let gate = HeldPreparation()
-        let session = session { try await gate.prepare($0, enteredOnMainThread: Thread.isMainThread) }
+        let session = session { try await gate.prepare($0) }
         defer { session.stopAndRelease() }
         await gate.started()
         session.setRate(1.5)
