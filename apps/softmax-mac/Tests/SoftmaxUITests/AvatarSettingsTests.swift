@@ -27,7 +27,10 @@ final class AvatarSettingsTests: XCTestCase {
             window.buttons["settings.tab.avatar"].click()
             let scroll = window.scrollViews.firstMatch
             func reveal(_ element: XCUIElement) {
-                for _ in 0..<20 where !scroll.frame.contains(element.frame) || !element.exists {
+                for _ in 0..<20 {
+                    // Lazy grids do not expose offscreen tiles to AX. Do not
+                    // request a frame until the element has been materialized.
+                    if element.exists && scroll.frame.contains(element.frame) { break }
                     scroll.scroll(byDeltaX: 0, deltaY: -160)
                 }
                 XCTAssertTrue(element.exists)
