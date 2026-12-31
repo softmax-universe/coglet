@@ -98,7 +98,12 @@ struct AvatarSettings: View {
                             } else {
                                 Image(systemName: "face.smiling").resizable().scaledToFit().padding(24)
                             }
-                        }.frame(height: 104)
+                        }
+                        .frame(height: 104).frame(maxWidth: .infinity)
+                        // A neutral picture mat separates near-black panda limbs
+                        // from dark chrome without changing the tile's label or ring.
+                        .background(Color(white: colorScheme == .dark ? 0.48 : 0.90),
+                                    in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
             }
