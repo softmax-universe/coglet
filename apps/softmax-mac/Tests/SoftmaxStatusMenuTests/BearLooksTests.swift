@@ -258,6 +258,32 @@ final class BearLooksTests: XCTestCase {
         XCTAssertTrue(provider.drawn.isEmpty, "capture preview must not mount a live renderer")
     }
 
+    func testPreparedAvatarPicturesSurviveSettingsMountWithoutRenderingAgain() async throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let model = ShellModel(testing: true)
+        model.bears = BearLooks(preferences: try preferences(), provider: provider)
+        model.selectedTab = .avatar
+        let pictures = AvatarPictures()
+        pictures.load(looks: model.bears)
+        let original = try XCTUnwrap(pictures.images["bramble"])
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"])
+        let host = NSHostingView(rootView: SettingsView(model: model, avatarPictures: pictures)
+            .environment(\.softmaxFreezeMotion, true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"], "mount must reuse prepared rasters")
+        XCTAssertTrue(pictures.images["bramble"] === original)
+        XCTAssertTrue(provider.drawn.isEmpty)
+    }
+
     func testMissingGridRasterDoesNotRestartLoadingOnAppearance() throws {
         defer { forget() }
         let provider = FakeBears()
