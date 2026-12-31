@@ -10,13 +10,24 @@ import XCTest
         // SwiftUI lazily creates virtual accessibility children only when an AX
         // client requests them. The unit-test process has no such client: the
         // failing CI tree stopped at HostingScrollView despite valid row frames.
-        // Opt this process into enhanced AX before creating any hosting views;
-        // this does not request TCC permission or change the user's VoiceOver state.
+        // Opt this process into manual/enhanced AX before creating hosting views.
+        // These process-local AX client attributes do not request TCC permission
+        // or change the user's VoiceOver state. Restore both after the matrix.
         let application = NSApplication.shared
-        let enhancedAX = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previousAX = application.accessibilityAttributeValue(enhancedAX) ?? NSNumber(value: false)
-        application.accessibilitySetValue(NSNumber(value: true), forAttribute: enhancedAX)
-        defer { application.accessibilitySetValue(previousAX, forAttribute: enhancedAX) }
+        let attributes = ["AXManualAccessibility", "AXEnhancedUserInterface"].map {
+            NSAccessibility.Attribute(rawValue: $0)
+        }
+        let previous = attributes.map {
+            application.accessibilityAttributeValue($0) ?? NSNumber(value: false)
+        }
+        for attribute in attributes {
+            application.accessibilitySetValue(NSNumber(value: true), forAttribute: attribute)
+        }
+        defer {
+            for (attribute, value) in zip(attributes, previous) {
+                application.accessibilitySetValue(value, forAttribute: attribute)
+            }
+        }
 
         // Settings opens at 760 × 540; Windows.swift reserves 181 pt for its sidebar.
         // Also exercise a narrower detail proposal so the action pair must stack.
