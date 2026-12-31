@@ -69,9 +69,9 @@ class UIShardTests(unittest.TestCase):
         script = gate.split('        run: |\n', 1)[1].split('      - uses:', 1)[0]
         script = '\n'.join(line[10:] for line in script.splitlines())
         for selected, ui, reuse, event, draft, build, snap in [
-            ('true', 'true', 'false', 'push', 'false', 'success', 'success'),
-            ('true', 'false', 'false', 'push', 'false', 'success', 'skipped'),
-            ('false', 'false', 'false', 'push', 'false', 'skipped', 'skipped'),
+            ('true', 'true', 'false', 'schedule', 'false', 'success', 'success'),
+            ('true', 'false', 'false', 'schedule', 'false', 'success', 'skipped'),
+            ('false', 'false', 'false', 'schedule', 'false', 'skipped', 'skipped'),
             ('true', 'true', 'true', 'pull_request', 'false', 'skipped', 'skipped'),
             ('true', 'true', 'false', 'pull_request', 'true', 'skipped', 'skipped'),
         ]:

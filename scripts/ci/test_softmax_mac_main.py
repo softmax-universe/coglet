@@ -86,6 +86,7 @@ class MainSelectionTests(unittest.TestCase):
                 before = git("rev-parse", "HEAD")
                 commit(path)
                 self.assertTrue(all(selection(before).values()), path)
+            self.assertFalse(any(selection(git("rev-parse", "HEAD")).values()))
             before = git("rev-parse", "HEAD")
             (repo / "docs/test.md").unlink()
             git("add", "-A")
@@ -145,7 +146,7 @@ class BaselineTests(unittest.TestCase):
             "status": "completed",
             "conclusion": "success",
             "path": main.WORKFLOW,
-            "event": "push",
+            "event": "schedule",
             "head_branch": "main",
             "repository": {"full_name": "owner/repo"},
             "head_repository": {"full_name": "owner/repo"},
@@ -184,7 +185,7 @@ class BaselineTests(unittest.TestCase):
             "checked_out_sha": "a" * 40,
             "run_id": "1",
             "run_attempt": "1",
-            "event_name": "push",
+            "event_name": "schedule",
             "ui_app": True,
             "xcframework": True,
             "universal": True,
@@ -194,7 +195,7 @@ class BaselineTests(unittest.TestCase):
         self.cancelled_jobs = {"total_count": 0, "jobs": []}
         self.requests = []
 
-    def baseline(self):
+    def baseline(self, head="c" * 40):
         outer = self
 
         class Client:
@@ -233,7 +234,7 @@ class BaselineTests(unittest.TestCase):
         ):
             git.return_value.returncode = 0
             return main.verified_baseline(
-                Client(), Path("."), "owner/repo", "c" * 40, "99", self.now
+                Client(), Path("."), "owner/repo", head, "99", self.now
             )
 
     def test_full_success_is_baseline(self):
@@ -245,6 +246,7 @@ class BaselineTests(unittest.TestCase):
             ("conclusion", "cancelled"),
             ("created_at", "2026-01-01T00:00:00Z"),
             ("event", "workflow_dispatch"),
+            ("event", "push"),
             ("head_branch", "feature"),
             ("path", "other.yml"),
         ]:
@@ -268,6 +270,13 @@ class BaselineTests(unittest.TestCase):
             self.setUp()
             self.payload[key] = value
             self.assertEqual(self.baseline(), "")
+
+    def test_successful_run_of_head_means_main_is_unchanged(self):
+        # Even a partial one: it ran all that was selected for this commit.
+        self.jobs["jobs"][0]["conclusion"] = "skipped"
+        self.assertEqual(self.baseline(head="a" * 40), "a" * 40)
+        self.run["conclusion"] = "failure"
+        self.assertEqual(self.baseline(head="a" * 40), "")
 
     def test_newer_failed_run_does_not_fall_back_to_old_success(self):
         failed = copy.deepcopy(self.run)
@@ -344,6 +353,49 @@ class BaselineTests(unittest.TestCase):
         self.runs.insert(0, partial)
         self.partial_jobs = True
         self.assertEqual(self.baseline(), "a" * 40)
+
+
+class DeepSignalTests(unittest.TestCase):
+    def signal(self, *runs, jobs=0):
+        class Client:
+            def get_json(self, path):
+                if "/jobs?" in path:
+                    return {"total_count": jobs}
+                assert "event=schedule" in path and "branch=main" in path
+                return {
+                    "workflow_runs": [
+                        {
+                            "id": i,
+                            "status": status,
+                            "conclusion": conclusion,
+                            "run_attempt": attempt,
+                            "head_sha": f"sha{i}",
+                            "html_url": f"url{i}",
+                        }
+                        for i, (status, conclusion, attempt) in enumerate(runs)
+                    ]
+                }
+
+        return main.deep_signal(Client(), "owner/repo")
+
+    def test_red_until_a_later_success(self):
+        passed = ("completed", "success", 1)
+        failed = ("completed", "failure", 1)
+        running = ("in_progress", None, 1)
+        self.assertTrue(self.signal()[0])
+        self.assertTrue(self.signal(passed, failed)[0])
+        self.assertEqual(
+            self.signal(running, failed, passed),
+            (False, "Softmax Mac deep failure on sha1: url1"),
+        )
+        self.assertFalse(self.signal(("queued", None, 2), passed)[0])
+        self.assertTrue(self.signal(running)[0])  # nothing has failed yet
+
+    def test_only_a_jobless_cancellation_is_passed_over(self):
+        cancelled = ("completed", "cancelled", 1)
+        passed = ("completed", "success", 1)
+        self.assertTrue(self.signal(cancelled, passed)[0])
+        self.assertFalse(self.signal(cancelled, passed, jobs=1)[0])
 
 
 if __name__ == "__main__":
