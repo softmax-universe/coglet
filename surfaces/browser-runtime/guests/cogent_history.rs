@@ -16,4 +16,3 @@ pub(super) fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(),
     }
 }
 
-/// What became of an action, if the conversation waits for it: whom to answer, and what.
