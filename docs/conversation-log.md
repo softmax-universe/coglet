@@ -15,7 +15,7 @@ echo "$HOME/softmax-logs" > "$HOME/Library/Application Support/Softmax/hub/conve
 
 Delete that file to turn the log off. The hub creates the folder with access for
 you alone, starts a new `softmax-YYYY-MM-DD.jsonl` each day and never sends the
-files anywhere. While it runs with the log on, it deletes a day's file before any
+files anywhere (see below for the separate, content-free summaries). While it runs with the log on, it deletes a day's file before any
 entry in it is 30 days old. It looks only in the folder named now, so if you turn
 the log off or name another folder, delete the old files yourself.
 
