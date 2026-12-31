@@ -74,7 +74,7 @@ final class MapPinAnnotation: MKPointAnnotation {
     }
 }
 
-enum MapSurfaceElement: Hashable { case toolbar, action, map, details, text }
+enum MapSurfaceElement: Hashable { case toolbar, title, action, map, details, text }
 
 struct MapSurfaceView: View {
     @ObservedObject var session: MapSurfaceSession
