@@ -325,6 +325,13 @@ export async function submitAuditReport(report) {
       location.origin !== new URL(import.meta.url).origin || !connected) throw new Error("first-party account face required");
   const text = JSON.stringify({ audit_report: report });
   if (new TextEncoder().encode(text).length > 4096) throw new Error("report too large");
+  const value = JSON.parse(text).audit_report;
+  const counts = { measured_turns: 4294967295, covered_sources: 65535, patches_verified: 65535, patches_unverified: 65535, scheduled_receipts: 65535 };
+  const metrics = ['turn_age', 'prompt_bytes', 'model_rounds', 'reply_class', 'heard_shape', 'cogent_sync'];
+  if (!value || Array.isArray(value) || Object.keys(value).length !== 6 ||
+      Object.entries(counts).some(([key, max]) => !Number.isSafeInteger(value[key]) || value[key] < 0 || value[key] > max) ||
+      !Array.isArray(value.unavailable_metrics) || value.unavailable_metrics.length > 6 ||
+      value.unavailable_metrics.some((key, i, all) => !metrics.includes(key) || all.indexOf(key) !== i)) throw new Error("all measured counts and closed metrics required");
   return new Promise((resolve, reject) => {
     const reply = nextReply++;
     replies.set(reply, { resolve, reject });
