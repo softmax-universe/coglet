@@ -34,7 +34,8 @@ stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => 
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
   emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; },
-  leaveFace = () => { globalThis.left = (globalThis.left ?? 0) + 1; }, joinFace = (kind) => { globalThis.joined?.push(kind); },
+  leaveFace = () => { globalThis.left = (globalThis.left ?? 0) + 1; globalThis.faceSend?.({ type: "face-leave" }); },
+  joinFace = (kind) => { globalThis.joined?.push(kind); globalThis.faceSend?.({ type: "face-join", kind }); },
   watchFace = (tell) => { globalThis.face = tell; globalThis.faceWatchers ??= new Set(); globalThis.faceWatchers.add(tell); return () => globalThis.faceWatchers.delete(tell); };`);
 stand("softmax-app.js", "export const watchSoftmaxApp = (tell) => { globalThis.app = tell; };");
 
