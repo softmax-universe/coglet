@@ -23,7 +23,10 @@ fn turn(cogent: &mut Fake, face: &mut Fake, said: &str, reply: &str) -> (Value, 
     cogent.hears(FACE, args["kind"].as_str().unwrap(), body);
     let (id, request) = cogent.model();
     cogent.model_says(&id, reply);
-    let answer = cogent.sent().remove(0);
+    // One question ends in one answer, and asks the model nothing more.
+    let mut sent = cogent.sent();
+    assert_eq!(sent.len(), 1);
+    let answer = sent.remove(0);
     let payload = json!({"sender_path": COGENT, "payload_json": answer.3.to_string()});
     let shown = face.face_wakes("router.message", payload);
     assert_eq!(shown[0].capability, "page.render");
