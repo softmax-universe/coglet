@@ -6,6 +6,8 @@ public struct BearAppearance: Codable, Equatable, Sendable {
     public var avatar: String
     public var colors: String
     public var outfit: String?
+    public var explicit: Bool?
+    public var revision: UInt64?
 
     public init(avatar: String, colors: String, outfit: String? = nil) {
         self.avatar = avatar
@@ -18,7 +20,7 @@ public struct BearAppearance: Codable, Equatable, Sendable {
 }
 
 /// Read/cache compatibility for servers without explicit-choice/revision metadata.
-/// A local explicit choice always wins until conditional saves can be supported.
+/// Local choices stay protected until conditional sync acknowledges them.
 /// Cache provenance is separate from the values: downloading a look is not a choice.
 public struct BearAppearanceCache {
     private static let cachedKey = "cogentAppearanceCache"
@@ -35,20 +37,40 @@ public struct BearAppearanceCache {
         defaults.data(forKey: Self.cachedKey).flatMap { try? JSONDecoder().decode(BearAppearance.self, from: $0) }
     }
 
+    public var hasRecordedLocalChoice: Bool { defaults.bool(forKey: Self.localKey) }
+
     public var hasLocalChoice: Bool {
-        if defaults.bool(forKey: Self.localKey) { return true }
+        if hasRecordedLocalChoice { return true }
         // Migrate existing app choices, including explicitly picked defaults.
         return saved == nil && (preferences.bear != nil || preferences.scheme != nil)
     }
 
     public func choseLocally() { defaults.set(true, forKey: Self.localKey) }
 
+    public func acknowledgeLocalChoice(_ appearance: BearAppearance) {
+        defaults.set(try? JSONEncoder().encode(appearance), forKey: Self.cachedKey)
+        defaults.set(false, forKey: Self.localKey)
+    }
+
+    public func restore(saved: BearAppearance?, localChoice: Bool) {
+        if let saved, let data = try? JSONEncoder().encode(saved) {
+            defaults.set(data, forKey: Self.cachedKey)
+        } else {
+            defaults.removeObject(forKey: Self.cachedKey)
+        }
+        defaults.set(localChoice, forKey: Self.localKey)
+    }
+
     /// Nil/failed reads never call this. A late reply cannot overwrite a local edit.
     @discardableResult public func receive(_ appearance: BearAppearance) -> Bool {
         guard !hasLocalChoice else { return false }
         guard let data = try? JSONEncoder().encode(appearance) else { return false }
+        // "classic" is Biscuit on the route but Babybear in this app. Only a pick here
+        // saves Babybear, so the route echoing it back must not turn it into Biscuit.
+        let babybear = BearCatalog.classic.id
+        let keepsBabybear = appearance.avatar == babybear && preferences.bear == babybear
         defaults.set(data, forKey: Self.cachedKey)
-        preferences.bear = appearance.catalogBear
+        if !keepsBabybear { preferences.bear = appearance.catalogBear }
         preferences.scheme = appearance.colors
         return true
     }
