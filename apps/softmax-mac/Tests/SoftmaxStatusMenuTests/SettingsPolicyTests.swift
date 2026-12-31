@@ -12,9 +12,9 @@ final class SettingsPolicyTests: XCTestCase {
         let aliases: [(SettingsTab, [String])] = [
             (.general, ["general", "updates"]), (.voice, ["hotkey", "audio"]),
             (.permissions, ["privacy"]), (.connections, ["hub", "coglets", "connectedapps"]),
-            (.plugins, ["plugins"])]
-        XCTAssertEqual(SettingsTab.allCases.count, 5)
-        XCTAssertEqual(Set(SettingsTab.allCases.map(\.controlID)).count, 5)
+            (.plugins, ["plugins"]), (.avatar, ["avatar"])]
+        XCTAssertEqual(SettingsTab.allCases.count, 6)
+        XCTAssertEqual(Set(SettingsTab.allCases.map(\.controlID)).count, 6)
         XCTAssertEqual(SettingsTab.plugins.rawValue, "Plugins")
         XCTAssertEqual(SettingsTab.plugins.symbol, "puzzlepiece.extension")
         for (tab, routes) in aliases {

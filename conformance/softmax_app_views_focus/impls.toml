@@ -16,4 +16,4 @@ fixture_clock = true
 [implementations.fixtures.softmax-app-base.env]
 COGLET_FIXTURE_CONFIG = "conformance/softmax_app_views_focus/adapter-config.fixture"
 COGLET_FIXTURE_CATALOG = "apps/softmax-mac/Surface/catalog.v1.json"
-COGLET_FIXTURE_CATALOG_SHA256 = "bf0220ed1f9e40096eecca55ff2400f4f4b2d4b8ab41d72d32f965151bd8f421"
+COGLET_FIXTURE_CATALOG_SHA256 = "7549e941e46e0f0dc585726a590884d55941a27886a0a2db8e2dd39691484145"

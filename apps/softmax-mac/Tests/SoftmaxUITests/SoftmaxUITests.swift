@@ -487,6 +487,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         let routes: [(String, String, XCUIElement)] = [
             ("general", "settings.tab.general", settings.descendants(matching: .any)["settings.general.login_toggle"]),
+            ("avatar", "settings.tab.avatar", settings.buttons["settings.avatar.bear.classic"]),
             ("hotkey", "settings.tab.voice", settings.buttons["settings.hotkey.record"]),
             ("privacy", "settings.tab.permissions", settings.buttons["settings.permissions.grant_all"]),
             ("plugins", "settings.tab.plugins", settings.descendants(matching: .any)["settings.plugins.voice.app-launcher.enabled"]),
@@ -496,7 +497,7 @@ final class SoftmaxUITests: XCTestCase {
             try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
         }
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
-            "settings.general", "settings.hotkey", "settings.privacy", "settings.plugins", "settings.connectedapps"])
+            "settings.general", "settings.avatar", "settings.hotkey", "settings.privacy", "settings.plugins", "settings.connectedapps"])
         // Exercise actual SwiftUI row identity / registry remounts, not just a
         // single-row fixture: removing first must preserve the second control id.
         let onlyChosen = settings.descendants(matching: .any)["settings.connectedapps.only_chosen"]
@@ -950,7 +951,9 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertFalse(palette.exists)
         onboarding.typeKey("k", modifierFlags: .command)
         XCTAssertTrue(palette.waitForExistence(timeout: 5))
-        palette.typeKey(.downArrow, modifierFlags: [])
+        // Select the intended page explicitly: Avatar now follows General.
+        palette.typeText("hotkey")
+        XCTAssertTrue(palette.buttons["Settings → Voice & Shortcuts"].exists)
         palette.typeKey(.return, modifierFlags: [])
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
@@ -991,9 +994,13 @@ final class SoftmaxUITests: XCTestCase {
             // route must not silently leave this test one command short of About.
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
-            // Five Settings routes (including Plugins) plus Console, Show Babybear,
-            // Type to Babybear, Next bear (bundled avatars) and About.
-            XCTAssertEqual(commandCount, 10)
+            // The fresh fixture selects classic Babybear, whose colors cannot
+            // change: Next bear is offered, but Next bear colors is not.
+            // Six Settings routes plus Console, Show Babybear, Next bear,
+            // Type to Babybear and About.
+            XCTAssertEqual(commandCount, 11)
+            XCTAssertTrue(palette.buttons["Next bear"].exists)
+            XCTAssertFalse(palette.buttons["Next bear colors"].exists)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
@@ -1072,7 +1079,7 @@ final class SoftmaxUITests: XCTestCase {
                 && records.last?["phase"] as? String == "arrival"
                 && records.last?["keyCode"] as? Int == 53
                 && records.contains { $0["phase"] as? String == "arrival" }
-                && driver.count == 28
+                && driver.count == 32
             let dropped = document?["dropped"] as? Int
             let status = (dropped ?? 0) > 0 ? "overflow" : (valid && dropped == 0 ? "complete" : "missingOrInvalid")
             var envelope: [String: Any] = ["schema": 1, "captureStatus": status, "driver": driver]
@@ -1112,7 +1119,15 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["settings.tab.permissions"].exists)
         input("firstDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("firstReturn") { settings.typeKey(.return, modifierFlags: []) }
-        XCTAssertTrue(settings.buttons["settings.hotkey.record"].exists, "Focused search Down must select Voice & Shortcuts")
+        let avatarTitle = settings.staticTexts["settings.detail.title"]
+        let avatarSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@ OR value == %@", "Avatar", "Avatar"),
+            object: avatarTitle)
+        XCTAssertEqual(XCTWaiter.wait(for: [avatarSelected], timeout: 5), .completed,
+                       "Focused search Down must select Avatar")
+        input("avatarDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("avatarReturn") { settings.typeKey(.return, modifierFlags: []) }
+        XCTAssertTrue(settings.buttons["settings.hotkey.record"].exists, "Next Down must select Voice & Shortcuts")
         input("secondDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("secondReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["settings.permissions.grant_all"].exists, "Second Down must select Permissions")
@@ -1173,7 +1188,8 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(settings.waitForExistence(timeout: 5))
             let field = settings.textFields["Search settings"]
             settings.typeText("/")
-            settings.typeText("o")
+            // Select the intended route explicitly; "o" now also matches Avatar.
+            settings.typeText("hotkey")
             let filterEnd = ProcessInfo.processInfo.systemUptime
             if enableAutoFill {
                 // Positive control: aim Down at the helper start window seen in failures.
@@ -1416,7 +1432,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["general", "voice", "permissions", "connections", "plugins"] {
+        for tab in ["general", "avatar", "voice", "permissions", "connections", "plugins"] {
             XCTAssertTrue(settings.buttons["settings.tab." + tab].exists, "Missing settings tab: \(tab)")
         }
         settings.buttons["General"].click()

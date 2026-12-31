@@ -39,7 +39,7 @@ import SoftmaxCore
             if conversationOnly {
                 guard manifest.count == 8, Set(manifest).count == 8 else { throw CocoaError(.fileReadCorruptFile) }
             } else {
-                guard manifest.count == 135, Set(manifest).count == 135 else { throw CocoaError(.fileReadCorruptFile) }
+                guard manifest.count == 137, Set(manifest).count == 137 else { throw CocoaError(.fileReadCorruptFile) }
             }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
@@ -108,11 +108,16 @@ import SoftmaxCore
                     model.onboardingStep = 2
                     try capture("onboarding-login-\(status.rawValue)", NSSize(width: 620, height: 600), OnboardingView(model: model, openSettings: {}, finish: {}))
                 }
+                // Prepare the real raster batch before mounting the hosting graph.
+                // Metal asset/pipeline creation is setup, not a changing frame. Keep
+                // the three-frame, two-second stability proof below unchanged.
+                let avatarPictures = AvatarPictures()
+                avatarPictures.load(looks: model.bears)
                 for tab in SettingsTab.allCases {
                     model.selectedTab = tab
                     // All of Plugins, because its widest rows are far down the page.
-                    try capture("settings-\(tab.route)", NSSize(width: 760, height: tab == .plugins ? 1720 : 540), SettingsView(model: model))
-                    try capture("settings-\(tab.route)-large", NSSize(width: 760, height: 540), SettingsView(model: model).environment(\.softmaxTextScale, 1.6))
+                    try capture("settings-\(tab.route)", NSSize(width: 760, height: tab == .plugins ? 1720 : 540), SettingsView(model: model, avatarPictures: avatarPictures))
+                    try capture("settings-\(tab.route)-large", NSSize(width: 760, height: 540), SettingsView(model: model, avatarPictures: avatarPictures).environment(\.softmaxTextScale, 1.6))
                 }
                 for state in HUDPresentation.allCases {
                     try capture("hud-\(state.rawValue)", NSSize(width: 320, height: 88), TalkHUDView(state: state, level: 0.4, elapsed: 8, hotkey: "Right Option"))
@@ -358,6 +363,7 @@ import SoftmaxCore
             // This affects fixtures only; production keyboard focus stays unchanged.
             let started = Date()
             var previous: Data?
+            var penultimate: Data?
             var identicalFrames = 0
             var stable: Data?
             while Date().timeIntervalSince(started) < 2 {
@@ -384,6 +390,7 @@ import SoftmaxCore
                 hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
                 guard let bytes = bitmap.representation(using: NSBitmapImageRep.FileType.png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
                 identicalFrames = bytes == previous ? identicalFrames + 1 : 1
+                penultimate = previous
                 previous = bytes
                 if identicalFrames >= 3 && Date().timeIntervalSince(started) >= 0.2 {
                     stable = bytes
@@ -391,6 +398,18 @@ import SoftmaxCore
                 }
             }
             guard let bytes = stable else {
+                // Diagnostic only, never a manifest entry or accepted reference.
+                // Preserve the actual failing raster so a failed settle can be
+                // inspected rather than guessed from a missing-actual report.
+                // Keep the adjacent sample too: a single last image cannot
+                // distinguish moving content from layout or PNG encoding drift.
+                // Both remain diagnostics, outside the accepted manifest.
+                if let penultimate {
+                    try penultimate.write(to: root.appendingPathComponent(key + "-unsettled-previous.png"))
+                }
+                if let previous {
+                    try previous.write(to: root.appendingPathComponent(key + "-unsettled.png"))
+                }
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Native snapshot did not settle: \(key)"])
             }
             try bytes.write(to: root.appendingPathComponent(key + ".png"))

@@ -46,6 +46,13 @@ final class SettingsSearchTests: XCTestCase {
         assertFinds("sound cues", tab: .voice)
     }
 
+    func testAvatarAndEveryBearNameFindThePage() {
+        for query in ["avatar", "bear", "colors"] + BearCatalog.bears.map(\.name) {
+            assertFinds(query, tab: .avatar)
+        }
+        XCTAssertEqual(SettingsTab(route: "avatar"), .avatar)
+    }
+
     func testEmptyWhitespaceAndNonsense() {
         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {})
         for query in ["", " \n\t "] {

@@ -16,7 +16,7 @@ final class CommandPaletteTests: XCTestCase {
         for colors in [false, true] {
             let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {},
                 nextBear: {}, nextBearColors: colors ? {} : nil)
-            XCTAssertEqual(commands.count, colors ? 11 : 10)
+            XCTAssertEqual(commands.count, colors ? 12 : 11)
             XCTAssertEqual(commands.suffix(2).map(\.id), ["type-to-babybear", "about"])
             XCTAssertTrue(commands.contains { $0.id == "next-bear" })
             XCTAssertEqual(commands.contains { $0.id == "next-bear-colors" }, colors)

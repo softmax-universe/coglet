@@ -6,6 +6,7 @@ import Metal
 import BabybearFace
 import SoftmaxAppSurface
 import SoftmaxCore
+import CogletTypes
 @testable import BearKit
 @testable import Softmax
 
@@ -13,6 +14,14 @@ import SoftmaxCore
     let bears: Set<String> = ["bramble"]
     let schemes: Set<String> = ["original", "panda"]
     let behaviours: Set<String> = ["idle", "speaking", "happy"]
+    var thumbnailSchemes: [String] = []
+    var thumbnailsAvailable = true
+    func thumbnail(bear: String, scheme: String) -> CGImage? {
+        thumbnailSchemes.append(scheme)
+        guard thumbnailsAvailable else { return nil }
+        return CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    }
     var loads = true
     var drawn: [BearAvatarInput] = []
     func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView? {
@@ -141,23 +150,153 @@ final class BearLooksTests: XCTestCase {
             .contains { $0.id.hasPrefix("next-bear") })
     }
 
-    func testSettingsBearMenusRegisterWithoutInvalidSelectionWires() throws {
+    func testSettingsAvatarTilesRegisterWithoutInvalidSelectionWires() async throws {
         defer { forget() }
         let model = ShellModel(testing: true)
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
-        let host = NSHostingView(rootView: BearSettingsSection(looks: model.bears, model: model))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
+        model.selectedTab = .avatar
+        // This isolated host has no AppDelegate to install window ownership.
+        // Match the real Settings owner; mounting tiles alone grants no route.
+        model.appSurfaceRoute = { $0 == "settings" ? model.selectedTab.route : nil }
+        model.appInteractionAllowed = { $0 == "settings" }
+        defer { model.appSurfaceRoute = nil; model.appInteractionAllowed = nil }
+        let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 1000),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.contentView = nil; window.close() }
         window.orderFront(nil)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        // Yield the MainActor so SwiftUI can mount and refresh registrations.
+        // A nested RunLoop does not settle SwiftUI's actor-scheduled updates.
+        func waitForEnabled(_ id: String, _ enabled: Bool = true) async throws {
+            for _ in 0..<100 {
+                if model.appControls.registrationInventory().contains(where: { $0.id == id && $0.enabled == enabled }) { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTFail("Control did not become enabled: \(id)")
+            throw ControlRegistryFailure.unavailable
+        }
+        try await waitForEnabled("settings.avatar.bear.bramble")
         XCTAssertFalse(model.appControlRegistrationFailed)
         let entries = model.appControls.registrationInventory()
-        XCTAssertTrue(entries.contains { $0.id == "settings.general.bear" })
-        XCTAssertTrue(entries.contains { $0.id == "settings.general.bear_colors" })
+        XCTAssertTrue(entries.contains { $0.id == "settings.avatar.bear.classic" })
+        XCTAssertTrue(entries.contains { $0.id == "settings.avatar.colors.panda" })
+        XCTAssertFalse(entries.contains { $0.route == "general" })
+        // rawValue is the sidebar title ("Avatar"), not the wire route ("avatar").
+        XCTAssertEqual(model.appSurfaceRoute?("settings"), "avatar")
+        func press(_ id: String) throws {
+            let args = CBORValue.map([.init("window", .text("settings")),
+                .init("control", .text(id)), .init("verb", .text("press"))])
+            do {
+                let request = try model.appControls.prepare(args, sensitive: false)
+                try model.appControls.perform(request, authorized: { true })
+            } catch {
+                let entry = model.appControls.registrationInventory().first { $0.id == id }
+                print("Avatar press \(id): \(error); route=\(model.appSurfaceRoute?("settings") ?? "nil"), "
+                    + "owned=\(model.appInteractionAllowed?("settings") ?? false), mount=\(String(describing: entry))")
+                throw error
+            }
+            host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertFalse(try XCTUnwrap(entries.first { $0.id == "settings.avatar.colors.panda" }).enabled)
+        try press("settings.avatar.bear.bramble")
+        XCTAssertEqual(model.bears.bear, "bramble")
+        try await waitForEnabled("settings.avatar.colors.panda")
+        try press("settings.avatar.colors.panda")
+        XCTAssertEqual(model.bears.scheme, "panda")
+        try press("settings.avatar.bear.classic")
+        XCTAssertFalse(model.bears.schemeApplies)
+        try await waitForEnabled("settings.avatar.colors.original", false)
+        XCTAssertThrowsError(try press("settings.avatar.colors.original"))
+        XCTAssertEqual(model.bears.scheme, "panda")
+        model.selectedTab = .general
+        XCTAssertThrowsError(try press("settings.avatar.bear.bramble"))
+        XCTAssertEqual(model.bears.bear, "classic")
+        model.selectedTab = .avatar
+        model.appInteractionAllowed = nil
+        XCTAssertThrowsError(try press("settings.avatar.bear.bramble"))
+        XCTAssertEqual(model.bears.bear, "classic", "unowned windows remain unavailable")
+    }
+
+    func testGridRastersAreCachedUntilColorsChangeAndNeverMountLiveViews() async throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let looks = BearLooks(preferences: try preferences(), provider: provider)
+        let pictures = AvatarPictures()
+        pictures.load(looks: looks)
+        XCTAssertEqual(Set(pictures.images.keys), ["classic", "bramble"])
+        pictures.load(looks: looks)
+        looks.bear = "bramble"
+        pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"])
+        looks.scheme = "panda"
+        pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original", "panda"])
+        XCTAssertTrue(provider.drawn.isEmpty, "tiles never ask for a live provider view")
+    }
+
+    func testFrozenAvatarPreviewUsesRasterWithoutMountingLiveProvider() async throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let model = ShellModel(testing: true)
+        model.bears = BearLooks(preferences: try preferences(), provider: provider)
+        model.bears.bear = "bramble"
+        let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model)
+            .environment(\.softmaxFreezeMotion, true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 1000),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"])
+        XCTAssertTrue(provider.drawn.isEmpty, "capture preview must not mount a live renderer")
+    }
+
+    func testPreparedAvatarPicturesSurviveSettingsMountWithoutRenderingAgain() async throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let model = ShellModel(testing: true)
+        model.bears = BearLooks(preferences: try preferences(), provider: provider)
+        model.selectedTab = .avatar
+        let pictures = AvatarPictures()
+        pictures.load(looks: model.bears)
+        let original = try XCTUnwrap(pictures.images["bramble"])
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"])
+        let host = NSHostingView(rootView: SettingsView(model: model, avatarPictures: pictures)
+            .environment(\.softmaxFreezeMotion, true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 540),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"], "mount must reuse prepared rasters")
+        XCTAssertTrue(pictures.images["bramble"] === original)
+        XCTAssertTrue(provider.drawn.isEmpty)
+    }
+
+    func testMissingGridRasterDoesNotRestartLoadingOnAppearance() throws {
+        defer { forget() }
+        let provider = FakeBears()
+        provider.thumbnailsAvailable = false
+        let looks = BearLooks(preferences: try preferences(), provider: provider)
+        let pictures = AvatarPictures()
+        pictures.load(looks: looks)
+        XCTAssertNil(pictures.images["bramble"])
+        pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"], "missing rasters must settle as placeholders")
+        looks.scheme = "panda"
+        pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original", "panda"])
     }
 
     func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {

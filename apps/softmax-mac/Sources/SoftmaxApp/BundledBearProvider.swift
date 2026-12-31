@@ -14,6 +14,17 @@ import SoftmaxCore
     init(loadAssets: @escaping () throws -> BearAssets = { try BearAssets(folder: BearKitResources.folder) }) {
         self.loadAssets = loadAssets
     }
+    func thumbnail(bear: String, scheme: String) -> CGImage? {
+        try? controller(bear, scheme: scheme).renderer.thumbnail()
+    }
+    func swatches(scheme: String) -> [Color] {
+        guard let colors = try? assets.get().schemes[scheme]?.colors else { return [] }
+        return ["main", "light", "outfit"].compactMap { role in
+            guard let hex = colors[role], let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+            return Color(.sRGB, red: Double(value >> 16 & 255) / 255,
+                green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255, opacity: 1)
+        }
+    }
     func controller(_ id: String, scheme: String) throws -> BearController {
         // Catalog order is the stable file number, not a display-name or palette lookup.
         guard let number = BearCatalog.bears.firstIndex(where: { $0.id == id }), number > 0 else {

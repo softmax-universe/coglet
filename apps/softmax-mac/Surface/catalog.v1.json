@@ -1737,6 +1737,10 @@
         {
           "op": "literal",
           "value": "plugins"
+        },
+        {
+          "op": "literal",
+          "value": "avatar"
         }
       ],
       "op": "union"

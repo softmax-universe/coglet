@@ -3,7 +3,12 @@ import simd
 
 /// Colour schemes: ROLE -> colour, never a bear. Mirrors lib/schemes.py.
 public final class BearSchemes {
-    public struct Scheme: Decodable { public let name, label: String; let mono: Bool?; let colors: [String: String]? }
+    public struct Scheme: Decodable {
+        public let name, label: String
+        let mono: Bool?
+        /// sRGB hex colors by role for palette swatches; nil preserves each model's own palette.
+        public let colors: [String: String]?
+    }
     struct File: Decodable { let roles: [String]; let schemes: [Scheme] }
     public let all: [Scheme]
     let roles: [String]
