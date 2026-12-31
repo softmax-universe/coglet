@@ -154,7 +154,11 @@ export function diary({ navigate }) {
       match = /^diary-pin ([a-zA-Z0-9]{24}) (true|false)$/.exec(line);
       if (match) return patch(match[1], { pinned: match[2] === "true" });
       match = /^diary-note ([a-zA-Z0-9]{24})(?: (.*))?$/.exec(line);
-      if (match) { notes.set(match[1], match[2] ?? ""); return patch(match[1], { owner_note: match[2] ?? "" }); }
+      if (match && loaded?.entries.some(entry => entry.id === match[1])) {
+        const value = match[2] ?? "";
+        if (bytes(value) <= 1024) notes.set(match[1], value);
+        return patch(match[1], { owner_note: value });
+      }
       return false;
     },
   };
