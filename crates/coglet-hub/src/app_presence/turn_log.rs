@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(step.as_object().unwrap().len(), 3);
     }
 
-    fn lines(dir: &Path) -> Vec<Value> {
+    pub(super) fn lines(dir: &Path) -> Vec<Value> {
         let mut out = Vec::new();
         for file in fs::read_dir(dir).unwrap().flatten() {
             let text = fs::read_to_string(file.path()).unwrap();

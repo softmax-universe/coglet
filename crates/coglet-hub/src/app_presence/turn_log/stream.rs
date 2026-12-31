@@ -23,7 +23,7 @@ fn tool(value: &Value) -> &'static str {
 
 pub(super) fn summary(body: &Body) -> Value {
     let f = &body.fields;
-    let ms = millis(&f["ms"]);
+    let ms = millis(f.get("ms").unwrap_or(&Value::Null));
     let prep = body.steps.iter().find(|s| s["step"] == "preparation_wait")
         .map(|s| millis(&s["at_ms"])).unwrap_or(0).min(ms);
     let route = match f.get("route").and_then(Value::as_str) {

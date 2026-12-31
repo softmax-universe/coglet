@@ -541,6 +541,32 @@ mod tests {
     }
 
     #[test]
+    fn log_streaming_is_opt_in() {
+        let settings: Settings = serde_json::from_value(json!({"cloudflared":"/missing"})).unwrap();
+        assert!(!settings.stream_turn_logs);
+        let cogent = std::sync::Arc::new(Cogent::new(settings));
+        assert!(cogent.log_sender().is_none());
+        assert!(cogent.state.lock().unwrap().token.is_none());
+    }
+
+    #[test]
+    fn native_logs_reuse_auth_and_resolved_path_and_accept_204() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, told) = cogora(vec![whose(), (204, String::new())]);
+        let cogent = std::sync::Arc::new(Cogent::new(Settings {
+            cloudflared: tool(&dir, "echo aa.bb.cc"), url, stream_turn_logs: true,
+        }));
+        let sender = cogent.log_sender().unwrap();
+        sender.try_send(json!({"type":"turn_log"})).unwrap();
+        let (head, _) = told.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(head.starts_with("get /v1/connect/cogent "));
+        let (head, body) = told.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(head.starts_with("post /v1/coglets/user/dana/cogent-web:logs "));
+        assert!(head.contains("cf-access-token: aa.bb.cc"));
+        assert_eq!(body, json!({"type":"turn_log"}));
+    }
+
+    #[test]
     fn exchanges_reach_the_cogent_once_it_can_be_reached() {
         let dir = tempfile::tempdir().unwrap();
         let (url, told) = cogora(vec![
