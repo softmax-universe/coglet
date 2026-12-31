@@ -143,7 +143,8 @@ try {
       const { poseOf } = await import('/js/babybear/pose.js');
       const { behaviors } = await import('/js/babybear/catalog.js');
       const pose = {...poseOf(behaviors.speaking,0,0),name:'speaking',zip:true}; stage.draw(0,false,pose,{level:.7,gaze:[1,0]});
-      await new Promise(r => setTimeout(r,100)); stage.draw(.1,false,pose,{level:.7,gaze:[1,0]});
+      await loaded; stage.draw(.1,false,pose,{level:.7,gaze:[1,0]});
+      if (c.dataset.renderer !== '3d') throw Error('optional inputs did not reach 3D');
       const result = {zip:signal.zip,level:signal.level}; stage.dispose(); return result;
     }), {zip:true,level:.7});
   });
