@@ -198,7 +198,7 @@ struct ImageEditorExportControls: View {
                 // Resolve a whole layout snapshot, then deliver outside the bound
                 // preference update. A fast busy -> ready turn must not lose its
                 // final geometry to SwiftUI's per-frame preference update limit.
-                Color.clear.task(id: frames) {
+                Color.clear.task(id: frames.mapValues { [$0.minX, $0.minY, $0.width, $0.height] }) {
                     guard !Task.isCancelled else { return }
                     onFrames(frames)
                 }
