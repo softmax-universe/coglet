@@ -27,6 +27,10 @@ pub(super) struct Raised {
     /// or filled in when replaying a path-only record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     binding: Option<Binding>,
+    /// Last binding probe, separate from `sent`: probing is not sending the
+    /// question and must not turn an unsent question into a legacy record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding_probe: Option<(String, u64)>,
     /// The answer of the policy. It stays here after it was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ours: Option<Ours>,
