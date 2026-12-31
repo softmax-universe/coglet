@@ -92,8 +92,10 @@ completion alone does not show the caller was blocked that whole time. Missing
 steps, truncated logs and unfinished workers remain unknown, not zero time.
 
 Consumer coordination: merge the producer change before interpreting new
-observations. Existing readers of `chrome_model.at_ms`/`took_ms` need no field
-rename; older records retain drain-time uncertainty and cannot be repaired.
+observations. Lines with numeric `timing_version: 1` have producer-time model
+intervals and the phase definitions above. Existing readers of
+`chrome_model.at_ms`/`took_ms` need no field rename; lines without this marker
+retain drain-time uncertainty and cannot be repaired.
 For chromelet `LogSummary.test.js`, add delayed-drain, out-of-order completion,
 overlap/clip and missing-phase fixtures using numbers only. Do not count
 `preparation_wait` plus its component worker intervals twice, or classify
