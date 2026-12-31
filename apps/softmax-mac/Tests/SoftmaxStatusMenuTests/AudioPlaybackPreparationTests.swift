@@ -26,9 +26,15 @@ import XCTest
         private weak var prepared: PreparedAudioPlayback?
 
         // Hold a genuinely prepared player and deliberately return it even after cancellation.
-        func prepare(_ data: Data, enteredOnMainThread: Bool) async throws -> PreparedAudioPlayback {
-            onMainThread = enteredOnMainThread
-            let result = try PreparedAudioPlayback(data: data)
+        private func makePreparedPlayer(_ data: Data) throws -> PreparedAudioPlayback {
+            // Observe the synchronous AVFoundation work itself, before the held async phase.
+            // Thread.isMainThread is unavailable directly in an async context on Darwin.
+            onMainThread = Thread.isMainThread
+            return try PreparedAudioPlayback(data: data)
+        }
+
+        func prepare(_ data: Data) async throws -> PreparedAudioPlayback {
+            let result = try makePreparedPlayer(data)
             prepared = result
             await withCheckedContinuation {
                 continuation = $0
