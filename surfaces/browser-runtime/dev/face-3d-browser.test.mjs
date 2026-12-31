@@ -115,7 +115,15 @@ try {
         return draw.call(this, size, lib, scheme, player);
       };
     });
-    await add(page); await solid(page); await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await add(page); await solid(page);
+    // Expression lifetimes use wall time, not render time. Software rendering
+    // can outlast a beat between two protocol calls: own the clock in this
+    // signal-routing test, while retaining the real player and renderer.
+    await page.evaluate(() => {
+      window.clock = performance.now(); performance.now = () => window.clock;
+      bear.say('Keep this conversation');
+    });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.evaluate(() => { bear.look(1,-1); bear.feel('working'); });
     await page.waitForFunction(() => signal.name === 'working' && signal.gaze[0] > 0);
     await page.evaluate(() => bear.feel('poke'));
