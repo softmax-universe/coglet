@@ -94,6 +94,12 @@ fn heard_mode<H: Host>(
     let payload = serde_json::to_value(&event.payload).unwrap_or_default();
     if event.kind == "page.submit" && payload["target"] == "babybear-audit" {
         let raw = payload["text"].as_str().unwrap_or_default();
+        if !stored && serde_json::from_str::<Value>(raw)
+            .ok().is_some_and(|v| v.get("expected_number").is_some())
+        {
+            show(ctx, manifest, json!({"error":"invalid_report"}), event)?;
+            return Ok(true);
+        }
         let control = serde_json::from_str::<Control>(raw)
             .ok()
             .filter(|c| raw.len() <= MAX_BYTES && c.audit_report.valid());
