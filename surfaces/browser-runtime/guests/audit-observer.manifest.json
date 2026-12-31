@@ -1,0 +1,5 @@
+{
+  "subscriptions": ["page.submit", "router.message"],
+  "required_capabilities": ["page.submit", "router.message", "router.send"],
+  "budgets": {"compute": 5000000, "max_events": 8, "host_bytes": 1048576}
+}
