@@ -435,6 +435,7 @@ class MacPathsTests(unittest.TestCase):
     def test_cold_mac_deep_jobs_keep_grandfathered_timeouts(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         expected = {
+            'macos-swift-packages': 20,
             'macos-runtime-conformance': 55,
             'macos-app-release': 75,
             'macos-snapshots': 75,
