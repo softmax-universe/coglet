@@ -4,7 +4,10 @@
 //!
 //! The sign-in is the one that `cloudflared` keeps. Nothing here opens a browser to get one,
 //! and the token stays in memory.
+mod path;
 mod upload;
+
+use path::{CogentPath, valid_cogent, valid_home};
 
 use super::turn_log::scrub;
 use serde::Deserialize;
@@ -79,7 +82,7 @@ struct State {
     client: Option<reqwest::blocking::Client>,
     token: Option<String>,
     /// The path of their cogent, and when Cogora said so.
-    path: Option<(String, Instant)>,
+    path: Option<(CogentPath, Instant)>,
     number: u64,
 }
 
@@ -270,11 +273,12 @@ impl Cogent {
             state.token = Some(self.token()?);
         }
         match &state.path {
-            Some((path, at)) if at.elapsed() < WHOSE => Ok(path.clone()),
+            Some((path, at)) if at.elapsed() < WHOSE => Ok(path.path.clone()),
             _ => {
                 let path = self.whose(state)?;
-                state.path = Some((path.clone(), Instant::now()));
-                Ok(path)
+                let addr = path.path.clone();
+                state.path = Some((path, Instant::now()));
+                Ok(addr)
             }
         }
     }
@@ -337,11 +341,12 @@ impl Cogent {
             WHOSE
         };
         let path = match &state.path {
-            Some((path, at)) if at.elapsed() < counts => path.clone(),
+            Some((path, at)) if at.elapsed() < counts => path.path.clone(),
             _ => {
                 let path = self.whose(state)?;
-                state.path = Some((path.clone(), Instant::now()));
-                path
+                let addr = path.path.clone();
+                state.path = Some((path, Instant::now()));
+                addr
             }
         };
         state.number += 1;
@@ -372,8 +377,8 @@ impl Cogent {
         }
         Err("no_answer")
     }
-    /// The path of the person's own cogent.
-    fn whose(&self, state: &mut State) -> Result<String, &'static str> {
+    /// The path of the person's own cogent (and its canonical `real_path` when linked).
+    fn whose(&self, state: &mut State) -> Result<CogentPath, &'static str> {
         let answer = self.send(state, "/v1/connect/cogent", None)?;
         let found = answer.status().is_success();
         if !found && answer.status().as_u16() != 404 {
@@ -381,8 +386,17 @@ impl Cogent {
         }
         let answer: Value = answer.json().unwrap_or_default();
         if found {
-            let path = answer["path"].as_str().filter(|path| valid_cogent(path));
-            return Ok(path.ok_or("invalid_answer")?.to_owned());
+            let path = answer["path"]
+                .as_str()
+                .filter(|path| valid_cogent(path))
+                .ok_or("invalid_answer")?
+                .to_owned();
+            let real_path = answer["real_path"]
+                .as_str()
+                .filter(|p| valid_cogent(p))
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| path.clone());
+            return Ok(CogentPath { path, real_path });
         }
         if answer["code"] == "no_cogent" {
             return Err("nobody");
@@ -391,7 +405,11 @@ impl Cogent {
         let answer = self.post(state, "/v1/commands", &json!({"command": "pwd"}))?;
         let answer: Value = answer.json().map_err(|_| "invalid_answer")?;
         let home = answer["cwd"].as_str().filter(|path| valid_home(path));
-        Ok(format!("{}/cogent", home.ok_or("nobody")?))
+        let path = format!("{}/cogent", home.ok_or("nobody")?);
+        Ok(CogentPath {
+            real_path: path.clone(),
+            path,
+        })
     }
     fn post(
         &self,
@@ -504,26 +522,6 @@ fn refused(status: u16) -> &'static str {
         404 | 409 => "nobody",
         _ => "unreachable",
     }
-}
-
-/// `/user/NAME`, and nothing that would lead elsewhere in an address.
-fn valid_home(path: &str) -> bool {
-    path.strip_prefix("/user/").is_some_and(valid_name)
-}
-/// `/user/NAME/NAME` or `/user/NAME/cogent/babybear`, in the same way.
-fn valid_cogent(path: &str) -> bool {
-    path.strip_suffix("/cogent/babybear")
-        .is_some_and(valid_home)
-        || path
-            .rsplit_once('/')
-            .is_some_and(|(home, name)| valid_home(home) && valid_name(name))
-}
-fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('.')
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 /// Whether the cogent's `told` is this app's `own` text, or the start of it if that is long.
@@ -856,11 +854,17 @@ mod tests {
 
     #[test]
     fn a_cogent_may_be_one_level_further_down() {
-        assert!(valid_cogent("/user/dana/cogent/babybear"));
+        for path in [
+            "/user/dana/cogent/babybear",
+            "/user/dana/cogent/custom-bear",
+        ] {
+            assert!(valid_cogent(path), "{path}");
+        }
         for path in [
             "/user/dana/x/babybear",
             "/user/../cogent/babybear",
-            "/user/dana/cogent/x",
+            "/user/dana/cogent/a/b",
+            "/user/dana/cogent/.hidden",
         ] {
             assert!(!valid_cogent(path), "{path}");
         }

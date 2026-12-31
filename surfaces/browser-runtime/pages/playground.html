@@ -171,17 +171,17 @@
   #homes b { font: 600 1.15rem var(--mono); } #homes li p { color: var(--muted); } #homes li span { font: 500 .8rem var(--mono); color: var(--muted); } #homes .here { color: var(--accent); }
 
   /* Owner-only Growth & changes timeline */
-  #growth-body { margin-top: 2rem; max-width: 900px; }
+  #growth-body { margin-top: 2rem; max-width: 900px; overflow-wrap: anywhere; }
+  #growth-body h3 { margin: 1.8rem 0 .6rem; }
+  #growth-refresh { min-height: 44px; margin-top: 1rem; }
+  .growth-records { max-height: 24rem; overflow: auto; padding-left: 1.5rem; }
+  .growth-memory, .growth-records li { white-space: pre-wrap; }
   .growth-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
   .growth-card { padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: .35rem; }
   .growth-label { font: 500 .8rem var(--mono); color: var(--muted); }
-  .growth-value-row { display: flex; align-items: baseline; gap: .6rem; }
   .growth-value { font: 600 1.65rem/1.1 var(--mono); }
-  .growth-delta { font: 500 .8rem var(--mono); padding: .15rem .45rem; border-radius: 6px; }
-  .growth-delta.good { background: #0b4f4a; color: #96f7e4; }
-  .growth-delta.warn { background: #4a2320; color: #ffb4ab; }
   .growth-note { font: 500 .78rem var(--mono); color: var(--muted); }
-  .growth-timeline { list-style: none; margin: 1.8rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .growth-timeline { list-style: none; max-height: 32rem; overflow: auto; margin: 1.8rem 0 0; padding: 0; border-top: 1px solid var(--line); }
   .growth-item { padding: 1.1rem 0; border-bottom: 1px solid var(--line); display: grid; gap: .45rem; }
   .growth-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font: 500 .78rem var(--mono); }
   .growth-badge { padding: .15rem .5rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
@@ -246,7 +246,7 @@
     #title { top: 14px; } #title h1 { font-size: 1.4rem; } #title p { margin-top: .3rem; font-size: .85rem; line-height: 1.4; }
   }
   @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
-  #cogent-tabs { display: flex; gap: .5rem; padding: .7rem var(--edge); border-bottom: 1px solid var(--line); }
+  #cogent-tabs { display: flex; flex-wrap: wrap; gap: .5rem; padding: .7rem var(--edge); border-bottom: 1px solid var(--line); }
   #cogent-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; min-height: 44px; padding: .5rem 1rem; }
   #cogent-tabs [aria-selected=true] { border-color: var(--accent); color: var(--accent); }
   #customize { max-width: 1120px; margin: auto; padding: 2rem var(--edge) 0; }
@@ -292,6 +292,35 @@
     #look-status { min-width: 0; overflow-wrap: anywhere; }
     #look-save:disabled, #look-undo:disabled { background: var(--card); color: var(--muted); border-color: var(--line); opacity: .55; }
   }
+  #activity-log { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); overflow-wrap: anywhere; }
+  #activity-log label { display: grid; gap: .35rem; margin: 1rem 0; }
+  #activity-log input { width: 100%; min-width: 0; padding: .65rem; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; }
+  #log-entries p { white-space: pre-wrap; }
+  #log-refresh { min-height: 44px; }
+  #diary { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); overflow-wrap: anywhere; }
+  #diary label { display: grid; gap: .35rem; margin: 1rem 0; }
+  #diary input, #diary textarea { width: 100%; min-width: 0; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; padding: .65rem; }
+  #diary textarea { min-height: 6rem; resize: vertical; }
+  #diary button { min-height: 44px; border-radius: 10px; }
+  #diary :disabled { opacity: .55; }
+  #diary-entries { padding-left: 1.5rem; }
+  #diary-entries li { border-top: 1px solid var(--line); margin-top: 1.5rem; padding-top: 1rem; }
+  .diary-body { white-space: pre-wrap; }
+  /* Inline with the generated page: no separate stylesheet request. */
+  #settings { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); }
+  #settings h1 { color: var(--accent); }
+  #settings .settings-fields { display: grid; gap: 1rem; margin: 1.5rem 0; }
+  #settings label { display: grid; gap: .35rem; font-weight: 500; }
+  #settings input:not([type=checkbox]), #settings textarea { width: 100%; min-width: 0; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; padding: .65rem; }
+  #settings textarea { min-height: 7rem; resize: vertical; }
+  #settings input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+  #settings .pause { grid-template-columns: auto 1fr; align-items: center; }
+  #settings small, #settings-status { color: var(--muted); overflow-wrap: anywhere; }
+  .settings-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+  #settings button { min-height: 44px; border-radius: 10px; }
+  #settings-save { background: #0b4f4a; color: #96f7e4; }
+  #settings :disabled { opacity: .55; cursor: default; }
+  .editing-settings #box, .editing-settings #hat { display: none !important; }
 </style>
 </head>
 <body>
@@ -304,6 +333,54 @@
   <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
 </nav>
 <main>
+  <section id="activity-log" role="tabpanel" aria-labelledby="tab-log" hidden>
+    <h1>Activity snapshot</h1>
+    <p>This read-only view may be a bounded tail, not complete chronological history. Refresh replaces the snapshot. IDs are not stable cursors.</p>
+    <label>Kind (talk, task, diary or log; empty means all)<input id="log-kind" autocomplete="off"></label>
+    <label>Search (case-insensitive substring)<input id="log-q" autocomplete="off"></label>
+    <label>Limit (unsigned integer; 1–500, default 100)<input id="log-limit" inputmode="numeric" autocomplete="off" value="100"></label>
+    <button id="log-refresh" type="button">Refresh activity</button>
+    <p id="log-status" role="status" aria-live="polite"></p>
+    <ol id="log-entries" aria-label="Activity entries"></ol>
+  </section>
+  <section id="diary" role="tabpanel" aria-labelledby="tab-diary" hidden>
+    <h1>Your Cogent's diary</h1>
+    <p>Write an entry, pin it, or add an owner note. Entries are shown oldest first. Drafts stay only in this page.</p>
+    <p>Up to 90 entries and 128 KiB are retained. Creating an entry may evict the oldest unpinned entries. Pinned entries stay; if there is no room, creation is refused.</p>
+    <label>Title (120 UTF-8 bytes)<input id="diary-title" autocomplete="off"></label>
+    <label>Mood (32 UTF-8 bytes)<input id="diary-mood" autocomplete="off"></label>
+    <label>Entry (required, 6,144 UTF-8 bytes)<textarea id="diary-body"></textarea></label>
+    <label>Owner note (1,024 UTF-8 bytes)<textarea id="diary-owner_note"></textarea></label>
+    <p id="diary-status" role="status" aria-live="polite"></p>
+    <div class="settings-actions">
+      <button id="diary-create" type="button" disabled>Create entry</button>
+      <button id="diary-refresh" type="button">Fetch current diary</button>
+      <button id="diary-reconcile" type="button" hidden>I reviewed current entries; keep drafts for explicit retry</button>
+    </div>
+    <ol id="diary-entries" aria-label="Diary entries"></ol>
+  </section>
+  <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h1>Your Cogent's settings</h1>
+    <p class="lead">A little about your companion, and how it remembers. Changes stay here until you save.</p>
+    <div class="settings-fields">
+      <label>Name <input id="setting-name" autocomplete="off" aria-describedby="settings-name-help"></label>
+      <small id="settings-name-help">Up to 24 characters: letters, digits, spaces, hyphens and apostrophes.</small>
+      <label>About <textarea id="setting-about" aria-describedby="settings-about-help"></textarea></label>
+      <small id="settings-about-help">Up to 280 characters.</small>
+      <label>Pronouns <input id="setting-pronouns" autocomplete="off" aria-label="Pronouns, up to 32 characters"></label>
+      <label>Voice <input id="setting-voice" autocomplete="off" aria-label="Voice, up to 32 characters"></label>
+      <label>Standing instructions <textarea id="setting-standing_instructions" aria-describedby="settings-instructions-help"></textarea></label>
+      <small id="settings-instructions-help">Up to 2,000 characters. No scheduled diary or numeric personality controls are offered here.</small>
+      <label class="pause"><input id="setting-memory_paused" type="checkbox" aria-describedby="settings-pause-help">Pause memory updates</label>
+      <small id="settings-pause-help">Existing memories are retained. Replies and operational work can continue; this does not stop all operational history.</small>
+    </div>
+    <p id="settings-status" role="status" aria-live="polite"></p>
+    <div class="settings-actions">
+      <button id="settings-save" class="quiet" type="button" disabled>Save settings</button>
+      <button id="settings-refresh" class="quiet" type="button">Fetch current settings</button>
+      <button id="settings-reconcile" class="quiet" type="button" hidden>Keep my edits against current settings</button>
+    </div>
+  </section>
   <section id="customize" role="tabpanel" aria-labelledby="tab-customize" hidden>
     <h1>Make it yours</h1>
     <div class="looks-layout">
@@ -393,7 +470,9 @@
   </section>
   <section id="growth" class="owner" hidden>
     <h2>Growth &amp; changes</h2>
-    <p class="lead">Recent improvements, fixes, and simplifications your Cogent made on its own.</p>
+    <p class="lead">What your Cogent has on record: its adoption, what is stored now, reported events and memory.</p>
+    <button id="growth-refresh" class="quiet" type="button">Refresh growth</button>
+    <p id="growth-status" role="status" aria-live="polite"></p>
     <div id="growth-body"></div>
   </section>
   <section id="papers" class="shared">

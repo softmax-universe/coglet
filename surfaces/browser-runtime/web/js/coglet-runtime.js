@@ -95,6 +95,11 @@ function notify(event) {
 }
 
 function render({ target, text }) {
+  if (target === "babybear-audit") {
+    try { notify({ event: "audit-report", status: JSON.parse(text) }); }
+    catch { return failed("invalid_argument", "invalid audit status"); }
+    return { status: "succeeded", result: {} };
+  }
   const element = [...document.querySelectorAll("[data-coglet-output]")]
     .find((e) => e.dataset.cogletOutput === target);
   if (!element) return { status: "failed", error: { code: "not_found", message: "no such output", retryable: false } };
@@ -294,6 +299,7 @@ addEventListener("pagehide", ({ persisted }) => { if (!persisted) leaveFace(); }
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
+  if (kind === "page.submit" && payload?.target === "babybear-audit") throw new Error("reserved control");
   worker.postMessage({ type: "event", kind, payload });
 }
 /** Watch runtime status, from "connected" if it is. Returns a function that stops watching. */
@@ -309,5 +315,26 @@ export function inspect(op, coglet, extra = {}) {
     const reply = nextReply++;
     replies.set(reply, { resolve, reject });
     worker.postMessage({ type: "command", reply, request: { ...extra, op, coglet } });
+  });
+}
+
+/** Closed audit control for trusted first-party account code only. Not a page action,
+ * postMessage handler or model tool. Resolves to local admission, NOT delivery. */
+export async function submitAuditReport(report) {
+  if (parent !== globalThis || !/^https?:$/.test(location.protocol) || location.origin !== cogora.origin ||
+      location.origin !== new URL(import.meta.url).origin || !connected) throw new Error("first-party account face required");
+  const text = JSON.stringify({ audit_report: report });
+  if (new TextEncoder().encode(text).length > 4096) throw new Error("report too large");
+  const value = JSON.parse(text).audit_report;
+  const counts = { measured_turns: 4294967295, covered_sources: 65535, patches_verified: 65535, patches_unverified: 65535, scheduled_receipts: 65535 };
+  const metrics = ['turn_age', 'prompt_bytes', 'model_rounds', 'reply_class', 'heard_shape', 'cogent_sync'];
+  if (!value || Array.isArray(value) || Object.keys(value).length !== 6 ||
+      Object.entries(counts).some(([key, max]) => !Number.isSafeInteger(value[key]) || value[key] < 0 || value[key] > max) ||
+      !Array.isArray(value.unavailable_metrics) || value.unavailable_metrics.length > 6 ||
+      value.unavailable_metrics.some((key, i, all) => !metrics.includes(key) || all.indexOf(key) !== i)) throw new Error("all measured counts and closed metrics required");
+  return new Promise((resolve, reject) => {
+    const reply = nextReply++;
+    replies.set(reply, { resolve, reject });
+    worker.postMessage({ type: "audit-report", text, reply });
   });
 }

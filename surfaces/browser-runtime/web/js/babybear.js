@@ -122,7 +122,6 @@ class Babybear extends HTMLElement {
   #zipped = false; // whether it cannot speak, and says so
   #listening; // {finish, cancel}
   #meanwhile; // the answer that came while somebody had the word
-  #untold = []; // news that nothing has shown for good
   #lost; // what to say once there is a connection again
   #waiting; // {text, voice, since, timer} of the last #ask, while no coglet runs
   #asked; // the same of the question whose answer may still come
@@ -452,7 +451,7 @@ class Babybear extends HTMLElement {
     const mine = this.#listening = listen({ held, deviceOnly: this.hasAttribute("on-device") }, hears, (text, trouble) => {
       if (this.#listening !== mine) return;
       this.#listening = undefined;
-      if (!text) this.#bubble.textContent = this.#untold.length ? this.#meanwhile = this.#with(this.#meanwhile ?? trouble) : this.#meanwhile ?? trouble ?? before;
+      if (!text) this.#bubble.textContent = this.#meanwhile ?? trouble ?? before;
       this.#mic.setAttribute("aria-pressed", "false");
       this.#show(text ? "thinking" : this.#speaks ? "speaking" : "idle");
       this.#spoken(text);
@@ -611,7 +610,7 @@ class Babybear extends HTMLElement {
     this.#settled();
     if (this.#listening) return; // Then they ask again already.
     this.#quiet();
-    this.#bubble.textContent = this.#with(why);
+    this.#bubble.textContent = why;
     this.#show("oops");
   }
 
@@ -633,9 +632,7 @@ class Babybear extends HTMLElement {
   #quiet() {
     hush();
     this.#speaks = false;
-    const untold = this.#untold; // What comes next may replace what the cancel shows.
     this.#listening?.cancel();
-    this.#untold = untold;
   }
 
   /** What the coglet rendered. */
@@ -677,11 +674,10 @@ class Babybear extends HTMLElement {
     if (answer !== this.#answer) return; // Asked again, stopped or gone meanwhile.
     this.#checking = false;
     if (this.#listening) { // The person has the word.
-      if (told.news_tail) this.#untold.push(text.slice(-told.news_tail));
       this.#bubble.textContent = this.#meanwhile = text;
       return;
     }
-    const all = this.#with(text);
+    const all = text;
     this.#bubble.textContent = all;
     if (told.say !== undefined && this.#aloud && speech?.write(all, true)) return; // It goes on, unless somebody stopped it.
     hush();
@@ -689,19 +685,10 @@ class Babybear extends HTMLElement {
     if (told.say !== undefined && all && this.#aloud) this.#speak()?.write(all, true);
   }
 
-  /** `text` and the news it lacks, which is then told unless an answer may replace it. */
-  #with(text) {
-    const all = [text, ...this.#untold.filter((news) => !text?.includes(news))].filter(Boolean).join("\n\n");
-    if (performance.now() >= this.#awaits) this.#untold = [];
-    return all;
-  }
-
-  /** What the cogent tells without a question. An answer under way repeats it. */
+  /** A standalone update, never saved for or spoken with another answer. */
   #news(text) {
-    const under = this.#checking || performance.now() < this.#awaits;
-    if (under || this.#listening) this.#untold.push(text);
-    if (this.#listening) return; // The person has the word.
     this.#bubble.textContent = text;
+    if (this.#listening) { this.#meanwhile = text; return; }
     if (this.#asked || !this.#aloud) return;
     hush();
     this.#speak()?.write(text, true);

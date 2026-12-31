@@ -61,7 +61,8 @@ impl Coglet for CogentOpt {
                         GrowthEntry {
                             ts_ms: cx.now / 1_000,
                             kind: "digest".into(),
-                            axis: "success".into(),
+                            axis: "reliability".into(),
+                            status: None,
                             summary: format!("Observed fault on coglet {}", fault.coglet),
                             target: Some(fault.coglet),
                             lane: None,
@@ -75,7 +76,12 @@ impl Coglet for CogentOpt {
                 let _ = patcher::on_outcome(state, cx, &tag, result);
             }
             Input::Timer(_) => {
-                native::coverage(state, cx, self.settings.audit_interval_us);
+                native::coverage(
+                    state,
+                    cx,
+                    self.settings.audit_interval_us,
+                    self.settings.heartbeat_interval_us,
+                );
                 let digest = AuditDigest::recent(
                     &state.observations,
                     cx.now,
@@ -100,7 +106,7 @@ impl Coglet for CogentOpt {
                     )
                 };
                 // Emit a coverage transition immediately, then one heartbeat
-                // every twelve audit intervals instead of identical empty digests.
+                // per `heartbeat_interval_us` (default 24h) instead of flooding empty digests.
                 let previous = state
                     .recent_journal
                     .iter()
@@ -110,7 +116,7 @@ impl Coglet for CogentOpt {
                     || previous.is_none_or(|e| {
                         e.summary != summary
                             || (cx.now / 1_000).saturating_sub(e.ts_ms)
-                                >= self.settings.audit_interval_us.saturating_mul(12) / 1_000
+                                >= self.settings.heartbeat_interval_us / 1_000
                     });
                 if emit {
                     journal::record(
@@ -125,6 +131,7 @@ impl Coglet for CogentOpt {
                             }
                             .into(),
                             axis: "meta".into(),
+                            status: None,
                             summary,
                             target: None,
                             lane: None,
@@ -147,6 +154,7 @@ impl Coglet for CogentOpt {
                                 ts_ms: cx.now / 1_000,
                                 kind: "audit_denied".into(),
                                 axis: "meta".into(),
+                                status: None,
                                 summary: "Ignored unauthorized cogent_opt.observe sender".into(),
                                 target: None,
                                 lane: None,
@@ -174,6 +182,7 @@ impl Coglet for CogentOpt {
                                 ts_ms: cx.now / 1_000,
                                 kind: "audit_denied".into(),
                                 axis: "meta".into(),
+                                status: None,
                                 summary: "Ignored unauthorized cogent_opt.patch sender".into(),
                                 target: None,
                                 lane: None,
@@ -256,6 +265,7 @@ mod tests {
             rollback_cooldown_us: 3_600_000_000,
             verify_window_us: 60_000_000,
             audit_interval_us: 300_000_000,
+            heartbeat_interval_us: state::DEFAULT_HEARTBEAT_INTERVAL_US,
         }
     }
 

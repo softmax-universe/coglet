@@ -5,13 +5,15 @@
 //! without the tools that only the app has.
 use crate::act;
 use coglet_guest_rust::{Context, Event, Host, HostError};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+#[cfg(any(feature = "cogent", feature = "chat"))]
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const TALK: &str = "/data/talk.json";
 const MAX_TEXT: usize = 4096;
 /// The page-render JSON budget, shared by the face and helper delivery accounting.
-#[cfg(any(feature = "babybear", feature = "cogent"))]
+#[cfg(feature = "babybear")]
 pub const MAX_SHOWN: usize = 16_000;
 /// What a page may say about itself, in bytes.
 const MAX_PAGE: usize = 12 * 1024;
@@ -23,6 +25,56 @@ const ACTING: &str = "The page you are on tells you what it shows and what you c
 
 /// What was said and answered, oldest first.
 pub type Past = Vec<(String, String)>;
+
+#[cfg(feature = "cogent")]
+/// Delivered private Store references, never part of shared conversation exports.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct StoreTurn {
+    pub face: String,
+    pub helper: String,
+    pub text: String,
+    pub at: u64,
+}
+
+#[cfg(feature = "cogent")]
+pub fn prune_store(past: &mut Vec<StoreTurn>, now: u64) {
+    past.retain(|e| now.saturating_sub(e.at) <= 300_000_000);
+    while past.len() > 4 || serde_json::to_vec(past).map_or(usize::MAX, |b| b.len()) > 8192 {
+        if past.is_empty() {
+            break;
+        }
+        past.remove(0);
+    }
+}
+
+/// Preserve private follow-ups in the same bounded, face-only reference history.
+#[cfg(feature = "cogent")]
+pub fn remember_store(past: &mut Vec<StoreTurn>, face: &str, said: &str, answer: &str, now: u64) {
+    past.push(StoreTurn {
+        face: face.into(),
+        helper: "conversation".into(),
+        text: format!("Person said: {said}\nMy answer: {answer}"),
+        at: now,
+    });
+    prune_store(past, now);
+}
+
+#[cfg(feature = "cogent")]
+pub fn store_rules(past: &[StoreTurn], face: &str, now: u64) -> String {
+    let mut rules = String::new();
+    for entry in past
+        .iter()
+        .filter(|e| e.face == face && now.saturating_sub(e.at) <= 300_000_000)
+    {
+        rules += &format!(
+            "\n\n<store-reference>\n{}From helper {}: {}\n</store-reference>",
+            crate::helpers::FROM,
+            entry.helper,
+            entry.text
+        );
+    }
+    rules
+}
 
 /// What the person says. Only the page knows the local time.
 #[derive(Default, Deserialize, Serialize)]
@@ -79,6 +131,7 @@ pub fn data_url(image: &Value) -> Option<String> {
         .then(|| format!("data:{kind};base64,{data}"))
 }
 
+#[cfg(any(feature = "cogent", feature = "chat"))]
 pub fn read<H: Host, T: DeserializeOwned + Default>(
     ctx: &mut Context<'_, H>,
 ) -> Result<T, HostError> {

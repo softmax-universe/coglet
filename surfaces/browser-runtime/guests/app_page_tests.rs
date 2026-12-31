@@ -159,10 +159,9 @@ fn without_a_page_the_prompt_says_nothing_about_acting_on_one() {
     assert!(!cogent.model().1.contains(APP_ACTS));
 }
 
-/// A face that takes no news gets what a helper answered late with its next answer, also one
-/// that acts on a page. Such a turn can ask no helper itself.
+/// Late Store notices remain independent of a later page answer and its actions.
 #[test]
-fn a_late_store_answer_joins_a_page_answer_and_leaves_its_actions() {
+fn a_late_store_answer_is_separate_from_a_page_answer_and_its_actions() {
     const STORE: &str = "/user/example/store";
     let settings = json!({"stores": [{"name": "notes", "path": STORE,
         "use": "Search notes", "details": false}]});
@@ -170,7 +169,7 @@ fn a_late_store_answer_joins_a_page_answer_and_leaves_its_actions() {
     cogent.owner_asks(1, "Search the attached notes Store for SCHEMA.md.");
     let asked = cogent.sent().remove(0);
     cogent.came_back(json!({"id": asked.0, "status": "ok"}));
-    cogent.timer(WAIT);
+    cogent.timer(DIRECT_WAIT);
     cogent.sent();
     // The face that asked stops taking news before the helper answers.
     let ask = json!({"number": 2, "ask": {"text": "Hi"}});
@@ -178,12 +177,14 @@ fn a_late_store_answer_joins_a_page_answer_and_leaves_its_actions() {
     cogent.model();
     let late = json!({"id": asked.3["id"], "text": "Store unavailable"});
     cogent.hears(STORE, ANSWER, late);
-    assert!(cogent.actions.is_empty());
+    let news = cogent.sent();
+    assert_eq!(news[0].1, FACE);
+    assert_eq!(news[0].3["news"], "From my helper store: Store unavailable");
     let action = r#"{"do":"run","name":"theme.dark"}"#;
     let reply = format!("Okay.\n> {action}");
     let (messages, shown) = turn(&mut cogent, &mut face, "Switch to dark", &reply);
     let say = shown["say"].as_str().unwrap();
-    assert!(say.ends_with("From my helper store: Store unavailable"));
+    assert_eq!(say, "Okay.");
     assert_eq!(shown["do"], json!([action]));
     assert!(
         !messages[0]["content"]

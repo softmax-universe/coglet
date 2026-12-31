@@ -97,6 +97,8 @@ const MAX_PLACE: usize = 16 * 1024;
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct Talk {
     past: Past,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    store_past: Vec<crate::talk::StoreTurn>,
     waiting: Vec<Waiting>,
     /// Handed over, and not back yet.
     #[serde(default)]
@@ -113,6 +115,8 @@ struct Task {
     /// Its outcome may quote the person's details, so it is not remembered.
     #[serde(default)]
     form: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    store_scoped: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -133,9 +137,14 @@ struct Waiting {
     /// Whether the model was told of the helpers, so that it may ask one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     helpers: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    takes_news: bool,
     /// A site question isolated from owner history, private context and helper news.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     scoped: bool,
+    /// This model saw face-private references; its output must not enter shared history.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    store_scoped: bool,
     /// The face asked again since. Set only while there are helpers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     older: bool,
@@ -272,10 +281,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if !helpers.is_empty() && (helpers.contains_key(from) || kind == helpers::ANSWER) {
                     if helpers.contains_key(from) && kind == helpers::ANSWER {
                         let mut talk: Talk = read(ctx)?;
-                        let busy = busy(&talk);
-                        let past = &mut talk.past;
-                        helpers::heard(ctx, &manifest, from, &body, past, &busy, event)?;
-                        forget(past);
+                        helpers::heard(
+                            ctx,
+                            &manifest,
+                            from,
+                            &body,
+                            &mut talk.past,
+                            &mut talk.store_past,
+                            attached,
+                            event,
+                        )?;
+                        forget(&mut talk.past);
                         keep(ctx, &talk)?;
                     }
                     continue;
@@ -387,15 +403,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut may_ask = false;
                 let mut avatar = None;
                 let mut acts = false;
+                let mut store_scoped = false;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
                     let form_task = task.as_ref().is_some_and(|task| task.form);
+                    store_scoped = task.as_ref().is_some_and(|task| task.store_scoped);
                     let said = task.map(|task| task.said);
                     if let Some(answer) = done.answer.filter(|a| !a.trim().is_empty()) {
                         // It is worded for the person already.
                         let answer = &answer[..answer.floor_char_boundary(MAX_ANSWER)];
-                        if let Some(said) = said {
+                        if let Some(said) = said.filter(|_| !store_scoped) {
                             let kept = if form_task { FILLED } else { answer };
                             let answer = format!("{FROM_CHROME}{kept}");
                             talk.past.push((said, cut(&answer).to_owned()));
@@ -403,12 +421,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         keep(ctx, &talk)?;
                         let body = json!({"say": answer});
-                        if helpers.is_empty() {
-                            reply(ctx, &manifest, from, number, body, event)?;
-                        } else {
-                            let number = number.into();
-                            helpers::reply_with_news(ctx, &manifest, from, number, body, event)?;
-                        }
+                        reply(ctx, &manifest, from, number, body, event)?;
                         continue;
                     }
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
@@ -485,6 +498,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += "\n\n";
                         rules += ELSEWHERE;
                     }
+                    if !scoped {
+                        let references =
+                            crate::talk::store_rules(&talk.store_past, from, ctx.logical_time);
+                        store_scoped = !references.is_empty();
+                        rules += &references;
+                    }
                     if !scoped && let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
                         rules += &primer;
@@ -506,8 +525,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                     }
                     // Explicit named searches do not depend on a model volunteering an
-                    // ASK_HELPER line. Reuse exactly the existing direct-turn guards,
-                    // configured-helper ceiling, correlation and delivery path.
+                    // ASK_HELPER line. Reuse the direct-turn guards and delivery path.
                     if crate::store_search::candidate(&search_text) {
                         let stores = crate::attached_stores::configured(ctx)?;
                         let target = crate::store_search::request(&search_text, &stores)
@@ -518,7 +536,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                                 ctx,
                                 &manifest,
                                 (path, &search_text),
-                                Some((from, number.into(), words)),
+                                from,
+                                body["ask"]["news"] == true,
+                                false,
+                                Some((from, number.into(), words, helpers::DIRECT_WAIT)),
                                 event,
                             )?;
                             talk.past.push((
@@ -587,7 +608,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form,
                     picture,
                     helpers: may_ask,
+                    takes_news: body["ask"]["news"] == true,
                     scoped,
+                    store_scoped,
                     older: false,
                     avatar,
                     acts,
@@ -627,15 +650,15 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     form_details::came_back(ctx, &manifest, &outcome, event)?;
                     if !helpers.is_empty() {
-                        let busy = busy(&talk);
-                        helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;
+                        helpers::came_back(ctx, &manifest, &outcome, event)?;
                     }
                     let older = talk
                         .waiting
                         .iter()
                         .any(|w| (w.older || w.scoped) && outcome["id"] == *w.id);
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
-                        && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
+                        && let Some((to, number, mut body)) =
+                            came_back(&mut talk, &outcome, ctx.logical_time)
                     {
                         consumed = true;
                         if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
@@ -665,20 +688,24 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let text = |key: &str| asks[key].as_str().unwrap_or_default();
                         let (path, request) = (text("path"), text("request"));
                         if helpers.contains_key(path) {
-                            // A face that asked again shows only the answer to that.
                             let words = text("words");
-                            let hold = (!older).then_some((to.as_str(), number, words));
-                            helpers::ask(ctx, &manifest, (path, request), hold, event)?;
+                            let hold =
+                                (!older).then_some((to.as_str(), number, words, helpers::WAIT));
+                            helpers::ask(
+                                ctx,
+                                &manifest,
+                                (path, request),
+                                &to,
+                                asks["takes_news"] == true,
+                                asks["store_scoped"] == true,
+                                hold,
+                                event,
+                            )?;
                             continue;
                         }
                         body = json!({"say": "I have no such helper, so nothing was asked."});
                     }
-                    // Its face does not show an older answer, so news would be lost with it.
-                    if helpers.is_empty() || older {
-                        reply(ctx, &manifest, &to, number, body, event)?;
-                    } else {
-                        helpers::reply_with_news(ctx, &manifest, &to, number, body, event)?;
-                    }
+                    reply(ctx, &manifest, &to, number, body, event)?;
                 }
             }
             _ => {}
@@ -687,28 +714,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     Ok(())
 }
 
-/// Preserve existing history while paused, but still settle waiting actions and tasks.
-/// The stored Talk shape is unchanged, so preceding guests can read it.
-fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
-    if crate::settings::read(ctx)?.memory_paused {
-        let mut saved = talk.clone();
-        let old: Talk = read(ctx)?;
-        saved.past = old.past;
-        saved.told = old.told;
-        crate::talk::keep(ctx, &saved)
-    } else {
-        crate::talk::keep(ctx, talk)
-    }
-}
+#[path = "cogent_history.rs"]
+mod history;
+use history::keep;
 
-/// The faces whose latest question waits for the model.
-fn busy(talk: &Talk) -> Vec<String> {
-    let latest = talk.waiting.iter().filter(|w| !w.older);
-    latest.map(|w| w.from.clone()).collect()
-}
-
-/// What became of an action, if the conversation waits for it: whom to answer, and what.
-fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)> {
+fn came_back(talk: &mut Talk, outcome: &Value, now: u64) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
     let asked = talk.waiting.remove(at);
     if let Some(conversation) = asked.avatar {
@@ -740,6 +750,7 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                     id,
                     said,
                     form: private,
+                    store_scoped: asked.store_scoped,
                 });
                 let old = talk.tasks.len().saturating_sub(MAX_WAITING);
                 talk.tasks.drain(..old);
@@ -749,9 +760,11 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 helpers::request(&text).filter(|_| asked.helpers) =>
             {
                 let kept = helpers::remembered(&words, &path, &request);
-                talk.past.push((asked.said, cut(&kept).to_owned()));
-                forget(&mut talk.past);
-                json!({"_helper": {"words": words, "path": path, "request": request}})
+                if !asked.store_scoped {
+                    talk.past.push((asked.said, cut(&kept).to_owned()));
+                    forget(&mut talk.past);
+                }
+                json!({"_helper": {"words": words, "path": path, "request": request, "takes_news": asked.takes_news, "store_scoped": asked.store_scoped}})
             }
             None => {
                 let (mut say, done) = split(&text);
@@ -763,8 +776,18 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 }
                 // Site words must never be remembered as the owner's instructions.
                 if !asked.scoped {
-                    talk.past.push((asked.said, cut(kept).to_owned()));
-                    forget(&mut talk.past);
+                    if asked.store_scoped {
+                        crate::talk::remember_store(
+                            &mut talk.store_past,
+                            &asked.from,
+                            &asked.said,
+                            cut(kept),
+                            now,
+                        );
+                    } else {
+                        talk.past.push((asked.said, cut(kept).to_owned()));
+                        forget(&mut talk.past);
+                    }
                 }
                 json!({"say": say, "do": done})
             }

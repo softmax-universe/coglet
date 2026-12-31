@@ -253,6 +253,8 @@ final class ConsoleStatusProjectionTests: XCTestCase {
         XCTAssertEqual(told.last?.reason, startFailure)
         try assertHub(model, "attention", "offline · \(startFailure)", reason: startFailure, note: startFailure)
 
+        // Reuse the supervisor after its executable was missing. Darwin URL resource
+        // caches must not prevent retries from seeing the newly installed helper.
         let hub = String(repeating: "a", count: 64)
         try install("""
             echo '{"hub":"\(hub)","direct_addresses":["127.0.0.1:4242"],"invites":{}}'

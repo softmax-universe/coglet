@@ -27,7 +27,7 @@
 //!
 //! `cogent.rs` says what it exchanges with a cogent.
 use crate::talk::{
-    MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, read, split,
+    MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, split,
 };
 use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
@@ -48,13 +48,13 @@ const MAX_NEWS: usize = 2_500;
 const INSTRUCTIONS: &str = "You are Babybear, a warm, concise spoken desktop companion. Speak naturally and helpfully. You run in a browser tab now, because the Softmax app is not running on this computer. You cannot see the screen or act on the computer from here; if the user asks for that, say that the Softmax app for Mac can. Give a concise grounded result.";
 
 #[derive(Default, Deserialize, Serialize)]
-struct Talk {
+pub(crate) struct Talk {
     /// Page-only exchanges; a reachable cogent keeps its own conversation.
     past: Past,
     /// Questions so far.
-    asked: u64,
+    pub(crate) asked: u64,
     /// The answer to an older question is ignored.
-    open: Option<Open>,
+    pub(crate) open: Option<Open>,
     /// The cogent that was asked what it keeps for the page.
     #[serde(default)]
     recalls: Option<String>,
@@ -80,7 +80,9 @@ struct Talk {
 
 /// The question that waits for an answer.
 #[derive(Deserialize, Serialize)]
-struct Open {
+pub(crate) struct Open {
+    #[serde(default)]
+    pub(crate) number: Option<u64>,
     /// Of the action that asked.
     id: String,
     said: String,
@@ -132,6 +134,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
+        if crate::face_audit::heard(ctx, &manifest, event)? {
+            continue;
+        }
         let shown = match event.kind.as_str() {
             "page.click" if payload["target"] == "babybear" => json!({"show": "poke"}),
             "page.submit" if payload["target"] == "babybear" => {
@@ -140,7 +145,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // The newest question, though unreadable: an answer to the one
                     // before it would be taken for its answer.
                     let mut talk: Talk = read(ctx)?;
-                    talk.asked += 1;
+                    talk.asked = talk
+                        .asked
+                        .checked_add(1)
+                        .ok_or(HostError::InvalidArgument)?;
                     talk.open = None;
                     keep(ctx, &talk)?;
                     let shown = json!({"trouble": "I could not read that. Please ask again."});
@@ -218,7 +226,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         "Those details must fit within 8 KiB. Nothing was sent."
                     };
                     let mut talk: Talk = read(ctx)?;
-                    talk.asked += 1;
+                    talk.asked = talk
+                        .asked
+                        .checked_add(1)
+                        .ok_or(HostError::InvalidArgument)?;
                     talk.open = None;
                     keep(ctx, &talk)?;
                     render(ctx, &manifest, json!({"trouble": why}), event)?;
@@ -259,7 +270,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if let Some(why) = why {
                         // The newest question, so no older answer stands for it.
                         let mut talk: Talk = read(ctx)?;
-                        talk.asked += 1;
+                        talk.asked = talk
+                            .asked
+                            .checked_add(1)
+                            .ok_or(HostError::InvalidArgument)?;
                         talk.open = None;
                         keep(ctx, &talk)?;
                         render(ctx, &manifest, json!({"trouble": why}), event)?;
@@ -270,7 +284,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let chrome = chrome.filter(|_| !picture);
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
-                talk.asked += 1;
+                talk.asked = talk
+                    .asked
+                    .checked_add(1)
+                    .ok_or(HostError::InvalidArgument)?;
                 if tasks && chrome.as_ref().is_some_and(|it| it["form"].is_object()) {
                     talk.form_from.clone_from(&cogent);
                 }
@@ -307,6 +324,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 // A cogent's answer is not paired with the words here, so details are not kept.
                 let private = cogent.is_some() && crate::talk::detail_answer(&turn.text);
                 talk.open = Some(Open {
+                    number: Some(talk.asked),
                     id,
                     said: if private { String::new() } else { turn.text },
                     cogent,
@@ -321,8 +339,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "runtime.inbox" if !inbox_read => {
                 inbox_read = true;
                 let mut talk: Talk = read(ctx)?;
-                let wanted: Vec<_> = talk.open.iter().map(|open| open.id.clone()).collect();
-                let outcome = inbox::news(ctx, &wanted)?.pop().unwrap_or_default();
+                let mut wanted: Vec<_> = talk.open.iter().map(|open| open.id.clone()).collect();
+                wanted.extend(crate::face_audit::waiting(ctx)?);
+                let mut outcome = Value::Null;
+                for found in inbox::news(ctx, &wanted)? {
+                    if !crate::face_audit::settled(ctx, &manifest, &found, event)? {
+                        outcome = found;
+                    }
+                }
                 // That a cogent got the question is not its answer.
                 let Some(open) = talk.open.take_if(|open| {
                     outcome["id"] == *open.id
@@ -341,6 +365,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     );
                     let id = ask_model(ctx, &manifest, &instructions, &talk.past, &turn, event)?;
                     talk.open = Some(Open {
+                        number: open.number,
                         id,
                         said: open.said,
                         cogent: None,
@@ -431,7 +456,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let asked = talk.asked;
                     let from = payload["sender_path"].as_str();
                     let answers = |open: &mut Open| {
-                        from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
+                        from.is_some()
+                            && open.cogent.as_deref() == from
+                            && said["number"] == open.number.unwrap_or(asked)
                     };
                     // Superseding a question must not discard helper news already on
                     // its way. Show only the news, never the stale answer or its actions,
@@ -439,6 +466,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // against this same render shape before adding `helper_news`.
                     if from.is_some()
                         && talk.news_from.as_deref() == from
+                        && !talk
+                            .open
+                            .as_ref()
+                            .is_some_and(|open| said["number"] == open.number.unwrap_or(asked))
                         && said["number"].as_u64().is_some_and(|n| n < asked)
                         && let Some(news) = said["helper_news"].as_str()
                     {
@@ -605,6 +636,14 @@ fn fit(mut shown: Value) -> String {
         } else if shown["do"].as_array_mut().and_then(Vec::pop).is_none() {
             shown = json!({"trouble": "That was too long for me to pass on. Please ask for less at once."});
         }
+    }
+}
+
+/// Request numbers must never reset on damaged face conversation state.
+pub(crate) fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Talk, HostError> {
+    match ctx.read_file("/data/talk.json")? {
+        None => Ok(Talk::default()),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument),
     }
 }
 

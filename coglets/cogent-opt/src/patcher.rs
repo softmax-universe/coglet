@@ -71,6 +71,7 @@ pub fn on_outcome(
                     ts_ms: cx.now / 1_000,
                     kind: "patch_failed".into(),
                     axis: "meta".into(),
+                    status: None,
                     summary: format!(
                         "Could not read current revision before patching: {}",
                         pending.summary
@@ -117,6 +118,7 @@ pub fn on_outcome(
                 ts_ms: cx.now / 1_000,
                 kind: "patch_applied".into(),
                 axis: "simplification".into(),
+                status: Some("applied".into()),
                 summary: pending.summary,
                 target: Some(pending.target),
                 lane: None,
@@ -147,6 +149,7 @@ pub fn on_outcome(
                             ts_ms: cx.now / 1_000,
                             kind: "patch_failed".into(),
                             axis: "meta".into(),
+                            status: None,
                             summary,
                             target: Some(target),
                             lane: None,
@@ -220,7 +223,8 @@ pub fn on_fault(settings: &Settings, state: &mut State, cx: &mut Cx, fault: &Fau
         GrowthEntry {
             ts_ms: cx.now / 1_000,
             kind: "patch_rolled_back".into(),
-            axis: "success".into(),
+            axis: "reliability".into(),
+            status: Some("rolled_back".into()),
             summary: format!("Rolled back after fault: {summary}"),
             target: Some(fault.coglet.clone()),
             lane: None,
@@ -276,6 +280,7 @@ pub fn verify_patches(
                 ts_ms: cx.now / 1_000,
                 kind: "patch_verified".into(),
                 axis: "simplification".into(),
+                status: Some("verified".into()),
                 summary: format!("Verified fault-free: {summary}"),
                 target: Some(target),
                 lane: None,

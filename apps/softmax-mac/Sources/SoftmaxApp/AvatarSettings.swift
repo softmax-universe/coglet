@@ -7,12 +7,22 @@ import BabybearFace
 @MainActor final class AvatarPictures: ObservableObject {
     @Published private(set) var images: [String: CGImage] = [:]
     private(set) var scheme: String?
+    private(set) var classicPreview: CGImage?
 
     func load(looks: BearLooks) {
         // A failed raster stays a placeholder for this palette, not a reason
         // to repeatedly invalidate the Form and retry on every appearance.
         guard scheme != looks.scheme else { return }
         scheme = looks.scheme
+        // Keep existing tile rasters, but omit the floating scene's broad
+        // shadow from the separate preview capture.
+        if classicPreview == nil {
+            let renderer = ImageRenderer(content: BearFaceFrame(expression: BearBehaviour.resting,
+                time: 0.5, renderer: .plush)
+                .environment(\.floatingFace, .quiet).frame(width: 120, height: 120))
+            renderer.scale = 2
+            classicPreview = renderer.cgImage
+        }
         var rendered: [String: CGImage] = [:]
         let palette = looks.scheme
         for choice in looks.bearChoices {
@@ -47,6 +57,7 @@ struct AvatarSettings: View {
         self.model = model
         _pictures = StateObject(wrappedValue: pictures ?? AvatarPictures())
     }
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.softmaxFreezeMotion) private var freezeMotion
     @Environment(\.softmaxTextScale) private var textScale
@@ -85,7 +96,7 @@ struct AvatarSettings: View {
                 if freezeMotion {
                     // Native captures use the same settled pose as the tiles,
                     // without a live Canvas/Metal layer in the Form preview.
-                    if let image = pictures.images[looks.bear] {
+                    if let image = looks.schemeApplies ? pictures.images[looks.bear] : pictures.classicPreview {
                         Image(decorative: image, scale: 2).resizable().scaledToFit()
                     } else {
                         Color.clear
@@ -93,13 +104,18 @@ struct AvatarSettings: View {
                 } else {
                     BearAvatarView(looks: looks, behaviour: BearBehaviour.resting, intensity: 1, mouth: 0,
                         mode: .quiet, level: 0, still: freezeMotion || reduceMotion, visible: true) {
-                        FloatingBear(expression: BearBehaviour.resting, mode: .quiet,
-                            renderer: freezeMotion ? .plush : .automatic,
-                            still: freezeMotion || reduceMotion ? 0.5 : nil)
+                        // Settings needs a face, not the floating scene's broad
+                        // offscreen shadow (which is clipped by a Form row/raster).
+                        if reduceMotion {
+                            BearFaceFrame(expression: BearBehaviour.resting, time: 0.5)
+                        } else {
+                            BearFaceView(expression: BearBehaviour.resting, pokeable: false)
+                        }
                     }
+                    .environment(\.floatingFace, .quiet)
                 }
             }
-            .frame(width: 200, height: 200)
+            .frame(width: 112, height: 112)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Bear preview")
@@ -119,7 +135,12 @@ struct AvatarSettings: View {
                             } else {
                                 Image(systemName: "face.smiling").resizable().scaledToFit().padding(24)
                             }
-                        }.frame(height: 104)
+                        }
+                        .frame(height: 104).frame(maxWidth: .infinity)
+                        // A neutral picture mat separates near-black panda limbs
+                        // from dark chrome without changing the tile's label or ring.
+                        .background(Color(white: colorScheme == .dark ? 0.48 : 0.90),
+                                    in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
             }

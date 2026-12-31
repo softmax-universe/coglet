@@ -79,7 +79,8 @@ fn empty_periodic_audits_coalesce_but_retain_heartbeat_and_recover() {
     };
     let mut st = State::default();
     let interval = opt.settings.audit_interval_us;
-    for n in 1..=12 {
+    let heartbeat = opt.settings.heartbeat_interval_us;
+    for n in 1..=20 {
         let mut cx = Cx::at(n * interval);
         opt.handle(&mut st, Input::Timer("audit".into()), &mut cx)
             .unwrap();
@@ -87,11 +88,12 @@ fn empty_periodic_audits_coalesce_but_retain_heartbeat_and_recover() {
     }
     assert_eq!(st.recent_journal.len(), 1);
     assert!(st.metrics_history.is_empty());
-    let mut cx = Cx::at(13 * interval);
+    let after_heartbeat = interval + heartbeat;
+    let mut cx = Cx::at(after_heartbeat);
     opt.handle(&mut st, Input::Timer("audit".into()), &mut cx)
         .unwrap();
     assert_eq!(st.recent_journal.len(), 2);
-    st.push_observation(sample(13 * interval));
+    st.push_observation(sample(after_heartbeat));
     opt.handle(&mut st, Input::Timer("audit".into()), &mut cx)
         .unwrap();
     assert_eq!(st.metrics_history.len(), 1);
@@ -102,7 +104,7 @@ fn empty_periodic_audits_coalesce_but_retain_heartbeat_and_recover() {
             .summary
             .contains("100% success")
     );
-    let mut cx = Cx::at(16 * interval);
+    let mut cx = Cx::at(after_heartbeat + 3 * interval);
     opt.handle(&mut st, Input::Timer("audit".into()), &mut cx)
         .unwrap();
     assert!(st.recent_journal.back().unwrap().summary.contains("Stale"));

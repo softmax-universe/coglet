@@ -275,30 +275,20 @@ fn a_late_answer_reaches_the_owner() {
     assert_eq!(news[0].1, FACE);
     assert_eq!(news[0].3["news"], "From my helper cards: The card is done.");
     f.came_back(json!({"id": news[0].0, "status": "failed"}));
+    // Failure drops the notice, not the ordinary request binding.
     f.hears(
         HELPER,
         ANSWER,
         json!({"id": id, "text": "It was reopened."}),
     );
-    assert!(f.actions.is_empty());
+    assert_eq!(
+        f.sent()[0].3["news"],
+        "From my helper cards: It was reopened."
+    );
     f.owner_asks(2, "Hello");
     let (model, _) = f.model();
     f.model_says(&model, "Hi.");
-    let news = "From my helper cards: The card is done.\n\nFrom my helper cards: It was reopened.";
-    let sent = f.sent();
-    assert_eq!(sent[0].3["say"], format!("Hi.\n\n{news}"));
-    // That answer does not arrive either, so the next one has the news again.
-    f.came_back(json!({"id": sent[0].0, "status": "failed"}));
-    f.owner_asks(3, "Hello?");
-    let (model, _) = f.model();
-    f.model_says(&model, "Here.");
-    let sent = f.sent();
-    assert_eq!(sent[0].3["say"], format!("Here.\n\n{news}"));
-    f.came_back(json!({"id": sent[0].0, "status": "ok"}));
-    f.owner_asks(4, "Thanks");
-    let (model, _) = f.model();
-    f.model_says(&model, "Gladly.");
-    assert_eq!(f.sent()[0].3["say"], "Gladly.");
+    assert_eq!(f.sent()[0].3["say"], "Hi.");
 }
 
 #[test]
@@ -334,14 +324,14 @@ fn an_older_answer_takes_no_news() {
     f.owner_asks(3, "Two");
     let (second, _) = f.model();
     f.hears(HELPER, ANSWER, json!({"id": id, "text": "Lanes: garden."}));
-    assert!(f.actions.is_empty());
+    assert_eq!(
+        f.sent()[0].3["news"],
+        "From my helper cards: Lanes: garden."
+    );
     f.model_says(&first, "First.");
     assert_eq!(f.sent()[0].3["say"], "First.");
     f.model_says(&second, "Second.");
-    assert_eq!(
-        f.sent()[0].3["say"],
-        "Second.\n\nFrom my helper cards: Lanes: garden."
-    );
+    assert_eq!(f.sent()[0].3["say"], "Second.");
 }
 
 #[test]
@@ -351,12 +341,12 @@ fn a_newer_question_or_an_unreachable_helper() {
     f.owner_asks(2, "Never mind, what is new?");
     let (model, _) = f.model();
     f.hears(HELPER, ANSWER, json!({"id": id, "text": "Lanes: garden."}));
-    assert!(f.actions.is_empty());
-    f.model_says(&model, "Not much.");
     assert_eq!(
-        f.sent()[0].3["say"],
-        "Not much.\n\nFrom my helper cards: Lanes: garden."
+        f.sent()[0].3["news"],
+        "From my helper cards: Lanes: garden."
     );
+    f.model_says(&model, "Not much.");
+    assert_eq!(f.sent()[0].3["say"], "Not much.");
     f.came_back(json!({"id": send, "status": "ok"}));
 
     let mut f = Fake::configured();
@@ -518,9 +508,12 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
                 cogent.came_back(json!({"id": request[0].0, "status": "failed"}));
             }
         }
-        let old = cogent.sent();
-        let news = old[0].3["helper_news"].as_str().unwrap();
-        assert!(!news.is_empty());
+        let mut old = cogent.sent();
+        // New Cogents never emit this field. Old Cogents can during rollout.
+        let news = "From my helper cards: Legacy fixture";
+        old.truncate(1);
+        old[0].3 =
+            json!({"say": format!("Old answer.\n\n{news}"), "helper_news": news, "number": 1});
         // The newer question exists at Babybear before Cogent even hears it.
         let second = submit(&mut face);
         assert!(deliver(&mut face, HELPER, &old[0].3).is_empty());
@@ -532,10 +525,7 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
         assert!(!news.contains("Old answer."));
         cogent.came_back(json!({"id": old[0].0, "status": "ok"}));
         let state: State = serde_json::from_slice(&cogent.files[STATE]).unwrap();
-        assert!(
-            state.news.is_empty(),
-            "only now is it safe to forget the news"
-        );
+        assert!(state.news.is_empty(), "new Cogents never queue news");
         let args = serde_json::to_value(&second[0].args).unwrap();
         cogent.hears(
             FACE,
@@ -557,7 +547,7 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
 
 #[cfg(feature = "babybear")]
 #[test]
-fn only_news_that_survives_babybears_render_budget_is_delivered() {
+fn standalone_news_and_answers_each_fit_babybears_render_budget() {
     const COGENT: &str = "/user/alex/cogent/babybear";
     let mut cogent = Fake::configured();
     let mut face = Fake::new(None);
@@ -590,11 +580,18 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
         );
         let (model, _) = cogent.model();
         if number == 1 {
-            // All three arrive while the model is busy, so they wait for its answer.
+            // All three arrive while the model is busy; each gets its own notice.
             for text in &news {
                 cogent.hears(HELPER, ANSWER, json!({"id": "late", "text": text}));
             }
-            assert!(cogent.actions.is_empty());
+            let notices = cogent.sent();
+            assert_eq!(notices.len(), 3);
+            for (at, notice) in notices.iter().enumerate() {
+                assert_eq!(
+                    notice.3["news"],
+                    format!("From my helper cards: {}", news[at])
+                );
+            }
         }
         let answer = if number == 1 {
             "\"\\\u{1}".repeat(850)
@@ -617,21 +614,14 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
         let shown: Value = serde_json::from_str(text).unwrap();
         assert_eq!(
             shown["say"], sent[0].3["say"],
-            "Babybear must not truncate joined news"
+            "Babybear must not truncate the independent answer"
         );
         let say = shown["say"].as_str().unwrap();
-        match number {
-            1 => {
-                assert!(say.contains(&news[0]) && say.contains(&news[1]));
-                assert!(!say.contains(&news[2]));
-            }
-            2 => assert!(say.contains(&news[2]) && !say.contains(&news[0])),
-            _ => assert_eq!(say, "Hi."),
-        }
+        assert_eq!(say, answer);
         cogent.came_back(json!({"id": sent[0].0, "status": "ok"}));
         let state: State = serde_json::from_slice(&cogent.files[STATE]).unwrap();
-        assert_eq!(state.news.len(), if number == 1 { 1 } else { 0 });
-        assert!(state.news.iter().all(|n| n.send.is_none()));
+        assert!(state.news.is_empty());
+        assert!(state.news.is_empty());
     }
 }
 
@@ -672,3 +662,195 @@ mod app_page_tests;
 
 #[path = "attached_store_helper_tests.rs"]
 mod attached_store_tests;
+
+#[test]
+fn queued_news_expires_at_ttl_in_reply_tell_and_expire() {
+    for mode in ["reply", "tell", "expire"] {
+        for legacy in [false, true] {
+            let mut f = Fake::configured();
+            let mut news = json!({"text": "Old invented news", "send": null});
+            if !legacy {
+                news["created_at"] = json!(0);
+            }
+            f.put(
+                STATE,
+                &json!({"errands": [], "news": [news], "face": null,
+                "pending": [{"id": "old", "helper": HELPER}]}),
+            );
+            f.now = NEWS_TTL;
+            match mode {
+                "reply" => {
+                    f.owner_asks(1, "Hello");
+                    let (model, _) = f.model();
+                    f.model_says(&model, "Hi.");
+                    let sent = f.sent();
+                    assert_eq!(sent[0].3["say"], "Hi.");
+                    assert!(sent[0].3["helper_news"].is_null());
+                }
+                "tell" => {
+                    f.hears(HELPER, ANSWER, json!({"id": "new", "text": "Fresh news"}));
+                    assert!(f.actions.is_empty());
+                }
+                _ => f.timer(NEWS_TTL),
+            }
+            let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+            assert!(state.news.is_empty());
+            assert!(state.news.is_empty());
+        }
+    }
+}
+
+#[test]
+fn ordinary_unsolicited_news_without_a_face_is_dropped_not_spliced() {
+    let mut f = Fake::configured();
+    f.now = 1;
+    f.hears(
+        HELPER,
+        ANSWER,
+        json!({"id": "unsolicited", "text": "Fresh fixture"}),
+    );
+    assert!(f.actions.is_empty());
+    f.now = NEWS_TTL;
+    f.hears(
+        "/user/example/faces/other",
+        "cogent.ask",
+        json!({"number": 1,
+        "ask": {"text": "Hello"}}),
+    );
+    let (model, _) = f.model();
+    f.model_says(&model, "Hi.");
+    assert_eq!(f.sent()[0].3["say"], "Hi.");
+}
+
+#[test]
+fn expired_ordinary_request_cannot_become_unsolicited_after_an_intervening_prune() {
+    for prune_first in [false, true] {
+        let mut f = Fake::configured();
+        let (id, send) = f.errand();
+        f.came_back(json!({"id":send,"status":"ok"}));
+        f.timer(WAIT);
+        f.sent();
+        f.now = NEWS_TTL + 1;
+        if prune_first {
+            f.timer(f.now);
+            let state: State = serde_json::from_slice(&f.files[STATE]).unwrap();
+            assert!(state.pending.is_empty());
+        }
+        let other = "/user/example/faces/other";
+        f.hears(
+            other,
+            "cogent.ask",
+            json!({"number":1,"ask":{"text":"Hello","news":true}}),
+        );
+        f.model();
+        f.hears(
+            HELPER,
+            ANSWER,
+            json!({"id":id,"text":"Expired synthetic amber marker"}),
+        );
+        assert!(f.actions.is_empty());
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(!saved["past"].to_string().contains("amber marker"));
+        // Retiring a binding must not disable independent ordinary helper updates.
+        f.hears(
+            HELPER,
+            ANSWER,
+            json!({"id":"ordinary-update","text":"Fresh synthetic note"}),
+        );
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, other);
+        assert_eq!(
+            sent[0].3["news"],
+            "From my helper cards: Fresh synthetic note"
+        );
+    }
+}
+
+#[test]
+fn ordinary_followups_keep_origin_consent_and_expiry() {
+    const OTHER: &str = "/user/example/faces/other";
+    for takes_news in [false, true] {
+        let mut f = Fake::configured();
+        f.hears(
+            FACE,
+            "cogent.ask",
+            json!({"number":1,"ask":{"text":"Check cards","news":takes_news}}),
+        );
+        let (model, _) = f.model();
+        f.model_says(
+            &model,
+            &format!("Checking.\nASK_HELPER: {HELPER} Check cards."),
+        );
+        let sent = f.sent();
+        let id = sent[0].3["id"].clone();
+        f.came_back(json!({"id":sent[0].0,"status":"ok"}));
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"Working on it."}));
+        assert_eq!(f.sent()[0].3["number"], 1);
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":1,"ask":{"text":"Hello","news":true}}),
+        );
+        f.model();
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"The card is done."}));
+        let sent = f.sent();
+        assert_eq!(sent.len(), usize::from(takes_news));
+        if takes_news {
+            assert_eq!(sent[0].1, FACE);
+            assert_eq!(sent[0].3["news"], "From my helper cards: The card is done.");
+        }
+        f.timer(NEWS_TTL + 1);
+        f.sent();
+        f.hears(
+            HELPER,
+            ANSWER,
+            json!({"id":id,"text":"Expired synthetic update"}),
+        );
+        assert!(f.sent().is_empty());
+        assert!(
+            !String::from_utf8_lossy(&f.files["/data/talk.json"])
+                .contains("Expired synthetic update")
+        );
+    }
+}
+
+#[test]
+fn previous_version_pending_preserves_only_held_answer() {
+    for expires in [false, true] {
+        let mut f = Fake::configured();
+        f.now = NEWS_TTL * 2;
+        let (id, send) = f.errand();
+        let mut state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+        for p in state["pending"].as_array_mut().unwrap() {
+            let p = p.as_object_mut().unwrap();
+            for key in ["created_at", "takes_news", "store_scoped"] {
+                p.remove(key);
+            }
+        }
+        f.put(STATE, &state);
+        f.came_back(json!({"id":send,"status":"ok"}));
+        if expires {
+            f.timer(f.now + WAIT);
+            assert_eq!(f.sent()[0].3["say"], "I ask my card helper.");
+        } else {
+            f.hears(HELPER, ANSWER, json!({"id":id,"text":"Legacy held result"}));
+            let sent = f.sent();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].1, FACE);
+            assert_eq!(sent[0].3["number"], 1);
+            assert!(
+                sent[0].3["say"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Legacy held result")
+            );
+        }
+        f.hears(
+            HELPER,
+            ANSWER,
+            json!({"id":id,"text":"No legacy late news"}),
+        );
+        assert!(f.sent().is_empty());
+    }
+}

@@ -100,7 +100,10 @@ fn vulcan_answer_does_not_drain_owner_helper_news() {
         ANSWER,
         json!({"id": helper, "text": "Lanes: garden."}),
     );
-    assert!(f.actions.is_empty());
+    assert_eq!(
+        f.sent()[0].3["news"],
+        "From my helper cards: Lanes: garden."
+    );
     f.hears(
         SITE,
         "vulcan.ask",
@@ -122,12 +125,7 @@ fn vulcan_answer_does_not_drain_owner_helper_news() {
     let sent = f.sent();
     assert_eq!(sent[0].3, json!({"say": "Hello.", "do": [], "number": 3}));
     f.model_says(&owner, "Owner answer.");
-    assert!(
-        f.sent()[0].3["say"]
-            .as_str()
-            .unwrap()
-            .contains("Lanes: garden.")
-    );
+    assert_eq!(f.sent()[0].3["say"], "Owner answer.");
 }
 
 #[test]

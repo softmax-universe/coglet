@@ -3,6 +3,53 @@ import XCTest
 
 final class AvatarSettingsTests: XCTestCase {
     @MainActor
+    func testCompactPreviewAndPandaPictureMatsInBothThemes() throws {
+        for appearance in ["Light", "Dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "-appearance", appearance,
+                                   "-bearChoice", "biscuit", "-bearColorScheme", "panda"]
+            app.launch()
+            defer { app.terminate() }
+            let welcome = app.windows["Welcome to Softmax"]
+            XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+            welcome.buttons["onboarding.open_settings"].click()
+            let window = app.windows["Softmax Settings"]
+            XCTAssertTrue(window.waitForExistence(timeout: 5))
+            window.buttons["settings.tab.avatar"].click()
+            let scroll = window.scrollViews.firstMatch
+            let first = window.buttons["settings.avatar.bear.classic"]
+            let fourth = window.buttons["settings.avatar.bear.purl"]
+            let next = window.buttons["settings.avatar.bear.pebble"]
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
+            XCTAssertTrue(fourth.exists)
+            XCTAssertTrue(next.exists)
+            XCTAssertTrue(scroll.frame.contains(first.frame), "first row must be fully visible")
+            XCTAssertTrue(scroll.frame.contains(fourth.frame), "whole first row must fit")
+            XCTAssertGreaterThan(scroll.frame.intersection(next.frame).height, 20,
+                                 "the next row must visibly start in the default window")
+            func capture(_ name: String) {
+                let attachment = XCTAttachment(screenshot: window.screenshot())
+                attachment.name = "\(appearance.lowercased())-avatar-\(name)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            }
+            capture("panda")
+            first.click()
+            XCTAssertEqual(first.value as? String, "Selected")
+            capture("babybear")
+            let panda = window.buttons["settings.avatar.colors.panda"]
+            for _ in 0..<20 {
+                if panda.exists && scroll.frame.contains(panda.frame) { break }
+                scroll.scroll(byDeltaX: 0, deltaY: -160)
+            }
+            XCTAssertTrue(panda.exists)
+            XCTAssertTrue(scroll.frame.contains(panda.frame), "Colors must remain reachable")
+            capture("colors-scrolled")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testGridSelectionClassicAndSearchAtBothTextSizes() throws {
         for scale in ["1.0", "1.6"] {
             let app = XCUIApplication()
