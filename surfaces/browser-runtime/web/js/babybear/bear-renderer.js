@@ -99,6 +99,10 @@ export class BearRenderer {
     const top = h.rig.top + max(h.camera.headroom, 1), H = max(top + 0.22, h.camera.minw), cz = (top - 0.22) / 2, dist = H * 80 / 36 + 0.9;
     const eye = [0, -dist, cz + dist * 0.075], t = 18 / 80, n = dist - 4, f = dist + 5;
     const vp = mm([1 / t, 0, 0, 0, 0, 1 / t, 0, 0, 0, 0, f / (n - f), -1, 0, 0, n * f / (n - f), 0], lookAt(eye, [0, 0, cz]));
+    this.zipLine = P.zip?.map(p => {
+      const v = [0, 1, 2, 3].map(r => vp[r]*p[0]+vp[r+4]*p[1]+vp[r+8]*p[2]+vp[r+12]);
+      return [(v[0]/v[3]+1)*size/2, (1-v[1]/v[3])*size/2];
+    });
     const kp = [-3.4, -4.6, 6], kd = hypot(...sub(kp, [0, 0, 1.5])), ls = 1 / tan(asin(2.35 / kd));
     const lvp = mm([ls, 0, 0, 0, 0, ls, 0, 0, 0, 0, (kd + 3) / -6, -1, 0, 0, (kd - 3) * (kd + 3) / -6, 0], lookAt(kp, [0, 0, 1.5]));
     const L = h.look, bk = pal.background.map(v => pow(v, L.bgk));
