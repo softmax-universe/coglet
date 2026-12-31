@@ -170,18 +170,36 @@ import XCTest
         }
     }
 
-    // SwiftUI's virtual elements may use the still-public informal AppKit API.
-    // Keep this compatibility bridge confined to the native test fixture.
+    // CI now reaches a SwiftUI AccessibilityNode, but its legacy AXRole is nil
+    // and it does not declare NSAccessibilityProtocol conformance. SwiftUI's
+    // virtual nodes implement the public modern selectors by duck typing.
+    // Query those selectors, not just formal protocol conformance or the
+    // deprecated attribute API. Keep this bridge confined to the test fixture.
+    private func accessibilityObject(_ object: NSObject, _ name: String) -> Any? {
+        let selector = NSSelectorFromString(name)
+        guard object.responds(to: selector) else { return nil }
+        return object.perform(selector)?.takeUnretainedValue()
+    }
+
     private func accessibilityValue(_ object: NSObject, _ attribute: NSAccessibility.Attribute) -> Any? {
-        if let value = object.accessibilityAttributeValue(attribute) { return value }
-        guard let element = object as? NSAccessibilityProtocol else { return nil }
+        let name: String
         switch attribute {
-        case .role: return element.accessibilityRole()?.rawValue
-        case .title: return element.accessibilityTitle()
-        case .description: return element.accessibilityLabel()
-        case .enabled: return NSNumber(value: element.isAccessibilityEnabled())
-        default: return nil
+        case .role: name = "accessibilityRole"
+        case .title: name = "accessibilityTitle"
+        case .description: name = "accessibilityLabel"
+        case .enabled:
+            let selector = NSSelectorFromString("isAccessibilityEnabled")
+            if object.responds(to: selector) {
+                // BOOL is not an object: unlike the string/array getters it
+                // must be called with its actual Objective-C return ABI.
+                typealias Enabled = @convention(c) (AnyObject, Selector) -> Bool
+                let enabled = unsafeBitCast(object.method(for: selector), to: Enabled.self)
+                return NSNumber(value: enabled(object, selector))
+            }
+            return object.accessibilityAttributeValue(attribute)
+        default: return object.accessibilityAttributeValue(attribute)
         }
+        return accessibilityObject(object, name) ?? object.accessibilityAttributeValue(attribute)
     }
 
     private func accessibilityElements(_ root: NSObject) -> [NSObject] {
@@ -189,7 +207,7 @@ import XCTest
         func visit(_ object: NSObject) -> [NSObject] {
             guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
             let legacy = object.accessibilityAttributeValue(.children) as? [NSObject] ?? []
-            let modern = (object as? NSAccessibilityProtocol)?.accessibilityChildren() as? [NSObject] ?? []
+            let modern = accessibilityObject(object, "accessibilityChildren") as? [NSObject] ?? []
             return [object] + (legacy + modern).flatMap { visit($0) }
         }
         return visit(root)
