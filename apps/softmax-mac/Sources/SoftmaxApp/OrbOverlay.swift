@@ -354,6 +354,7 @@ final class BubbleState: ObservableObject {
     typealias ImageDecoder = @Sendable (ConversationImagePaste.Input) async throws -> ConversationImagePaste.Decoded
     private let imageDecoder: ImageDecoder
     private(set) var imagePasteRequest: UUID?
+    private(set) var imagePasteTask: Task<Void, Never>?
 
     init(imageDecoder: @escaping ImageDecoder = { input in
         try await Task.detached(priority: .userInitiated) { try input.load() }.value
@@ -369,7 +370,7 @@ final class BubbleState: ObservableObject {
             guard let input = try ConversationImagePaste.capture(board) else { imageError = nil; return false }
             imageError = nil
             let decode = imageDecoder
-            Task { @MainActor [weak self] in
+            imagePasteTask = Task { @MainActor [weak self] in
                 do {
                     let decoded = try await decode(input)
                     guard let self, self.imagePasteRequest == request else { return }
