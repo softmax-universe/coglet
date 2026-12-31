@@ -43,36 +43,7 @@ fn face_wasm() -> &'static [u8] {
 }
 fn parent_wasm() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        assert!(
-            Command::new("cargo")
-                .current_dir(&root)
-                .args([
-                    "rustc",
-                    "--locked",
-                    "--release",
-                    "--target",
-                    "wasm32-wasip1",
-                    "--manifest-path",
-                    "surfaces/browser-runtime/guests/Cargo.toml",
-                    "--features",
-                    "cogent",
-                    "--lib",
-                    "--",
-                    "-C",
-                    "link-arg=--max-memory=16777216"
-                ])
-                .status()
-                .unwrap()
-                .success()
-        );
-        let wasm = std::fs::read(root.join(
-            "surfaces/browser-runtime/guests/target/wasm32-wasip1/release/coglet_page_guests.wasm",
-        ))
-        .unwrap();
-        coglet_engine::nancanon::canonicalize(&wasm).unwrap().0
-    })
+    WASM.get_or_init(|| guest_wasm("cogent"))
 }
 fn child_wasm() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
