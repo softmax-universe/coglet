@@ -182,11 +182,20 @@ final class BearLooksTests: XCTestCase {
         XCTAssertTrue(entries.contains { $0.id == "settings.avatar.bear.classic" })
         XCTAssertTrue(entries.contains { $0.id == "settings.avatar.colors.panda" })
         XCTAssertFalse(entries.contains { $0.route == "general" })
+        // rawValue is the sidebar title ("Avatar"), not the wire route ("avatar").
+        XCTAssertEqual(model.appSurfaceRoute?("settings"), "avatar")
         func press(_ id: String) throws {
             let args = CBORValue.map([.init("window", .text("settings")),
                 .init("control", .text(id)), .init("verb", .text("press"))])
-            let request = try model.appControls.prepare(args, sensitive: false)
-            try model.appControls.perform(request, authorized: { true })
+            do {
+                let request = try model.appControls.prepare(args, sensitive: false)
+                try model.appControls.perform(request, authorized: { true })
+            } catch {
+                let entry = model.appControls.registrationInventory().first { $0.id == id }
+                print("Avatar press \(id): \(error); route=\(model.appSurfaceRoute?("settings") ?? "nil"), "
+                    + "owned=\(model.appInteractionAllowed?("settings") ?? false), mount=\(String(describing: entry))")
+                throw error
+            }
             host.layoutSubtreeIfNeeded()
         }
         XCTAssertFalse(try XCTUnwrap(entries.first { $0.id == "settings.avatar.colors.panda" }).enabled)
