@@ -45,6 +45,14 @@ fn show<H: Host>(
     status: Value,
     event: &Event,
 ) -> Result<(), HostError> {
+    // A stored observer has no page adapter. Its existing durable Pending is
+    // the readback surface; do not introduce a status-forwarding capability.
+    if !manifest["required_capabilities"]
+        .as_array()
+        .is_some_and(|caps| caps.iter().any(|c| c == "page.render"))
+    {
+        return Ok(());
+    }
     act(
         ctx,
         manifest,
