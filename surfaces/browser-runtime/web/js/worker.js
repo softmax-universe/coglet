@@ -301,7 +301,7 @@ const fromPage = {
       if (!response.ok || (await response.json()).state !== "account" || mine !== send || id !== runtime) throw new Error("account face required");
       const eligible = [...coglets].filter(([, c]) => c.audit && c.subscriptions.includes("page.submit"));
       if (eligible.length !== 1) throw new Error("one configured face required");
-      pageEvent("page.submit", { target: "babybear-audit", text }, eligible[0][0]);
+      if (!pageEvent("page.submit", { target: "babybear-audit", text }, eligible[0][0])) throw new Error("face delivery refused");
       post({ type: "reply", reply, ok: { admitted: true } });
     } catch { post({ type: "reply", reply, error: "audit control not admitted" }); }
   },
