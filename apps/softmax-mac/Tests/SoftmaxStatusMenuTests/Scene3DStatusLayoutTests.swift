@@ -12,7 +12,7 @@ import XCTest
                     let host = NSHostingView(rootView: Scene3DStatusCaption(text: message)
                         .environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme))
                     host.sizingOptions = []
-                    let size = CGSize(width: 320, height: 72)
+                    let size = CGSize(width: 320, height: 84)
                     let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                         styleMask: [.borderless], backing: .buffered, defer: false)
                     window.isReleasedWhenClosed = false
@@ -23,17 +23,17 @@ import XCTest
                     host.layoutSubtreeIfNeeded()
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
                     host.layoutSubtreeIfNeeded()
-                    XCTAssertEqual(host.fittingSize.height, 72, accuracy: 0.5)
+                    XCTAssertEqual(host.fittingSize.height, 84, accuracy: 0.5)
                     // Capture actual status ink at 1x, not a token-only contrast calculation.
                     let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil,
-                        pixelsWide: 320, pixelsHigh: 72, bitsPerSample: 8, samplesPerPixel: 4,
+                        pixelsWide: 320, pixelsHigh: 84, bitsPerSample: 8, samplesPerPixel: 4,
                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                         bytesPerRow: 0, bitsPerPixel: 0))
                     bitmap.size = size
                     host.cacheDisplay(in: host.bounds, to: bitmap)
-                    let background = try luminance(bitmap, x: 2, y: 36)
+                    let background = try luminance(bitmap, x: 2, y: 42)
                     var ink = CGRect.null
-                    for y in 0..<72 {
+                    for y in 0..<84 {
                         for x in 0..<320 {
                             let value = try luminance(bitmap, x: x, y: y)
                             let ratio = (max(value, background) + 0.05) / (min(value, background) + 0.05)
@@ -44,7 +44,7 @@ import XCTest
                     XCTAssertGreaterThanOrEqual(ink.minX, 11)
                     XCTAssertLessThanOrEqual(ink.maxX, 309)
                     XCTAssertGreaterThanOrEqual(ink.minY, 2)
-                    XCTAssertLessThanOrEqual(ink.maxY, 70)
+                    XCTAssertLessThanOrEqual(ink.maxY, 82)
                     window.contentView = nil
                     window.close()
                 }

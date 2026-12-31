@@ -555,7 +555,7 @@ struct Scene3DStatusCaption: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
         }
-        .frame(height: 72)
+        .frame(height: 84)
         .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
         .accessibilityLabel(text)
     }
