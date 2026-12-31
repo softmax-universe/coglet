@@ -77,7 +77,7 @@ struct AvatarSettings: View {
                     }
                 }
             }
-            .frame(width: 200, height: 200)
+            .frame(width: 112, height: 112)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Bear preview")
