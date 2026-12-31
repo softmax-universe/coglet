@@ -159,7 +159,7 @@ import SwiftUI
     func dispose() {
         guard !released else { return }
         released = true
-        retireSearch(); searchData = nil
+        retireSearch(); searchData = nil; thumbnails.dispose()
         NotificationCenter.default.removeObserver(self)
         clearHighlights()
         view.clearSelection(); view.delegate = nil; view.document = nil
