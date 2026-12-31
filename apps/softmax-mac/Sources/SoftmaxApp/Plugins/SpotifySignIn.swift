@@ -113,7 +113,8 @@ final class EmptyKeychain: HubKeychain {
     }
 
     private func ready(client: String, port: NWEndpoint.Port?) {
-        guard let port, let attempt = try? SpotifySignIn(clientID: client, port: port.rawValue) else { return fail() }
+        guard port?.rawValue == Self.callbackPort,
+              let attempt = try? SpotifySignIn(clientID: client, port: Self.callbackPort) else { return fail() }
         self.attempt = attempt
         openPage(attempt.page)
     }
