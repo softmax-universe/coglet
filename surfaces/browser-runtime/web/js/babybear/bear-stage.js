@@ -75,7 +75,8 @@ export class Stage3D {
     if (!LOOPS.includes(name)) this.#player.play(name);
   }
   /** `level` is the loudness of the voice being played, 0...1, or null. */
-  draw(clock, still = false, level = null) {
+  pause() { this.#last = undefined; }
+  draw(clock, still = false, level = null, signals = {}) {
     if (document.hidden) { this.#last = undefined; return; }
     this.load();
     if (!LOOPS.includes(this.name) && clock - this.since >= (behaviors[this.name] ?? behaviors.idle).dur) {
