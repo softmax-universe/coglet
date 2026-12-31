@@ -157,6 +157,8 @@ pub fn on_outcome(
                 }
             } else if let Some(patch) = state.active_patches.get_mut(&target) {
                 patch.set_tag = None;
+                // The independent sample window starts only after host acknowledgement.
+                patch.applied_at_us = cx.now;
             }
             return true;
         }
@@ -235,19 +237,37 @@ pub fn verify_patches(
     cx: &mut Cx,
     current_metrics: MetricPoint,
 ) {
-    let mut to_verify: Vec<(String, String)> = Vec::new();
+    let mut to_verify: Vec<(String, String, MetricPoint)> = Vec::new();
     for (target, patch) in &mut state.active_patches {
         if patch.status == PatchStatus::Applied
             && patch.set_tag.is_none()
             && cx.now.saturating_sub(patch.applied_at_us) >= settings.verify_window_us
         {
+            // Never reuse the baseline or an overlapping aggregate as proof.
+            // There is no target/revision attribution in TurnRecord yet, so
+            // this proves only a sampled, fault-free cogent window, not causality.
+            let samples: std::collections::VecDeque<_> = state
+                .observations
+                .iter()
+                .filter(|r| r.at_us > patch.applied_at_us && r.at_us <= cx.now)
+                .cloned()
+                .collect();
+            let first = samples.iter().map(|r| r.at_us).min();
+            let last = samples.iter().map(|r| r.at_us).max();
+            if !matches!((first, last), (Some(first), Some(last))
+                if last.saturating_sub(first) >= settings.verify_window_us
+                    && cx.now.saturating_sub(last) <= settings.audit_interval_us.saturating_mul(2))
+            {
+                continue;
+            }
+            let metrics = crate::observer::AuditDigest::from_observations(&samples)
+                .metric_point(cx.now / 1_000, current_metrics.simplifications);
             patch.status = PatchStatus::Verified;
-            to_verify.push((target.clone(), patch.summary.clone()));
+            to_verify.push((target.clone(), patch.summary.clone(), metrics));
         }
     }
-    for (target, summary) in to_verify {
+    for (target, summary, mut metrics) in to_verify {
         state.simplifications_applied = state.simplifications_applied.saturating_add(1);
-        let mut metrics = current_metrics;
         metrics.simplifications = state.simplifications_applied;
         journal::record(
             state,

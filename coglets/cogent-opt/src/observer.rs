@@ -2,8 +2,18 @@
 use crate::state::{MetricPoint, TurnRecord};
 use std::collections::{BTreeMap, VecDeque};
 
+/// Coverage uses the receiver's logical clock, never wall-clock time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Coverage {
+    #[default]
+    Missing,
+    Stale,
+    Available,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuditDigest {
+    pub coverage: Coverage,
     pub turns: u32,
     pub succeeded: u32,
     pub cancelled: u32,
@@ -26,6 +36,7 @@ impl AuditDigest {
         if obs.is_empty() {
             return d;
         }
+        d.coverage = Coverage::Available;
         let mut latencies: Vec<u64> = Vec::with_capacity(obs.len());
         let mut preps: Vec<u64> = Vec::with_capacity(obs.len());
 
@@ -77,6 +88,36 @@ impl AuditDigest {
         d.p95_ms = percentile(&latencies, 95);
         d.p50_prep_ms = percentile(&preps, 50);
         d
+    }
+
+    /// Only dated samples within two audit intervals are current. Undated and
+    /// future samples cannot establish current coverage.
+    pub fn recent(obs: &VecDeque<TurnRecord>, now: u64, interval: u64) -> Self {
+        let recent = obs
+            .iter()
+            .filter(|r| {
+                r.at_us > 0 && r.at_us <= now && now - r.at_us <= interval.saturating_mul(2)
+            })
+            .cloned()
+            .collect();
+        let mut digest = Self::from_observations(&recent);
+        if digest.turns == 0 && !obs.is_empty() {
+            digest.coverage = Coverage::Stale;
+        }
+        digest
+    }
+
+    /// Keep the stored metric format readable by older versions: absence is
+    /// represented by the existing optional GrowthEntry.metrics, not fake zeros.
+    pub fn available_point(&self, ts_ms: u64, simplifications: u32) -> Option<MetricPoint> {
+        (self.coverage == Coverage::Available).then(|| self.metric_point(ts_ms, simplifications))
+    }
+
+    pub fn unavailable_summary(&self) -> String {
+        format!(
+            "Telemetry unavailable ({:?} observations); success, latency and health cannot be assessed.",
+            self.coverage
+        )
     }
 
     pub fn metric_point(&self, ts_ms: u64, simplifications: u32) -> MetricPoint {
