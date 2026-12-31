@@ -16,6 +16,7 @@ const ACTIONS: &[(&str, &[&str])] = &[
         "router.send",
         &["target_path", "kind", "payload_json", "correlation_id"],
     ),
+    ("page.render", &["target", "text"]),
     ("coglet.create", &["name", "revision"]),
     ("coglet.copy", &["coglet", "name"]),
     ("coglet.start", &["coglet"]),
@@ -30,6 +31,7 @@ const EVENTS: &[(&str, &[&str])] = &[
         "router.message",
         &["sender_coglet_id", "sender_path", "kind", "payload_json"],
     ),
+    ("page.submit", &["target", "text"]),
     (
         "coglet.faulted",
         &["coglet", "revision", "reason", "event_id", "fault_id"],
@@ -56,7 +58,7 @@ fn catalog() -> TrustedExtensionCatalog {
             .collect();
         json!({"op": "record", "fields": fields})
     };
-    let units = ["router", "coglet"].map(|ns| {
+    let units = ["router", "coglet", "page"].map(|ns| {
         let uri = |rule: &str| format!("https://example.invalid/{ns}/1#{rule}");
         let mut rules = Map::from_iter([("outcome".into(), record(&["status", "payload_json"]))]);
         let mut schemas = Map::from_iter([(uri("outcome"), json!("outcome"))]);
@@ -202,7 +204,21 @@ impl Host {
         old: Option<&Slot>,
     ) -> (RuntimeService, NativeEngine) {
         let code = &self.codes[revision];
-        let manifest = manifest(id);
+        let mut manifest = manifest(id);
+        if code.files["settings.json"]["cogent"].is_string() {
+            manifest["subscriptions"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("page.submit"));
+            manifest["required_capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("page.render"));
+            manifest["required_capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("page.submit"));
+        }
         let unknown = "0".repeat(64);
         let provenance = json!({"version": "2.0", "source_tree": unknown, "recipe_sha256": unknown,
             "policy_sha256": unknown, "transform_sha256": unknown,
@@ -368,6 +384,18 @@ impl Host {
         });
     }
 
+    #[allow(dead_code)] // Used by the face audit fixture, not group tests.
+    pub fn page_submit(&mut self, id: &str, target: &str, text: String) {
+        self.slots
+            .get_mut(id)
+            .unwrap()
+            .queue
+            .push_back(Work::Event {
+                kind: "page.submit",
+                payload: json!({"target":target,"text":text}),
+            });
+    }
+
     /// Runs until `done`, moving the clock to the next timer when nothing is queued.
     pub fn until(&mut self, done: impl Fn(&Self) -> bool) {
         for _ in 0..3000 {
@@ -444,7 +472,7 @@ impl Host {
                 .unwrap();
         let budgets = slot.service.managed_setup()["manifest"]["budgets"].clone();
         let context = json!({"trace_id": &id[7..39], "seed": seed, "logical_time": now, "budgets": budgets,
-            "grants": ACTIONS.iter().map(|(n, _)| *n).collect::<Vec<_>>(), "boundary": []});
+            "grants": slot.service.managed_setup()["manifest"]["required_capabilities"], "boundary": []});
         let result = slot
             .service
             .step_hosted(&context, &mut slot.engine)
@@ -518,6 +546,10 @@ impl Host {
     fn act(&mut self, me: &str, operation: &str, args: &Value) -> Result<Value, Value> {
         let error = |code: &str| json!({"code": code, "message": code, "retryable": false});
         let my_path = self.slots[me].path.clone();
+        if operation == "page.render" {
+            self.outside.push((my_path, operation.into(), args.clone()));
+            return Ok(json!({}));
+        }
         if operation == "router.send" {
             if self
                 .denied_sends

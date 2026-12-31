@@ -5,7 +5,9 @@
 //! without the tools that only the app has.
 use crate::act;
 use coglet_guest_rust::{Context, Event, Host, HostError};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+#[cfg(any(feature = "cogent", feature = "chat"))]
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const TALK: &str = "/data/talk.json";
@@ -79,6 +81,7 @@ pub fn data_url(image: &Value) -> Option<String> {
         .then(|| format!("data:{kind};base64,{data}"))
 }
 
+#[cfg(any(feature = "cogent", feature = "chat"))]
 pub fn read<H: Host, T: DeserializeOwned + Default>(
     ctx: &mut Context<'_, H>,
 ) -> Result<T, HostError> {
