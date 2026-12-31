@@ -74,10 +74,14 @@ final class MapPinAnnotation: MKPointAnnotation {
     }
 }
 
+enum MapSurfaceElement: Hashable { case toolbar, action, map, details, text }
+
 struct MapSurfaceView: View {
     @ObservedObject var session: MapSurfaceSession
+    var onFrame: ((MapSurfaceElement, CGRect) -> Void)? = nil
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        MapSurfaceLayout {
             // At the 320-point window minimum, large Text size must scroll, not clip actions.
             ScrollView(.horizontal) {
                 HStack(spacing: 16) {
