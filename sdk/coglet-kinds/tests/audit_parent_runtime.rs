@@ -184,7 +184,10 @@ fn genuine_face_control_routes_without_a_conversation_and_survives_restarts() {
     for n in 1..=2 {
         h.page_submit(&f, "babybear-audit", control.clone());
         h.until(|h| summary(h, n, "sent"));
-        h.until(|h| h.files(&c).contains_key("/data/state.json") && h.state(CHILD)["native"]["summary_cursor"] == n);
+        h.until(|h| {
+            h.files(&c).contains_key("/data/state.json")
+                && h.state(CHILD)["native"]["summary_cursor"] == n
+        });
         h.replay_wal(&f);
         h.replay_wal(&p);
         h.replay_wal(&c);
