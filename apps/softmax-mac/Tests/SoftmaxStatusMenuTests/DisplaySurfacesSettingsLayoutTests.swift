@@ -107,11 +107,13 @@ import XCTest
             // describes an accessibility override and need not be populated by
             // SwiftUI's native Form button. Require the full name in either
             // public attribute, retaining the role and enabled-state assertions.
-            let button = try XCTUnwrap(accessible.first {
-                $0.accessibilityRole() == .button
-                    && ($0.accessibilityTitle() == label || $0.accessibilityLabel() == label)
+            let button = try XCTUnwrap(buttons.first {
+                accessibilityValue($0, .title) as? String == label
+                    || accessibilityValue($0, .description) as? String == label
             }, "\(context) expected \(label); buttons: \(buttonDescriptions)")
-            XCTAssertEqual(button.isAccessibilityEnabled(), enabled, context)
+            let axEnabled = try XCTUnwrap(accessibilityValue(button, .enabled) as? NSNumber,
+                                         "Missing AXEnabled: \(context) \(label)")
+            XCTAssertEqual(axEnabled.boolValue, enabled, context)
             let labelFrame = try XCTUnwrap(frames[id + "Label"])
             let buttonFrame = try XCTUnwrap(frames[id])
             // Fixed-size Text is measured before clipping; require its complete
