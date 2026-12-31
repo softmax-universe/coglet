@@ -185,13 +185,13 @@ pub fn summary(settings: &Settings, state: &mut State, cx: &mut Cx, body: serde_
             kind: "audit_summary".into(),
             axis: "meta".into(),
             summary: format!(
-                "Measured turns={} sources={} unavailable={:?} patch_verified={} patch_unverified={} scheduled_receipts={}",
+                "Measured turns={} sources={} patch_verified={} patch_unverified={} scheduled_receipts={} unavailable={:?}",
                 s.measured_turns,
                 s.covered_sources,
-                s.unavailable_metrics,
                 s.patches_verified,
                 s.patches_unverified,
-                s.scheduled_receipts
+                s.scheduled_receipts,
+                s.unavailable_metrics
             ),
             target: None,
             lane: None,

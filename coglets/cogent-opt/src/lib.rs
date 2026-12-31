@@ -42,7 +42,7 @@ impl Coglet for CogentOpt {
 
     fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError> {
         let settings: Settings = code_json(read, SETTINGS_PATH)?;
-        let native_snapshot = read(native::PATH)?;
+        let native_snapshot = read(native::PATH).ok().flatten();
         Ok(Self {
             settings,
             native_snapshot,
