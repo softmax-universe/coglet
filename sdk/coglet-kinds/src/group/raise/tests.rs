@@ -15,7 +15,7 @@ struct Lane {
 impl Lane {
     fn new(config: Value) -> Self {
         let mut all = json!({"members": [{"name": "a", "revision": "r"}, {"name": "b", "revision": "r"}],
-            "guards": "/desk", "raise_to": "/gate", "policy": {}});
+            "guards": ["/desk", "/gate"], "raise_to": "/gate", "policy": {}});
         for (key, value) in config.as_object().unwrap() {
             all[key] = value.clone();
         }
@@ -34,6 +34,7 @@ impl Lane {
         }
         lane.say("desk", "/desk", crate::step::PONG, json!({"id": BEAT}));
         lane.host("read", "(guarded)desk", "desk", "running");
+        lane.say("gate", "/gate", crate::step::PONG, json!({"id": BEAT}));
         lane
     }
     fn feed(&mut self, input: Input) -> Sent {
