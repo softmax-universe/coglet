@@ -237,6 +237,27 @@ final class BearLooksTests: XCTestCase {
         XCTAssertTrue(provider.drawn.isEmpty, "tiles never ask for a live provider view")
     }
 
+    func testFrozenAvatarPreviewUsesRasterWithoutMountingLiveProvider() async throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let model = ShellModel(testing: true)
+        model.bears = BearLooks(preferences: try preferences(), provider: provider)
+        model.bears.bear = "bramble"
+        let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model)
+            .environment(\.softmaxFreezeMotion, true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 1000),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        window.orderFront(nil)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"])
+        XCTAssertTrue(provider.drawn.isEmpty, "capture preview must not mount a live renderer")
+    }
+
     func testMissingGridRasterDoesNotRestartLoadingOnAppearance() throws {
         defer { forget() }
         let provider = FakeBears()
