@@ -166,8 +166,13 @@ public struct AvatarPack {
         let saved = saved ?? choice
         guard let avatar = avatars[saved.avatar] else { return nil }
         let files = FileManager.default
-        try files.createDirectory(at: destination, withIntermediateDirectories: false,
-                                  attributes: [.posixPermissions: 0o700])
+        // mkdir is exclusive, unlike FileManager.createDirectory, which accepts an existing folder.
+        // Enter cleanup only after this invocation has created the destination (also refuses links).
+        guard destination.isFileURL else { throw AvatarPackError(reason: "local destination required") }
+        let created = destination.withUnsafeFileSystemRepresentation { path in
+            path.map { mkdir($0, 0o700) } ?? -1
+        }
+        guard created == 0 else { throw AvatarPackError(reason: "cannot create new binding directory") }
         do {
             for name in [avatar.file, "props.bear"] {
                 try files.copyItem(at: bundled.appendingPathComponent(name), to: destination.appendingPathComponent(name))
