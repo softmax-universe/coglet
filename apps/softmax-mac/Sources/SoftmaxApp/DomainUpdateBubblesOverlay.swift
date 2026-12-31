@@ -270,22 +270,15 @@ final class DomainUpdateBubblesOverlay {
     }
 
     /// Icon lookup is not free, so it runs once per app process rather than per frame.
-    private func syncImages(_ icons: [CompanionAppIcon]) {
+    private func syncImages(_ icons: [CompanionAppIcon], context: CompanionAppContext) {
         var pids: [String: Int32] = [:]
         var images: [String: NSImage] = [:]
         for icon in icons {
-            if let place = icon.place {
-                if let bytes = place.icon { images[icon.id] = NSImage(data: bytes) }
-                continue
+            images[icon.id] = CompanionIconArtwork.image(for: icon, context: context) { app in
+                pids[icon.id] = app.pid
+                if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] { return cached }
+                return NSRunningApplication(processIdentifier: app.pid)?.icon
             }
-            // A Java client's own icon is the generic Java one; draw the fallback tile instead.
-            guard icon.id != CompanionApps.computerID, let app = icon.app, !app.bundleID.hasPrefix("java:") else { continue }
-            if imagePIDs[icon.id] == app.pid, let cached = state.images[icon.id] {
-                images[icon.id] = cached
-            } else {
-                images[icon.id] = NSRunningApplication(processIdentifier: app.pid)?.icon
-            }
-            pids[icon.id] = app.pid
         }
         imagePIDs = pids
         if state.images != images { state.images = images }
