@@ -26,7 +26,7 @@ const world = new World(bear);
 let looks;
 const ownerSettings = settings({ navigate: where => looks?.navigate(where) ?? false, renamed: name => world.call(name) });
 const ownerDiary = diary({ navigate: where => looks?.navigate(where) ?? false });
-const ownerSession = who => { ownerSettings.session(who); ownerDiary.session(who); };
+const ownerSession = who => { ownerSession(who); ownerDiary.session(who); };
 const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
@@ -190,7 +190,7 @@ async function greet() {
   if (met?.ok) {
     const before = who.cogent;
     who = await met.json();
-    ownerSettings.session(who);
+    ownerSession(who);
     if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
     if (world.home !== (who.state === "account")) return again(); // Before anything here replaces what that one has.
     const mine = saved();
@@ -239,7 +239,7 @@ bear.addEventListener("cogent-ready", async () => {
   if (there?.at > at) load(world.joined(there));
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
-watch(({ event }) => { if (event === "signed-out") ownerSettings.session(undefined); if (event === "disconnected" || event === "terminated") running = false; });
+watch(({ event }) => { if (event === "signed-out") ownerSession(undefined); if (event === "disconnected" || event === "terminated") running = false; });
 for (const each of document.querySelectorAll("[data-actions]")) {
   each.addEventListener("click", async () => {
     touched = true;
@@ -304,9 +304,9 @@ $("tag").addEventListener("click", () => {
 for (const each of document.querySelectorAll("[data-over]")) each.addEventListener("click", async () => {
   // Said beside the button: with another bear here, `tell` writes on papers that a den hides.
   $("stayed").textContent = "";
-  ownerSettings.session(undefined);
+  ownerSession(undefined);
   const left = await connect("POST", "/sign-out").catch(() => undefined);
-  if (!left?.ok) { ownerSettings.session(who); return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again."); }
+  if (!left?.ok) { ownerSession(who); return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again."); }
   try { localStorage.removeItem("playground nobody"); } catch { /* Storage may be blocked. */ }
   location.replace(location.pathname);
 });
@@ -339,7 +339,7 @@ async function begin() {
   came = location.hash.slice(1);
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
-  ownerSettings.session(who);
+  ownerSession(who);
   world.home = who.state === "account";
   if (came === "adopted" && !saved()) {
     // They had only played before they signed in, and their Cogent is as new as the account.
@@ -407,7 +407,7 @@ async function hello() {
 /** That bear speaks for the Cogent of this session, which may be newer than this page. */
 async function current() {
   const now = await connect("GET").then((r) => r.ok ? r.json() : who).catch(() => who);
-  ownerSettings.session(now);
+  ownerSession(now);
   if (now.state === who.state && now.cogent === who.cogent) return;
   if (now.state === "nobody") again(); else meet();
 }
