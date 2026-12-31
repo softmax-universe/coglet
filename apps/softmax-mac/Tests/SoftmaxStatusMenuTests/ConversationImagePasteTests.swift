@@ -45,6 +45,14 @@ final class ConversationImagePasteTests: XCTestCase {
         let input = try XCTUnwrap(ConversationImagePaste.capture(board))
         let decoded = try await Task.detached { try input.load() }.value
         XCTAssertEqual(decoded.image.type, "image/jpeg")
+        // Exercise the default decoder, not the suspending fake. Input.load's
+        // queue precondition fails if production file I/O/decoding returns to
+        // the main queue, even if all ordering tests still pass.
+        let fileState = BubbleState()
+        XCTAssertTrue(fileState.pasteImage(board))
+        await fileState.imagePasteTask?.value
+        XCTAssertNotNil(fileState.attachment)
+        XCTAssertNil(fileState.imageError)
         XCTAssertThrowsError(try ConversationImagePaste.decode(Data(repeating: 0, count: ConversationImagePaste.maximumInputBytes + 1)))
         XCTAssertThrowsError(try ConversationImage(type: "image/png", bytes: Data(repeating: 0, count: 122_881)))
         XCTAssertThrowsError(try ConversationImage(type: "image/svg+xml", bytes: Data("<svg/>".utf8)))
