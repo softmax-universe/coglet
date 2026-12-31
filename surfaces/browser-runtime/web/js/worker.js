@@ -38,6 +38,7 @@ let faceKind; // "web" or "extension", while the page wants to take part
 let faceFeature = false;
 let face; // This connection's one participation: undefined before it, null after it.
 let faceShown; // what the page was last told
+let faceLeft = false; // An explicit leave retired this connection's participation.
 
 /** `theirs` is false wherever Cogora does not arbitrate, and undefined while it has no winner. */
 function showFace(active, theirs, winner_kind = null) {
