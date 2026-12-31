@@ -994,9 +994,13 @@ final class SoftmaxUITests: XCTestCase {
             // route must not silently leave this test one command short of About.
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
-            // Six Settings routes plus Console, Show Babybear, Type to
-            // Babybear, Next bear, Next colors and About (bundled avatars).
-            XCTAssertEqual(commandCount, 12)
+            // The fresh fixture selects classic Babybear, whose colors cannot
+            // change: Next bear is offered, but Next bear colors is not.
+            // Six Settings routes plus Console, Show Babybear, Next bear,
+            // Type to Babybear and About.
+            XCTAssertEqual(commandCount, 11)
+            XCTAssertTrue(palette.buttons["Next bear"].exists)
+            XCTAssertFalse(palette.buttons["Next bear colors"].exists)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
