@@ -42,7 +42,7 @@ export class CompactPlayer {
     // Advance the underlying player first so it alone owns beat expiry, including
     // automatic idle antics. A live beat takes priority over compact projections.
     const pose = this.#player.pose(clock, still);
-    if (this.#player.playingBeat) return pose;
+    if (this.#player.playingBeat) { this.#step = undefined; return pose; }
     let name = this.#state, elapsed = clock - this.#since;
     // Waiting for an answer is not evidence of actual work.
     if (name === "thinking" && elapsed >= 10) { name = "long-wait"; elapsed -= 10; }
