@@ -115,6 +115,8 @@ struct Task {
     /// Its outcome may quote the person's details, so it is not remembered.
     #[serde(default)]
     form: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    store_scoped: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -140,6 +142,9 @@ struct Waiting {
     /// A site question isolated from owner history, private context and helper news.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     scoped: bool,
+    /// This model saw face-private references; its output must not enter shared history.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    store_scoped: bool,
     /// The face asked again since. Set only while there are helpers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     older: bool,
@@ -398,15 +403,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut may_ask = false;
                 let mut avatar = None;
                 let mut acts = false;
+                let mut store_scoped = false;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
                     let form_task = task.as_ref().is_some_and(|task| task.form);
+                    store_scoped = task.as_ref().is_some_and(|task| task.store_scoped);
                     let said = task.map(|task| task.said);
                     if let Some(answer) = done.answer.filter(|a| !a.trim().is_empty()) {
                         // It is worded for the person already.
                         let answer = &answer[..answer.floor_char_boundary(MAX_ANSWER)];
-                        if let Some(said) = said {
+                        if let Some(said) = said.filter(|_| !store_scoped) {
                             let kept = if form_task { FILLED } else { answer };
                             let answer = format!("{FROM_CHROME}{kept}");
                             talk.past.push((said, cut(&answer).to_owned()));
@@ -492,8 +499,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += ELSEWHERE;
                     }
                     if !scoped {
-                        rules +=
-                            &crate::talk::store_rules(&talk.store_past, from, ctx.logical_time);
+                        let references =
+                            crate::talk::store_rules(&talk.store_past, from, ctx.logical_time);
+                        store_scoped = !references.is_empty();
+                        rules += &references;
                     }
                     if !scoped && let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
@@ -601,6 +610,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     helpers: may_ask,
                     takes_news: body["ask"]["news"] == true,
                     scoped,
+                    store_scoped,
                     older: false,
                     avatar,
                     acts,
@@ -751,6 +761,7 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                     id,
                     said,
                     form: private,
+                    store_scoped: asked.store_scoped,
                 });
                 let old = talk.tasks.len().saturating_sub(MAX_WAITING);
                 talk.tasks.drain(..old);
@@ -760,8 +771,10 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 helpers::request(&text).filter(|_| asked.helpers) =>
             {
                 let kept = helpers::remembered(&words, &path, &request);
-                talk.past.push((asked.said, cut(&kept).to_owned()));
-                forget(&mut talk.past);
+                if !asked.store_scoped {
+                    talk.past.push((asked.said, cut(&kept).to_owned()));
+                    forget(&mut talk.past);
+                }
                 json!({"_helper": {"words": words, "path": path, "request": request, "takes_news": asked.takes_news}})
             }
             None => {
@@ -773,7 +786,7 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                     kept = NOT_DONE;
                 }
                 // Site words must never be remembered as the owner's instructions.
-                if !asked.scoped {
+                if !asked.scoped && !asked.store_scoped {
                     talk.past.push((asked.said, cut(kept).to_owned()));
                     forget(&mut talk.past);
                 }

@@ -284,12 +284,6 @@ pub fn heard<H: Host>(
     if raw.is_empty() {
         return save(ctx, &mut state);
     }
-    // Remember whether this was request-bound before pruning: expired ordinary answers
-    // must not turn into unsolicited news either.
-    let bound = state
-        .pending
-        .iter()
-        .any(|p| p.helper == from && body["id"] == p.id);
     prune(&mut state, ctx.logical_time);
     let pending = state
         .pending
@@ -313,7 +307,7 @@ pub fn heard<H: Host>(
             .origin
             .filter(|_| pending.takes_news)
             .map(|face| (face, json!(0), json!({"news": text})))
-    } else if !attached && !bound {
+    } else if !attached && !request_id(body) {
         state
             .face
             .clone()
@@ -342,6 +336,15 @@ pub fn heard<H: Host>(
         }
     }
     Ok(())
+}
+
+/// Guest-generated request handles remain request-bound after their records are pruned.
+/// Reserve the existing 128-bit lowercase hex namespace, including pre-upgrade IDs;
+/// ordinary unsolicited updates use other IDs (or omit the ID). No tombstone ledger.
+fn request_id(body: &Value) -> bool {
+    body["id"].as_str().is_some_and(|id| {
+        id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 fn joined(words: &str, text: &str) -> String {
