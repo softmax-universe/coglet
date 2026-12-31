@@ -62,3 +62,42 @@ jq -c '{at, text, reply, tools: [.steps[] | select(.step == "tool") | .tool]}' s
 
 A request marked `done` can still be wrong, so compare `text` with `reply`, and
 `reply` with what the tools returned.
+
+## Local timing contract
+
+This local JSONL format is documented here, not a frozen wire/codegen contract.
+Timing additions do not export the log or change its privacy/retention rules.
+`at_ms` is a monotonic offset from the turn's start. For `chrome_model` it is
+**producer completion**, including failed calls, not the later channel drain.
+`took_ms` is elapsed model-call time. Thus its interval is
+`[max(0, at_ms - took_ms), at_ms]`. Steps remain in receipt order; completion
+offsets need not be sorted. No wall-clock subtraction is needed.
+
+Numeric-only phase steps use the same `at_ms`/`took_ms` fields:
+
+- `turn_custody`: attention admission and acquisition of the domain's turn lock.
+- `context_fetch`: optional screen-facts fetch, from worker start to completion.
+- `catch_up`: optional cogent catch-up, from blocking-worker start to completion;
+  this can finish after the caller stopped waiting. Absent when not configured.
+- `preparation_wait`: the caller's wait for context and remaining catch-up budget,
+  after custody/history/cleaning. This is not their summed worker time.
+- `graph_ready`: waiting to join graph warm-up (not total background warm-up CPU).
+
+Context and catch-up start alongside custody. Both waits use their remaining
+budget measured from the same request preparation start; context does not get
+another full budget after custody. These observations overlap, so never sum
+them for attribution. Clip intervals to the analysis window (e.g. before first
+action), sort by start, merge overlaps, and subtract the union once. Worker
+completion alone does not show the caller was blocked that whole time. Missing
+steps, truncated logs and unfinished workers remain unknown, not zero time.
+
+Consumer coordination: merge the producer change before interpreting new
+observations. Lines with numeric `timing_version: 1` have producer-time model
+intervals and the phase definitions above. Existing readers of
+`chrome_model.at_ms`/`took_ms` need no field rename; lines without this marker
+retain drain-time uncertainty and cannot be repaired.
+For chromelet `LogSummary.test.js`, add delayed-drain, out-of-order completion,
+overlap/clip and missing-phase fixtures using numbers only. Do not count
+`preparation_wait` plus its component worker intervals twice, or classify
+`graph_ready` as a model call. No consumer change is made in this repository.
+Never copy request, page or reply text into reports or public fixtures.

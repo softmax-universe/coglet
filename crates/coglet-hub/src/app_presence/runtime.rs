@@ -253,11 +253,28 @@ impl Runtime {
                                 log.set("app_in_front", json!(foreground_name));
                                 let asked = tokio::time::Instant::now();
                                 let mut looking = tokio::task::JoinSet::new();
-                                if target == "computer" { looking.spawn(screen_context(bridge.clone())); }
+                                if target == "computer" {
+                                    let (bridge, log) = (bridge.clone(), log.clone());
+                                    looking.spawn(async move {
+                                        let began = std::time::Instant::now();
+                                        let context = screen_context(bridge).await;
+                                        log.phase("context_fetch", began);
+                                        context
+                                    });
+                                }
                                 // Only the app's own answers are part of the talk with the cogent. In an
                                 // app with a coglet of its own, that one keeps its conversation.
                                 let cogent = cogent.filter(|_| target == "computer");
-                                let catching_up = cogent.clone().map(|c| tokio::task::spawn_blocking(move || c.catch_up()));
+                                let catching_up = cogent.clone().map(|c| {
+                                    let observe = log.observer();
+                                    tokio::task::spawn_blocking(move || {
+                                        let began = std::time::Instant::now();
+                                        let result = c.catch_up();
+                                        observe("catch_up", began);
+                                        result
+                                    })
+                                });
+                                let custody = std::time::Instant::now();
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {log.set("error", json!("attention refused"));let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 let _turn_guard = {
                                     tokio::select! {
@@ -271,6 +288,7 @@ impl Runtime {
                                         guard = turn_gate.lock() => guard,
                                     }
                                 };
+                                log.phase("turn_custody", custody);
                                 // From here on it is noted before the next request can start.
                                 let mut unheard = unheard;
                                 if backend.computer_session() != epoch || handle.generation() != generation {
@@ -313,10 +331,11 @@ impl Runtime {
                                     return turn_id;
                                 }
                                 use coglet_llm::computer::context as facts;
+                                let preparing = std::time::Instant::now();
                                 let context = tokio::select! {
                                     biased;
                                     _ = async { let _ = cancelled.wait_for(|v| *v).await; } => Value::Null,
-                                    seen = tokio::time::timeout(facts::WAIT, looking.join_next()) => match seen {
+                                    seen = tokio::time::timeout(context::remaining(facts::WAIT, asked), looking.join_next()) => match seen {
                                         Ok(Some(Ok(context))) => context,
                                         _ => Value::Null,
                                     },
@@ -325,7 +344,7 @@ impl Runtime {
                                 let context = if context.is_null() { facts::fallback(&foreground_name, asked.elapsed() > LATE) } else { context };
                                 let place = facts::place(&context);
                                 let (prior, places) = if let (Some(cogent), Some(catching_up)) = (&cogent, catching_up) {
-                                    let left = cogent::WAIT.saturating_sub(asked.elapsed());
+                                    let left = context::remaining(cogent::WAIT, asked);
                                     let state = match tokio::time::timeout(left, catching_up).await {
                                         Ok(Ok(Ok(()))) => "caught_up",
                                         Ok(Ok(Err(why))) => why,
@@ -334,6 +353,7 @@ impl Runtime {
                                     log.set("cogent", json!(state));
                                     cogent.joined(prior, places, &withheld)
                                 } else { (prior, places) };
+                                log.phase("preparation_wait", preparing);
                                 let image_shown = image.is_some();
                                 let result = tokio::select! {
                                     biased;
@@ -557,35 +577,9 @@ struct TurnRequest<'a> {
     /// supplies them yet, so their search is off.
     public_search_queries: super::chrome::PublicSearchQueries,
 }
-/// Facts that took longer describe a later moment than the one the person asked at.
-const LATE: std::time::Duration = std::time::Duration::from_secs(2);
-/// What the person is looking at. Asked of the app as the request arrives, because
-/// it may then wait for an earlier one while the person moves on. Any failure only
-/// means a turn without it.
-async fn screen_context(bridge: Arc<Bridge>) -> Value {
-    use coglet_llm::computer::context::CAPABILITY;
-    let offered = |entry: &Value| entry["name"] == CAPABILITY;
-    if !bridge.catalog().is_ok_and(|c| c.iter().any(offered)) {
-        return Value::Null;
-    }
-    let call = json!({"kind":"tool_call","capability":CAPABILITY,"arguments":{}});
-    let asked = async {
-        bridge
-            .request("computer", call)
-            .await?
-            .next_within(COMPUTER_TURN)
-            .await
-    };
-    // The app answers this beside a step or card it is still working on. If it is late all
-    // the same, the person may have moved on.
-    match tokio::time::timeout(LATE, asked)
-        .await
-        .unwrap_or(Err(String::new()))
-    {
-        Ok(value) if value["kind"] == "tool_result" => value["result"].clone(),
-        _ => Value::Null,
-    }
-}
+#[path = "context.rs"]
+mod context;
+use context::{LATE, screen_context};
 fn progress_step(step: coglet_llm::computer::progress::Step) -> ProgressStep {
     use coglet_llm::computer::progress::Step;
     match step {
@@ -781,7 +775,7 @@ async fn run_turn(
                                 language: coglet_language.as_deref(),
                                 left: left.saturating_sub(TO_REPORT),
                                 first: first(&args),
-                                replied: &|reply| log.step("chrome_model", reply),
+                                replied: &|kind, at, reply| log.step_at(kind, at, reply),
                             };
                             let mut browser = |cap: &str, args: serde_json::Value| {
                                 let called = std::time::Instant::now();
