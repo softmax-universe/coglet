@@ -1,4 +1,3 @@
-//! Face host and domain worker lifetimes are subordinate to the serve process.
 use super::{
     AppPresenceBackend, Settings,
     accounts::{self, Accounts},
@@ -190,8 +189,6 @@ impl Runtime {
         let runtime_bridge = bridge.clone();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
-            // Serialize each domain through history commit so immediate follow-ups
-            // after TurnDone see the completed reply, not a delayed JoinSet reap.
             let history = Arc::new(Mutex::new((0u64, VecDeque::<Remembered>::new())));
             let quiet = Quiet::default();
             let mut turn_gates =
@@ -219,7 +216,6 @@ impl Runtime {
                     event=inbound.recv()=>match event {
                         Some(event @ FaceInbound::ForegroundChanged {..})=>{let _=handle.foreground_changed(&backend,event).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,image,focus_seq,generation})=>{
-                            // Counts if the request ends without an answer, however it does.
                             let unheard = quiet.unheard(&text);
                             let log = logs.begin(&turn_id);
                             log.set("source", json!(format!("{source:?}")));
@@ -234,8 +230,6 @@ impl Runtime {
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
                             let mut target=if image.is_some() { Ok(("computer".to_owned(), String::new())) } else { backend.route_with_context(focus_seq) };
-                            // Naming Chrome beats the app in front. A turn whose
-                            // focus is unknown still fails closed.
                             if let Ok((domain, _)) = &mut target
                                 && domain != "computer"
                                 && bridge.offers_browser()
@@ -269,8 +263,6 @@ impl Runtime {
                                         context
                                     });
                                 }
-                                // Only the app's own answers are part of the talk with the cogent. In an
-                                // app with a coglet of its own, that one keeps its conversation.
                                 let cogent = cogent.filter(|_| target == "computer");
                                 let catching_up = cogent.clone().map(|c| {
                                     let observe = log.observer();
@@ -296,7 +288,6 @@ impl Runtime {
                                     }
                                 };
                                 log.phase("turn_custody", custody);
-                                // From here on it is noted before the next request can start.
                                 let mut unheard = unheard;
                                 if backend.computer_session() != epoch || handle.generation() != generation {
                                     log.set("outcome", json!("stale"));
@@ -311,13 +302,10 @@ impl Runtime {
                                     let (prior, places) = h.1.iter().map(|r| (r.said.clone(), r.place.clone())).unzip();
                                     (prior, places, h.1.iter().map(|r| r.withheld).collect(), quiet.holds())
                                 };
-                                // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
                                 let original_words = text.clone();
                                 let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
-                                // The planner reads raw speech itself. Asking a second model first took
-                                // up to 1.5 s of every request.
                                 else if target == "computer" { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
                                 else {
                                     let asked = tokio::time::Instant::now();
@@ -388,8 +376,6 @@ impl Runtime {
                                 };
                                 if completed.is_none() && log.read_private() { quiet.start(); }
                                 if let Some((text, reply)) = completed {
-                                    // Cogora can't forget. What the app's own log hides doesn't go there, nor does talk of a
-                                    // password, nor an answer that can still repeat it from the conversation.
                                     let private = log.read_private() || secret_talk::names_secret(&text, &reply);
                                     let withheld = private || private_before;
                                     unheard.answered();

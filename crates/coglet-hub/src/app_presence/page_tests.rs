@@ -57,3 +57,36 @@ async fn hosted_sse_rejects_end_failure_truncation_and_oversize() {
     let large = "x".repeat(MAX_REPLY + 1);
     assert!(answer(response(&[&large]).await).await.is_err());
 }
+
+#[tokio::test]
+async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for op in ["describe", "act"] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut header = Vec::new();
+            while !header.ends_with(b"\r\n\r\n") { let mut byte = [0]; stream.read_exact(&mut byte).await.unwrap(); header.push(byte[0]); }
+            let header = String::from_utf8(header).unwrap();
+            assert!(header.starts_with("POST /v1/coglets/user/example/runtimes/tab/page:ask "));
+            assert!(header.to_lowercase().contains("cf-access-token: aa.bb.cc"));
+            let size: usize = header.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length: ").map(str::to_owned)).unwrap().parse().unwrap();
+            let mut body = vec![0; size]; stream.read_exact(&mut body).await.unwrap();
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["kind"], "router.message"); assert_eq!(request["body"]["op"], op);
+            assert!(request["timeout_ms"].as_u64().unwrap() <= if op == "describe" {10_000} else {30_000});
+            if op == "act" { assert_eq!(request["body"]["payload_json"], "{}"); }
+            let answer = "data: {\"kind\":\"page.reply\",\"body\":{\"status\":\"succeeded\",\"result\":{\"payload_json\":\"{}\"}}}\n\n";
+            stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let settings = Settings { url: base.clone(), cloudflared: "/unused".into(), stream_turn_logs: false };
+    let mut page = Page { client: reqwest::Client::new(), auth: Arc::new(Cogent::new(settings)), token: Some("aa.bb.cc".into()), base, target: target("https://shop.example",true,true) };
+    for cap in ["web_page.describe", "web_page.act"] {
+        assert_eq!(page.perform(cap, json!({"payload_json":"{}"}), Instant::now()+Duration::from_secs(60)).await, json!({"untrusted_page":{"payload_json":"{}"}}));
+    }
+    server.await.unwrap();
+    let timed = page.perform("web_page.act", json!({"payload_json":"{}"}), Instant::now()).await;
+    assert_eq!(timed["error"], "deadline_exceeded");
+}
