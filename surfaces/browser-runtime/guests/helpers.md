@@ -26,8 +26,9 @@ nonempty answer matching their own open request is taken. Correlation survives b
 successful send outcome and the 15-second answer hold (including a newer question). At most
 the latest eight unanswered requests are kept; the oldest is retired when that bound is
 exceeded, including any held answer and outstanding send tracking. Retirement never leaves
-a held delivery authorized without its request's privacy binding. An answer or a failed delivery retires its request. Unsolicited and duplicate store
-answers are dropped; ordinary helpers keep their existing news behavior.
+a held delivery authorized without its request's privacy binding. An answer or a failed delivery
+retires its request. Unsolicited and duplicate store answers are dropped; ordinary helpers keep
+their existing news behavior.
 
 - Only `helper.answer` from a configured path is taken. Anything else from a helper, and
   `helper.answer` from another sender, is dropped.
