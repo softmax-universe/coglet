@@ -26,6 +26,7 @@ async fn call_as(service: &Service, request: Request, uid: u32) -> Value {
         Reply::Admitted(rx) => rx.borrow().clone(),
         Reply::Rejected(v) => v,
         Reply::Async {future,..} => future.await.unwrap(),
+        reply @ Reply::Observation { .. } => reply.response(tokio::time::Instant::now()).await.unwrap(),
     }
 }
 async fn call(service: &Service, request: Request) -> Value { call_as(service,request,100).await }
