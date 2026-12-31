@@ -166,7 +166,17 @@ final class BearLooksTests: XCTestCase {
         defer { window.contentView = nil; window.close() }
         window.orderFront(nil)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        // Yield the MainActor so SwiftUI can mount and refresh registrations.
+        // A nested RunLoop does not settle SwiftUI's actor-scheduled updates.
+        func waitForEnabled(_ id: String) async throws {
+            for _ in 0..<100 {
+                if model.appControls.registrationInventory().contains(where: { $0.id == id && $0.enabled }) { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTFail("Control did not become enabled: \(id)")
+            throw ControlRegistryFailure.unavailable
+        }
+        try await waitForEnabled("settings.avatar.bear.bramble")
         XCTAssertFalse(model.appControlRegistrationFailed)
         let entries = model.appControls.registrationInventory()
         XCTAssertTrue(entries.contains { $0.id == "settings.avatar.bear.classic" })
