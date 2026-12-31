@@ -3,8 +3,18 @@
 
 /** `bear` is the page's `<coglet-babybear>`: both go by what it shows and does. */
 export const pageAdapter = (bear) => ({
-  describe: () => ({ text: bear.page(false, false) }),
+  describe: () => {
+    let text = bear.page(false, false);
+    const encoder = new TextEncoder();
+    if (encoder.encode(text).length > 12 * 1024) {
+      let room = 12 * 1024;
+      text = [...text].filter(char => { room -= encoder.encode(char).length; return room >= 0; }).join("");
+    }
+    return { text };
+  },
   async act({ payload_json }) {
+    if (typeof payload_json !== "string" || new TextEncoder().encode(payload_json).length > 16 * 1024)
+      throw new Error("payload_json exceeds 16 KiB");
     const { lines: wanted } = JSON.parse(payload_json);
     if (!Array.isArray(wanted)) throw new Error("payload_json needs a list of lines");
     const lines = wanted.filter((line) => typeof line === "string" && line.length <= 4096).slice(0, 40);
