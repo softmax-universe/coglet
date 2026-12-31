@@ -487,6 +487,45 @@ fn value_at(name: &str, tail: &str) -> Option<usize> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn delayed_receipts_preserve_overlapping_producer_intervals() {
+        let (writer, _) = sync_channel(WAITING);
+        let began = Instant::now() - Duration::from_secs(10);
+        let log = TurnLog(Arc::new(Entry { writer, began, body: Mutex::default() }));
+        let (send, receive) = std::sync::mpsc::channel();
+        // Calls ran at [100, 300] and [200, 400], received after 10 s.
+        for (end, took) in [(300, 200), (400, 200)] {
+            send.send((began + Duration::from_millis(end), json!({"took_ms": took}))).unwrap();
+        }
+        for (completed, value) in receive.try_iter() {
+            log.step_at("chrome_model", completed, value);
+        }
+        let body = log.0.body.lock().unwrap();
+        let intervals: Vec<_> = body.steps.iter().map(|s| {
+            let end = s["at_ms"].as_u64().unwrap();
+            (end - s["took_ms"].as_u64().unwrap(), end)
+        }).collect();
+        assert_eq!(intervals, [(100, 300), (200, 400)]);
+        // Union, not the sum (400), is the covered time (300).
+        let covered = intervals[0].1 - intervals[0].0
+            + intervals[1].1 - intervals[1].0.max(intervals[0].1);
+        assert_eq!(covered, 300);
+        assert!(body.steps.iter().all(|s| s.as_object().unwrap().keys()
+            .all(|key| ["step", "at_ms", "took_ms"].contains(&key.as_str()))));
+    }
+
+    #[test]
+    fn phase_observations_are_fixed_numeric_fields() {
+        let written = logged(|logs| {
+            let log = logs.begin("synthetic");
+            log.phase("turn_custody", Instant::now());
+        });
+        let step = &written[0]["steps"][0];
+        assert_eq!(step["step"], "turn_custody");
+        assert!(step["at_ms"].is_u64() && step["took_ms"].is_u64());
+        assert_eq!(step.as_object().unwrap().len(), 3);
+    }
+
     fn lines(dir: &Path) -> Vec<Value> {
         let mut out = Vec::new();
         for file in fs::read_dir(dir).unwrap().flatten() {
