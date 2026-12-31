@@ -15,6 +15,14 @@ struct PDFThumbnailRow: View {
     }
 }
 
+// SwiftUI's proposed size alone does not override NSImageView's AppKit
+// intrinsic-size constraints. A tall PDF raster otherwise expands the native
+// view beyond its 48 x 60 SwiftUI slot (67 pt in the native layout regression).
+// Keep the native minimum fixed too; imageScaling fits the pixels inside it.
+private final class PDFThumbnailImageView: NSImageView {
+    override var intrinsicContentSize: NSSize { NSSize(width: 48, height: 60) }
+}
+
 private struct PDFThumbnailImage: NSViewRepresentable {
     let image: NSImage?
     let page: Int
