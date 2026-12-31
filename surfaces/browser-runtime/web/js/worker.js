@@ -229,6 +229,9 @@ const fromPage = {
   "face-join"({ kind }) {
     faceKind = kind;
     faceShown = undefined; // The page waits to be told.
+    // One join per connection, and a retired generation cannot return. Renew only
+    // for an explicit leave, not a refusal: that still uses the local fallback.
+    if (runtime && faceLeft) return send.end();
     joinFace();
   },
   "face-leave"() {
