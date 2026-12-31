@@ -31,7 +31,8 @@ test("legacy adapter reconnect resamples visibility through the main thread and 
     globalThis.location = { protocol: "https:", origin: "https://page.test" };
     globalThis.addEventListener = () => {};
     globalThis.document = { hidden: false, hasFocus: () => true, head: {},
-      addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+      addEventListener() {}, querySelector: s => s === "meta[name=cogora]" ? { content: "https://page.test" } : null,
+      querySelectorAll: () => [] };
     globalThis.MutationObserver = class { observe() {} };
     globalThis.Worker = class {
       constructor() {
