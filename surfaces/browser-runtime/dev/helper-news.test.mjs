@@ -12,7 +12,7 @@ test("superseded helper news preserves the current question, timer and streaming
     const page = await browser.newPage();
     const stubs = {
       "babybear/face-stage.js": "export class FaceStage { select() {} pause() {} dispose() {} draw() {} }",
-      "babybear/draw.js": "export const draw = () => {};" ,
+      "babybear/draw.js": "export const draw = () => {};",
       "babybear/expressions.js": "export default {};",
       "babybear/pose.js": "export const poseOf = () => ({}); export class Player { showing = 'idle'; show(n) { this.showing = n; } pose() { return {}; } }",
       "babybear/turn.js": "export const takeTurn = () => () => {}, watchTurn = () => {};",
@@ -69,10 +69,10 @@ test("superseded helper news preserves the current question, timer and streaming
       const streaming = bubble.textContent === "Second answer streaming";
       bear.textContent = JSON.stringify({ say: "Second answer", do: [] });
       await new Promise(resolve => queueMicrotask(resolve));
-      const repeated = bubble.textContent === "Second answer" && answers[0].say === "Second answer";
-      return { kept, streaming, repeated, settled: !bear.engaged && timer.cleared && reader.stopped && answers.length === 1 };
+      const separate = bubble.textContent === "Second answer" && answers[0].say === "Second answer";
+      return { kept, streaming, separate, settled: !bear.engaged && timer.cleared && reader.stopped && answers.length === 1 };
     });
-    assert.deepEqual(result, { kept: true, streaming: true, repeated: true, settled: true });
+    assert.deepEqual(result, { kept: true, streaming: true, separate: true, settled: true });
     assert.equal(await page.evaluate(() => submits.at(-1).cogent), "/user/test/cogent/babybear");
     // News renders independently, including during listening, never on the next answer.
     assert.deepEqual(await page.evaluate(async () => {

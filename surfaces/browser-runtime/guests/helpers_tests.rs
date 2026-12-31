@@ -547,7 +547,7 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
 
 #[cfg(feature = "babybear")]
 #[test]
-fn only_news_that_survives_babybears_render_budget_is_delivered() {
+fn standalone_news_and_answers_each_fit_babybears_render_budget() {
     const COGENT: &str = "/user/alex/cogent/babybear";
     let mut cogent = Fake::configured();
     let mut face = Fake::new(None);
@@ -580,7 +580,7 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
         );
         let (model, _) = cogent.model();
         if number == 1 {
-            // All three arrive while the model is busy, so they wait for its answer.
+            // All three arrive while the model is busy; each gets its own notice.
             for text in &news {
                 cogent.hears(HELPER, ANSWER, json!({"id": "late", "text": text}));
             }
@@ -614,7 +614,7 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
         let shown: Value = serde_json::from_str(text).unwrap();
         assert_eq!(
             shown["say"], sent[0].3["say"],
-            "Babybear must not truncate joined news"
+            "Babybear must not truncate the independent answer"
         );
         let say = shown["say"].as_str().unwrap();
         assert_eq!(say, answer);
@@ -701,7 +701,7 @@ fn queued_news_expires_at_ttl_in_reply_tell_and_expire() {
 }
 
 #[test]
-fn ordinary_unsolicited_news_still_crosses_faces_within_ttl() {
+fn ordinary_unsolicited_news_without_a_face_is_dropped_not_spliced() {
     let mut f = Fake::configured();
     f.now = 1;
     f.hears(
