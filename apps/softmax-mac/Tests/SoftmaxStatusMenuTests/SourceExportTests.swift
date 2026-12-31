@@ -75,6 +75,25 @@ import XCTest
         XCTAssertFalse(saver.pending)
     }
 
+    func testDefaultWriterSavesUTF8SnapshotAndAllowsNextExport() async throws {
+        let window = window()
+        defer { window.close() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("display.txt")
+        let saver = SourceExportController(present: { _, _, completion in completion(url) })
+        saver.attach(window)
+        saver.export(text: "let greeting = 雪🙂\n")
+        await saver.operation?.value
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "let greeting = 雪🙂\n")
+        XCTAssertNil(saver.error)
+        XCTAssertFalse(saver.pending)
+        saver.export(text: "replacement")
+        await saver.operation?.value
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "replacement")
+    }
+
     func testCancelAndStalePanelCallbackDoNoIO() {
         let window = window()
         defer { window.close() }
