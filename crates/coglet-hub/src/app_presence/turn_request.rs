@@ -25,5 +25,6 @@ pub(super) struct TurnRequest<'a> {
     /// from what was said, a page or a model. The coglets search for no other. Nothing
     /// supplies them yet, so their search is off.
     pub(super) public_search_queries: super::chrome::PublicSearchQueries,
+    pub(super) page_foreground: Option<(u64, String)>,
     pub(super) page_settings: Option<cogent::Settings>,
 }

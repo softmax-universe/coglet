@@ -755,3 +755,21 @@ outcomes through the real Maker into private make/edit preview pixels; it also
 checks conversation mismatch, teardown, held responses and producer failure.
 Guest and face unit tests separately cover current Cogent/turn correlation and
 exclusion from public answer events. No test here qualifies a live installation.
+
+### Foreground page focus
+
+The adapter producer in `web/js/coglet-runtime.js` and `worker.js` also negotiates
+Cogora's `page-focus-v1`. On the existing authenticated connection it sends
+`page_visibility` with document visibility, `document.hasFocus()` and a known
+browser family on focus, blur and visibility changes, and every second while
+visible. No URL, title, screen text or display-report interval is used. An old
+server receives only the older negotiated visibility frame. Reconnection drops
+old claims until the page supplies fresh facts.
+
+The native consumer requires one matching foreground-family runtime with
+`here`, `fresh`, `visible` and `focused`. Older producers yield no page tools,
+not an origin-only fallback. It rechecks the exact runtime and path before each
+ask, deducts request time from the server lease and refuses stale, ambiguous,
+disconnected or changed targets. Browser claims are authenticated routing hints,
+not OS or device attestations. Server deployment and native end-to-end behavior
+require separate qualification.

@@ -272,3 +272,22 @@ test("the playground's adapter, and its site coglet after the sign-in is known",
   await settle();
   assert.equal(launched.length, 2);
 });
+
+test("adapter refreshes focus each second only with negotiated support", async () => {
+  const it = await adapted();
+  const oldSet = globalThis.setInterval, oldClear = globalThis.clearInterval;
+  let tick, cleared = 0;
+  globalThis.setInterval = (f, ms) => { assert.equal(ms, 1000); tick = f; return 123; };
+  globalThis.clearInterval = () => { cleared++; tick = undefined; };
+  try {
+    it.registerPageAdapter({ describe: () => ({ text: "" }), act: () => ({ payload_json: "" }) });
+    it.worker().says({ type: "status", event: "connected", features: ["page-focus-v1"] });
+    assert.ok(tick);
+    const before = shows(it.worker()).length;
+    tick();
+    assert.equal(shows(it.worker()).length, before + 1);
+    it.worker().says({ type: "status", event: "disconnected" });
+    assert.equal(tick, undefined);
+    assert.ok(cleared);
+  } finally { globalThis.setInterval = oldSet; globalThis.clearInterval = oldClear; it.done(); }
+});

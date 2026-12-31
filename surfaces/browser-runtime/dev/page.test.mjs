@@ -163,3 +163,17 @@ test("Worker forwards Cogora's features with connected", async () => {
     assert.deepEqual(posted.find(({ event }) => event === "connected").features, forwarded);
   }
 });
+
+for (const features of [["page-focus-v1"], ["page-adapter-v1"], []]) test(`focus frames are negotiated (${features})`, async () => {
+  const say = await worker(features);
+  say({ type: "page-visibility", visible: true, focused: true, browser: "safari" });
+  const focus = features.includes("page-focus-v1"), legacy = features.includes("page-adapter-v1");
+  assert.deepEqual(sent, focus ? [{ type: "page_visibility", visible: true, focused: true, browser: "safari" }] :
+    legacy ? [{ type: "page_visibility", visible: true }] : []);
+  say({ type: "page-visibility", visible: false, focused: true, browser: "firefox" });
+  if (focus) assert.deepEqual(sent.at(-1), { type: "page_visibility", visible: false, focused: false, browser: "firefox" });
+  serverClose("lost");
+  const before = sent.length;
+  serverFrame({ type: "registered", runtime_id: "new", features });
+  assert.equal(sent.length, before, "reconnect cannot replay stale focus facts");
+});

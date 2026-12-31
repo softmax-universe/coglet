@@ -1,115 +1,57 @@
 use super::*;
+use crate::face_presence::PresenceBackend;
 
 fn select(targets: Vec<Target>, context: &Value) -> Option<Target> {
     super::select(targets, context, "chrome")
 }
 
-#[test]
-fn chrome_hostname_never_selects_a_remote_runtime() {
-    let context = json!({"chrome":{"in_front":true,"tab":"open","site":"shop.example"}});
-    let remote = || target("https://shop.example", true, false);
-    assert!(select(vec![remote()], &context).is_none());
-    let selected = select(
-        vec![remote(), target("https://shop.example", true, true)],
-        &context,
-    )
-    .unwrap();
-    assert!(selected.here);
-}
-
-#[test]
-fn background_chrome_does_not_disable_other_foreground_browsers() {
-    for bundle in [
-        "com.apple.Safari",
-        "org.mozilla.firefox",
-        "com.microsoft.edgemac",
-    ] {
-        let family = browser_family(bundle).unwrap();
-        let context = json!({"chrome":{"in_front":false,"tab":"open","site":"other.example"}});
-        let local = || target("https://shop.example", true, true);
-        assert!(super::select(vec![local()], &context, family).is_some());
-        assert!(super::select(vec![], &context, family).is_none());
-        assert!(super::select(vec![local(), local()], &context, family).is_none());
-        assert!(
-            super::select(
-                vec![target("https://shop.example", true, false)],
-                &context,
-                family
-            )
-            .is_none()
-        );
-        assert!(
-            super::select(
-                vec![target("https://shop.example", false, true)],
-                &context,
-                family
-            )
-            .is_none()
-        );
-    }
-}
-
-fn target(origin: &str, visible: bool, here: bool) -> Target {
+fn target(_origin: &str, visible: bool, here: bool) -> Target {
     Target {
-        origin: origin.into(),
+        runtime_id: "tab".into(),
         visible,
         here,
         coglet_path: "/user/example/runtimes/tab/page".into(),
+        browser: Some("chrome".into()),
+        focused: true,
+        fresh: true,
+        age_ms: Some(0),
+        lease_ms: 3000,
     }
 }
 #[test]
-fn discovery_is_strictly_single_visible_target() {
-    let chrome = json!({"chrome":{"in_front":true,"tab":"open","site":"shop.example"}});
-    let yes = || target("https://shop.example:8443", true, true);
-    assert!(select(vec![yes()], &chrome).is_some());
-    assert!(select(vec![yes(), yes()], &chrome).is_none());
-    assert!(select(vec![target("https://shop.example", false, true)], &chrome).is_none());
-    assert!(
-        select(
-            vec![target("https://evilshop.example", true, true)],
-            &chrome
-        )
-        .is_none()
-    );
-    assert!(
-        select(
-            vec![target("https://shop.example.evil", true, true)],
-            &chrome
-        )
-        .is_none()
-    );
-    assert!(
-        select(
-            vec![yes()],
-            &json!({"chrome":{"in_front":false,"tab":"open","site":"shop.example"}})
-        )
-        .is_none()
-    );
-    assert!(
-        select(
-            vec![yes()],
-            &json!({"chrome":{"in_front":true,"tab":"private","site":"shop.example"}})
-        )
-        .is_none()
-    );
-    let long = format!("https://{}.shop.example", "a".repeat(40));
-    assert!(select(vec![target(&long, true, true)], &chrome).is_some());
-    assert!(select(vec![], &chrome).is_none());
-    let off = json!({"error":"off"});
-    assert!(select(vec![target("https://shop.example", true, true)], &off).is_some());
-    assert!(select(vec![target("https://shop.example", true, false)], &off).is_none());
-    assert!(select(vec![target("https://shop.example", false, true)], &off).is_none());
-    // Ambiguous IPv4/IPv6 registrations and two visible tabs both fail closed.
-    assert!(
-        select(
-            vec![
-                target("https://shop.example", true, true),
-                target("https://shop.example", true, true)
-            ],
-            &off
-        )
-        .is_none()
-    );
+fn focus_contract_requires_unique_fresh_foreground_family() {
+    let yes = || target("https://shop.example", true, true);
+    for family in ["safari", "firefox", "chrome", "edge"] {
+        let mut t = yes();
+        t.browser = Some(family.into());
+        assert!(super::select(vec![t], &Value::Null, family).is_some());
+        assert!(super::select(vec![yes()], &Value::Null, "other").is_none());
+    }
+    assert!(select(vec![yes(), yes()], &Value::Null).is_none());
+    for field in [
+        "visible", "here", "focused", "fresh", "browser", "age_ms", "lease_ms",
+    ] {
+        let mut value = serde_json::json!({"runtime_id":"tab","coglet_path":"/u/tab/page",
+            "visible":true,"here":true,"focused":true,"fresh":true,"browser":"chrome","age_ms":0,"lease_ms":3000});
+        value[field] = match field {
+            "browser" | "age_ms" => Value::Null,
+            "lease_ms" => json!(0),
+            _ => json!(false),
+        };
+        let t: Target = serde_json::from_value(value).unwrap();
+        assert!(select(vec![t], &Value::Null).is_none(), "{field}");
+    }
+    let mut expired = yes();
+    expired.age_ms = Some(3000);
+    assert!(select(vec![expired], &Value::Null).is_none());
+    let old: Target = serde_json::from_value(
+        json!({"runtime_id":"tab","coglet_path":"/u/tab/page","visible":true,"here":true}),
+    )
+    .unwrap();
+    assert!(select(vec![old], &Value::Null).is_none());
+    let mut background = yes();
+    background.focused = false;
+    assert!(select(vec![yes(), background], &Value::Null).is_some());
 }
 
 #[tokio::test]
@@ -169,6 +111,20 @@ async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
     let server = tokio::spawn(async move {
         for op in ["describe", "act"] {
             let (mut stream, _) = listener.accept().await.unwrap();
+            let mut req = [0; 4096];
+            assert!(stream.read(&mut req).await.unwrap() > 0);
+            let body = json!({"targets":[{"runtime_id":"tab","coglet_path":"/user/example/runtimes/tab/page","visible":true,"here":true,"browser":"chrome","focused":true,"fresh":true,"age_ms":0,"lease_ms":3000}]}).to_string();
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            let (mut stream, _) = listener.accept().await.unwrap();
             let mut header = Vec::new();
             while !header.ends_with(b"\r\n\r\n") {
                 let mut byte = [0];
@@ -215,13 +171,17 @@ async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
         token: Some("aa.bb.cc".into()),
         base,
         target: target("https://shop.example", true, true),
+        expires: Instant::now(),
+        family: "chrome".into(),
+        invalid: false,
     };
     for cap in ["web_page.describe", "web_page.act"] {
         assert_eq!(
             page.perform(
                 cap,
                 json!({"payload_json":"{}"}),
-                Instant::now() + Duration::from_secs(60)
+                Instant::now() + Duration::from_secs(60),
+                || true
             )
             .await,
             json!({"untrusted_page":{"payload_json":"{}"}})
@@ -229,7 +189,12 @@ async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
     }
     server.await.unwrap();
     let timed = page
-        .perform("web_page.act", json!({"payload_json":"{}"}), Instant::now())
+        .perform(
+            "web_page.act",
+            json!({"payload_json":"{}"}),
+            Instant::now(),
+            || true,
+        )
         .await;
     assert_eq!(timed["error"], "deadline_exceeded");
 }
@@ -254,7 +219,7 @@ async fn discovery_refreshes_401_without_cogent_state_lock() {
                     .unwrap()
                     .starts_with("GET /v1/runtimes/page-coglets ")
             );
-            let body = json!({"targets":[{"coglet_path":"/user/example/runtimes/tab/page","origin":"https://shop.example","visible":true,"here":true}]}).to_string();
+            let body = json!({"targets":[{"coglet_path":"/user/example/runtimes/tab/page","runtime_id":"tab","visible":true,"here":true,"browser":"safari","focused":true,"fresh":true,"age_ms":0,"lease_ms":3000}]}).to_string();
             stream.write_all(format!("HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
         }
     });
@@ -270,4 +235,127 @@ async fn discovery_refreshes_401_without_cogent_state_lock() {
     ).await;
     assert!(page.is_some());
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn foreground_observation_is_pinned_and_never_retargets() {
+    use super::super::backend::AppPresenceBackend;
+    use iroh::SecretKey;
+    let root = tempfile::tempdir().unwrap();
+    let clock = crate::app_presence::clock::resume(root.path()).unwrap();
+    let kernel = crate::Kernel::open_with_presence_clock(
+        root.path(),
+        SecretKey::generate().public(),
+        Arc::new(|| Some(1)),
+        clock.clone(),
+    )
+    .unwrap();
+    let face = format!("coglet:{}", SecretKey::generate().public());
+    let backend = AppPresenceBackend::new(kernel, &face, clock).unwrap();
+    assert!(backend.page_foreground(None).is_none());
+    backend
+        .init_or_upsert_face(SecretKey::generate().public())
+        .await
+        .unwrap();
+    backend.set_face_present(true, "test").await.unwrap();
+    backend
+        .foreground(1, "com.apple.Safari".into())
+        .await
+        .unwrap();
+    let pinned = backend.page_foreground(Some(1)).unwrap();
+    assert_eq!(pinned.1, "com.apple.Safari");
+    backend
+        .foreground(2, "org.mozilla.firefox".into())
+        .await
+        .unwrap();
+    assert!(backend.page_foreground(Some(1)).is_none());
+    assert_ne!(backend.page_foreground(None).as_ref(), Some(&pinned));
+    backend
+        .foreground(3, "com.apple.finder".into())
+        .await
+        .unwrap();
+    assert!(browser_family(&backend.page_foreground(None).unwrap().1).is_none());
+    backend.reset_session();
+    assert!(backend.page_foreground(None).is_none());
+}
+
+#[tokio::test]
+async fn stale_ambiguous_disconnected_or_switched_targets_never_receive_ask() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for reason in [
+        "expired",
+        "delayed",
+        "ambiguous",
+        "disconnect",
+        "different",
+        "foreground",
+    ] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req = [0; 4096];
+            assert!(socket.read(&mut req).await.unwrap() > 0);
+            let mut t = json!({"runtime_id":"tab","coglet_path":"/user/example/runtimes/tab/page",
+                "visible":true,"here":true,"browser":"chrome","focused":true,"fresh":true,"age_ms":0,"lease_ms":3000});
+            if reason == "expired" {
+                t["lease_ms"] = json!(0);
+            }
+            if reason == "different" {
+                t["runtime_id"] = json!("another-tab");
+            }
+            if reason == "delayed" {
+                t["lease_ms"] = json!(1);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let targets = match reason {
+                "ambiguous" => vec![t.clone(), t],
+                "disconnect" => vec![],
+                _ => vec![t],
+            };
+            let body = json!({"targets": targets}).to_string();
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            assert!(
+                tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                    .await
+                    .is_err(),
+                "must not send ask"
+            );
+        });
+        let mut page = Page {
+            client: reqwest::Client::new(),
+            auth: Arc::new(Cogent::new(Settings {
+                url: base.clone(),
+                cloudflared: "/unused".into(),
+                stream_turn_logs: false,
+            })),
+            token: Some("aa.bb.cc".into()),
+            base,
+            target: target("", true, true),
+            expires: Instant::now(),
+            family: "chrome".into(),
+            invalid: false,
+        };
+        let result = page
+            .perform(
+                "web_page.describe",
+                json!({}),
+                Instant::now() + Duration::from_secs(1),
+                || reason != "foreground",
+            )
+            .await;
+        assert!(result.get("error").is_some(), "{reason}: {result}");
+        assert!(page.invalid);
+        server.await.unwrap();
+    }
 }
