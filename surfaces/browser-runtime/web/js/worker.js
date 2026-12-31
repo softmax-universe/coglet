@@ -99,7 +99,15 @@ function launch({ coglet_id: id, path, launch }) {
   const wal = `${journals}/${id.replace(/^coglet:/, "")}.wal`;
   core.command({ op: "open", coglet: id, wal, launch });
   const { budgets, subscriptions } = launch.manifest;
-  coglets.set(id, { wall: budgets.wall_time_us, subscriptions });
+  let audit = false;
+  try {
+    const hex = launch.files["/code/settings.json"];
+    if (typeof hex === "string" && hex.length <= 32768 && /^(?:[0-9a-f]{2})+$/i.test(hex)) {
+      const settings = JSON.parse(new TextDecoder().decode(Uint8Array.from(hex.match(/../g), b => parseInt(b, 16))));
+      audit = typeof settings.cogent === "string";
+    }
+  } catch { /* An unconfigured face cannot report. */ }
+  coglets.set(id, { wall: budgets.wall_time_us, subscriptions, audit });
   status("launched", { coglet: id, path });
 }
 
@@ -237,10 +245,10 @@ const fromCogora = {
   },
 };
 
-function pageEvent(kind, payload) {
+function pageEvent(kind, payload, only) {
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
-      if (!subscriptions.includes(kind)) continue;
+      if ((only && id !== only) || !subscriptions.includes(kind)) continue;
       try {
         core.command({ op: "deliver", coglet: id, kind, payload, correlation_id, now: now() });
       } catch (error) {
@@ -288,7 +296,9 @@ const fromPage = {
       if (ELSEWHERE || !id || typeof text !== "string" || new TextEncoder().encode(text).length > 4096) throw new Error("account face required");
       const response = await fetch(new URL("/v1/connect", COGORA), { credentials: "include", cache: "no-store", redirect: "error" });
       if (!response.ok || (await response.json()).state !== "account" || mine !== send || id !== runtime) throw new Error("account face required");
-      pageEvent("page.submit", { target: "babybear-audit", text });
+      const eligible = [...coglets].filter(([, c]) => c.audit && c.subscriptions.includes("page.submit"));
+      if (eligible.length !== 1) throw new Error("one configured face required");
+      pageEvent("page.submit", { target: "babybear-audit", text }, eligible[0][0]);
       post({ type: "reply", reply, ok: { admitted: true } });
     } catch { post({ type: "reply", reply, error: "audit control not admitted" }); }
   },

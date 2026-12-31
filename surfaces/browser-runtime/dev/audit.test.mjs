@@ -39,7 +39,7 @@ test('actual Worker reserves the control, rechecks account, and ignores ordinary
   let state = 'visitor', reads = 0;
   const context = { crypto:{ randomUUID:()=> 'a-b' }, now:()=>1, TextEncoder, URL, Error, JSON,
     ELSEWHERE:false, runtime:'r1', send:()=>{}, COGORA:new URL('https://account.test'),
-    core:{ command:m=>events.push(m) }, coglets:new Map([['face',{ subscriptions:['page.submit'] }]]),
+    core:{ command:m=>events.push(m) }, coglets:new Map([['face',{ subscriptions:['page.submit'], audit:true }]]),
     run:()=>{}, status:()=>{}, post:m=>replies.push(m),
     fetch:async()=>{ reads++; return { ok:true, json:async()=>({ state }) }; },
   };
