@@ -757,7 +757,11 @@ fn private_scope_follows_ordinary_helper_round_trip() {
         );
         // A second answer retains the private scope and original face, even after
         // another face became the news destination. It is never an unsolicited update.
-        f.hears(OTHER, "cogent.ask", json!({"number":20,"ask":{"text":"Hello","news":true}}));
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":20,"ask":{"text":"Hello","news":true}}),
+        );
         f.model();
         f.hears(HELPER, ANSWER, json!({"id":id,"text":MARKER}));
         let followup = f.sent();
