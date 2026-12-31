@@ -122,3 +122,44 @@ fn new_question_gets_binding_before_first_send_via_existing_health_contract() {
     restart(&mut lane);
     assert_eq!(kinds(&lane.say("gate", "/new-root/gate", "exception.handled", json!({"id":id,"result":yes()}))), [("/a", "exception.handled")]);
 }
+
+#[test]
+fn replaced_source_does_not_consume_original_question() {
+    let mut lane = Lane::new(json!({}));
+    lane.job("job");
+    lane.raise("a", "question", json!({"job":"0"}));
+    let id = pending(&lane);
+    lane.state.members.get_mut("a").unwrap().coglet = "replacement".into();
+    assert!(lane.gate(&id, &yes()).is_empty());
+    assert!(lane.state.raised[&id].is_open());
+}
+
+#[test]
+fn previous_raised_schema_reads_new_state_and_rollback_keeps_pending_question() {
+    // Exact previous Raised layout; Source and Ours are unchanged. Unknown
+    // additive fields are ignored by the previous serde reader.
+    #[derive(Serialize, Deserialize)]
+    struct PreviousRaised {
+        body: Value,
+        source: Source,
+        answer: Option<Value>,
+        sent: Option<(String, u64)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ours: Option<Ours>,
+    }
+    let mut lane = Lane::new(json!({}));
+    lane.job("job");
+    lane.raise("a", "question", json!({"job":"0"}));
+    let id = pending(&lane);
+    let before = serde_json::to_value(&lane.state.raised[&id]).unwrap();
+    let old: PreviousRaised = serde_json::from_value(before.clone()).unwrap();
+    let rollback = serde_json::to_value(old).unwrap();
+    for key in ["body", "source", "answer", "sent"] {
+        assert_eq!(rollback[key], before[key]);
+    }
+    lane.state.raised.insert(id.clone(), serde_json::from_value(rollback).unwrap());
+    restart(&mut lane);
+    assert!(lane.gate(&id, &yes()).is_empty());
+    assert!(lane.state.raised[&id].is_open());
+    assert_eq!(lane.state.requests.len(), 1);
+}
