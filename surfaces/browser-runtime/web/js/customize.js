@@ -159,7 +159,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   document.addEventListener("visibilitychange", paint);
   enabled();
   return { async navigate(where) {
-    if (!["talk", "customize", "settings"].includes(where) || (where === "settings" && $("tab-settings")?.hidden)) return false;
-    await tab(where === "customize", where === "settings"); return true;
+    if (!["talk", "customize", "settings", "diary"].includes(where) || (["settings", "diary"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
+    await tab(where === "customize", where === "settings", where === "diary"); return true;
   } };
 }
