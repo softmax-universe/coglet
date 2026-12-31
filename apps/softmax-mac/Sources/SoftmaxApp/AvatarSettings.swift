@@ -54,7 +54,10 @@ struct AvatarSettings: View {
             .accessibilityLabel("Bear preview")
             .accessibilityAddTraits(.isImage)
         }
-        .task(id: looks.scheme) { await pictures.load(looks: looks) }
+        // One bounded, synchronous raster pass also works in the native
+        // capture runner's nested AppKit loop; it needs no MainActor task hop.
+        .onAppear { pictures.load(looks: looks) }
+        .onChange(of: looks.scheme) { pictures.load(looks: looks) }
         Section("Bear") {
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(looks.bearChoices) { choice in
