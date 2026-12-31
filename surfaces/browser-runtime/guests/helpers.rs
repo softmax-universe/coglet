@@ -101,11 +101,16 @@ struct Held {
 fn prune(state: &mut State, now: u64) {
     state.news.clear();
     state.errands.retain(|e| {
-        !state.pending.iter().any(|p| p.id == e.id && p.helper == e.helper
-            && now.saturating_sub(p.created_at) > NEWS_TTL)
-            && e.held.as_ref().is_none_or(|h| now.saturating_sub(h.until) <= NEWS_TTL)
+        !state.pending.iter().any(|p| {
+            p.id == e.id && p.helper == e.helper && now.saturating_sub(p.created_at) > NEWS_TTL
+        }) && e
+            .held
+            .as_ref()
+            .is_none_or(|h| now.saturating_sub(h.until) <= NEWS_TTL)
     });
-    state.pending.retain(|p| now.saturating_sub(p.created_at) <= NEWS_TTL);
+    state
+        .pending
+        .retain(|p| now.saturating_sub(p.created_at) <= NEWS_TTL);
 }
 
 pub fn configured<H: Host>(ctx: &mut Context<'_, H>) -> Result<Helpers, HostError> {
@@ -265,43 +270,83 @@ pub fn requested<H: Host>(
 /// Deliver once, bound to the request even while its face waits for a newer model turn.
 #[allow(clippy::too_many_arguments)]
 pub fn heard<H: Host>(
-    ctx: &mut Context<'_, H>, manifest: &Value, from: &str, body: &Value,
-    past: &mut Past, store_past: &mut Vec<StoreTurn>, attached: bool, cause: &Event,
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    from: &str,
+    body: &Value,
+    past: &mut Past,
+    store_past: &mut Vec<StoreTurn>,
+    attached: bool,
+    cause: &Event,
 ) -> Result<(), HostError> {
     let raw = start(body["text"].as_str().unwrap_or_default().trim(), MAX_TEXT);
     let mut state: State = json_file(ctx, STATE)?;
     // Remember whether this was request-bound before pruning: expired ordinary answers
     // must not turn into unsolicited news either.
-    let bound = state.pending.iter().any(|p| p.helper == from && body["id"] == p.id);
+    let bound = state
+        .pending
+        .iter()
+        .any(|p| p.helper == from && body["id"] == p.id);
     prune(&mut state, ctx.logical_time);
-    let pending = state.pending.iter().position(|p| p.helper == from && body["id"] == p.id)
+    let pending = state
+        .pending
+        .iter()
+        .position(|p| p.helper == from && body["id"] == p.id)
         .map(|at| state.pending.remove(at));
-    let held = state.errands.iter().position(|e| e.helper == from && body["id"] == e.id)
+    let held = state
+        .errands
+        .iter()
+        .position(|e| e.helper == from && body["id"] == e.id)
         .and_then(|at| state.errands.remove(at).held);
     let text = format!("From my helper {}: {raw}", name(from));
     let delivery = if let Some(held) = held {
-        Some((held.from, held.number, json!({"say": joined(&held.words, &text)})))
+        Some((
+            held.from,
+            held.number,
+            json!({"say": joined(&held.words, &text)}),
+        ))
     } else if let Some(pending) = pending {
-        pending.origin.filter(|_| pending.takes_news)
+        pending
+            .origin
+            .filter(|_| pending.takes_news)
             .map(|face| (face, json!(0), json!({"news": text})))
     } else if !attached && !bound {
-        state.face.clone().map(|face| (face, json!(0), json!({"news": text})))
-    } else { None };
+        state
+            .face
+            .clone()
+            .map(|face| (face, json!(0), json!({"news": text})))
+    } else {
+        None
+    };
     save(ctx, &mut state)?;
-    if !raw.is_empty() && let Some((face, number, body)) = delivery
-        && reply(ctx, manifest, &face, number, body, cause).is_ok() {
+    if !raw.is_empty()
+        && let Some((face, number, body)) = delivery
+        && reply(ctx, manifest, &face, number, body, cause).is_ok()
+    {
         if attached {
-            store_past.push(StoreTurn { face, helper: from.into(), text: raw.into(), at: ctx.logical_time });
+            store_past.push(StoreTurn {
+                face,
+                helper: from.into(),
+                text: raw.into(),
+                at: ctx.logical_time,
+            });
             crate::talk::prune_store(store_past, ctx.logical_time);
         } else {
-            past.push((format!("(I said nothing. My helper {} wrote.)", name(from)), format!("{FROM}{raw}")));
+            past.push((
+                format!("(I said nothing. My helper {} wrote.)", name(from)),
+                format!("{FROM}{raw}"),
+            ));
         }
     }
     Ok(())
 }
 
 fn joined(words: &str, text: &str) -> String {
-    if words.trim().is_empty() { text.into() } else { format!("{}\n\n{text}", words.trim()) }
+    if words.trim().is_empty() {
+        text.into()
+    } else {
+        format!("{}\n\n{text}", words.trim())
+    }
 }
 
 pub fn waiting<H: Host>(ctx: &mut Context<'_, H>) -> Result<Vec<String>, HostError> {
@@ -311,19 +356,37 @@ pub fn waiting<H: Host>(ctx: &mut Context<'_, H>) -> Result<Vec<String>, HostErr
 
 /// Failed sends are never retried or redirected to the last active face.
 pub fn came_back<H: Host>(
-    ctx: &mut Context<'_, H>, manifest: &Value, outcome: &Value, cause: &Event,
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    outcome: &Value,
+    cause: &Event,
 ) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
     prune(&mut state, ctx.logical_time);
-    if let Some(at) = state.errands.iter().position(|e| e.send.as_ref().is_some_and(|id| outcome["id"] == *id)) {
+    if let Some(at) = state
+        .errands
+        .iter()
+        .position(|e| e.send.as_ref().is_some_and(|id| outcome["id"] == *id))
+    {
         if outcome["status"] == "failed" {
             let errand = state.errands.remove(at);
-            let pending = state.pending.iter().position(|p| p.id == errand.id && p.helper == errand.helper)
+            let pending = state
+                .pending
+                .iter()
+                .position(|p| p.id == errand.id && p.helper == errand.helper)
                 .map(|at| state.pending.remove(at));
-            let why = format!("I could not reach my helper {}, so it did not get my request.", name(&errand.helper));
+            let why = format!(
+                "I could not reach my helper {}, so it did not get my request.",
+                name(&errand.helper)
+            );
             let delivery = match errand.held {
-                Some(held) => Some((held.from, held.number, json!({"say": joined(&held.words, &why)}))),
-                None => pending.and_then(|p| p.origin.filter(|_| p.takes_news))
+                Some(held) => Some((
+                    held.from,
+                    held.number,
+                    json!({"say": joined(&held.words, &why)}),
+                )),
+                None => pending
+                    .and_then(|p| p.origin.filter(|_| p.takes_news))
                     .map(|face| (face, json!(0), json!({"news": why}))),
             };
             save(ctx, &mut state)?;
@@ -331,8 +394,11 @@ pub fn came_back<H: Host>(
                 let _ = reply(ctx, manifest, &face, number, body, cause);
             }
             return Ok(());
-        } else if state.errands[at].held.is_some() { state.errands[at].send = None; }
-        else { state.errands.remove(at); }
+        } else if state.errands[at].held.is_some() {
+            state.errands[at].send = None;
+        } else {
+            state.errands.remove(at);
+        }
     }
     save(ctx, &mut state)
 }

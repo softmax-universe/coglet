@@ -38,7 +38,9 @@ pub struct StoreTurn {
 pub fn prune_store(past: &mut Vec<StoreTurn>, now: u64) {
     past.retain(|e| now.saturating_sub(e.at) <= 300_000_000);
     while past.len() > 4 || serde_json::to_vec(past).map_or(usize::MAX, |b| b.len()) > 8192 {
-        if past.is_empty() { break; }
+        if past.is_empty() {
+            break;
+        }
         past.remove(0);
     }
 }
@@ -46,9 +48,16 @@ pub fn prune_store(past: &mut Vec<StoreTurn>, now: u64) {
 #[cfg(feature = "cogent")]
 pub fn store_rules(past: &[StoreTurn], face: &str, now: u64) -> String {
     let mut rules = String::new();
-    for entry in past.iter().filter(|e| e.face == face && now.saturating_sub(e.at) <= 300_000_000) {
-        rules += &format!("\n\n<store-reference>\n{}From helper {}: {}\n</store-reference>",
-            crate::helpers::FROM, entry.helper, entry.text);
+    for entry in past
+        .iter()
+        .filter(|e| e.face == face && now.saturating_sub(e.at) <= 300_000_000)
+    {
+        rules += &format!(
+            "\n\n<store-reference>\n{}From helper {}: {}\n</store-reference>",
+            crate::helpers::FROM,
+            entry.helper,
+            entry.text
+        );
     }
     rules
 }

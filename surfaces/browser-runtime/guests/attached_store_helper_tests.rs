@@ -114,15 +114,15 @@ fn store_answer_survives_new_question_before_or_after_send_outcome() {
         let news = f.sent();
         assert_eq!(news.len(), 1);
         assert_eq!(news[0].1, FACE);
-        assert_eq!(news[0].3["news"], "From my helper notes: Blue note after question");
+        assert_eq!(
+            news[0].3["news"],
+            "From my helper notes: Blue note after question"
+        );
         f.model_says(&model, "Hello.");
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].3["number"], 2);
-        assert_eq!(
-            sent[0].3["say"],
-            "Hello."
-        );
+        assert_eq!(sent[0].3["say"], "Hello.");
     }
 }
 
@@ -302,7 +302,10 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
             );
             let news = f.sent();
             assert_eq!(news[0].1, FACE);
-            assert_eq!(news[0].3["news"], "From my helper notes: Blue private fixture");
+            assert_eq!(
+                news[0].3["news"],
+                "From my helper notes: Blue private fixture"
+            );
         }
         f.hears(
             OTHER,
@@ -323,10 +326,7 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
         f.model_says(&model, "Welcome back.");
         let sent = f.sent();
         assert_eq!(sent[0].1, FACE);
-        assert_eq!(
-            sent[0].3["say"],
-            "Welcome back."
-        );
+        assert_eq!(sent[0].3["say"], "Welcome back.");
     }
 }
 

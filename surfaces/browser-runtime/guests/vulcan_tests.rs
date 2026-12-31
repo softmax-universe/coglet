@@ -100,7 +100,10 @@ fn vulcan_answer_does_not_drain_owner_helper_news() {
         ANSWER,
         json!({"id": helper, "text": "Lanes: garden."}),
     );
-    assert_eq!(f.sent()[0].3["news"], "From my helper cards: Lanes: garden.");
+    assert_eq!(
+        f.sent()[0].3["news"],
+        "From my helper cards: Lanes: garden."
+    );
     f.hears(
         SITE,
         "vulcan.ask",

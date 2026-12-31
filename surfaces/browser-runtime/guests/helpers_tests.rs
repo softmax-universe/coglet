@@ -276,8 +276,15 @@ fn a_late_answer_reaches_the_owner() {
     assert_eq!(news[0].3["news"], "From my helper cards: The card is done.");
     f.came_back(json!({"id": news[0].0, "status": "failed"}));
     // Failure drops the notice; a later ordinary unsolicited update is independent.
-    f.hears(HELPER, ANSWER, json!({"id": id, "text": "It was reopened."}));
-    assert_eq!(f.sent()[0].3["news"], "From my helper cards: It was reopened.");
+    f.hears(
+        HELPER,
+        ANSWER,
+        json!({"id": id, "text": "It was reopened."}),
+    );
+    assert_eq!(
+        f.sent()[0].3["news"],
+        "From my helper cards: It was reopened."
+    );
     f.owner_asks(2, "Hello");
     let (model, _) = f.model();
     f.model_says(&model, "Hi.");
@@ -317,14 +324,14 @@ fn an_older_answer_takes_no_news() {
     f.owner_asks(3, "Two");
     let (second, _) = f.model();
     f.hears(HELPER, ANSWER, json!({"id": id, "text": "Lanes: garden."}));
-    assert_eq!(f.sent()[0].3["news"], "From my helper cards: Lanes: garden.");
+    assert_eq!(
+        f.sent()[0].3["news"],
+        "From my helper cards: Lanes: garden."
+    );
     f.model_says(&first, "First.");
     assert_eq!(f.sent()[0].3["say"], "First.");
     f.model_says(&second, "Second.");
-    assert_eq!(
-        f.sent()[0].3["say"],
-        "Second."
-    );
+    assert_eq!(f.sent()[0].3["say"], "Second.");
 }
 
 #[test]
@@ -334,12 +341,12 @@ fn a_newer_question_or_an_unreachable_helper() {
     f.owner_asks(2, "Never mind, what is new?");
     let (model, _) = f.model();
     f.hears(HELPER, ANSWER, json!({"id": id, "text": "Lanes: garden."}));
-    assert_eq!(f.sent()[0].3["news"], "From my helper cards: Lanes: garden.");
-    f.model_says(&model, "Not much.");
     assert_eq!(
-        f.sent()[0].3["say"],
-        "Not much."
+        f.sent()[0].3["news"],
+        "From my helper cards: Lanes: garden."
     );
+    f.model_says(&model, "Not much.");
+    assert_eq!(f.sent()[0].3["say"], "Not much.");
     f.came_back(json!({"id": send, "status": "ok"}));
 
     let mut f = Fake::configured();
@@ -505,7 +512,8 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
         // New Cogents never emit this field. Old Cogents can during rollout.
         let news = "From my helper cards: Legacy fixture";
         old.truncate(1);
-        old[0].3 = json!({"say": format!("Old answer.\n\n{news}"), "helper_news": news, "number": 1});
+        old[0].3 =
+            json!({"say": format!("Old answer.\n\n{news}"), "helper_news": news, "number": 1});
         // The newer question exists at Babybear before Cogent even hears it.
         let second = submit(&mut face);
         assert!(deliver(&mut face, HELPER, &old[0].3).is_empty());
@@ -517,10 +525,7 @@ fn news_in_a_superseded_answer_is_shown_without_reviving_that_answer() {
         assert!(!news.contains("Old answer."));
         cogent.came_back(json!({"id": old[0].0, "status": "ok"}));
         let state: State = serde_json::from_slice(&cogent.files[STATE]).unwrap();
-        assert!(
-            state.news.is_empty(),
-            "new Cogents never queue news"
-        );
+        assert!(state.news.is_empty(), "new Cogents never queue news");
         let args = serde_json::to_value(&second[0].args).unwrap();
         cogent.hears(
             FACE,
@@ -582,7 +587,10 @@ fn only_news_that_survives_babybears_render_budget_is_delivered() {
             let notices = cogent.sent();
             assert_eq!(notices.len(), 3);
             for (at, notice) in notices.iter().enumerate() {
-                assert_eq!(notice.3["news"], format!("From my helper cards: {}", news[at]));
+                assert_eq!(
+                    notice.3["news"],
+                    format!("From my helper cards: {}", news[at])
+                );
             }
         }
         let answer = if number == 1 {
@@ -711,8 +719,5 @@ fn ordinary_unsolicited_news_still_crosses_faces_within_ttl() {
     );
     let (model, _) = f.model();
     f.model_says(&model, "Hi.");
-    assert_eq!(
-        f.sent()[0].3["say"],
-        "Hi."
-    );
+    assert_eq!(f.sent()[0].3["say"], "Hi.");
 }

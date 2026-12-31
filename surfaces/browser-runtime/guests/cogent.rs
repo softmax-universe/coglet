@@ -276,7 +276,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if !helpers.is_empty() && (helpers.contains_key(from) || kind == helpers::ANSWER) {
                     if helpers.contains_key(from) && kind == helpers::ANSWER {
                         let mut talk: Talk = read(ctx)?;
-                        helpers::heard(ctx, &manifest, from, &body, &mut talk.past, &mut talk.store_past, attached, event)?;
+                        helpers::heard(
+                            ctx,
+                            &manifest,
+                            from,
+                            &body,
+                            &mut talk.past,
+                            &mut talk.store_past,
+                            attached,
+                            event,
+                        )?;
                         forget(&mut talk.past);
                         keep(ctx, &talk)?;
                     }
@@ -483,7 +492,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += ELSEWHERE;
                     }
                     if !scoped {
-                        rules += &crate::talk::store_rules(&talk.store_past, from, ctx.logical_time);
+                        rules +=
+                            &crate::talk::store_rules(&talk.store_past, from, ctx.logical_time);
                     }
                     if !scoped && let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
@@ -669,8 +679,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         if helpers.contains_key(path) {
                             // A face that asked again shows only the answer to that.
                             let words = text("words");
-                            let hold = (!older).then_some((to.as_str(), number, words, helpers::WAIT));
-                            helpers::ask(ctx, &manifest, (path, request), &to, asks["takes_news"] == true, hold, event)?;
+                            let hold =
+                                (!older).then_some((to.as_str(), number, words, helpers::WAIT));
+                            helpers::ask(
+                                ctx,
+                                &manifest,
+                                (path, request),
+                                &to,
+                                asks["takes_news"] == true,
+                                hold,
+                                event,
+                            )?;
                             continue;
                         }
                         body = json!({"say": "I have no such helper, so nothing was asked."});
