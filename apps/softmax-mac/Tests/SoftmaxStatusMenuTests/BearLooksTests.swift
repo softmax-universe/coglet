@@ -227,7 +227,10 @@ final class BearLooksTests: XCTestCase {
         let pictures = AvatarPictures()
         pictures.load(looks: looks)
         XCTAssertEqual(Set(pictures.images.keys), ["classic", "bramble"])
+        let preview = try XCTUnwrap(pictures.classicPreview)
+        XCTAssertFalse(preview === pictures.images["classic"], "preview omits the tile's floating shadow")
         pictures.load(looks: looks)
+        XCTAssertTrue(preview === pictures.classicPreview, "palette changes need no classic preview redraw")
         looks.bear = "bramble"
         pictures.load(looks: looks)
         XCTAssertEqual(provider.thumbnailSchemes, ["original"])
