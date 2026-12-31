@@ -856,6 +856,8 @@ class Babybear extends HTMLElement {
       if (faces.delete(this) && !faces.size) leaveFace();
       this.#settle();
     });
+    // Visibility belongs to this DOM attachment, not the previous placement.
+    this.#onscreen = false;
     this.#intersection?.disconnect(); this.#stage?.dispose();
     this.#quiet(); // Input and late audio are gated by isConnected immediately.
     document.removeEventListener("visibilitychange", this.#visible);
