@@ -16,6 +16,12 @@ import BabybearFace
         var rendered: [String: CGImage] = [:]
         let palette = looks.scheme
         for choice in looks.bearChoices {
+            #if SOFTMAX_TEST_HOST
+            let started = ProcessInfo.processInfo.systemUptime
+            defer {
+                print("Avatar raster \(choice.id): \(ProcessInfo.processInfo.systemUptime - started)s")
+            }
+            #endif
             let image: CGImage?
             if choice == BearCatalog.classic {
                 let renderer = ImageRenderer(content: FloatingBear(expression: BearBehaviour.resting,
