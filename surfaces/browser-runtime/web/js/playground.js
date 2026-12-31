@@ -144,7 +144,7 @@ bear.page = (unasked, voice) => {
   if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
   if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
-  return ownerSettings.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
+  return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 let pageTurn = Promise.resolve();
 bear.act = (lines) => {
