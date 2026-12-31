@@ -33,6 +33,7 @@ import SwiftUI
     @Published private(set) var searchOutcome: SearchOutcome = .idle
     var searching: Bool { searchOutcome == .pending }
     private var searchData: Data?
+    let thumbnails: PDFThumbnails
     private let worker: PDFSearchWorker
     private var cancellation: PDFSearchWorker.Cancellation?
     private var generation = UUID()
