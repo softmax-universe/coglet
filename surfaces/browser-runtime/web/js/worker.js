@@ -304,6 +304,7 @@ function connection() {
         pageFeature = pageAnnounced = false;
         endFace();
         face = undefined;
+        faceLeft = false;
         faceFeature = false;
         runtime = undefined;
         checked = -Infinity;
