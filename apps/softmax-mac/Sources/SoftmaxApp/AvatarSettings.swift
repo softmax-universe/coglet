@@ -87,6 +87,7 @@ struct AvatarSettings: View {
                             BearFaceView(expression: BearBehaviour.resting, pokeable: false)
                         }
                     }
+                    .environment(\.floatingFace, .quiet)
                 }
             }
             .frame(width: 112, height: 112)
