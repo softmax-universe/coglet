@@ -607,8 +607,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     chrome,
                     form,
                     picture,
-                    // A reference-derived helper request could copy private words into
-                    // another helper's shared history. Direct named searches stay available.
                     helpers: may_ask && !store_scoped,
                     takes_news: body["ask"]["news"] == true,
                     scoped,
