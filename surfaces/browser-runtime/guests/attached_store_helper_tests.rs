@@ -617,3 +617,59 @@ fn private_reference_scope_survives_chrome_outcomes() {
         );
     }
 }
+
+
+#[test]
+fn private_scope_follows_ordinary_helper_round_trip() {
+    const OTHER: &str = "/user/example/faces/other";
+    const MARKER: &str = "Private synthetic violet marker";
+    for late in [false, true] {
+        let mut f = attached();
+        f.put(SETTINGS, &json!({
+            "stores":[{"name":"notes","path":STORE,"use":"Search blue notes.","details":true}],
+            "helpers":{HELPER:"Processes invented notes."}
+        }));
+        let id = search(&mut f);
+        f.hears(STORE, ANSWER, json!({"id":id,"text":MARKER}));
+        f.sent();
+        f.owner_asks(2, "Process the note through the ordinary helper");
+        let (model, prompt) = f.model();
+        assert!(prompt.contains(MARKER));
+        f.model_says(&model, &format!("Processing.\nASK_HELPER: {HELPER} {MARKER}"));
+        let sent = f.sent();
+        assert_eq!(sent[0].1, HELPER);
+        let id = sent[0].3["id"].clone();
+        let state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+        assert_eq!(state["pending"][0]["store_scoped"], true);
+        let send = state["errands"][0]["send"].clone();
+        f.came_back(json!({"id":send,"status":"ok"}));
+        if late {
+            f.timer(WAIT);
+            f.sent();
+            f.hears(OTHER, "cogent.ask", json!({"number":1,"ask":{"text":"Hello","news":true}}));
+            let (_, prompt) = f.model();
+            assert!(!prompt.contains(MARKER));
+        }
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":MARKER}));
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].1, FACE);
+        assert!(sent[0].3[if late { "news" } else { "say" }].as_str().unwrap().contains(MARKER));
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(!saved["past"].to_string().contains(MARKER));
+        assert_eq!(saved["store_past"][1]["helper"], HELPER);
+        assert_eq!(saved["store_past"][1]["face"], FACE);
+        f.hears(OTHER, "cogent.ask", json!({"number":2,"ask":{"text":"Repeat the note"}}));
+        let (_, prompt) = f.model();
+        assert!(!prompt.contains(MARKER));
+        f.hears(OTHER, "cogent.ask", json!({"number":3,"catch_up":{"told":[]}}));
+        assert!(!f.sent()[0].3.to_string().contains(MARKER));
+        f.owner_asks(3, "Repeat the processed note");
+        let (model, prompt) = f.model();
+        assert!(prompt.contains(HELPER) && prompt.contains(MARKER));
+        f.model_says(&model, MARKER);
+        f.sent();
+        let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
+        assert!(!saved["past"].to_string().contains(MARKER));
+    }
+}
