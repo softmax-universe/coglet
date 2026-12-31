@@ -60,7 +60,7 @@
 //   made no sense. Both wait for `prepared`, a promise, if the page sets one.
 // - `keep(TEXT)` leaves a text with the cogent, and `recall()` gets it, in any browser. It
 //   resolves to "" if there is none, and fails if the cogent did not say.
-import { draw } from "./babybear/draw.js";
+import { FaceStage } from "./babybear/face-stage.js";
 import expressions from "./babybear/expressions.js";
 import { prepare } from "./babybear/picture.js";
 import { CompactPlayer } from "./babybear/compact.js";
