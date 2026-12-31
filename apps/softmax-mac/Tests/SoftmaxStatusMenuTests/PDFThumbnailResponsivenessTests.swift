@@ -8,7 +8,7 @@ import XCTest
     private func fixture(pages: Int = 2, pageSize: CGSize = CGSize(width: 400, height: 500)) throws -> URL {
         let data = NSMutableData()
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))
-        var box = CGRect(x: 0, y: 0, width: 400, height: 500)
+        var box = CGRect(origin: .zero, size: pageSize)
         let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
         for _ in 0..<pages {
             context.beginPDFPage(nil)
