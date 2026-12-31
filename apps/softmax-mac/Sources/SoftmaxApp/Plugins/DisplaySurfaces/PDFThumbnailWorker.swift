@@ -69,8 +69,8 @@ final class PDFThumbnailWorker: @unchecked Sendable {
 
     func show(_ page: Int) {
         guard data != nil, (1...pages).contains(page) else { return }
+        if images[page] != nil { touch(page); return }
         if !visible.contains(page) { visible.append(page) }
-        if images[page] != nil { touch(page) }
         start()
     }
     func hide(_ page: Int) { visible.removeAll { $0 == page } }
