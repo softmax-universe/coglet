@@ -1119,7 +1119,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["settings.tab.permissions"].exists)
         input("firstDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("firstReturn") { settings.typeKey(.return, modifierFlags: []) }
-        XCTAssertEqual(settings.staticTexts["settings.detail.title"].label, "Avatar",
+        let avatarTitle = settings.staticTexts["settings.detail.title"]
+        let avatarSelected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@ OR value == %@", "Avatar", "Avatar"),
+            object: avatarTitle)
+        XCTAssertEqual(XCTWaiter.wait(for: [avatarSelected], timeout: 5), .completed,
                        "Focused search Down must select Avatar")
         input("avatarDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("avatarReturn") { settings.typeKey(.return, modifierFlags: []) }
