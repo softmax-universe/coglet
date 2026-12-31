@@ -11,7 +11,8 @@ import XCTest
                 for message in ["Opening 3D model…", "This model could not be opened."] {
                     let host = NSHostingView(rootView: Scene3DStatusCaption(text: message)
                         .environment(\.softmaxTextScale, scale).environment(\.colorScheme, scheme))
-                    host.sizingOptions = []
+                    // Keep hosting size constraints enabled: fittingSize must measure the
+                    // SwiftUI caption, not the zero constraint size produced by sizingOptions = [].
                     let size = CGSize(width: 320, height: 84)
                     let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                         styleMask: [.borderless], backing: .buffered, defer: false)
