@@ -37,7 +37,8 @@ import SwiftUI
 
     init(audio: DisplayAudio, policy: DisplayURLPolicy,
          load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) },
-         decodeWaveform: @escaping DecodeWaveform = { await AudioWaveform.peaks(data: $0, pathExtension: $1) }) {
+         decodeWaveform: @escaping DecodeWaveform = { await AudioWaveform.peaks(data: $0, pathExtension: $1) },
+         preparePlayback: @escaping PreparePlayback = { try PreparedAudioPlayback(data: $0) }) {
         self.audio = audio
         self.policy = policy
         self.load = load
