@@ -15,7 +15,8 @@ struct DisplaySurfacesSettings: View {
     @Environment(\.colorScheme) private var scheme
 
     /// `failure` and `errorFrameChanged` are for layout tests.
-    init(model: ShellModel, failure: String? = nil, errorFrameChanged: ((CGRect) -> Void)? = nil) {
+    init(model: ShellModel, failure: String? = nil, errorFrameChanged: ((CGRect) -> Void)? = nil,
+         layoutFrameChanged: ((String, CGRect) -> Void)? = nil) {
         self.model = model
         _manager = ObservedObject(wrappedValue: model.displaySurfaces)
         _failure = State(initialValue: failure)
