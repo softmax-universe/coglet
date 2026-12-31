@@ -45,6 +45,18 @@ pub fn prune_store(past: &mut Vec<StoreTurn>, now: u64) {
     }
 }
 
+/// Preserve private follow-ups in the same bounded, face-only reference history.
+#[cfg(feature = "cogent")]
+pub fn remember_store(past: &mut Vec<StoreTurn>, face: &str, said: &str, answer: &str, now: u64) {
+    past.push(StoreTurn {
+        face: face.into(),
+        helper: "conversation".into(),
+        text: format!("Person said: {said}\nMy answer: {answer}"),
+        at: now,
+    });
+    prune_store(past, now);
+}
+
 #[cfg(feature = "cogent")]
 pub fn store_rules(past: &[StoreTurn], face: &str, now: u64) -> String {
     let mut rules = String::new();

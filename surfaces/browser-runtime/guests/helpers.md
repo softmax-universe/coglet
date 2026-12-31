@@ -94,3 +94,5 @@ not retained in shared conversation history, including helper-request summaries
 and subsequent Chrome task outcomes. This scope travels with the waiting turn and
 helper request binding, including ordinary helpers. Delivered derived helper results
 enter the same bounded face-private reference list, never shared history.
+Completed model exchanges using private references are also retained there, so
+matching-face follow-ups work without exporting them to other faces or catch_up.
