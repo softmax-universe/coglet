@@ -143,7 +143,9 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
 bear.page = (unasked, voice) => {
   if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
   if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
-  const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
+  const selection = getSelection();
+  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings"));
+  const picked = unasked || privateSelection ? "" : String(selection).trim().slice(0, 500);
   return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 let pageTurn = Promise.resolve();
