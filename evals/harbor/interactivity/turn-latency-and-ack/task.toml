@@ -1,0 +1,10 @@
+[metadata]
+id = "turn-latency-and-ack"
+type = "interactivity"
+description = "Drive 20 offline Face turns and grade production turn.latency snapshots."
+pass_threshold = 1.0
+mode = "offline_evidence_scorer"
+digest_deps = ["../driver", "../grade.mjs", "../../../../coglets/face", "../../../../sdk/guest-rust", "../../../../sdk/fast-loop", "../../../../sdk/decision-core", "../../../../crates/coglet-types", "../../../../crates/coglet-extension-catalog", "../../../../crates/coglet-runtime/src/heard.rs", "../../../../crates/coglet-runtime/src/trace/latency.rs", "../../../../spec", "../../../../rust-toolchain.toml"]
+
+[verifier]
+timeout_sec = 60

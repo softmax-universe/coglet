@@ -1,0 +1,10 @@
+[metadata]
+id = "barge-in-heard-honesty"
+type = "interactivity"
+description = "Interrupt a 3000 ms speech fixture at 1200 ms; inspect persisted runtime.heard bytes."
+pass_threshold = 1.0
+mode = "offline_evidence_scorer"
+digest_deps = ["../driver", "../grade.mjs", "../../../../coglets/face", "../../../../sdk/guest-rust", "../../../../sdk/fast-loop", "../../../../sdk/decision-core", "../../../../crates/coglet-types", "../../../../crates/coglet-extension-catalog", "../../../../crates/coglet-runtime/src/heard.rs", "../../../../crates/coglet-runtime/src/trace/latency.rs", "../../../../spec", "../../../../rust-toolchain.toml"]
+
+[verifier]
+timeout_sec = 60
