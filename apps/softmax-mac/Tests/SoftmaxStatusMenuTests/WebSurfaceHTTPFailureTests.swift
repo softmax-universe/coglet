@@ -23,6 +23,14 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
         return (owner, web)
     }
 
+    func testHTTPFixtureReturnsWithANonZeroLoopbackPort() async throws {
+        let server = try await HTTPFixture()
+        defer { server.stop() }
+        let url = server.url("/ready")
+        XCTAssertEqual(url.host, "127.0.0.1")
+        XCTAssertGreaterThan(try XCTUnwrap(url.port), 0)
+    }
+
     func testHTML404And503RetryTheRequestedURLAndRecoverTo200() async throws {
         for (status, fragment) in [(404, ""), (503, ""), (404, "#section"), (503, "#section")] {
             let server = try await HTTPFixture()
