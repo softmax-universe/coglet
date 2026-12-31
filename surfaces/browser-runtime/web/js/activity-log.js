@@ -84,7 +84,12 @@ export function activityLog({ navigate }) {
       loaded = value;
       say(value.entries.length ? "Activity snapshot loaded." : "No matching rows in this bounded snapshot. This does not mean there was no past conversation.");
       return true;
-    } catch (error) { if (run === epoch) say(error.message); return false; }
+    } catch (error) {
+      // JSON/network errors can contain response fragments; never echo them into the page.
+      if (run === epoch) say(error.message === "Invalid activity response." || error.message === "Invalid activity entry." ? "Invalid activity response." :
+        "Activity unavailable. Private telemetry may not be available to this browser. Refresh to try again.");
+      return false;
+    }
     finally { if (run === epoch) { busy = false; paint(); } }
   }
   for (const key of ["kind", "q", "limit"]) $(`log-${key}`).addEventListener("input", event => edit(key, event.target.value));
