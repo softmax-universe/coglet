@@ -72,6 +72,7 @@ import XCTest
             _ = session.apply(.init(page: 2, search: "", sidebar: .thumbnails))
             session.thumbnails.show(1); session.thumbnails.hide(1)
         }
+        try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(first === session.thumbnails.images[1], "Unrelated updates reuse the finished image")
         for page in 2...(PDFThumbnails.capacity + 1) {
             session.thumbnails.show(page)
