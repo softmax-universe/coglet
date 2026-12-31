@@ -101,6 +101,42 @@ for (const kind of ["web", "extension"]) {
   });
 }
 
+for (const kind of ["web", "extension"]) {
+  for (const pending of [false, true]) {
+    test(`${kind} rejoining after explicit leave ${pending ? "before" : "after"} admission gets a fresh connection`, async () => {
+      const it = await worker(kind);
+      const old = connections[0];
+      if (!pending) { joined(); it.answer(ME, kind); }
+      it.say({ type: "face-leave" });
+      assert.equal(ended, 0, "leaving alone does not interrupt runtime work");
+      it.say({ type: "face-join", kind });
+      assert.equal(ended, 1, "a terminal participation requires a fresh connection");
+      const count = old.sent.length;
+      await new Promise(setImmediate); // The reconnect delay is scheduled after close.
+      pass(1000);
+      await new Promise(setImmediate);
+      assert.equal(connections.length, 2);
+      assert.equal(old.sent.filter(({ type }) => type === "face_join").length, 1);
+      assert.equal(connections[1].sent.filter(({ type }) => type === "face_join").length, 1);
+      assert.deepEqual(it.state(), [false, undefined, null]);
+      old.frame({ type: "face_joined", generation: ME });
+      old.frame({ type: "face_state", generation: ME, request: 1, revision: 99,
+        winner_generation: ME, winner_kind: kind, lease_ms: 15000 });
+      assert.equal(old.sent.length, count, "late admission cannot send on the old connection");
+      assert.deepEqual(it.state(), [false, undefined, null], "old winner cannot activate the replacement");
+      server.frame({ type: "face_joined", generation: OTHER });
+      assert.deepEqual(it.faces().at(-1), { type: "face_poll", generation: OTHER, request: 1 });
+      it.answer(null, null, { generation: OTHER });
+      assert.deepEqual(it.state(), [false, undefined, null], "the new participation respects lease drain");
+      pass(4000);
+      it.answer(OTHER, kind, { generation: OTHER, lease_ms: 15000 });
+      assert.deepEqual(it.state(), [true, false, kind]);
+      it.say({ type: "face-leave" });
+      assert.deepEqual(it.faces().at(-1), { type: "face_leave", generation: OTHER });
+    });
+  }
+}
+
 test("a page that does not ask never joins", async () => {
   const it = await worker();
   pass(60_000);
