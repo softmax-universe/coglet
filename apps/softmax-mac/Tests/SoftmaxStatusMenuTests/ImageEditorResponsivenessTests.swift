@@ -122,8 +122,9 @@ private final class HeldImageRender: @unchecked Sendable {
             let deadline = ContinuousClock.now.advanced(by: .seconds(2))
             repeat {
                 host.layoutSubtreeIfNeeded()
-                if Set(frames.keys) == Set(["copy", "save", "drag"]) { return }
+                // Let pending layout tasks publish before inspecting the snapshot.
                 try await Task.sleep(for: .milliseconds(5))
+                if Set(frames.keys) == Set(["copy", "save", "drag"]) { return }
             } while ContinuousClock.now < deadline
             XCTFail("Export geometry did not settle: \(frames.keys.sorted())")
         }
