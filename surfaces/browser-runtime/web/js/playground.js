@@ -141,7 +141,8 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
   if (on && !on.thing) world.saw(`clicked on ${on.text}`, undefined, on.more); // The world tells about the rest.
 });
 bear.page = (unasked, voice) => {
-  if (!$("settings").hidden) return ownerSettings.describe();
+  if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
+  if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe();
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
   return ownerSettings.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
