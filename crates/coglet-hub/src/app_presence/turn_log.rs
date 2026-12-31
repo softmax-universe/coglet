@@ -148,7 +148,11 @@ impl TurnLog {
     /// Numeric-only phase observation; names are fixed at the call sites.
     pub fn phase(&self, name: &'static str, began: Instant) {
         let completed = Instant::now();
-        self.step_at(name, completed, json!({"took_ms": completed.duration_since(began).as_millis() as u64}));
+        self.step_at(
+            name,
+            completed,
+            json!({"took_ms": completed.duration_since(began).as_millis() as u64}),
+        );
     }
     /// Adds a step, with the time since the turn began.
     pub fn step(&self, kind: &str, value: Value) {
@@ -156,7 +160,9 @@ impl TurnLog {
     }
     /// A producer's monotonic completion, not the later channel receipt.
     pub fn step_at(&self, kind: &str, completed: Instant, value: Value) {
-        let at = completed.saturating_duration_since(self.0.began).as_millis() as u64;
+        let at = completed
+            .saturating_duration_since(self.0.began)
+            .as_millis() as u64;
         let mut step = json!({"step": kind, "at_ms": at});
         if let (Some(step), Value::Object(value)) = (step.as_object_mut(), value) {
             step.extend(value);
@@ -491,27 +497,40 @@ mod tests {
     fn delayed_receipts_preserve_overlapping_producer_intervals() {
         let (writer, _) = sync_channel(WAITING);
         let began = Instant::now() - Duration::from_secs(10);
-        let log = TurnLog(Arc::new(Entry { writer, began, body: Mutex::default() }));
+        let log = TurnLog(Arc::new(Entry {
+            writer,
+            began,
+            body: Mutex::default(),
+        }));
         let (send, receive) = std::sync::mpsc::channel();
         // Calls ran at [100, 300] and [200, 400], received after 10 s.
         for (end, took) in [(300, 200), (400, 200)] {
-            send.send((began + Duration::from_millis(end), json!({"took_ms": took}))).unwrap();
+            send.send((began + Duration::from_millis(end), json!({"took_ms": took})))
+                .unwrap();
         }
         for (completed, value) in receive.try_iter() {
             log.step_at("chrome_model", completed, value);
         }
         let body = log.0.body.lock().unwrap();
-        let intervals: Vec<_> = body.steps.iter().map(|s| {
-            let end = s["at_ms"].as_u64().unwrap();
-            (end - s["took_ms"].as_u64().unwrap(), end)
-        }).collect();
+        let intervals: Vec<_> = body
+            .steps
+            .iter()
+            .map(|s| {
+                let end = s["at_ms"].as_u64().unwrap();
+                (end - s["took_ms"].as_u64().unwrap(), end)
+            })
+            .collect();
         assert_eq!(intervals, [(100, 300), (200, 400)]);
         // Union, not the sum (400), is the covered time (300).
-        let covered = intervals[0].1 - intervals[0].0
-            + intervals[1].1 - intervals[1].0.max(intervals[0].1);
+        let covered =
+            intervals[0].1 - intervals[0].0 + intervals[1].1 - intervals[1].0.max(intervals[0].1);
         assert_eq!(covered, 300);
-        assert!(body.steps.iter().all(|s| s.as_object().unwrap().keys()
-            .all(|key| ["step", "at_ms", "took_ms"].contains(&key.as_str()))));
+        assert!(body.steps.iter().all(|s| {
+            s.as_object()
+                .unwrap()
+                .keys()
+                .all(|key| ["step", "at_ms", "took_ms"].contains(&key.as_str()))
+        }));
     }
 
     #[test]

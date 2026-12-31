@@ -179,7 +179,11 @@ mod graph {
             };
             let waiting = Instant::now();
             let opened = warm.ready();
-            (self.replied)("graph_ready", Instant::now(), json!({"took_ms": waiting.elapsed().as_millis() as u64}));
+            (self.replied)(
+                "graph_ready",
+                Instant::now(),
+                json!({"took_ms": waiting.elapsed().as_millis() as u64}),
+            );
             let mut graph = opened?;
             let mut text = self.task.to_owned();
             if self.task != self.words {
@@ -309,8 +313,11 @@ mod graph {
                     let asked = Instant::now();
                     let result = chat(call);
                     let completed = Instant::now();
-                    let _ = replies.send((completed, json!({"took_ms": completed.duration_since(asked).as_millis() as u64,
-                        "usage": result.as_ref().ok().map(|body| &body["usage"])})));
+                    let _ = replies.send((
+                        completed,
+                        json!({"took_ms": completed.duration_since(asked).as_millis() as u64,
+                        "usage": result.as_ref().ok().map(|body| &body["usage"])}),
+                    ));
                     reply.send(result);
                 });
                 return;
