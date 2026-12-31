@@ -66,29 +66,44 @@ fn reconnect_cas_two_clients_replay_refusal_and_unknown_no_replay() {
 #[test]
 fn stored_control_requires_closed_complete_counts_and_exact_expectation() {
     let wake = crate::audit_observer::wake::<Fake>;
-    for field in ["measured_turns", "covered_sources", "patches_verified", "patches_unverified", "scheduled_receipts", "unavailable_metrics"] {
+    for field in [
+        "measured_turns",
+        "covered_sources",
+        "patches_verified",
+        "patches_unverified",
+        "scheduled_receipts",
+        "unavailable_metrics",
+    ] {
         let mut f = Fake::new(&["router.send"]);
-        f.files.insert("/code/settings.json".into(), json!({"cogent":PARENT}).to_string().into_bytes());
+        f.files.insert(
+            "/code/settings.json".into(),
+            json!({"cogent":PARENT}).to_string().into_bytes(),
+        );
         let mut c = control(1);
-        let mut body:Value = serde_json::from_str(c["text"].as_str().unwrap()).unwrap();
+        let mut body: Value = serde_json::from_str(c["text"].as_str().unwrap()).unwrap();
         body["audit_report"].as_object_mut().unwrap().remove(field);
         c["text"] = json!(body.to_string());
-        assert!(f.step(wake,"page.submit",c).is_empty());
+        assert!(f.step(wake, "page.submit", c).is_empty());
         assert!(!f.files.contains_key("/data/talk.json"));
     }
     for edit in ["missing", "wrong", "extra", "unknown_count"] {
         let mut f = Fake::new(&["router.send"]);
-        f.files.insert("/code/settings.json".into(), json!({"cogent":PARENT}).to_string().into_bytes());
+        f.files.insert(
+            "/code/settings.json".into(),
+            json!({"cogent":PARENT}).to_string().into_bytes(),
+        );
         let mut c = control(1);
-        let mut body:Value = serde_json::from_str(c["text"].as_str().unwrap()).unwrap();
+        let mut body: Value = serde_json::from_str(c["text"].as_str().unwrap()).unwrap();
         match edit {
-            "missing" => { body.as_object_mut().unwrap().remove("expected_number"); },
+            "missing" => {
+                body.as_object_mut().unwrap().remove("expected_number");
+            }
             "wrong" => body["expected_number"] = json!(2),
             "extra" => body["sender"] = json!("/user/example/audit-observer"),
             _ => body["audit_report"]["covered_sources"] = Value::Null,
         }
         c["text"] = json!(body.to_string());
-        assert!(f.step(wake,"page.submit",c).is_empty());
+        assert!(f.step(wake, "page.submit", c).is_empty());
         assert!(!f.files.contains_key("/data/talk.json"));
     }
 }

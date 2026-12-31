@@ -229,10 +229,18 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
         h.replay_wal(&c);
         assert!(!h.files(&f).contains_key("/data/turn-telemetry.json"));
     }
-    let entries = h.state(CHILD)["recent_journal"].as_array().unwrap().iter()
-        .filter(|e| e["kind"] == "audit_summary").count();
+    let entries = h.state(CHILD)["recent_journal"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "audit_summary")
+        .count();
     assert_eq!(entries, 2);
-    assert!(h.outside.iter().all(|(from, kind, _)| from != STORED || kind != "page.render"));
+    assert!(
+        h.outside
+            .iter()
+            .all(|(from, kind, _)| from != STORED || kind != "page.render")
+    );
     h.denied_sends.insert(PARENT.into());
     h.page_submit(&f, "babybear-audit", control(3));
     h.until(|h| {
