@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 #[path = "avatar_conversation_tests.rs"]
 mod avatar_conversation_tests;
 
+#[cfg(feature = "cogent")]
+#[path = "settings_tests.rs"]
+mod settings_tests;
+
 type Wake = fn(&mut Context<'_, Fake>, &[Event]) -> Result<(), HostError>;
 
 #[derive(Default)]

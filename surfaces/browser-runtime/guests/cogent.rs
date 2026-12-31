@@ -35,11 +35,21 @@
 //! that can show what it did not ask for puts `"news": true` into `ask`, and may then get
 //! `{"news": TEXT, "number": 0}`.
 //!
+//! Optional `/data/settings.json` adds owner preferences to conversation rules: `name`
+//! uses the look-name grammar (24 characters); `about`, `pronouns`, `voice`, `personality`
+//! and `standing_instructions` are strings capped at 512/64/128/512/2048 characters.
+//! Whitespace is collapsed, non-whitespace controls rejected, and files over 16 KiB or
+//! malformed JSON ignored. A valid nonempty name replaces the name from `look.json`.
+//! `memory_paused: true` preserves old conversation history without adding exchanges,
+//! and refuses Primer writes with `memory_paused`; reads and conversation replies work.
+//! Pending Primer tending cannot add notes while paused. This is not deletion, and
+//! operational pending state and the host's inbox/history are not paused.
+//!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
 use crate::talk::{
     NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url, detail_answer,
-    keep, read, split,
+    read, split,
 };
 use crate::{act, form_details, helpers, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
@@ -84,7 +94,7 @@ const NO_PICTURED_DETAILS: &str =
 const PLACE: &str = "/data/place";
 const MAX_PLACE: usize = 16 * 1024;
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct Talk {
     past: Past,
     waiting: Vec<Waiting>,
@@ -96,7 +106,7 @@ struct Talk {
     told: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Task {
     id: String,
     said: String,
@@ -105,7 +115,7 @@ struct Task {
     form: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Waiting {
     /// Of the action that asked the model.
     id: String,
@@ -203,6 +213,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let manifest = manifest(ctx)?;
     let instructions = ctx.read_file("/code/instructions.md")?.unwrap_or_default();
     let instructions = String::from_utf8_lossy(&instructions);
+    let settings = crate::settings::read(ctx)?;
     let mut inbox_read = false;
     for event in events {
         let payload = serde_json::to_value(&event.payload).unwrap_or_default();
@@ -377,7 +388,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     let said = said.unwrap_or_else(|| "Something in Chrome.".into());
                     let ended = ended(done.failed.as_deref(), done.may_have_acted);
-                    let rules = format!("{} {ended}", instructions.trim());
+                    let mut rules = format!("{}{} {ended}", instructions.trim(), settings.rules());
+                    if settings.name.is_some()
+                        && let Some(primer) = primer::about(ctx)?
+                    {
+                        rules += "\n\n";
+                        rules += &primer;
+                    }
                     let (voice, time) = (done.voice, done.time);
                     let turn = Turn {
                         text: said.clone(),
@@ -436,6 +453,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         continue;
                     }
                     let mut rules = instructions.trim().to_owned();
+                    if !scoped {
+                        rules += settings.rules();
+                    }
                     if !scoped && elsewhere {
                         rules += "\n\n";
                         rules += ELSEWHERE;
@@ -626,6 +646,20 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
     }
     Ok(())
+}
+
+/// Preserve existing history while paused, but still settle waiting actions and tasks.
+/// The stored Talk shape is unchanged, so preceding guests can read it.
+fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
+    if crate::settings::read(ctx)?.memory_paused {
+        let mut saved = talk.clone();
+        let old: Talk = read(ctx)?;
+        saved.past = old.past;
+        saved.told = old.told;
+        crate::talk::keep(ctx, &saved)
+    } else {
+        crate::talk::keep(ctx, talk)
+    }
 }
 
 /// The faces whose latest question waits for the model.
