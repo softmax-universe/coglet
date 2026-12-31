@@ -93,6 +93,10 @@ final class WhiteboardDragExport: @unchecked Sendable {
     private func deliver(_ output: Result<Data, Error>, to request: Request) {
         request.progress.cancellationHandler = nil
         request.progress.completedUnitCount = 1
+        if request.progress.isCancelled {
+            request.completion(nil, CocoaError(.userCancelled))
+            return
+        }
         switch output {
         case .success(let data): request.completion(data, nil)
         case .failure(let error): request.completion(nil, error)
