@@ -457,7 +457,7 @@ private struct CompanionAppIconButton: View {
     @ViewBuilder private var artwork: some View {
         if let image {
             Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
-        } else if icon.place == nil && icon.id == CompanionApps.minecraftDomain {
+        } else if CompanionIconArtwork.tile(for: icon) == .minecraft {
             BlockTile()
         } else if icon.place == nil && icon.id == CompanionApps.mindustryDomain {
             MindustryTile()
