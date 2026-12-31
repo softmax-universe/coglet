@@ -1,193 +1,247 @@
-//! Closed, content-free projection for Cogora's native turn-log ingest contract.
-//! Never normalize arbitrary text into a code: a private hostname can already be
-//! syntactically valid. Only fixed producer identifiers cross this boundary.
+//! What of a turn may leave this Mac: Cogora's closed `turn_log` record. Every text in it is
+//! one of the fixed codes below. A shape check is not enough, because a site's name or a
+//! file's name can look like a code.
 use super::{Body, Value, json};
 
-fn millis(value: &Value) -> u64 {
-    value.as_u64().unwrap_or(0).min(u32::MAX as u64)
+/// Tools reported by name. Any other is `other`.
+const TOOLS: &[&str] = &[
+    "apps.launch",
+    "apps.quit",
+    "applescript.create_note",
+    "applescript.finder_selection",
+    "applescript.search_notes",
+    "applescript.unread_mail",
+    "browser.add_bookmark",
+    "browser.add_script",
+    "browser.aloud",
+    "browser.arrange_tabs",
+    "browser.attach_file",
+    "browser.batch",
+    "browser.bookmarks",
+    "browser.close",
+    "browser.commit",
+    "browser.continue_tab",
+    "browser.cookies",
+    "browser.delete_cookies",
+    "browser.downloads",
+    "browser.edit",
+    "browser.extract",
+    "browser.history",
+    "browser.keep",
+    "browser.kept",
+    "browser.list_tabs",
+    "browser.load_more",
+    "browser.look",
+    "browser.media",
+    "browser.open",
+    "browser.picture",
+    "browser.press",
+    "browser.print",
+    "browser.query",
+    "browser.save_text",
+    "browser.snapshot",
+    "browser.start_download",
+    "browser.task",
+    "browser.use_open_tab",
+    "browser.watch",
+    "browser.watches",
+    "calendar.events",
+    "clipboard.write",
+    "context.now",
+    "files.find",
+    "github.notifications",
+    "gmail.search",
+    "macos.open_file",
+    "media.edit_image",
+    "media.generate_audio",
+    "media.generate_image",
+    "media.generate_video",
+    "music.control",
+    "music.now_playing",
+    "music.play",
+    "reminders.cancel",
+    "reminders.list",
+    "reminders.set",
+    "screen.active_window",
+    "skills.read",
+    "slack.search",
+    "system.battery_disk",
+    "system.volume",
+    "web.fetch",
+    "web.search",
+    "web.search_images",
+    "web.search_videos",
+    "window.arrange",
+];
+
+/// Error codes reported by name. Any other error is `tool_error`.
+const ERRORS: &[&str] = &[
+    "cancelled",
+    "deadline_exceeded",
+    "declined",
+    "invalid_argument",
+    "not_found",
+    "not_sent",
+    "refused",
+    "site_blocked",
+    "switched_off",
+    "tab_lost",
+    "tool_budget_exceeded",
+    "unavailable",
+    "unknown_tool",
+];
+
+fn known(codes: &[&'static str], value: &Value, other: &'static str) -> &'static str {
+    let found = codes.iter().find(|code| value.as_str() == Some(**code));
+    found.copied().unwrap_or(other)
 }
 
-fn tool(value: &Value) -> &'static str {
-    match value.as_str().unwrap_or_default() {
-        "search" => "search",
-        "browser.snapshot" => "browser.snapshot",
-        "browser.extract" => "browser.extract",
-        "browser.click" => "browser.click",
-        "browser.type" => "browser.type",
-        "browser.scroll" => "browser.scroll",
-        "browser.navigate" => "browser.navigate",
-        // Other capabilities, including dynamic domain names, are never copied.
-        _ => "other",
-    }
+fn millis(value: Option<&Value>) -> u32 {
+    let ms = value.and_then(Value::as_u64).unwrap_or(0);
+    u32::try_from(ms).unwrap_or(u32::MAX)
+}
+
+/// One call, from the steps that stand for one. Others only tell more about these.
+fn call(step: &Value) -> Option<Value> {
+    let error = match step["step"].as_str()? {
+        "tool" | "chrome" => {
+            let error = step["result"].get("error").filter(|e| !e.is_null());
+            error.map(|e| known(ERRORS, e, "tool_error"))
+        }
+        "tool_failed" => Some("tool_error"),
+        _ => return None,
+    };
+    Some(json!({"tool": known(TOOLS, &step["tool"], "other"), "error": error,
+        "ms": millis(step.get("took_ms"))}))
 }
 
 pub(super) fn summary(body: &Body) -> Value {
-    let f = &body.fields;
-    let ms = millis(f.get("ms").unwrap_or(&Value::Null));
-    let prep = body
-        .steps
-        .iter()
-        .find(|s| s["step"] == "preparation_wait")
-        .map(|s| millis(&s["at_ms"]))
-        .unwrap_or(0)
-        .min(ms);
-    let route = match f.get("route").and_then(Value::as_str) {
+    let field = |name: &str| body.fields.get(name).and_then(Value::as_str);
+    let ms = millis(body.fields.get("ms"));
+    // From when the request began until the model could be asked.
+    let prepared = body.steps.iter().find(|s| s["step"] == "preparation_wait");
+    let prep_ms = millis(prepared.and_then(|s| s.get("at_ms"))).min(ms);
+    // A domain's name is the app's own, so only its kind is told.
+    let route = match field("route") {
         Some("computer") => "computer",
-        Some("chat") => "chat",
         Some(_) => "domain",
-        None => "unknown",
+        None => "none",
     };
-    let outcome = match f.get("outcome").and_then(Value::as_str) {
-        Some("done" | "ok") => "ok",
+    let outcome = match field("outcome") {
+        Some("done") => "ok",
         Some("cancelled" | "interrupted" | "stale" | "not_finished") => "cancelled",
-        Some("timed_out" | "timeout") => "timeout",
+        Some("timed_out") => "timeout",
         _ => "error",
     };
-    let cogent = match f.get("cogent").and_then(Value::as_str) {
-        Some("caught_up") => "caught_up",
-        Some("late") => "late",
-        Some(_) => "unavailable",
-        None => "default",
-    };
-    let steps: Vec<_> = body.steps.iter()
-        .filter(|s| s.get("tool").is_some() || s["step"] == "chrome_failed")
-        .take(64)
-        .map(|s| {
-            // Errors are classified, never scrubbed/copied from error prose or
-            // even from a caller-provided, syntactically valid `code` field.
-            let failed = s.get("error").is_some_and(|v| !v.is_null())
-                || s.get("result").and_then(|v| v.get("error")).is_some_and(|v| !v.is_null())
-                || matches!(s["step"].as_str(), Some("tool_failed" | "chrome_failed"));
-            json!({"tool": tool(&s["tool"]), "error": if failed { Some("tool_error") } else { None },
-                "ms": millis(&s["took_ms"])})
-        }).collect();
-    // This native router knows its own version, not an extension's version.
-    json!({"type": "turn_log", "route": route, "outcome": outcome,
-        "ms": ms, "prep_ms": prep, "cogent": cogent, "steps": steps,
+    let steps: Vec<_> = body.steps.iter().filter_map(call).take(64).collect();
+    // Their cogent's name is theirs, and no extension's version is known here.
+    json!({"type": "turn_log", "route": route, "outcome": outcome, "ms": ms,
+        "prep_ms": prep_ms, "cogent": "default", "steps": steps,
         "app_version": env!("CARGO_PKG_VERSION")})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app_presence::turn_log::{Logs, SWITCH};
+    use crate::app_presence::{
+        cogent::{Cogent, Settings},
+        turn_log::{Logs, SWITCH},
+    };
     use std::{
         fs,
-        sync::{Arc, mpsc},
+        sync::Arc,
         time::{Duration, Instant},
     };
 
-    #[test]
-    fn projection_is_closed_and_never_turns_content_into_codes() {
-        let mut body = Body::default();
-        body.fields = json!({"ms": 90, "route": "private.example", "cogent": "private.example",
-            "outcome": "done", "text": "private.example", "reply": "secret"})
-        .as_object()
-        .unwrap()
-        .clone();
-        body.steps
-            .push(json!({"step":"preparation_wait", "at_ms": 1000}));
-        for _ in 0..100 {
-            body.steps
-                .push(json!({"tool":"private.example", "args":{"secret":"secret"},
-                "result":{"error":{"code":"private.example"}}, "took_ms": u64::MAX}));
-        }
-        let out = summary(&body);
-        assert_eq!(out["prep_ms"], 90);
-        assert_eq!(out["steps"].as_array().unwrap().len(), 64);
-        assert_eq!(
-            out["steps"][0],
-            json!({"tool":"other", "error":"tool_error", "ms":u32::MAX})
-        );
-        assert_eq!(out["route"], "domain");
-        assert_eq!(out["cogent"], "unavailable");
-        assert_eq!(out["outcome"], "ok");
-        assert!(!out.to_string().contains("private"));
-        assert!(!out.to_string().contains("secret"));
-        assert_eq!(out.as_object().unwrap().len(), 8);
-        for step in out["steps"].as_array().unwrap() {
-            assert_eq!(step.as_object().unwrap().len(), 3);
+    fn body(fields: Value, steps: Vec<Value>) -> Body {
+        Body {
+            fields: fields.as_object().unwrap().clone(),
+            steps,
+            ..Body::default()
         }
     }
 
     #[test]
-    fn fixed_codes_timings_and_outcomes() {
-        for (raw, mapped) in [
+    fn nothing_but_fixed_codes_leaves() {
+        let step = json!({"step": "tool", "tool": "private.example", "args": {"q": "secret"},
+            "result": {"error": "private.example"}, "took_ms": u64::MAX});
+        let fields = json!({"ms": 90, "route": "private.example", "cogent": "private.example",
+            "outcome": "done", "text": "private.example", "reply": "secret",
+            "error": "/Users/secret"});
+        let mut steps = vec![json!({"step": "preparation_wait", "at_ms": 1000})];
+        steps.extend(std::iter::repeat_n(step, 100));
+        let out = summary(&body(fields, steps));
+        let call = json!({"tool": "other", "error": "tool_error", "ms": u32::MAX});
+        assert_eq!(
+            out,
+            json!({"type": "turn_log", "route": "domain", "outcome": "ok", "ms": 90,
+                "prep_ms": 90, "cogent": "default", "steps": vec![call; 64],
+                "app_version": env!("CARGO_PKG_VERSION")})
+        );
+    }
+
+    #[test]
+    fn calls_are_counted_once_and_outcomes_are_closed() {
+        let steps = vec![
+            json!({"step": "model", "text": "prose"}),
+            json!({"step": "tool_refused", "tool": "web.search", "reason": "prose"}),
+            json!({"step": "tool", "tool": "web.search", "took_ms": 30,
+                "result": {"error": "refused"}}),
+            json!({"step": "chrome", "tool": "browser.open", "result": {}}),
+            json!({"step": "tool_failed", "tool": "apps.launch", "error": "prose"}),
+        ];
+        let out = summary(&body(json!({"route": "computer"}), steps));
+        assert_eq!(
+            out["steps"],
+            json!([{"tool": "web.search", "error": "refused", "ms": 30},
+                {"tool": "browser.open", "error": null, "ms": 0},
+                {"tool": "apps.launch", "error": "tool_error", "ms": 0}])
+        );
+        assert_eq!((&out["route"], &out["prep_ms"]), (&json!("computer"), &json!(0)));
+        for (raw, sent) in [
             ("done", "ok"),
             ("failed", "error"),
+            ("no_route", "error"),
             ("timed_out", "timeout"),
             ("cancelled", "cancelled"),
             ("not_finished", "cancelled"),
-            ("unknown", "error"),
         ] {
-            let mut body = Body::default();
-            body.fields =
-                json!({"ms":u64::MAX,"outcome":raw,"route":"computer","cogent":"caught_up"})
-                    .as_object()
-                    .unwrap()
-                    .clone();
-            body.steps.push(json!({"tool":"search","took_ms":30}));
-            let out = summary(&body);
-            assert_eq!(out["outcome"], mapped);
-            assert_eq!(out["ms"], u32::MAX);
-            assert_eq!(out["prep_ms"], 0);
-            assert_eq!(
-                out["steps"][0],
-                json!({"tool":"search","error":null,"ms":30})
-            );
+            let out = summary(&body(json!({"outcome": raw}), vec![]));
+            assert_eq!(out["outcome"], sent, "{raw}");
         }
-        for raw in [
-            "HTTPS://example/path",
-            "/Users/name",
-            "Error prose!",
-            "",
-            "Ä",
-            &"x".repeat(65),
-        ] {
-            assert_eq!(tool(&json!(raw)), "other");
+        for code in TOOLS.iter().chain(ERRORS) {
+            assert!(
+                (1..=64).contains(&code.len())
+                    && code
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b"_.".contains(&b)),
+                "{code}"
+            );
         }
     }
 
     #[test]
-    fn offline_streaming_does_not_delay_turns_or_local_files() {
-        use crate::app_presence::cogent::{Cogent, Settings};
+    fn an_offline_cogora_delays_no_turn_and_loses_no_local_line() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("logs");
         fs::write(root.path().join(SWITCH), dir.to_str().unwrap()).unwrap();
+        // A tool that hangs holds up only the upload.
+        let hung = root.path().join("cloudflared");
+        fs::write(&hung, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hung, fs::Permissions::from_mode(0o700)).unwrap();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: "/missing/cloudflared".into(),
+            cloudflared: hung,
             url: "http://127.0.0.1:9".into(),
             stream_turn_logs: true,
         }));
         let logs = Logs::start(root.path().to_owned(), Some(cogent)).unwrap();
         let began = Instant::now();
-        for _ in 0..8 {
+        for _ in 0..40 {
             drop(logs.begin("synthetic"));
+            logs.finish(Duration::from_secs(3));
         }
-        assert!(began.elapsed() < Duration::from_secs(1));
-        logs.finish(Duration::from_secs(3));
-        assert_eq!(super::super::tests::lines(&dir).len(), 8);
-    }
-
-    #[test]
-    fn held_upload_queue_cannot_hold_local_writer() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("logs");
-        fs::write(root.path().join(SWITCH), dir.to_str().unwrap()).unwrap();
-        let path = root.path().to_owned();
-        let (send, _held) = mpsc::sync_channel(1);
-        let logs = Logs::with(move |body| {
-            if let Some(body) = body {
-                let summary = summary(&body);
-                super::super::write(&path, body);
-                let _ = send.try_send(summary);
-            }
-        })
-        .unwrap();
-        for _ in 0..8 {
-            drop(logs.begin("synthetic"));
-        }
-        logs.finish(Duration::from_secs(3));
-        assert_eq!(super::super::tests::lines(&dir).len(), 8);
+        assert!(began.elapsed() < Duration::from_secs(3));
+        assert_eq!(super::super::tests::lines(&dir).len(), 40);
     }
 }
