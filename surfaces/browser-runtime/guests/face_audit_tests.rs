@@ -117,7 +117,8 @@ fn control_does_not_steal_conversation_and_ordinary_content_cannot_report() {
     // A saved pre-control face has no per-open number; migrate it before reserving.
     let mut old: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     old["open"].as_object_mut().unwrap().remove("number");
-    f.files.insert("/data/talk.json".into(), old.to_string().into_bytes());
+    f.files
+        .insert("/data/talk.json".into(), old.to_string().into_bytes());
     let a = submit(&mut f, report());
     assert_eq!(inner(&a[0].2, "payload_json")["number"], 2);
     let shown=f.step(wake,"router.message",json!({"sender_path":COGENT,"kind":"cogent.answer","payload_json":json!({"number":1,"say":"hello back"}).to_string()}));
