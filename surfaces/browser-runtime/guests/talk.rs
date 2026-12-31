@@ -79,6 +79,7 @@ pub fn data_url(image: &Value) -> Option<String> {
         .then(|| format!("data:{kind};base64,{data}"))
 }
 
+#[cfg(any(feature = "cogent", feature = "chat", test))]
 pub fn read<H: Host, T: DeserializeOwned + Default>(
     ctx: &mut Context<'_, H>,
 ) -> Result<T, HostError> {
