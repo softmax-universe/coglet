@@ -821,3 +821,5 @@ fn the_panel_says_that_new_code_was_refused() {
 
 #[path = "identity_tests.rs"]
 mod identity_tests;
+#[path = "probe_tests.rs"]
+mod probe_tests;
