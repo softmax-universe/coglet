@@ -1,4 +1,5 @@
 use super::*;
+use crate::step::Coglet;
 use crate::step::{Effect, Input};
 
 fn pending(lane: &Lane) -> String {
@@ -108,7 +109,12 @@ fn new_question_gets_binding_before_first_send_via_existing_health_contract() {
     let mut lane = Lane::new(json!({}));
     lane.state.guarded.retain(|id,_| id != "gate");
     lane.job("job");
-    assert!(lane.raise("a", "question", json!({"job":"0"})).is_empty());
+    let mut cx = Cx::at(lane.now);
+    lane.group.handle(&mut lane.state, Input::Message(Message {
+        from: "/a".into(), from_id: "a".into(), kind: "exception.raised".into(),
+        body: json!({"id":"question", "about":{"job":"0"},"kind":"permission","message":"may I?"}),
+    }), &mut cx).unwrap();
+    assert!(cx.effects.iter().any(|e| matches!(e, Effect::Send(s) if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding")));
     let id = pending(&lane);
     assert!(lane.state.raised[&id].sent.is_none());
     let out = lane.say("gate", "/gate", crate::step::PONG, json!({"id":"group.raise_binding"}));
