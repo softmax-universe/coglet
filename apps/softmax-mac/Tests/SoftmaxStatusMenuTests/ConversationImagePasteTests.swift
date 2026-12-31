@@ -176,13 +176,33 @@ final class ConversationImagePasteTests: XCTestCase {
                 XCTFail("accepted nonregular, linked, or oversized file")
             } catch { /* Refused without replacing any draft state. */ }
         }
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: bytes))
-        bitmap.setProperty(.exifData, withValue: ["UserComment": "private fixture metadata"])
-        let tagged = try XCTUnwrap(bitmap.representation(using: .jpeg, properties: [:]))
-        let decoded = try await Task.detached { try ConversationImagePaste.decodeImage(tagged) }.value
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
+        let pixels = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let tagged = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(tagged, UTType.jpeg.identifier as CFString, 1, nil))
+        let comment = "private fixture metadata"
+        CGImageDestinationAddImage(destination, pixels, [
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: comment]
+        ] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        func properties(_ data: Data) throws -> [String: Any] {
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            return try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any])
+        }
+        let inputProperties = try properties(tagged as Data)
+        let inputExif = try XCTUnwrap(inputProperties[kCGImagePropertyExifDictionary as String] as? [String: Any])
+        XCTAssertEqual(inputExif[kCGImagePropertyExifUserComment as String] as? String, comment)
+        let taggedBytes = tagged as Data
+        let decoded = try await Task.detached { try ConversationImagePaste.decodeImage(taggedBytes) }.value
         let jpeg = try XCTUnwrap(Data(base64Encoded: decoded.image.data))
-        let output = try XCTUnwrap(NSBitmapImageRep(data: jpeg))
-        XCTAssertNil(output.value(forProperty: .exifData))
+        let outputProperties = try properties(jpeg)
+        let outputExif = outputProperties[kCGImagePropertyExifDictionary as String] as? [String: Any] ?? [:]
+        // ImageIO synthesizes color space and dimensions when encoding fresh pixels.
+        // Permit only those structural fields, never any source EXIF payload.
+        let structural = Set([kCGImagePropertyExifColorSpace, kCGImagePropertyExifPixelXDimension,
+                              kCGImagePropertyExifPixelYDimension].map { $0 as String })
+        XCTAssertTrue(Set(outputExif.keys).isSubset(of: structural), "Unexpected EXIF: \(outputExif)")
+        XCTAssertNil(outputExif[kCGImagePropertyExifUserComment as String])
     }
 
     func testNativePasteHandlerDoesNotInsertAttachmentIntoText() throws {
