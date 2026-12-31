@@ -46,6 +46,7 @@ struct AvatarSettings: View {
         self.model = model
         _pictures = StateObject(wrappedValue: pictures ?? AvatarPictures())
     }
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.softmaxFreezeMotion) private var freezeMotion
     @Environment(\.softmaxTextScale) private var textScale
