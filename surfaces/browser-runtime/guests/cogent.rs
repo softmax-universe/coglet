@@ -720,10 +720,9 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
 /// that also tells, asks, refuses or offers something stays as it is.
 fn only_promises(say: &str) -> bool {
     const AGREES: [&str; 5] = ["okay", "ok", "sure", "got it", "on it"];
-    const OPENS: [&str; 7] = [
+    const OPENS: [&str; 6] = [
         "i'll ",
         "i will ",
-        "i can ",
         "i'm going to ",
         "i am going to ",
         "i need to observe",
