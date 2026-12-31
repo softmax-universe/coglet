@@ -103,6 +103,9 @@ extension BearAvatarProvider {
         self.preferences = preferences
         self.appearanceCache = preferences.appearanceCache
         self.provider = provider
+        if let selection = packPreferences.selection {
+            localPack = LocalAvatarPack(selection: selection, parent: LocalAvatarPackPreferences.directory)
+        }
         let bears = Self.bears(provider), schemes = Self.schemes(provider)
         bear = BearPreferences.resolve(preferences.bear, offered: bears, fallback: BearCatalog.classic.id)
         scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
@@ -156,6 +159,11 @@ extension BearAvatarProvider {
     /// The chosen bear's face, or nil to draw today's Babybear.
     func avatar(behaviour: String, intensity: Double, mouth: Double, still: Bool, visible: Bool,
                 fallback: @escaping () -> AnyView = { AnyView(Color.clear) }) -> AnyView? {
+        if let localPack, let bundled = provider as? BundledBearProvider {
+            return bundled.localView(localPack, input: BearAvatarInput(bear: bear, scheme: scheme,
+                behaviour: BearBehaviour.resolve(behaviour, available: bundled.behaviours),
+                intensity: intensity, mouth: mouth, still: still, visible: visible), fallback: fallback)
+        }
         guard let provider, schemeApplies, bearChoices.contains(where: { $0.id == bear }) else { return nil }
         return provider.view(BearAvatarInput(bear: bear, scheme: scheme,
             behaviour: BearBehaviour.resolve(behaviour, available: provider.behaviours),

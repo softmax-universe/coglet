@@ -55,6 +55,27 @@ struct AvatarSettings: View {
     }
 
     var body: some View {
+        Section("Local avatar pack") {
+            Button("Choose Local Pack…") {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.allowsMultipleSelection = false
+                panel.prompt = "Use Pack"
+                panel.begin { result in
+                    if result == .OK, let url = panel.url { looks.selectLocalPack(url) }
+                }
+            }
+            .disabled(looks.importingPack)
+            if looks.localPack != nil || looks.importingPack {
+                Button("Use Bundled Appearance") { looks.useBundledAppearance() }
+            }
+            if let message = looks.packMessage {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+            }
+        } footer: {
+            SettingsSectionFooter("Choose an exported local pack folder. Avatar, colors and idle behavior are supported; style and outfit are not drawn. Bundled choices below stay saved.")
+        }
         Section {
             Group {
                 if freezeMotion {
