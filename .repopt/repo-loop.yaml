@@ -7,6 +7,15 @@ base_branch: main
 merge_mode: merge_queue
 merge_command: "gh pr merge {pr} --merge"
 
+shipyard:
+  ci_cost:
+    # Eight required fast contexts plus the organization workflow-budget job.
+    # Keep the default time cap and expensive-runner restriction unchanged.
+    # Additional executed jobs (including retries/deep CI) still need review.
+    max_jobs: 9
+    max_weighted_minutes: 60
+    allowed_runners: []
+
 concurrency:
   # Always uncapped: red main holds non-fix merges, not builders.
   # Clear stray CP caps via PATCH /v1/lanes/<lane>/policy (throttle.mode elastic, cap fields null).
