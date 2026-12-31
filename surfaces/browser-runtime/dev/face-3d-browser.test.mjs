@@ -63,6 +63,7 @@ try {
     await page.route('**/v1/connect/appearance', r => r.fulfill({ json: { avatar: 'luna', colors: 'mint', outfit: null } }));
     await add(page);
     await page.evaluate(async () => (await import('/js/babybear/looks.js')).wear(bear)); await solid(page);
+    assert.ok(requests.includes('10-luna.js'), 'saved account bear actually reaches renderer');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('babybear-appearance-v1')).bear), 2);
     assert.equal(await page.locator('coglet-babybear').locator('details').evaluate(d => d.hidden), true);
   });
