@@ -237,7 +237,7 @@ pub fn verify_patches(
     cx: &mut Cx,
     current_metrics: MetricPoint,
 ) {
-    let mut to_verify: Vec<(String, String)> = Vec::new();
+    let mut to_verify: Vec<(String, String, MetricPoint)> = Vec::new();
     for (target, patch) in &mut state.active_patches {
         if patch.status == PatchStatus::Applied
             && patch.set_tag.is_none()
