@@ -229,7 +229,7 @@ class Babybear extends HTMLElement {
     calm.addEventListener("change", () => this.#draw());
     watch((event) => this.#runtime(event));
     this.attributeChangedCallback();
-    if (this.hasAttribute("always")) return;
+    if (this.hasAttribute("always")) { this.#settle(); return; }
     if (this.hasAttribute("window")) this.#inWindow = false; // This is that window.
     else {
       watchTurn((taken) => { this.#inWindow = taken; this.#settle(); });
