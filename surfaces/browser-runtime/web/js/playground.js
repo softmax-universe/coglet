@@ -26,7 +26,7 @@ const world = new World(bear);
 let looks;
 const ownerSettings = settings({ navigate: where => looks?.navigate(where) ?? false, renamed: name => world.call(name) });
 const ownerDiary = diary({ navigate: where => looks?.navigate(where) ?? false });
-const ownerSession = who => { ownerSession(who); ownerDiary.session(who); };
+const ownerSession = who => { ownerSettings.session(who); ownerDiary.session(who); };
 const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
