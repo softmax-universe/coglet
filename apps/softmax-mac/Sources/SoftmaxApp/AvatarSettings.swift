@@ -9,7 +9,7 @@ import BabybearFace
     private(set) var scheme: String?
 
     func load(looks: BearLooks) async {
-        guard scheme != looks.scheme else { return }
+        guard scheme != looks.scheme || images.count != looks.bearChoices.count else { return }
         scheme = looks.scheme
         images = [:]
         let palette = looks.scheme

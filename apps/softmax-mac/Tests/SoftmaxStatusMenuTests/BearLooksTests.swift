@@ -6,6 +6,7 @@ import Metal
 import BabybearFace
 import SoftmaxAppSurface
 import SoftmaxCore
+import CogletTypes
 @testable import BearKit
 @testable import Softmax
 
@@ -145,6 +146,7 @@ final class BearLooksTests: XCTestCase {
         defer { forget() }
         let model = ShellModel(testing: true)
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
+        model.selectedTab = .avatar
         let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -158,6 +160,24 @@ final class BearLooksTests: XCTestCase {
         let entries = model.appControls.registrationInventory()
         XCTAssertTrue(entries.contains { $0.id == "settings.avatar.bear.classic" })
         XCTAssertTrue(entries.contains { $0.id == "settings.avatar.colors.panda" })
+        XCTAssertFalse(entries.contains { $0.route == "general" })
+        func press(_ id: String) throws {
+            let args = CBORValue.map([.init("window", .text("settings")),
+                .init("control", .text(id)), .init("verb", .text("press"))])
+            let request = try model.appControls.prepare(args, sensitive: false)
+            try model.appControls.perform(request, authorized: { true })
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        XCTAssertFalse(try XCTUnwrap(entries.first { $0.id == "settings.avatar.colors.panda" }).enabled)
+        try press("settings.avatar.bear.bramble")
+        XCTAssertEqual(model.bears.bear, "bramble")
+        try press("settings.avatar.colors.panda")
+        XCTAssertEqual(model.bears.scheme, "panda")
+        try press("settings.avatar.bear.classic")
+        XCTAssertFalse(model.bears.schemeApplies)
+        XCTAssertThrowsError(try press("settings.avatar.colors.original"))
+        XCTAssertEqual(model.bears.scheme, "panda")
     }
 
     func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {
