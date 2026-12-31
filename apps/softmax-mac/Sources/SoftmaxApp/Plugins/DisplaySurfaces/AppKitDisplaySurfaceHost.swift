@@ -227,9 +227,7 @@ import SwiftUI
         return audioSession.seek(to: seconds, span: span)
     }
 
-    func close() {
-        guard !closing else { return }
-        closing = true
+    private func releaseResources() {
         stopObserving()
         liveUISession?.release(); liveUISession = nil
         imageSession?.release(); imageSession = nil
@@ -242,6 +240,12 @@ import SwiftUI
         player?.stopAndRelease()
         liveSession?.end(); liveSession = nil
         liveWindowBox = nil
+    }
+
+    func close() {
+        guard !closing else { return }
+        closing = true
+        releaseResources()
         guard let win = window else { return }
         window = nil
         SoftmaxWindowExclusionRegistry.shared.unregister(win)
@@ -255,18 +259,7 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
-        stopObserving()
-        liveUISession?.release(); liveUISession = nil
-        imageSession?.release(); imageSession = nil
-        presentationSession?.close(); presentationSession = nil; presentationModel = nil
-        sourceSession?.release(); sourceSession = nil
-        mapSession?.release(); mapSession = nil
-        pdfSession?.dispose(); pdfSession = nil
-        sceneSession?.release(); sceneSession = nil
-        audioSession?.stopAndRelease(); audioSession = nil
-        player?.stopAndRelease()
-        liveSession?.end(); liveSession = nil
-        liveWindowBox = nil
+        releaseResources()
         if let win = window {
             window = nil
             SoftmaxWindowExclusionRegistry.shared.unregister(win)

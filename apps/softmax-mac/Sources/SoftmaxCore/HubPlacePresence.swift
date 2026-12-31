@@ -17,6 +17,8 @@ public struct HubPlace: Equatable, Sendable {
         return host
     }
     var isComputerUse: Bool { id == "app:\(CompanionApps.computerID)" }
+    /// One of the person's apps that answered through Cogora (ADR-0072). It sends no picture.
+    public var isRuntimeApp: Bool { id.hasPrefix("app:runtime:") }
     public var displayName: String { siteHost.map { "\(name) (\($0))" } ?? name }
 
     static func decode(_ value: [String: Any]) -> HubPlace? {

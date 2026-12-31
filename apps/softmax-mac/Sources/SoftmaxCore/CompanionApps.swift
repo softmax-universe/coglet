@@ -73,7 +73,8 @@ public struct CompanionAppContext: Equatable, Sendable {
         hasPlaceSnapshot = true
         self.places = places
         // The `computer` record is this app's own computer use, not a connection at the app in front.
-        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:"), !front.isComputerUse {
+        if let front = places.first(where: \.inFront), front.id.hasPrefix("app:"), !front.isComputerUse,
+           !front.isRuntimeApp {
             let domain = String(front.id.dropFirst(4))
             domains.insert(domain)
             if let foreground { domainByBundleID[foreground.bundleID] = domain }

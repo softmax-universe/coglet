@@ -1,5 +1,5 @@
 //! One serialized writer for Face, foreground, and domain lifecycle changes.
-use super::{domain_badge, unread, web};
+use super::{apps, domain_badge, unread, web};
 use crate::{
     Error, Kernel, Store,
     face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
@@ -19,6 +19,8 @@ use std::{
     time::Instant,
 };
 use tokio::sync::watch;
+
+mod apps_state;
 
 type Result<T> = crate::face_presence::Result<T>;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -68,13 +70,16 @@ struct Local {
     foreground_name: String,
     /// When `foreground` came to the front.
     front_since: Instant,
+    /// Their apps with a runtime on this computer, and the runtimes that answered a probe.
+    apps: Vec<apps::RuntimeApp>,
+    ready: Vec<apps::RuntimeApp>,
     /// The person's pages as Cogora last listed them, and when.
     pages: (Vec<web::Page>, Instant),
     domain_turns: BTreeMap<String, VecDeque<String>>,
     recent_domain_updates: VecDeque<(u128, String, String)>,
     update_clock: u128,
     domains: BTreeMap<String, Domain>,
-    ring: VecDeque<(u64, String, String)>,
+    ring: VecDeque<(u64, String, String, Option<apps::RuntimeApp>)>,
     handle: Option<FaceHandle>,
 }
 /// All methods serialize mutations with `writer`, then enter the shared Kernel
@@ -123,6 +128,8 @@ impl AppPresenceBackend {
                 foreground: String::new(),
                 foreground_name: String::new(),
                 front_since: Instant::now(),
+                apps: vec![],
+                ready: vec![],
                 pages: (vec![], Instant::now()),
                 domain_turns: BTreeMap::new(),
                 recent_domain_updates: VecDeque::new(),
@@ -195,6 +202,8 @@ impl AppPresenceBackend {
         use coglet_proto::conversation::{DeviceAttribution, PresencePlace};
         let l = self.local.lock().unwrap();
         let f = focus(&l);
+        // A page in front wins: only one place can be in front.
+        let app = apps_state::ready_front_app(&l);
         let mut places: Vec<_> = l
             .domains
             .iter()
@@ -205,9 +214,13 @@ impl AppPresenceBackend {
                 name: d.description.name.clone(),
                 icon: d.description.icon.clone(),
                 coglets: vec![d.id.clone()],
-                in_front: l.face_present && f.site.is_none() && *name == f.active_app,
+                in_front: l.face_present
+                    && app.is_none()
+                    && f.site.is_none()
+                    && *name == f.active_app,
             })
             .collect();
+        places.extend(app.map(|app| apps_state::place(app, self.host)));
         if l.face_present
             && let Some(site) = f.site
         {
@@ -237,8 +250,8 @@ impl AppPresenceBackend {
             Some(seq) => l
                 .ring
                 .iter()
-                .find(|(s, _, _)| *s == seq)
-                .map(|(_, d, name)| (d.clone(), name.clone()))
+                .find(|(s, ..)| *s == seq)
+                .map(|(_, d, name, _)| (d.clone(), name.clone()))
                 .ok_or_else(|| "Unknown foreground sequence".to_owned())?,
             None => (focus(&l).active_app, l.foreground_name.clone()),
         };
@@ -266,7 +279,7 @@ impl AppPresenceBackend {
         let _writer = self.writer.lock().await;
         {
             let mut l = self.local.lock().unwrap();
-            if l.ring.back().is_some_and(|(old, _, _)| seq <= *old) {
+            if l.ring.back().is_some_and(|(old, ..)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
             if !is_softmax_face_bundle(&bundle) {
@@ -290,7 +303,8 @@ impl AppPresenceBackend {
                 l.ring.pop_front();
             }
             let name = l.foreground_name.clone();
-            l.ring.push_back((seq, target, name));
+            let app = apps_state::ready_front_app(&l).cloned();
+            l.ring.push_back((seq, target, name, app));
         }
         self.transition("foreground changed").await?;
         Ok(())
@@ -967,6 +981,7 @@ impl PresenceBackend for AppPresenceBackend {
                 l.face_present = present;
                 l.foreground.clear();
                 l.foreground_name.clear();
+                l.ready.clear();
                 l.pages.0.clear();
                 l.ring.clear();
                 l.web_epoch = l.web_epoch.wrapping_add(1);

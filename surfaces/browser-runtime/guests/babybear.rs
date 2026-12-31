@@ -14,6 +14,9 @@
 //! - `{"news": TEXT}` is what the cogent tells without a question, such as what a helper of
 //!   it wrote late.
 //! - `{"place": TEXT}` is what the cogent keeps for the page, once the page asked for it.
+//! - `{"app_ask": {"id": N, "from": PATH, "text": TEXT, "voice": BOOL}}` is a question for this app from the
+//!   person's cogent. The page submits `{"app_answer": {"id": N, "say": TEXT}}`. Without
+//!   `text` it only asks whether the page answers such questions, and `say` is left out.
 //!
 //! A picture is more than one submit takes, so its base64 comes first, in pieces:
 //! `{"image_part": {"at": N, "data": TEXT}}`, where `at` counts from 0. The question then
@@ -67,6 +70,9 @@ struct Talk {
     /// Form answers already shown, the latest last.
     #[serde(default)]
     form_deliveries: Vec<String>,
+    /// Questions from a cogent that the page has not answered: their id and its path.
+    #[serde(default)]
+    app_asks: Vec<(u64, String)>,
     /// The page already explained that its answer has no Cogent memory.
     #[serde(default)]
     away_told: bool,
@@ -107,6 +113,8 @@ struct Submitted {
     /// For the cogent, see `cogent.rs`: with the question, or in place of one.
     chrome: Option<Value>,
     chrome_task_result: Option<Value>,
+    /// What the page answers to `app_ask`: `{"id": N, "say": TEXT}`. Asks nothing.
+    app_answer: Option<Value>,
     /// Also for the cogent. Such a submit asks nothing.
     keep: Option<String>,
     #[serde(default)]
@@ -147,8 +155,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     keep: kept,
                     recall,
                     image_part,
+                    app_answer,
                     news,
                 } = submitted;
+                if let Some(said) = app_answer {
+                    let mut talk: Talk = read(ctx)?;
+                    let id = said["id"].as_u64();
+                    let Some(at) = talk.app_asks.iter().position(|(n, _)| Some(*n) == id) else {
+                        continue;
+                    };
+                    let (_, to) = talk.app_asks.remove(at);
+                    keep(ctx, &talk)?;
+                    let args = json!({"target_path": to, "kind": "app.answer", "correlation_id": "",
+                        "payload_json": json!({"app_answer": said}).to_string()});
+                    act(ctx, &manifest, "router.send", args, event)?;
+                    continue;
+                }
                 if let Some(part) = image_part {
                     collect(ctx, part)?;
                     continue;
@@ -368,7 +390,25 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "router.message" => {
                 let json = payload["payload_json"].as_str().unwrap_or_default();
                 let said: Value = serde_json::from_str(json).unwrap_or_default();
-                if let Some(name) = said["line"].as_str() {
+                // A question for this app, which only its page can answer.
+                if payload["kind"] == "app.ask" {
+                    let from = payload["sender_path"].as_str().unwrap_or_default();
+                    let Some(id) = said["app_ask"]["id"].as_u64().filter(|_| !from.is_empty())
+                    else {
+                        continue;
+                    };
+                    let mut talk: Talk = read(ctx)?;
+                    talk.app_asks.push((id, from.to_owned()));
+                    let old = talk.app_asks.len().saturating_sub(HISTORY);
+                    talk.app_asks.drain(..old);
+                    keep(ctx, &talk)?;
+                    let mut ask = json!({"id": id, "from": from});
+                    if let Some(text) = said["app_ask"]["text"].as_str() {
+                        ask["text"] = json!(cut(text));
+                        ask["voice"] = json!(said["app_ask"]["voice"] == true);
+                    }
+                    json!({"app_ask": ask})
+                } else if let Some(name) = said["line"].as_str() {
                     json!({"show": name})
                 } else if let Some(place) = said["place"].as_str() {
                     let mut talk: Talk = read(ctx)?;
