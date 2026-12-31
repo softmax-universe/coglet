@@ -5,7 +5,7 @@ import XCTest
 @testable import Softmax
 
 @MainActor final class PDFThumbnailResponsivenessTests: XCTestCase {
-    private func fixture(pages: Int = 2) throws -> URL {
+    private func fixture(pages: Int = 2, pageSize: CGSize = CGSize(width: 400, height: 500)) throws -> URL {
         let data = NSMutableData()
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))
         var box = CGRect(x: 0, y: 0, width: 400, height: 500)
