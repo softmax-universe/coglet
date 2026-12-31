@@ -14,6 +14,14 @@ import BabybearFace
         // to repeatedly invalidate the Form and retry on every appearance.
         guard scheme != looks.scheme else { return }
         scheme = looks.scheme
+        // Keep existing tile rasters, but omit the floating scene's broad
+        // shadow from the separate preview capture.
+        if classicPreview == nil {
+            let renderer = ImageRenderer(content: BearFaceFrame(expression: BearBehaviour.resting,
+                time: 0.5, renderer: .plush).frame(width: 120, height: 120))
+            renderer.scale = 2
+            classicPreview = renderer.cgImage
+        }
         var rendered: [String: CGImage] = [:]
         let palette = looks.scheme
         for choice in looks.bearChoices {
