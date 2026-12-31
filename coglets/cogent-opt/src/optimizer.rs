@@ -186,9 +186,15 @@ pub fn answer_question(
     ask_id: &str,
     question: &str,
 ) {
+<<<<<<< 2db4659c39d1b96f408b8fb5dbb1e7e73d6549a7
     let digest = AuditDigest::fresh(&state.observations, cx.now);
+=======
+    let digest = AuditDigest::recent(&state.observations, cx.now, settings.audit_interval_us);
+>>>>>>> 5bbccc0a801aa98734e1340c2294d0c5a3f65259
     let q = question.to_ascii_lowercase();
-    let text = if q.contains("fix") {
+    let text = if digest.turns == 0 {
+        digest.unavailable_summary()
+    } else if q.contains("fix") {
         let findings = diagnose(&digest);
         let filed = schedule_findings(settings, state, cx, &findings);
         if filed.is_empty() {
@@ -277,7 +283,7 @@ pub fn answer_question(
             target: None,
             lane: None,
             dedup_key: None,
-            metrics: Some(digest.metric_point(cx.now / 1_000, state.simplifications_applied)),
+            metrics: digest.available_point(cx.now / 1_000, state.simplifications_applied),
         },
     );
 }

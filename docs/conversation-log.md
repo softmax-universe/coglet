@@ -15,13 +15,31 @@ echo "$HOME/softmax-logs" > "$HOME/Library/Application Support/Softmax/hub/conve
 
 Delete that file to turn the log off. The hub creates the folder with access for
 you alone, starts a new `softmax-YYYY-MM-DD.jsonl` each day and never sends the
-files anywhere. While it runs with the log on, it deletes a day's file before any
+files anywhere (see below for the separate, content-free summaries). While it runs with the log on, it deletes a day's file before any
 entry in it is 30 days old. It looks only in the folder named now, so if you turn
 the log off or name another folder, delete the old files yourself.
 
 A slow or failing disk never delays a request. Entries are lost instead, and the
 hub says so on its error output. A request that is running when Softmax is closed
 is logged as far as it got. One that is running when the hub crashes is lost.
+
+## Send turn summaries to your cogent
+
+Separately from the files, the hub can send a summary of each finished request to
+your own cogent on Cogora. It is off unless `"stream_turn_logs": true` is set
+beside `cloudflared` in `app_presence.cogent` of the hub's configuration. The
+Softmax app does not set it. It needs no log folder.
+
+A summary says where the request went (`computer`, `domain` or `none`), how it
+ended, how long it and its preparation took, the hub's version, and at most 64
+tool calls with their time. Tool names and error codes come from fixed lists;
+anything else is sent as `other` or `tool_error`. No text of yours, address, path,
+argument, result or error message is sent.
+
+Sending uses the sign-in that `cloudflared` keeps and never delays a request or
+the local file. A summary that cannot be sent is dropped, and the hub says so on
+its error output. After a failure other than a missing sign-in, it drops
+summaries for a minute.
 
 ## What a line holds
 
