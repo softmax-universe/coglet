@@ -44,11 +44,19 @@ struct AvatarSettings: View {
 
     var body: some View {
         Section {
-            BearAvatarView(looks: looks, behaviour: BearBehaviour.resting, intensity: 1, mouth: 0,
-                mode: .quiet, level: 0, still: freezeMotion || reduceMotion, visible: true) {
-                FloatingBear(expression: BearBehaviour.resting, mode: .quiet,
-                    renderer: freezeMotion ? .plush : .automatic,
-                    still: freezeMotion || reduceMotion ? 0.5 : nil)
+            Group {
+                if freezeMotion, let image = pictures.images[looks.bear] {
+                    // Native captures use the same settled pose as the tiles,
+                    // without a live Canvas/Metal layer in the Form preview.
+                    Image(decorative: image, scale: 2).resizable().scaledToFit()
+                } else {
+                    BearAvatarView(looks: looks, behaviour: BearBehaviour.resting, intensity: 1, mouth: 0,
+                        mode: .quiet, level: 0, still: freezeMotion || reduceMotion, visible: true) {
+                        FloatingBear(expression: BearBehaviour.resting, mode: .quiet,
+                            renderer: freezeMotion ? .plush : .automatic,
+                            still: freezeMotion || reduceMotion ? 0.5 : nil)
+                    }
+                }
             }
             .frame(width: 200, height: 200)
             .frame(maxWidth: .infinity)
