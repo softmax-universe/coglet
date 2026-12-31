@@ -9,7 +9,8 @@ export const pageAdapter = (bear) => ({
     if (!Array.isArray(wanted)) throw new Error("payload_json needs a list of lines");
     const lines = wanted.filter((line) => typeof line === "string" && line.length <= 4096).slice(0, 40);
     const missed = await bear.act(lines);
-    return { payload_json: JSON.stringify({ did: lines.length - missed.length, missed }) };
+    // Only the start of each missed line, so that the answer stays within its 16 KiB.
+    return { payload_json: JSON.stringify({ did: lines.length - missed.length, missed: missed.map((line) => line.slice(0, 100)) }) };
   },
 });
 
