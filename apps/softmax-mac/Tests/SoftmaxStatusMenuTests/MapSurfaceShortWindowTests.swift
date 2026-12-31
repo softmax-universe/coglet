@@ -178,6 +178,8 @@ import XCTest
             }
             return best
         }
+        let titleBackground = try luminance(4, 4)
+        XCTAssertGreaterThanOrEqual(try contrast(try XCTUnwrap(frames[.title]), against: titleBackground), 4.5)
         let action = try XCTUnwrap(frames[.action])
         let bezel = try luminance(Int(action.minX + 5), Int(action.midY))
         XCTAssertGreaterThanOrEqual(try contrast(action.insetBy(dx: 8, dy: 4), against: bezel), 4.5)
