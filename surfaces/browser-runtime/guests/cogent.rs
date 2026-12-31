@@ -657,7 +657,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         .iter()
                         .any(|w| (w.older || w.scoped) && outcome["id"] == *w.id);
                     if !primer::came_back(ctx, &manifest, &outcome, event)?
-                        && let Some((to, number, mut body)) = came_back(&mut talk, &outcome)
+                        && let Some((to, number, mut body)) = came_back(&mut talk, &outcome, ctx.logical_time)
                     {
                         consumed = true;
                         if let Some(form) = body.as_object_mut().and_then(|b| b.remove("_form"))
@@ -729,7 +729,7 @@ fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError>
 }
 
 /// What became of an action, if the conversation waits for it: whom to answer, and what.
-fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)> {
+fn came_back(talk: &mut Talk, outcome: &Value, now: u64) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
     let asked = talk.waiting.remove(at);
     if let Some(conversation) = asked.avatar {
@@ -793,7 +793,7 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                             &asked.from,
                             &asked.said,
                             cut(kept),
-                            ctx.logical_time,
+                            now,
                         );
                     } else {
                         talk.past.push((asked.said, cut(kept).to_owned()));
