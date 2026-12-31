@@ -6,6 +6,7 @@
 //! reversible local coglet patches with fault rollback (`patcher`), and logging structured
 //! `GrowthEntry` records (`journal`) for self-audit and `cogent.softmax.com`.
 pub mod journal;
+pub mod native;
 pub mod observer;
 pub mod optimizer;
 pub mod patcher;
@@ -20,6 +21,7 @@ use state::{GrowthEntry, SETTINGS_PATH, Settings, State, TurnRecord};
 #[derive(Debug, Clone)]
 pub struct CogentOpt {
     pub settings: Settings,
+    native_snapshot: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,10 +42,12 @@ impl Coglet for CogentOpt {
 
     fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError> {
         let settings: Settings = code_json(read, SETTINGS_PATH)?;
-        Ok(Self { settings })
+        let native_snapshot = read(native::PATH)?;
+        Ok(Self { settings, native_snapshot })
     }
 
     fn handle(&self, state: &mut Self::State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
+        native::ingest(state, self.native_snapshot.as_deref(), cx.now);
         match input {
             Input::Fault(fault) => {
                 let rolled = patcher::on_fault(&self.settings, state, cx, &fault);
@@ -68,7 +72,7 @@ impl Coglet for CogentOpt {
                 let _ = patcher::on_outcome(state, cx, &tag, result);
             }
             Input::Timer(_) => {
-                let digest = AuditDigest::from_observations(&state.observations);
+                let digest = AuditDigest::fresh(&state.observations, cx.now);
                 let point = digest.metric_point(cx.now / 1_000, state.simplifications_applied);
                 state.push_metric(point);
                 patcher::verify_patches(&self.settings, state, cx, point);
@@ -121,6 +125,11 @@ impl Coglet for CogentOpt {
                         state.push_observation(rec);
                     }
                 }
+                "cogent_opt.audit_summary" => {
+                    if self.settings.may_observe(&msg.from) {
+                        native::summary(&self.settings, state, cx, msg.body);
+                    }
+                }
                 "cogent_opt.patch" => {
                     if !self.settings.may_propose(&msg.from) {
                         journal::record(
@@ -140,7 +149,7 @@ impl Coglet for CogentOpt {
                         return Ok(());
                     }
                     if let Ok(req) = serde_json::from_value::<PatchRequest>(msg.body) {
-                        let digest = AuditDigest::from_observations(&state.observations);
+                        let digest = AuditDigest::fresh(&state.observations, cx.now);
                         let baseline = (digest.turns > 0).then(|| {
                             digest.metric_point(cx.now / 1_000, state.simplifications_applied)
                         });
@@ -225,6 +234,7 @@ mod tests {
     fn unauthorized_senders_and_self_patch_are_rejected() {
         let opt = CogentOpt {
             settings: test_settings(),
+            native_snapshot: None,
         };
         let mut st = State::default();
         let mut cx = Cx::at(10_000);
@@ -259,6 +269,7 @@ mod tests {
     fn async_patch_and_fault_rollback_with_cooldown() {
         let opt = CogentOpt {
             settings: test_settings(),
+            native_snapshot: None,
         };
         let mut st = State::default();
         let mut cx = Cx::at(1_000_000);
@@ -359,6 +370,7 @@ mod tests {
     fn rejected_set_code_is_marked_failed_and_never_verified() {
         let opt = CogentOpt {
             settings: test_settings(),
+            native_snapshot: None,
         };
         let mut st = State::default();
         let mut cx = Cx::at(1_000_000);
@@ -422,6 +434,7 @@ mod tests {
     fn three_axis_audit_schedules_with_cap_and_answers_helper_ask() {
         let opt = CogentOpt {
             settings: test_settings(),
+            native_snapshot: None,
         };
         let mut st = State::default();
         let mut cx = Cx::at(10_000_000);
@@ -500,6 +513,7 @@ mod tests {
     fn audit_timer_arms_on_first_activity_and_rearms_on_fire() {
         let opt = CogentOpt {
             settings: test_settings(),
+            native_snapshot: None,
         };
         let mut st = State::default();
         let mut cx = Cx::at(1_000_000);
@@ -533,6 +547,7 @@ mod tests {
     fn overlapping_patch_to_same_target_is_rejected_while_in_flight() {
         let opt = CogentOpt {
             settings: test_settings(),
+            native_snapshot: None,
         };
         let mut st = State::default();
         let mut cx = Cx::at(1_000_000);

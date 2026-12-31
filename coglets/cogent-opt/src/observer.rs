@@ -21,6 +21,11 @@ pub struct AuditDigest {
 }
 
 impl AuditDigest {
+    pub fn fresh(obs: &VecDeque<TurnRecord>, now: u64) -> Self {
+        let fresh = obs.iter().filter(|r| r.at_us <= now && now - r.at_us <= crate::native::FRESH_US).cloned().collect();
+        Self::from_observations(&fresh)
+    }
+
     pub fn from_observations(obs: &VecDeque<TurnRecord>) -> Self {
         let mut d = Self::default();
         if obs.is_empty() {

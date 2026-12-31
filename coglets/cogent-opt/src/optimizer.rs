@@ -186,7 +186,7 @@ pub fn answer_question(
     ask_id: &str,
     question: &str,
 ) {
-    let digest = AuditDigest::from_observations(&state.observations);
+    let digest = AuditDigest::fresh(&state.observations, cx.now);
     let q = question.to_ascii_lowercase();
     let text = if q.contains("fix") {
         let findings = diagnose(&digest);

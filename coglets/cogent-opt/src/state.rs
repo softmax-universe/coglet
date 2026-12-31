@@ -198,6 +198,8 @@ pub struct GrowthEntry {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct State {
     #[serde(default)]
+    pub native: crate::native::Coverage,
+    #[serde(default)]
     pub next_tag: u64,
     #[serde(default)]
     pub observations: VecDeque<TurnRecord>,
