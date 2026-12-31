@@ -385,6 +385,7 @@ import SoftmaxCore
                 hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
                 guard let bytes = bitmap.representation(using: NSBitmapImageRep.FileType.png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
                 identicalFrames = bytes == previous ? identicalFrames + 1 : 1
+                penultimate = previous
                 previous = bytes
                 if identicalFrames >= 3 && Date().timeIntervalSince(started) >= 0.2 {
                     stable = bytes
