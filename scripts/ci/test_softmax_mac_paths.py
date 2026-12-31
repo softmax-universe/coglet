@@ -387,9 +387,9 @@ class MacPathsTests(unittest.TestCase):
     def test_prebuilt_rust_binaries_are_keyed_on_every_non_swift_input(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         workflow += (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
-        workflow = workflow.replace('git ls-files -s -- . |', 'git ls-files -s -- . ALL_INPUTS |')
         commands = set(re.findall(r'hash="\$\((git ls-files [^|]+)\|', workflow))
-        commands.discard('git ls-files -s -- . ALL_INPUTS ')
+        # The app-release cache deliberately includes Swift and docs too.
+        commands.discard('git ls-files -s -- . ')
         self.assertEqual(len(commands), 1)
         command = commands.pop()
         with tempfile.TemporaryDirectory() as tmp:
@@ -521,7 +521,7 @@ class MacPathsTests(unittest.TestCase):
                         self.assertIn(required, step)
         self.assertEqual(counts['actions/cache/save@'], 12)
         self.assertEqual(workflow.count('uses: ./.github/actions/softmax-ui-setup'), 2)
-        self.assertEqual(workflow.count('uses: actions/cache/restore@'), 8)
+        self.assertEqual(workflow.count('uses: actions/cache/restore@'), 9)
         setup = (ROOT / '.github/actions/softmax-ui-setup/action.yml').read_text()
         self.assertEqual(setup.count('uses: actions/cache/restore@'), 3)
         self.assertNotIn('uses: actions/cache/save@', setup)
