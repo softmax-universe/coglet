@@ -318,7 +318,7 @@ const FRAMES = 1024, BYTES = 4 * 1024 * 1024;
 async function connection(t, answer = () => new Response(null, { status: 503 }), headers) {
   const originals = { fetch, setTimeout, clearTimeout };
   t.after(() => Object.assign(globalThis, originals));
-  let now = 0, next = 0, input, signal;
+  let now = 0, next = 0, input, signal, aborts = 0;
   const timers = new Map(), posts = [], closed = [], received = [];
   globalThis.setTimeout = (fn, delay, ...args) => {
     const id = ++next;
@@ -331,7 +331,10 @@ async function connection(t, answer = () => new Response(null, { status: 503 }),
     signal = options.signal;
     assert.equal(signal.aborted, false, "no fetch after end");
     if (url.pathname.endsWith("/stream")) {
-      signal.addEventListener("abort", () => input.error(new Error("aborted")), { once: true });
+      signal.addEventListener("abort", () => {
+        aborts++;
+        input.error(new Error("aborted"));
+      }, { once: true });
       return headers ? headers(stream) : new Response(stream);
     }
     posts.push(options.body);
@@ -350,6 +353,7 @@ async function connection(t, answer = () => new Response(null, { status: 503 }),
   return {
     send, feed, raw, posts, closed, received, timers,
     get aborted() { return signal.aborted; },
+    get aborts() { return aborts; },
     async tick(ms) {
       const stop = now + ms;
       while (true) {
@@ -393,6 +397,7 @@ for (const late of [200, 401, 503, "failure"]) {
     await it.tick(1);
     assert.deepEqual(it.closed, ["lost"]);
     assert.equal(it.aborted, true);
+    assert.equal(it.aborts, 1);
     assert.equal(it.timers.size, 0);
     const response = { ok: late === 200, status: late,
       get body() { assert.fail("read body after end"); },
@@ -404,6 +409,7 @@ for (const late of [200, 401, 503, "failure"]) {
     assert.equal(it.posts.length, 0);
     assert.equal(it.timers.size, 0);
     await ended(it);
+    assert.equal(it.aborts, 1);
   });
 }
 
