@@ -120,9 +120,38 @@ struct MapSurfaceView: View {
     }
 }
 
-/// Shared, wrapping callout chrome, with an explicit height bound for very long labels.
+/// Reserve the toolbar's measured height first, then bound the details to the remaining
+/// space above an 80-point map. Selection changes allocation, never the native map's identity.
+/// Keeping scrolling in the chrome (not around MapKit) preserves map pan/zoom gestures.
+private struct MapSurfaceLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 640, height: 480))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 2 else { return }
+        let toolbar = min(bounds.height, subviews[0].sizeThatFits(
+            ProposedViewSize(width: bounds.width, height: nil)).height)
+        let remaining = max(0, bounds.height - toolbar)
+        let details = subviews.count > 2 ? min(100, max(0, remaining - 80)) : 0
+        let map = remaining - details
+        subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: toolbar))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + toolbar), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: map))
+        if subviews.count > 2 {
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + toolbar + map), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: details))
+        }
+    }
+}
+
+/// Shared, wrapping callout chrome. Standalone callouts retain their 100-point bound;
+/// the map's layout supplies an adaptive viewport by passing nil.
 struct MapSurfaceCallout: View {
     let text: String
+    var height: CGFloat? = 100
+    var onTextFrame: ((CGRect) -> Void)? = nil
     var body: some View {
         GeometryReader { geometry in
             ScrollView(.vertical) {
