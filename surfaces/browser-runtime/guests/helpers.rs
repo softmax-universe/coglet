@@ -110,7 +110,7 @@ fn prune(state: &mut State, now: u64) {
                 && now.saturating_sub(p.created_at) > NEWS_TTL
                 // Pre-upgrade bindings lack a clock and consent. Preserve only their
                 // still-held numbered answer, never late news.
-                && !(p.created_at == 0 && e.held.is_some())
+                && !(p.created_at == 0 && !p.takes_news && !p.store_scoped && e.held.is_some())
         }) && e
             .held
             .as_ref()
