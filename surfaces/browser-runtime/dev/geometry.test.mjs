@@ -230,7 +230,7 @@ try {
     const visibility = await page.evaluate(async () => {
       const { pageAdapter } = await import('/runtime/js/playground/site.js');
       const w = window.room;
-      w.home = false; w.guest(true, true);
+      w.home = true; w.guest(true, true);
       const adapter = pageAdapter({ act: lines => w.act(lines) });
       const act = async lines => JSON.parse((await adapter.act({ payload_json: JSON.stringify({ lines }) })).payload_json);
       let hidden = false;
