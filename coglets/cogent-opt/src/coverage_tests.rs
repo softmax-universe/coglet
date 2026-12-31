@@ -155,11 +155,22 @@ fn populated_queries_report_measured_metrics() {
     let mut st = State::default();
     st.push_observation(sample(1_000_000));
     let mut cx = Cx::at(2_000_000);
-    optimizer::answer_question(&settings, &mut st, &mut cx, &settings.parent, "q", "latency");
-    let text = cx.effects.iter().find_map(|e| match e {
-        Effect::Send(s) if s.kind == "helper.answer" => s.body["text"].as_str(),
-        _ => None,
-    }).unwrap();
+    optimizer::answer_question(
+        &settings,
+        &mut st,
+        &mut cx,
+        &settings.parent,
+        "q",
+        "latency",
+    );
+    let text = cx
+        .effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::Send(s) if s.kind == "helper.answer" => s.body["text"].as_str(),
+            _ => None,
+        })
+        .unwrap();
     assert!(text.contains("p50 123ms"));
     assert_eq!(st.recent_journal.back().unwrap().metrics.unwrap().turns, 1);
 }
