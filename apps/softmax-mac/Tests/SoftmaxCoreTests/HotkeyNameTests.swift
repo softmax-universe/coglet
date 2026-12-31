@@ -14,4 +14,13 @@ final class HotkeyNameTests: XCTestCase {
         XCTAssertEqual(VoiceNotices.fallback("hub_disconnected"), "the router is offline")
         XCTAssertEqual(VoiceNotices.fallback("something_new"), "something new")
     }
+
+    func testSpokenTranscriptRejectsPunctuationOnly() {
+        for silent in ["", "   ", "\n\t", ".", "...", "?!", "—"] {
+            XCTAssertFalse(VoiceNotices.isSpokenTranscript(silent), "expected silent: \(silent)")
+        }
+        for spoken in ["Hi", "2+2", "o", "日本語", "Restart."] {
+            XCTAssertTrue(VoiceNotices.isSpokenTranscript(spoken), "expected spoken: \(spoken)")
+        }
+    }
 }

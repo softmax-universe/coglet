@@ -313,7 +313,7 @@ import FaceMac
                   shell.ptt.state == .thinking else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             self.completeLiveTranscript(trimmed, operation: operation)
-            if trimmed.isEmpty {
+            if !VoiceNotices.isSpokenTranscript(trimmed) {
                 shell.replies.presenter.notice(VoiceNotices.silence)
                 shell.finishSpeechInput(operation: operation)
                 self.finishWarmTurn()
@@ -490,7 +490,7 @@ import FaceMac
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
                 session.mark(.transcript)
                 self.completeLiveTranscript(text, operation: utterance.operationID)
-                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !VoiceNotices.isSpokenTranscript(text) {
                     shell.replies.presenter.notice(VoiceNotices.silence)
                     finishTurn(utterance.operationID, in: shell)
                     return

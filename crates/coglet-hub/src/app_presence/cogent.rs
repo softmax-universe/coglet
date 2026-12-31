@@ -103,14 +103,22 @@ impl Cogent {
     /// Tells the cogent what waits. Blocks; call it on a blocking worker.
     pub fn tell(&self) -> Result<(), &'static str> {
         // No turn waits for this, so it is worth a try unless it can hardly work.
-        self.exchange(|talk| match talk.paused {
+        self.exchange(true, |talk| match talk.paused {
             Some((at, long)) if long == LONG_PAUSE && at.elapsed() < long => Some(Err("paused")),
             _ => talk.waiting.is_empty().then_some(Ok(())),
         })
     }
     /// Gets what was said in other faces. Blocks; call it on a blocking worker.
     pub fn catch_up(&self) -> Result<(), &'static str> {
-        self.exchange(|talk| match talk.paused {
+        self.exchange(true, |talk| match talk.paused {
+            Some((at, long)) if at.elapsed() < long => Some(Err("paused")),
+            _ => None,
+        })
+    }
+    /// Warms token, path, and initial history at startup without arming pause backoff
+    /// on transient boot failures. Blocks; call it on a blocking worker.
+    pub fn warm(&self) -> Result<(), &'static str> {
+        self.exchange(false, |talk| match talk.paused {
             Some((at, long)) if at.elapsed() < long => Some(Err("paused")),
             _ => None,
         })
@@ -177,6 +185,7 @@ impl Cogent {
     /// One request, unless `done` says that none is needed.
     fn exchange(
         &self,
+        arm_pause: bool,
         done: impl Fn(&Talk) -> Option<Result<(), &'static str>>,
     ) -> Result<(), &'static str> {
         // Before waiting for another request, and again after it.
@@ -209,13 +218,15 @@ impl Cogent {
                 Ok(())
             }
             Err(why) => {
-                // One that has answered before is only busy or away for a while.
-                let long = talk.known.is_none()
-                    && matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
-                // A sign-in can finish between turns. Never hide that recovery behind
-                // a failure backoff: the next turn must read cloudflared's new token.
-                talk.paused = (why != "signed_out")
-                    .then(|| (Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
+                if arm_pause {
+                    // One that has answered before is only busy or away for a while.
+                    let long = talk.known.is_none()
+                        && matches!(why, "no_answer" | "no_tool" | "nobody" | "denied");
+                    // A sign-in can finish between turns. Never hide that recovery behind
+                    // a failure backoff: the next turn must read cloudflared's new token.
+                    talk.paused = (why != "signed_out")
+                        .then(|| (Instant::now(), if long { LONG_PAUSE } else { PAUSE }));
+                }
                 Err(why)
             }
         }
@@ -768,5 +779,30 @@ mod tests {
         let (all, places) = cogent(full, &[]).joined(vec![pair("Mine", "m")], vec![None], &[true]);
         assert_eq!((all.len(), places.len()), (8, 8));
         assert_eq!(all[7], pair("Mine", "m"));
+    }
+
+    #[test]
+    fn warm_populates_history_and_does_not_pause_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = |replies| {
+            let (url, told) = cogora(replies);
+            let cloudflared = tool(&dir, "echo aa.bb.cc");
+            (Cogent::new(Settings { cloudflared, url }), told)
+        };
+        let (cogent, _told) = start(vec![whose(), past(json!([["Earlier", "Done."]]))]);
+        cogent.warm().unwrap();
+        let (all, _) = cogent.joined(vec![], vec![], &[]);
+        assert_eq!(all, vec![pair("Earlier", "Done.")]);
+
+        // A transient startup failure during warm() must not arm pause backoff.
+        let (cogent, _told) = start(vec![
+            (503, String::new()),
+            whose(),
+            past(json!([["Recovered", "Yes."]])),
+        ]);
+        assert_eq!(cogent.warm(), Err("unreachable"));
+        cogent.catch_up().unwrap();
+        let (all, _) = cogent.joined(vec![], vec![], &[]);
+        assert_eq!(all, vec![pair("Recovered", "Yes.")]);
     }
 }
