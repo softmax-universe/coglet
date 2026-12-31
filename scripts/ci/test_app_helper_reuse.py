@@ -1,12 +1,11 @@
 """Exercise the workflow's actual prebuild shell with disposable helper fakes."""
 import os
 import re
-import textwrap
-from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / '.github/workflows/softmax-mac-deep.yml'
@@ -20,7 +19,7 @@ class AppHelperReuseTests(unittest.TestCase):
             name, body = block.split('\n', 1)
             step = {}
             for key in ('if', 'run'):
-                match = re.search(r'^        ' + key + r': (.*)$', body, re.M)
+                match = re.search(r'^        ' + key + r': (.*)$', body, re.MULTILINE)
                 if match:
                     step[key] = match[1]
                     if match[1] in ('|', '>-'):
@@ -32,9 +31,9 @@ class AppHelperReuseTests(unittest.TestCase):
                             value.append(line)
                         step[key] = textwrap.dedent('\n'.join(value))
             for key in ('env', 'with'):
-                match = re.search(r'^        ' + key + r':\n((?:          .*\n)+)', body, re.M)
+                match = re.search(r'^        ' + key + r':\n((?:          .*\n)+)', body, re.MULTILINE)
                 if match:
-                    step[key] = dict(re.findall(r'^          ([\w-]+): (.*)$', match[1], re.M))
+                    step[key] = dict(re.findall(r'^          ([\w-]+): (.*)$', match[1], re.MULTILINE))
                     step[key] = {k: v[1:-1] if v.startswith("'") and v.endswith("'") else v
                                  for k, v in step[key].items()}
             self.named[name] = step
@@ -57,7 +56,7 @@ chmod +x "$2"
             env = dict(os.environ, RUNNER_TEMP=tmp, **self.prebuild['env'])
             def run():
                 return subprocess.run(['bash', '-c', self.prebuild['run']], cwd=tmp,
-                                      env=env, capture_output=True)
+                                      env=env, capture_output=True, check=False)
             self.assertEqual(run().returncode, 0)
             calls = root / 'calls'
             expected = ['hub', 'runtime', 'browser', 'router-receiver', 'work-hub']
