@@ -682,8 +682,11 @@ fn queued_news_expires_at_ttl_in_reply_tell_and_expire() {
             if !legacy {
                 news["created_at"] = json!(0);
             }
-            f.put(STATE, &json!({"errands": [], "news": [news], "face": null,
-                "pending": [{"id": "old", "helper": HELPER}]}));
+            f.put(
+                STATE,
+                &json!({"errands": [], "news": [news], "face": null,
+                "pending": [{"id": "old", "helper": HELPER}]}),
+            );
             f.now = NEWS_TTL;
             match mode {
                 "reply" => {
@@ -711,12 +714,23 @@ fn queued_news_expires_at_ttl_in_reply_tell_and_expire() {
 fn ordinary_unsolicited_news_still_crosses_faces_within_ttl() {
     let mut f = Fake::configured();
     f.now = 1;
-    f.hears(HELPER, ANSWER, json!({"id": "unsolicited", "text": "Fresh fixture"}));
+    f.hears(
+        HELPER,
+        ANSWER,
+        json!({"id": "unsolicited", "text": "Fresh fixture"}),
+    );
     assert!(f.actions.is_empty());
     f.now = NEWS_TTL;
-    f.hears("/user/example/faces/other", "cogent.ask", json!({"number": 1,
-        "ask": {"text": "Hello"}}));
+    f.hears(
+        "/user/example/faces/other",
+        "cogent.ask",
+        json!({"number": 1,
+        "ask": {"text": "Hello"}}),
+    );
     let (model, _) = f.model();
     f.model_says(&model, "Hi.");
-    assert_eq!(f.sent()[0].3["say"], "Hi.\n\nFrom my helper cards: Fresh fixture");
+    assert_eq!(
+        f.sent()[0].3["say"],
+        "Hi.\n\nFrom my helper cards: Fresh fixture"
+    );
 }

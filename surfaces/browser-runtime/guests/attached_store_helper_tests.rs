@@ -272,23 +272,39 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
         f.timer(WAIT);
         f.sent();
         if failed_delivery {
-            f.hears(STORE, ANSWER, json!({"id": id, "text": "Blue private fixture"}));
+            f.hears(
+                STORE,
+                ANSWER,
+                json!({"id": id, "text": "Blue private fixture"}),
+            );
             let sent = f.sent();
             assert_eq!(sent[0].1, FACE);
             f.came_back(json!({"id": sent[0].0, "status": "failed"}));
         }
-        f.hears(OTHER, "cogent.ask", json!({"number": 1,
-            "ask": {"text": "Hello", "news": true}}));
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number": 1,
+            "ask": {"text": "Hello", "news": true}}),
+        );
         let (model, _) = f.model();
         f.model_says(&model, "Other answer.");
         assert_eq!(f.sent()[0].3["say"], "Other answer.");
         if !failed_delivery {
             // OTHER is idle and takes news, but must not receive the Store answer.
-            f.hears(STORE, ANSWER, json!({"id": id, "text": "Blue private fixture"}));
+            f.hears(
+                STORE,
+                ANSWER,
+                json!({"id": id, "text": "Blue private fixture"}),
+            );
             assert!(f.actions.is_empty());
         }
-        f.hears(OTHER, "cogent.ask", json!({"number": 2,
-            "ask": {"text": "Hello again", "news": true}}));
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number": 2,
+            "ask": {"text": "Hello again", "news": true}}),
+        );
         let (model, _) = f.model();
         f.model_says(&model, "Still other.");
         let sent = f.sent();
@@ -303,8 +319,10 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
         f.model_says(&model, "Welcome back.");
         let sent = f.sent();
         assert_eq!(sent[0].1, FACE);
-        assert_eq!(sent[0].3["say"],
-            "Welcome back.\n\nFrom my helper notes: Blue private fixture");
+        assert_eq!(
+            sent[0].3["say"],
+            "Welcome back.\n\nFrom my helper notes: Blue private fixture"
+        );
     }
 }
 
@@ -312,16 +330,29 @@ fn late_store_news_stays_on_origin_after_timeout_or_failed_delivery() {
 fn store_news_without_news_opt_in_expires_before_origin_returns() {
     let mut f = attached();
     // An API-like face need not take unsolicited news.
-    f.hears(FACE, "cogent.ask", json!({"number": 1,
-        "ask": {"text": "Search attached notes Store for blue.txt"}}));
+    f.hears(
+        FACE,
+        "cogent.ask",
+        json!({"number": 1,
+        "ask": {"text": "Search attached notes Store for blue.txt"}}),
+    );
     let sent = f.sent();
     let id = sent[0].3["id"].clone();
     f.timer(WAIT);
     f.sent();
-    f.hears(STORE, ANSWER, json!({"id": id, "text": "Blue expired fixture"}));
+    f.hears(
+        STORE,
+        ANSWER,
+        json!({"id": id, "text": "Blue expired fixture"}),
+    );
     assert!(f.actions.is_empty());
     f.timer(WAIT + NEWS_TTL);
-    assert!(serde_json::from_slice::<State>(&f.files[STATE]).unwrap().news.is_empty());
+    assert!(
+        serde_json::from_slice::<State>(&f.files[STATE])
+            .unwrap()
+            .news
+            .is_empty()
+    );
     f.owner_asks(2, "Back");
     let (model, _) = f.model();
     f.model_says(&model, "Hello.");
@@ -337,7 +368,11 @@ fn legacy_pending_without_origin_never_sends_store_news_to_another_face() {
     state["errands"] = json!([]);
     state["face"] = json!("/user/example/faces/other");
     f.put(STATE, &state);
-    f.hears(STORE, ANSWER, json!({"id": id, "text": "Blue legacy fixture"}));
+    f.hears(
+        STORE,
+        ANSWER,
+        json!({"id": id, "text": "Blue legacy fixture"}),
+    );
     assert!(f.actions.is_empty());
     f.owner_asks(2, "Hello");
     let (model, _) = f.model();

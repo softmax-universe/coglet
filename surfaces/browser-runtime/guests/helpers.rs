@@ -329,7 +329,8 @@ fn tell<H: Host>(
         held.any(|held| held.from == *face)
     };
     let face = state.face.clone();
-    let send = match face.filter(|face| news.for_face(face) && !busy.contains(face) && !held(face)) {
+    let send = match face.filter(|face| news.for_face(face) && !busy.contains(face) && !held(face))
+    {
         Some(face) => Some(reply(
             ctx,
             manifest,
@@ -383,17 +384,25 @@ pub fn heard<H: Host>(
     ));
     let text = format!("From my helper {name}: {text}");
     let mut state: State = json_file(ctx, STATE)?;
-    let origin = state.pending.iter()
+    let origin = state
+        .pending
+        .iter()
         .find(|e| e.helper == from && body["id"] == e.id)
         .and_then(|e| e.from.clone())
-        .or_else(|| state.errands.iter()
-            .find(|e| e.helper == from && body["id"] == e.id)
-            .and_then(|e| e.held.as_ref().map(|held| held.from.clone())));
+        .or_else(|| {
+            state
+                .errands
+                .iter()
+                .find(|e| e.helper == from && body["id"] == e.id)
+                .and_then(|e| e.held.as_ref().map(|held| held.from.clone()))
+        });
     let news = News {
         text,
         send: None,
         origin,
-        store: crate::attached_stores::configured(ctx)?.iter().any(|s| s.path == from),
+        store: crate::attached_stores::configured(ctx)?
+            .iter()
+            .any(|s| s.path == from),
         created_at: Some(ctx.logical_time),
     };
     state
