@@ -145,7 +145,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // The newest question, though unreadable: an answer to the one
                     // before it would be taken for its answer.
                     let mut talk: Talk = read(ctx)?;
-                    talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
+                    talk.asked = talk
+                        .asked
+                        .checked_add(1)
+                        .ok_or(HostError::InvalidArgument)?;
                     talk.open = None;
                     keep(ctx, &talk)?;
                     let shown = json!({"trouble": "I could not read that. Please ask again."});
@@ -223,7 +226,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         "Those details must fit within 8 KiB. Nothing was sent."
                     };
                     let mut talk: Talk = read(ctx)?;
-                    talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
+                    talk.asked = talk
+                        .asked
+                        .checked_add(1)
+                        .ok_or(HostError::InvalidArgument)?;
                     talk.open = None;
                     keep(ctx, &talk)?;
                     render(ctx, &manifest, json!({"trouble": why}), event)?;
@@ -264,7 +270,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if let Some(why) = why {
                         // The newest question, so no older answer stands for it.
                         let mut talk: Talk = read(ctx)?;
-                        talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
+                        talk.asked = talk
+                            .asked
+                            .checked_add(1)
+                            .ok_or(HostError::InvalidArgument)?;
                         talk.open = None;
                         keep(ctx, &talk)?;
                         render(ctx, &manifest, json!({"trouble": why}), event)?;
@@ -275,7 +284,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let chrome = chrome.filter(|_| !picture);
                 let tasks = chrome.as_ref().is_some_and(|it| it["tasks"] == true);
                 let mut talk: Talk = read(ctx)?;
-                talk.asked = talk.asked.checked_add(1).ok_or(HostError::InvalidArgument)?;
+                talk.asked = talk
+                    .asked
+                    .checked_add(1)
+                    .ok_or(HostError::InvalidArgument)?;
                 if tasks && chrome.as_ref().is_some_and(|it| it["form"].is_object()) {
                     talk.form_from.clone_from(&cogent);
                 }
@@ -444,7 +456,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let asked = talk.asked;
                     let from = payload["sender_path"].as_str();
                     let answers = |open: &mut Open| {
-                        from.is_some() && open.cogent.as_deref() == from && said["number"] == open.number.unwrap_or(asked)
+                        from.is_some()
+                            && open.cogent.as_deref() == from
+                            && said["number"] == open.number.unwrap_or(asked)
                     };
                     // Superseding a question must not discard helper news already on
                     // its way. Show only the news, never the stale answer or its actions,
