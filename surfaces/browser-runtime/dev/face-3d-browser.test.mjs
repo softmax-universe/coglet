@@ -136,7 +136,9 @@ try {
     // Optional renderer inputs are independent of service/audio ownership.
     assert.deepEqual(await page.evaluate(async () => {
       const { FaceStage } = await import('/js/babybear/face-stage.js');
-      const c = document.createElement('canvas'), stage = new FaceStage(c);
+      let ready;
+      const loaded = new Promise(resolve => { ready = resolve; });
+      const c = document.createElement('canvas'), stage = new FaceStage(c, ready);
       stage.select({bear:1,scheme:'original'});
       const { poseOf } = await import('/js/babybear/pose.js');
       const { behaviors } = await import('/js/babybear/catalog.js');
