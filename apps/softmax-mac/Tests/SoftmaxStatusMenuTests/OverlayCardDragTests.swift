@@ -38,6 +38,8 @@ final class OverlayCardDragTests: XCTestCase {
             XCTAssertEqual(end.effectiveFrame.maxX, 792, accuracy: 0.01)
             XCTAssertEqual(end.effectiveFrame.maxY, 592, accuracy: 0.01)
             XCTAssertEqual(end.resolvedFrame, first.resolvedFrame)
+            for _ in 0..<1000 { store.moveCard(id: "card", delta: CGSize(width: -3, height: -2)) }
+            XCTAssertEqual(store.card(for: "card")?.effectiveFrame.origin, CGPoint(x: 8, y: 8))
         }
     }
 
