@@ -11,7 +11,7 @@ import "./babybear.js";
 import { reconnect, registerPageAdapter, watch } from "./coglet-runtime.js";
 import { pageAdapter, serveSite } from "./playground/site.js";
 import { Pointer } from "./playground/pointer.js";
-import { parseGrowthEntries, renderGrowth } from "./playground/growth.js";
+import { growth } from "./playground/growth.js";
 import { World } from "./playground/world.js";
 
 // In a frame of another site there is only the small bear, and that site's rules hold.
@@ -28,7 +28,9 @@ let looks;
 const ownerSettings = settings({ navigate: where => looks?.navigate(where) ?? false, renamed: name => world.call(name) });
 const ownerDiary = diary({ navigate: where => looks?.navigate(where) ?? false });
 const ownerLog = activityLog({ navigate: where => looks?.navigate(where) ?? false });
-const ownerSession = who => { ownerSettings.session(who); ownerDiary.session(who); ownerLog.session(who); };
+const ownerGrowth = growth({ navigate: where => looks?.navigate(where) ?? false });
+const ownerSession = who => { for (const each of [ownerSettings, ownerDiary, ownerLog, ownerGrowth]) each.session(who); };
+const owners = () => [ownerSettings, ownerDiary, ownerLog, ownerGrowth].map(each => each.describe()).join("\n");
 const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
@@ -143,13 +145,13 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
   if (on && !on.thing) world.saw(`clicked on ${on.text}`, undefined, on.more); // The world tells about the rest.
 });
 bear.page = (unasked, voice) => {
-  if (!$("activity-log").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe();
-  if (!$("diary").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe();
-  if (!$("settings").hidden) return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe();
+  if (["activity-log", "diary", "settings"].some(id => !$(id).hidden)) return owners();
   const selection = getSelection();
-  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings, #activity-log"));
+  const privateSelection = [selection.anchorNode, selection.focusNode].some(node => (node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement)?.closest("#diary, #settings, #activity-log, #growth"))
+    // A selection can also begin and end outside Growth, with its private text in between.
+    || (!$("growth").hidden && selection.containsNode($("growth"), true));
   const picked = unasked || privateSelection ? "" : String(selection).trim().slice(0, 500);
-  return ownerSettings.describe() + "\n" + ownerDiary.describe() + "\n" + ownerLog.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
+  return owners() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 let pageTurn = Promise.resolve();
 bear.act = (lines) => {
@@ -167,9 +169,9 @@ bear.act = (lines) => {
         pending = [];
       };
       for (const line of lines) {
-        if (/^(setting(?: |s-)|diary-|log-|navigate )/.test(line)) {
+        if (/^(setting(?: |s-)|diary-|log-|growth-|navigate )/.test(line)) {
           await flush();
-          const controller = line.startsWith("log-") || line === "navigate log" ? ownerLog : line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
+          const controller = line.startsWith("growth-") || line === "navigate growth" ? ownerGrowth : line.startsWith("log-") || line === "navigate log" ? ownerLog : line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
           if (stopped || !await controller.act(line)) missed.push(line);
         } else pending.push(line);
       }
@@ -361,7 +363,7 @@ async function begin() {
   if (came) scrollTo(0, 0);
   if (world.home) {
     await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
-    loadGrowth();
+    ownerGrowth.refresh();
   }
   ready = true;
   knows();
@@ -372,20 +374,6 @@ async function begin() {
   photos().catch(() => {}); // The page works without, and may be left before they are there.
   await known;
   if (!away) hello();
-}
-/** Owner-only Growth & changes timeline; stays hidden if unavailable or empty. */
-async function loadGrowth() {
-  const section = $("growth");
-  const body = $("growth-body");
-  if (!section || !body) return;
-  try {
-    const res = await connect("GET", "/growth");
-    if (!res.ok) return;
-    const entries = parseGrowthEntries(await res.json());
-    if (!entries.length) return;
-    renderGrowth(body, entries);
-    section.hidden = false;
-  } catch { /* Endpoint may not be deployed yet; keep section hidden. */ }
 }
 /** Its first words here, once. */
 let greeted = false;

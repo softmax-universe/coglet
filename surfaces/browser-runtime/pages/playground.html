@@ -171,17 +171,17 @@
   #homes b { font: 600 1.15rem var(--mono); } #homes li p { color: var(--muted); } #homes li span { font: 500 .8rem var(--mono); color: var(--muted); } #homes .here { color: var(--accent); }
 
   /* Owner-only Growth & changes timeline */
-  #growth-body { margin-top: 2rem; max-width: 900px; }
+  #growth-body { margin-top: 2rem; max-width: 900px; overflow-wrap: anywhere; }
+  #growth-body h3 { margin: 1.8rem 0 .6rem; }
+  #growth-refresh { min-height: 44px; margin-top: 1rem; }
+  .growth-records { max-height: 24rem; overflow: auto; padding-left: 1.5rem; }
+  .growth-memory, .growth-records li { white-space: pre-wrap; }
   .growth-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
   .growth-card { padding: 1.1rem 1.25rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: .35rem; }
   .growth-label { font: 500 .8rem var(--mono); color: var(--muted); }
-  .growth-value-row { display: flex; align-items: baseline; gap: .6rem; }
   .growth-value { font: 600 1.65rem/1.1 var(--mono); }
-  .growth-delta { font: 500 .8rem var(--mono); padding: .15rem .45rem; border-radius: 6px; }
-  .growth-delta.good { background: #0b4f4a; color: #96f7e4; }
-  .growth-delta.warn { background: #4a2320; color: #ffb4ab; }
   .growth-note { font: 500 .78rem var(--mono); color: var(--muted); }
-  .growth-timeline { list-style: none; margin: 1.8rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .growth-timeline { list-style: none; max-height: 32rem; overflow: auto; margin: 1.8rem 0 0; padding: 0; border-top: 1px solid var(--line); }
   .growth-item { padding: 1.1rem 0; border-bottom: 1px solid var(--line); display: grid; gap: .45rem; }
   .growth-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font: 500 .78rem var(--mono); }
   .growth-badge { padding: .15rem .5rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
@@ -470,7 +470,9 @@
   </section>
   <section id="growth" class="owner" hidden>
     <h2>Growth &amp; changes</h2>
-    <p class="lead">Recent improvements, fixes, and simplifications your Cogent made on its own.</p>
+    <p class="lead">What your Cogent has on record: its adoption, what is stored now, reported events and memory.</p>
+    <button id="growth-refresh" class="quiet" type="button">Refresh growth</button>
+    <p id="growth-status" role="status" aria-live="polite"></p>
     <div id="growth-body"></div>
   </section>
   <section id="papers" class="shared">
