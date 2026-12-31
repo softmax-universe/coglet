@@ -70,7 +70,7 @@ final class EmptyKeychain: HubKeychain {
             return
         }
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: Self.callbackPort)!)
         guard let listener = try? NWListener(using: parameters) else { return fail() }
         self.listener = listener
         state = .waiting
