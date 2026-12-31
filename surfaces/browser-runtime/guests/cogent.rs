@@ -750,8 +750,28 @@ fn only_promises(say: &str) -> bool {
                 && [" now", " from here", " cleanly"]
                     .iter()
                     .any(|it| s.ends_with(it));
-            (can || OPENS.iter().any(|it| s.starts_with(it)))
-                && DOES.iter().any(|it| s.contains(it))
+            let action = if can {
+                s.strip_prefix("i can ")
+            } else {
+                OPENS.iter().find_map(|opening| s.strip_prefix(opening))
+            };
+            let action = action.map(|s| {
+                let s = s.strip_prefix("now ").unwrap_or(s);
+                s.strip_prefix("go ahead and ").unwrap_or(s)
+            });
+            // Match an action immediately after the opening, never a word elsewhere
+            // ("I'll be here if you want to switch back") or a substring ("openly").
+            let announces = action.is_some_and(|s| {
+                DOES.iter().any(|verb| {
+                    s.strip_prefix(verb)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+                })
+            });
+            // A colon or comma can introduce an answer rather than a bare promise.
+            // Retain the known observe-first promise, with no general clause matching.
+            announces
+                && (!s.contains([':', ','])
+                    || s.starts_with("i need to observe first, then i can "))
                 && ![" not ", "n't", "let me know"]
                     .iter()
                     .any(|it| s.contains(it))
