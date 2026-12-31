@@ -31,7 +31,9 @@ import BearKit
         let controller = try XCTUnwrap(session.controller)
         XCTAssertEqual(controller.renderer.bearNumber, 1)
         XCTAssertEqual(controller.renderer.schemeName, "pack:sea")
-        XCTAssertEqual(controller.renderer.assets.schemes["pack:sea"]?.colors["main"], "#557e90")
+        let scheme = try XCTUnwrap(controller.renderer.assets.schemes["pack:sea"])
+        let colors = try XCTUnwrap(scheme.colors)
+        XCTAssertEqual(colors["main"], "#557e90")
         XCTAssertEqual(session.stateName, "pack:nod")
         input.still = true
         session.update(input, provider: provider)
