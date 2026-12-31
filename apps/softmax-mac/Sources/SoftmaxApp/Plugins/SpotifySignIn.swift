@@ -35,6 +35,9 @@ final class EmptyKeychain: HubKeychain {
 @MainActor final class SpotifySignInFlow: ObservableObject {
     enum State: Equatable { case idle, waiting, failed(String) }
     static let patience: Duration = .seconds(300)
+    // This registered address must not change when another process owns the port.
+    static let callbackPort: UInt16 = 43827
+    static let callbackAddress = "http://127.0.0.1:\(callbackPort)\(SpotifySignIn.path)"
 
     @Published private(set) var state: State = .idle
     private let account: SpotifyAccount
