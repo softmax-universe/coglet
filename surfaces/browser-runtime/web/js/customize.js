@@ -162,6 +162,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   enabled();
   return { async navigate(where) {
     if (!["talk", "customize", "settings", "diary", "log"].includes(where) || (["settings", "diary", "log"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
-    await tab(where === "customize", where === "settings", where === "diary", where === "log"); return true;
+    const fetched = await tab(where === "customize", where === "settings", where === "diary", where === "log");
+    return where === "log" ? fetched === true : true;
   } };
 }
