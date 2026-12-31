@@ -1,4 +1,6 @@
 use super::*;
+#[path = "audit_limits_tests.rs"]
+mod limits;
 use coglet_guest_rust::{Action, Operation};
 use std::collections::BTreeMap;
 const OWNER: &str = "/user/example/cogent/main";
