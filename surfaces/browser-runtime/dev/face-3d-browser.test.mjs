@@ -132,6 +132,7 @@ try {
     await page.waitForFunction(() => signal.name === 'listening');
     await page.evaluate(() => bear.feel('speaking'));
     await page.waitForFunction(() => signal.name === 'speaking');
+    assert.equal(await page.locator('coglet-babybear').locator('#bubble').textContent(), 'Keep this conversation');
     // Optional renderer inputs are independent of service/audio ownership.
     assert.deepEqual(await page.evaluate(async () => {
       const { FaceStage } = await import('/js/babybear/face-stage.js');
