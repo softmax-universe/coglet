@@ -105,6 +105,9 @@ pub fn heard<H: Host>(
         };
         // Use the same durable counter, without replacing any open conversation.
         let mut talk: Talk = read(ctx)?;
+        if let Some(open) = &mut talk.open {
+            open.number.get_or_insert(talk.asked);
+        }
         talk.asked = talk
             .asked
             .checked_add(1)

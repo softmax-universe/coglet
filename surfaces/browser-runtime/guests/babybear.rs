@@ -54,7 +54,7 @@ pub(crate) struct Talk {
     /// Questions so far.
     pub(crate) asked: u64,
     /// The answer to an older question is ignored.
-    open: Option<Open>,
+    pub(crate) open: Option<Open>,
     /// The cogent that was asked what it keeps for the page.
     #[serde(default)]
     recalls: Option<String>,
@@ -80,9 +80,9 @@ pub(crate) struct Talk {
 
 /// The question that waits for an answer.
 #[derive(Deserialize, Serialize)]
-struct Open {
+pub(crate) struct Open {
     #[serde(default)]
-    number: Option<u64>,
+    pub(crate) number: Option<u64>,
     /// Of the action that asked.
     id: String,
     said: String,
