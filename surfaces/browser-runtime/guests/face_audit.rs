@@ -2,8 +2,8 @@
 use crate::{
     act,
     audit_report::{MAX_BYTES, Report},
-    babybear::Talk,
-    talk::{keep, read},
+    babybear::{Talk, read},
+    talk::keep,
 };
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};

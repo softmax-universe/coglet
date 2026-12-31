@@ -27,7 +27,7 @@
 //!
 //! `cogent.rs` says what it exchanges with a cogent.
 use crate::talk::{
-    MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, read, split,
+    MAX_IMAGE, NOT_A_PICTURE, Past, Turn, answer, ask_model, cut, data_url, keep, split,
 };
 use crate::{act, inbox, manifest};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
@@ -657,5 +657,13 @@ mod tests {
         assert_eq!(read["do"].as_array().unwrap().len(), 3);
         let task = json!({"chrome_task": {"id": "1", "task": "é".repeat(8000)}});
         assert!(fit(task).contains("trouble"));
+    }
+}
+
+/// Request numbers must never reset on damaged face conversation state.
+pub(crate) fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Talk, HostError> {
+    match ctx.read_file("/data/talk.json")? {
+        None => Ok(Talk::default()),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument),
     }
 }
