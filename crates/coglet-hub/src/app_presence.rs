@@ -22,6 +22,7 @@ pub mod socket;
 mod turn_log;
 mod unread;
 pub mod web;
+mod page;
 pub use backend::{AppPresenceBackend, Focus, MatchRule};
 pub use dispatcher::PresenceOutboxDispatcher;
 

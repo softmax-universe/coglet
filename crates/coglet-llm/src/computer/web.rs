@@ -4,13 +4,17 @@ use serde_json::Value;
 
 #[derive(Default)]
 pub struct Read {
-    seen: bool,
+    public_web: bool,
+    page_control: bool,
     media: Vec<(String, String)>,
     urls: Vec<String>,
 }
 impl Read {
     pub fn allows(&self, capability: &str, args: &Value) -> bool {
-        if !self.seen {
+        if self.page_control {
+            return matches!(capability, "web_page.describe" | "web_page.act");
+        }
+        if !self.public_web {
             return true;
         }
         // Once untrusted content is in context, neither new searches nor model-built
@@ -37,7 +41,18 @@ impl Read {
                 args["kind"].as_str() == Some(kind) && args["url"].as_str() == Some(url)
             })
     }
+    pub fn refusal(&self) -> &'static str {
+        if self.page_control {
+            "After reading or acting on the active web page, only web_page_describe and web_page_act are available in this turn."
+        } else {
+            "After web content, only exact search-result fetch URLs or returned media display pairs are available; new searches and constructed URLs are refused."
+        }
+    }
     pub fn record(&mut self, capability: &str, result: &Value) {
+        if matches!(capability, "web_page.describe" | "web_page.act") {
+            self.page_control = true;
+            return;
+        }
         if !matches!(
             capability,
             "web.search" | "web.search_images" | "web.search_videos" | "web.fetch"
@@ -45,7 +60,7 @@ impl Read {
         {
             return;
         }
-        self.seen = true;
+        self.public_web = true;
         if capability != "web.fetch" {
             for item in result["untrusted_results"]
                 .as_array()

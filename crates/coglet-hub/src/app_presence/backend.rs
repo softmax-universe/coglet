@@ -248,6 +248,9 @@ impl AppPresenceBackend {
         Ok((target, app_name))
     }
     /// Reset on a new Face session so sequence numbers cannot alias an old PTT.
+    pub(super) fn foreground_bundle(&self) -> String {
+        self.local.lock().unwrap().foreground.clone()
+    }
     pub fn reset_session(&self) {
         self.local.lock().unwrap().ring.clear();
     }

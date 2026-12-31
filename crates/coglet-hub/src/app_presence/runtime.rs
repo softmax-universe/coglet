@@ -182,6 +182,7 @@ impl Runtime {
             .web_presence
             .clone()
             .map(super::arbitration::Participation::start);
+        let page_settings = settings.web_presence.clone();
         let pages = settings
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
@@ -242,6 +243,7 @@ impl Runtime {
                             {
                                 *domain = "computer".into();
                             }
+                            let page_settings = page_settings.clone();
                             let cleaner = cleaner.clone();
                             let cogent = cogent.clone();
                             let history = history.clone();
@@ -364,7 +366,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default() }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -394,13 +396,11 @@ impl Runtime {
                                     if private { quiet.start(); } else if private_before { quiet.count(); }
                                     if withheld && cogent.is_some() { log.set("cogent_told", json!(false)); }
                                     if let Some(cogent) = cogent.filter(|_| !withheld) {
-                                        // An app that starts again may use a turn's id again.
                                         let id = crate::hash::sha256_hex(format!("{turn_id} {:?}", std::time::SystemTime::now()).as_bytes());
                                         cogent.note(id, &text, &reply);
                                         tokio::spawn(async move {
                                             let telling = cogent.clone();
                                             if tokio::task::spawn_blocking(move || telling.tell()).await.is_ok_and(|told| told.is_ok()) { return; }
-                                            // The person may go on in another face, with no turn here to try again.
                                             tokio::time::sleep(cogent::PAUSE).await;
                                             let _ = tokio::task::spawn_blocking(move || cogent.tell()).await;
                                         });
@@ -410,7 +410,6 @@ impl Runtime {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
                                         let said = (coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply));
                                         history.1.push_back(Remembered { said, place, withheld });
-                                        // Turning it off also forgets where earlier requests were made.
                                         if facts::turned_off(&context) { for r in history.1.iter_mut() { r.place = None; } }
                                     }
                                 }
@@ -513,7 +512,6 @@ impl Runtime {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
-        // Domain serve owns the socket and cleans connected presence before exit.
         if !self.tasks.is_empty() {
             let first = self.tasks.remove(0);
             let _ = first.await;
@@ -522,7 +520,6 @@ impl Runtime {
             task.abort();
             let _ = task.await;
         }
-        // Requests that came after `log_interrupted`.
         self.log_interrupted();
     }
 }
@@ -581,6 +578,7 @@ struct TurnRequest<'a> {
     /// from what was said, a page or a model. The coglets search for no other. Nothing
     /// supplies them yet, so their search is off.
     public_search_queries: super::chrome::PublicSearchQueries,
+    page_settings: Option<cogent::Settings>,
 }
 #[path = "context.rs"]
 mod context;
@@ -617,12 +615,17 @@ async fn run_turn(
         context,
         places,
         shared,
-        public_search_queries,
+        public_search_queries, page_settings,
     } = request;
     let context = context.clone();
     let mut completed = None;
     if target == "computer" {
-        let (catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        let deadline = std::time::Instant::now() + COMPUTER_TURN;
+        let mut page = super::page::Page::discover(page_settings, &backend.foreground_bundle(), &context).await;
+        let (mut catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        if page.is_some() {
+            super::page::offer(&mut catalog);
+        }
         if let Some(offered) = &mut coglets {
             super::chrome::offer_search(&catalog, offered, &public_search_queries);
         }
@@ -642,7 +645,6 @@ async fn run_turn(
         #[cfg(not(feature = "chrome-coglets"))]
         let _ = original_words;
         let runtime = tokio::runtime::Handle::current();
-        let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let app_turn = turn.to_owned();
         face.track_progress(turn);
         let (shown, shown_turn) = (face.clone(), turn.to_owned());
@@ -653,7 +655,6 @@ async fn run_turn(
             #[cfg(feature = "chrome-coglets")]
             let (coglet_model, coglet_endpoint, coglet_language) =
                 (model.clone(), llm_endpoint.clone(), language.clone());
-            // The same screen facts as the planner gets.
             #[cfg(feature = "chrome-coglets")]
             let facts = {
                 use coglet_llm::computer::context;
@@ -665,13 +666,11 @@ async fn run_turn(
                     facts
                 })
             };
-            // The coglets start before the planner asks for them where that is likely. It takes
-            // about a second of processor time, so not for every request.
             #[cfg(feature = "chrome-coglets")]
             let (mut task_done, mut warm) = {
                 use coglet_llm::computer::context::page_in_front;
                 let likely = facts.as_ref().is_some_and(page_in_front);
-                let offered = coglets.as_deref().filter(|_| likely);
+                let offered = coglets.as_deref().filter(|_| likely && page.is_none());
                 (false, offered.map(super::chrome::Warm::start))
             };
             #[cfg(not(feature = "chrome-coglets"))]
@@ -691,6 +690,12 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
+                if cap.starts_with("web_page.") {
+                    return Ok(match page.as_mut().filter(|_| active(Duration::ZERO)) {
+                        Some(page) => runtime.block_on(page.perform(cap, args, deadline)),
+                        None => json!({"error":"page_unavailable"}),
+                    });
+                }
                 if super::media::handles(cap) {
                     if !active(super::media::LONGEST) {
                         return Ok(json!({"error": "deadline_exceeded"}));
@@ -709,12 +714,10 @@ async fn run_turn(
                             json!({"kind":"tool_call","capability":cap,"arguments":args});
                         let press = cap == super::chrome::PRESS;
                         let value = if press || cap == LOOK || browser::is_browser(cap) {
-                            // The app ties the browser task to its own live turn.
                             call["turn_id"] = json!(app_turn);
                             let left =
                                 deadline.saturating_duration_since(std::time::Instant::now());
                             let asks = press || coglet_llm::computer::browser::may_ask(cap);
-                            // The app withdraws an unanswered card when the turn ends.
                             app.browser(browser_wait(asks, left), || async {
                                 let mut reply = bridge.request("computer", call).await?;
                                 reply.next_within(COMPUTER_TURN).await
@@ -789,7 +792,6 @@ async fn run_turn(
                                 let mut kept = result.clone();
                                 let pictured = ["browser.picture", LOOK].contains(&cap);
                                 if pictured && let Some(data) = kept.get_mut("data") {
-                                    // The model sees it, but no log holds it.
                                     *data = json!(format!("{} bytes", data.as_str().map_or(0, str::len)));
                                 }
                                 log.step("chrome", json!({"tool":cap,"took_ms":took,"args":args,"result":kept}));
@@ -834,7 +836,6 @@ async fn run_turn(
                 json!({"kind":"conversation_turn","turn_id":turn,"text":text}),
             )
             .await?;
-        // All the hub knows of another coglet's turn: it is at work on it.
         face.track_progress(turn);
         face.progress(turn, ProgressStep::Working);
         let mut done = false;
@@ -852,7 +853,6 @@ async fn run_turn(
                     face.speak(turn, text, last)
                         .await
                         .map_err(|_| "speech failed")?;
-                    // Words are out and the coglet is still at it.
                     if !last {
                         face.progress(turn, ProgressStep::Working);
                     }
