@@ -7,6 +7,17 @@ import XCTest
 /// Dedicated to the entry row, not the file picker or its PDF behavior.
 @MainActor final class DisplaySurfacesSettingsLayoutTests: XCTestCase {
     func testActionsAndStatusFitEveryTextSizeAndStateWithOneXContrast() throws {
+        // SwiftUI lazily creates virtual accessibility children only when an AX
+        // client requests them. The unit-test process has no such client: the
+        // failing CI tree stopped at HostingScrollView despite valid row frames.
+        // Opt this process into enhanced AX before creating any hosting views;
+        // this does not request TCC permission or change the user's VoiceOver state.
+        let application = NSApplication.shared
+        let enhancedAX = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previousAX = application.accessibilityAttributeValue(enhancedAX) ?? NSNumber(value: false)
+        application.accessibilitySetValue(NSNumber(value: true), forAttribute: enhancedAX)
+        defer { application.accessibilitySetValue(previousAX, forAttribute: enhancedAX) }
+
         // Settings opens at 760 × 540; Windows.swift reserves 181 pt for its sidebar.
         // Also exercise a narrower detail proposal so the action pair must stack.
         for width in [579.0, 360.0] {
