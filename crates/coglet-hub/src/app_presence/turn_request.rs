@@ -24,6 +24,6 @@ pub(super) struct TurnRequest<'a> {
     /// Search queries that the host established to hold public facts only, never made
     /// from what was said, a page or a model. The coglets search for no other. Nothing
     /// supplies them yet, so their search is off.
-    pub(super) public_search_queries: super::super::chrome::PublicSearchQueries,
+    pub(super) public_search_queries: super::chrome::PublicSearchQueries,
     pub(super) page_settings: Option<cogent::Settings>,
 }
