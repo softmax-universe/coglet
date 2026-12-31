@@ -40,7 +40,13 @@ import BabybearFace
 struct AvatarSettings: View {
     @ObservedObject var looks: BearLooks
     let model: ShellModel
-    @StateObject private var pictures = AvatarPictures()
+    @StateObject private var pictures: AvatarPictures
+
+    init(looks: BearLooks, model: ShellModel, pictures: AvatarPictures = AvatarPictures()) {
+        self.looks = looks
+        self.model = model
+        _pictures = StateObject(wrappedValue: pictures)
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.softmaxFreezeMotion) private var freezeMotion
     @Environment(\.softmaxTextScale) private var textScale
