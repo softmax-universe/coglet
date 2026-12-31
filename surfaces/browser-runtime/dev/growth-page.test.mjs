@@ -125,6 +125,9 @@ try {
   assert.match(await description(page), /navigate growth.*growth-refresh/);
   // Neither a selection nor the pointer carries private text into a description.
   await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector("#growth-body")); getSelection().removeAllRanges(); getSelection().addRange(range); });
+  await description(page);
+  await page.evaluate(() => { const range = document.createRange(); range.selectNode(document.querySelector("#growth")); getSelection().removeAllRanges(); getSelection().addRange(range); });
+  await description(page);
   await page.locator(".growth-summary").first().click();
   assert.equal(await page.evaluate(async () => {
     const { Pointer } = await import("/runtime/js/playground/pointer.js");
