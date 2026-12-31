@@ -112,7 +112,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
   }
-  async function tab(custom, settings = false) {
+  async function tab(custom, settings = false, diary = false) {
     panel.hidden = !custom; $("talk-content").hidden = custom || settings;
     const ownerPanel = $("settings");
     if (ownerPanel) ownerPanel.hidden = !settings;
