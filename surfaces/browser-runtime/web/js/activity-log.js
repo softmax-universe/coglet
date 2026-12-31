@@ -75,7 +75,7 @@ export function activityLog({ navigate }) {
     const query = new URLSearchParams({ kind: draft.kind, q: draft.q, limit: String(limit) });
     const run = epoch; busy = true; loaded = undefined; say("Loading activity…"); paint();
     try {
-      if (!await identity(run)) return false;
+      if (!await identity(run) || !available()) return false;
       const response = await fetch(`/v1/connect/log?${query}`, { method: "GET", credentials: "same-origin", headers });
       if (run !== epoch) return false;
       if (response.status !== 200) throw new Error(response.status === 403 ? "Activity unavailable. Private telemetry may not be available to this browser." : `Activity unavailable (${response.status}).`);
