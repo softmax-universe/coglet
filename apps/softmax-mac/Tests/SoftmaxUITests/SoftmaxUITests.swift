@@ -1178,7 +1178,8 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(settings.waitForExistence(timeout: 5))
             let field = settings.textFields["Search settings"]
             settings.typeText("/")
-            settings.typeText("o")
+            // Select the intended route explicitly; "o" now also matches Avatar.
+            settings.typeText("hotkey")
             let filterEnd = ProcessInfo.processInfo.systemUptime
             if enableAutoFill {
                 // Positive control: aim Down at the helper start window seen in failures.
