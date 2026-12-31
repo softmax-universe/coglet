@@ -8,6 +8,27 @@ import SoftmaxCore
     var onRecorded: ((Int, UInt64) -> Void)?
     private(set) var eventTimestamp: TimeInterval?
     var onHide: (() -> Void)?
+    var onType: (() -> Void)?
+    private var typingChord = CommandOptionChord()
+    private func resetTypingChord() { typingChord.reset() }
+    private func observeTypingChord(_ type: CGEventType, _ event: CGEvent, code: Int) -> Bool {
+        let wasSuppressing = typingChord.suppressesTalk
+        var action = CommandOptionChord.Action.none
+        if type == .flagsChanged {
+            action = typingChord.receive(code: code, flags: event.flags.rawValue)
+        } else if type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            typingChord.interrupt(flags: event.flags.rawValue)
+        }
+        guard wasSuppressing || typingChord.suppressesTalk else { return false }
+        // Command may have joined a provisional Option push-to-talk or second tap.
+        // Never resume the suppressed Option: the whole chord belongs to typing.
+        if !wasSuppressing {
+            down = false; onEvent?(.cancelled)
+            _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
+        }
+        if action == .type { onType?() }
+        return true
+    }
     private var gesture = OptionDoubleTap()
     private var gestureTimer: Task<Void, Never>?
     private var suppressedOption: Int?
