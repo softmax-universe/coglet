@@ -93,3 +93,5 @@ mod face_audit;
 
 #[cfg(feature = "audit_observer")]
 mod audit_observer;
+#[cfg(all(test, feature = "audit_observer"))]
+mod stored_audit_tests;
