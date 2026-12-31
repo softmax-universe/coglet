@@ -281,7 +281,7 @@ import XCTest
 
     private func assertSearchingContrast(_ host: NSView, dark: Bool, identifier: String = "pdf-searching") throws {
         // Render precisely 1 pixel per point. Sample only the searching label's region.
-        let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == "pdf-searching" })
+        let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == identifier })
         let rect = label.convert(label.bounds, to: host)
         XCTAssertTrue(host.bounds.contains(rect)); XCTAssertGreaterThan(rect.height, 8)
         let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 480,
