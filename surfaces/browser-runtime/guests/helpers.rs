@@ -76,6 +76,9 @@ struct Pending {
     takes_news: bool,
     #[serde(default)]
     created_at: u64,
+    /// The request was derived from face-private references.
+    #[serde(default)]
+    store_scoped: bool,
 }
 
 /// A request that a helper was sent, until it got it and nobody waits for the answer.
@@ -190,6 +193,7 @@ pub fn ask<H: Host>(
     (path, request): (&str, &str),
     origin: &str,
     takes_news: bool,
+    store_scoped: bool,
     hold: Option<(&str, Value, &str, u64)>,
     cause: &Event,
 ) -> Result<(), HostError> {
@@ -218,6 +222,7 @@ pub fn ask<H: Host>(
         origin: Some(origin.into()),
         takes_news,
         created_at: ctx.logical_time,
+        store_scoped,
     });
     state.errands.push(Errand {
         id,
@@ -299,6 +304,8 @@ pub fn heard<H: Host>(
         .iter()
         .position(|e| e.helper == from && body["id"] == e.id)
         .and_then(|at| state.errands.remove(at).held);
+    // Carry privacy with the request, not with the kind of helper answering it.
+    let private = attached || pending.as_ref().is_some_and(|p| p.store_scoped);
     let text = format!("From my helper {}: {raw}", name(from));
     let delivery = if let Some(held) = held {
         Some((
@@ -324,7 +331,7 @@ pub fn heard<H: Host>(
         && let Some((face, number, body)) = delivery
         && reply(ctx, manifest, &face, number, body, cause).is_ok()
     {
-        if attached {
+        if private {
             store_past.push(StoreTurn {
                 face,
                 helper: from.into(),

@@ -525,8 +525,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                     }
                     // Explicit named searches do not depend on a model volunteering an
-                    // ASK_HELPER line. Reuse exactly the existing direct-turn guards,
-                    // configured-helper ceiling, correlation and delivery path.
+                    // ASK_HELPER line. Reuse the direct-turn guards and delivery path.
                     if crate::store_search::candidate(&search_text) {
                         let stores = crate::attached_stores::configured(ctx)?;
                         let target = crate::store_search::request(&search_text, &stores)
@@ -539,6 +538,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                                 (path, &search_text),
                                 from,
                                 body["ask"]["news"] == true,
+                                false,
                                 Some((from, number.into(), words, helpers::DIRECT_WAIT)),
                                 event,
                             )?;
@@ -687,7 +687,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         let text = |key: &str| asks[key].as_str().unwrap_or_default();
                         let (path, request) = (text("path"), text("request"));
                         if helpers.contains_key(path) {
-                            // A face that asked again shows only the answer to that.
                             let words = text("words");
                             let hold =
                                 (!older).then_some((to.as_str(), number, words, helpers::WAIT));
@@ -697,6 +696,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                                 (path, request),
                                 &to,
                                 asks["takes_news"] == true,
+                                asks["store_scoped"] == true,
                                 hold,
                                 event,
                             )?;
@@ -775,7 +775,7 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                     talk.past.push((asked.said, cut(&kept).to_owned()));
                     forget(&mut talk.past);
                 }
-                json!({"_helper": {"words": words, "path": path, "request": request, "takes_news": asked.takes_news}})
+                json!({"_helper": {"words": words, "path": path, "request": request, "takes_news": asked.takes_news, "store_scoped": asked.store_scoped}})
             }
             None => {
                 let (mut say, done) = split(&text);

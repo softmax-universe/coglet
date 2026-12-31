@@ -87,4 +87,6 @@ after lazy pruning or bounded eviction; it never becomes unsolicited news.
 Ordinary unsolicited updates use a separate ID (or no ID).
 Model answers that saw face-private Store references are delivered normally but
 not retained in shared conversation history, including helper-request summaries
-and subsequent Chrome task outcomes. This scope is persisted with the waiting turn.
+and subsequent Chrome task outcomes. This scope travels with the waiting turn and
+helper request binding, including ordinary helpers. Delivered derived helper results
+enter the same bounded face-private reference list, never shared history.
