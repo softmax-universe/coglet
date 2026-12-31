@@ -19,8 +19,9 @@ final class PDFThumbnailWorker: @unchecked Sendable {
     init(beforeRender: @escaping @Sendable () -> Void = {}, afterRender: @escaping @Sendable () -> Void = {}) {
         self.beforeRender = beforeRender; self.afterRender = afterRender
     }
+    private func reserveSlot() -> Bool { Self.slots.wait(timeout: .now()) == .success }
     func render(data: Data, page: Int, cancellation: PDFSearchWorker.Cancellation) async -> Result {
-        guard Self.slots.wait(timeout: .now()) == .success else { return .busy }
+        guard reserveSlot() else { return .busy }
         return await withCheckedContinuation { continuation in
             Self.queue.addOperation {
                 defer { Self.slots.signal() }
