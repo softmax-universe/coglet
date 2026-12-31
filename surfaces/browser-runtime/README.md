@@ -284,7 +284,9 @@ Everywhere else the element is hidden and its coglet is stopped.
   other methods, events and attributes for pages. The page reaches the model as content,
   not as instructions, so for its owner's faces the Cogent's own prompt says that the page's
   list of actions, and the form it gives for them, say how to act. What to do still comes
-  from the person, and the page checks every action. A change of that prompt needs only the
+  from the person, and the page checks every action. An answer to such a question that only
+  announces something to do, with no action line, is shown and remembered as not done. A
+  change of this needs only the
   new `cogent.wasm` in the stored Cogent. Its new revision has to bring the other files of
   `/code` again, `settings.json` with the helpers included.
 - **On any other page**: with the attribute `look`, each question that somebody asks goes
