@@ -607,7 +607,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 wanted.extend(form_details::waiting(ctx)?);
                 wanted.extend(talk.waiting.iter().map(|w| w.id.clone()));
                 wanted.extend(apps::waiting(ctx)?);
-                wanted.extend(crate::audit::waiting(ctx)?);
+                // Audit is optional: unreadable audit state must not stall other
+                // outcomes. Do not reset its cursor or settle unrecognized sends.
+                let audit_waiting = crate::audit::waiting(ctx).unwrap_or_default();
+                wanted.extend(audit_waiting.iter().cloned());
                 let helpers = helpers::configured(ctx)?;
                 if !helpers.is_empty() {
                     wanted.extend(helpers::waiting(ctx)?);
