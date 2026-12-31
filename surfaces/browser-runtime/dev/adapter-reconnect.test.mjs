@@ -70,7 +70,9 @@ test("legacy adapter reconnect resamples visibility through the main thread and 
     await new Promise(setImmediate);
     document.hidden = true;
     const hiddenBefore = sent.length;
-    frame({ type: "registered", runtime_id: "r3", features });
+    const secondFrame = frame;
+    for (let i = 0; i < 150 && frame === secondFrame; i++) await new Promise(r => setTimeout(r, 10));
+    assert.notEqual(frame, secondFrame);
     await new Promise(setImmediate);
     assert.deepEqual(sent.slice(hiddenBefore), [{ type: "page_visibility", visible: false }],
       "reconnect samples the DOM rather than retaining the previous visible state");
