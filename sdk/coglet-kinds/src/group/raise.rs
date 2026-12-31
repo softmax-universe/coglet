@@ -510,8 +510,9 @@ impl<P: Policy> Group<P> {
             if (raised.sent.is_none() && raised.binding.is_none())
                 || raised.binding.as_ref().is_some_and(|b| b.route != *to)
             {
-                raised.binding = binding.clone();
-                if raised.binding.is_none() {
+                if let Some(binding) = &binding {
+                    raised.binding = Some(binding.clone());
+                } else {
                     cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
                     continue;
                 }
