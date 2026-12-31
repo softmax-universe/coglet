@@ -213,6 +213,23 @@ import XCTest
         return visit(root)
     }
 
+    // Exercise the exact virtual-node contract independently of SwiftUI's
+    // lifecycle. In particular, do not regress to pruning non-protocol nodes.
+    func testAccessibilityTraversalIncludesDuckTypedModernNodes() throws {
+        let url = ModernAccessibilityNode(name: "Open URL in Surface…", enabled: true)
+        let file = ModernAccessibilityNode(name: "Open File in Surface…", enabled: false)
+        let root = ModernAccessibilityNode(name: "root", enabled: true, children: [url, file])
+        let nodes = accessibilityElements(root)
+        XCTAssertEqual(nodes.count, 3)
+        XCTAssertTrue(nodes.contains { $0 === url })
+        XCTAssertTrue(nodes.contains { $0 === file })
+        XCTAssertEqual(accessibilityValue(url, .role) as? String, "AXButton")
+        XCTAssertEqual(accessibilityValue(url, .title) as? String, "Open URL in Surface…")
+        XCTAssertEqual(accessibilityValue(file, .title) as? String, "Open File in Surface…")
+        XCTAssertEqual((accessibilityValue(url, .enabled) as? NSNumber)?.boolValue, true)
+        XCTAssertEqual((accessibilityValue(file, .enabled) as? NSNumber)?.boolValue, false)
+    }
+
     private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
         let rgb = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
         func linear(_ v: CGFloat) -> Double {
