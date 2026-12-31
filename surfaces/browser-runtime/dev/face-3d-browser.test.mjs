@@ -107,7 +107,7 @@ try {
   });
   await check('no request until visible, including offscreen', async (page, requests) => {
     await add(page, undefined, false); await page.waitForTimeout(200); assert.deepEqual(requests, []);
-    await page.evaluate(() => { bear.style.marginTop='2000px'; bear.setAttribute('early',''); bear.feel('idle'); });
+    await page.evaluate(() => { bear.style.marginTop='2000px'; bear.setAttribute('early',''); bear.remove(); document.body.append(bear); });
     await page.waitForTimeout(200); assert.deepEqual(requests, []);
     await page.evaluate(() => bear.scrollIntoView()); await solid(page);
     assert.deepEqual(requests.sort(), ['01-biscuit.js','library.js']);
