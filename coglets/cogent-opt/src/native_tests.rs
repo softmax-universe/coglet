@@ -192,20 +192,41 @@ fn open_reads_host_mount_and_stale_patch_baseline_is_absent() {
 
 #[test]
 fn native_coverage_coalesces_and_reports_staleness() {
+    let heartbeat = crate::state::DEFAULT_HEARTBEAT_INTERVAL_US;
     let mut st = State::default();
     let mut cx = Cx::at(100);
-    coverage(&mut st, &mut cx, INTERVAL);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
     assert!(st.recent_journal.is_empty());
     ingest(&mut st, Some(&bytes(native(1))), 100);
-    coverage(&mut st, &mut cx, INTERVAL);
-    coverage(&mut st, &mut cx, INTERVAL);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
     assert_eq!(st.recent_journal.len(), 1);
     assert!(st.recent_journal[0].summary.contains("ingest_fresh=true"));
     let mut cx = Cx::at(2 * INTERVAL + 101);
-    coverage(&mut st, &mut cx, INTERVAL);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
     assert_eq!(st.recent_journal.len(), 2);
     assert!(st.recent_journal[1].summary.contains("ingest_fresh=false"));
+    // Still suppressed before 24h heartbeat elapses.
     let mut cx = Cx::at(14 * INTERVAL + 101);
-    coverage(&mut st, &mut cx, INTERVAL);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
+    assert_eq!(st.recent_journal.len(), 2);
+    // Emits once heartbeat interval elapses.
+    let mut cx = Cx::at(2 * INTERVAL + heartbeat + 101);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
     assert_eq!(st.recent_journal.len(), 3);
+}
+
+#[test]
+fn native_ingest_accepts_null_and_omitted_extension_version() {
+    let mut st = State::default();
+    let mut with_null = native(1);
+    with_null["extension_version"] = serde_json::Value::Null;
+    let mut omitted = native(2);
+    omitted.as_object_mut().unwrap().remove("extension_version");
+    let mut payload = bytes(with_null);
+    payload.extend_from_slice(&bytes(omitted));
+    ingest(&mut st, Some(&payload), 500);
+    assert_eq!(st.native.accepted, 2);
+    assert_eq!(st.native.rejected, 0);
+    assert_eq!(st.observations.len(), 2);
 }
