@@ -35,7 +35,7 @@ import FaceMac
     }
     func localView(_ pack: LocalAvatarPack, input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView {
         AnyView(BundledBearFace(provider: self, input: input, fallback: fallback, pack: pack)
-            .id(pack.selection.id))
+            .id("\(pack.selection.id):\(input.bear)"))
     }
     func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView? {
         guard bears.contains(input.bear), schemes.contains(input.scheme) else { return nil }
