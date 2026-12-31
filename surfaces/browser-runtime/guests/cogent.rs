@@ -511,8 +511,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     if !helpers.is_empty() && OWNERS.contains(&kind) {
                         // Nothing near a form's details goes to a helper.
                         // Nor after a page's words, which could ask for what the person did not.
-                        may_ask = !store_scoped
-                            && !picture
+                        may_ask = !picture
                             && !turn.seen
                             && turn.page.is_empty()
                             && (!chrome.tasks || chrome.facts.is_null())
