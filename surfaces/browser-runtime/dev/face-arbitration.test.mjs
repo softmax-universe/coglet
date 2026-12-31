@@ -53,7 +53,7 @@ let workers = 0;
 /** A connected Worker whose page asked for `kind`, or for nothing. */
 async function worker(kind, features = ["face-arbitration-v1"]) {
   [now, wall, timers] = [1000, 1000, []];
-  Object.assign(globalThis, { features, sent: [], ended: 0 });
+  Object.assign(globalThis, { features, sent: [], ended: 0, connections: [] });
   const posted = [];
   globalThis.fetch = async () => new Response(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0), { headers: { "content-type": "application/wasm" } });
   globalThis.self = { location: { href: "http://page.invalid/worker.js", origin: "http://page.invalid" },
