@@ -429,9 +429,7 @@ fn private_store_history_is_face_bound_not_shared_or_exported_and_pause_preserve
             || request.contains("store-reference")
     );
     assert!(request.contains("violet marker") && request.contains(FROM));
-    let mut settings: Value = serde_json::from_slice(&f.files[SETTINGS]).unwrap();
-    settings["memory_paused"] = json!(true);
-    f.put(SETTINGS, &settings);
+    f.put("/data/settings.json", &json!({"memory_paused":true}));
     let id = search(&mut f);
     f.hears(STORE, ANSWER, json!({"id":id,"text":"Paused fixture"}));
     f.sent();

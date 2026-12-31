@@ -688,6 +688,7 @@ class Babybear extends HTMLElement {
   /** A standalone update, never saved for or spoken with another answer. */
   #news(text) {
     this.#bubble.textContent = text;
+    if (this.#listening) { this.#meanwhile = text; return; }
     if (this.#asked || !this.#aloud) return;
     hush();
     this.#speak()?.write(text, true);
