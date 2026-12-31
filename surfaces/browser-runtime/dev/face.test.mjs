@@ -33,7 +33,7 @@ stand("babybear/stream.js", `export const offer = async () => {}, ready = () => 
 stand("babybear/aloud.js", `export const follow = () => () => {}, offer = () => {}, warm = () => {},
   speaks = () => globalThis.cogora.speaks === true, voice = () => globalThis.cogora.speaks,
   held = () => Boolean(globalThis.cogora.held),
-  utter = (on) => { globalThis.uttered = on; return { write: () => true, stop: () => { globalThis.stopped = true; } }; };`);
+  utter = (on) => { globalThis.uttered = on; return { write: (text) => { globalThis.spoken.push(text); return true; }, stop: () => { globalThis.stopped = true; } }; };`);
 stand("coglet-runtime.js", `export const check = () => {}, cogora = "http://cogora.invalid",
   emit = (kind, payload) => { globalThis.emitted?.push(JSON.parse(payload.text)); },
   watch = (tell) => { globalThis.runtime = tell; },
