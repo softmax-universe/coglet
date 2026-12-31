@@ -223,10 +223,10 @@ private final class ModernAccessibilityNode: NSObject {
                 let enabled = unsafeBitCast(object.method(for: selector), to: Enabled.self)
                 return NSNumber(value: enabled(object, selector))
             }
-            return object.accessibilityAttributeValue(attribute)
-        default: return object.accessibilityAttributeValue(attribute)
+            return legacyAccessibilityValue(object, attribute)
+        default: return legacyAccessibilityValue(object, attribute)
         }
-        return accessibilityObject(object, name) ?? object.accessibilityAttributeValue(attribute)
+        return accessibilityObject(object, name) ?? legacyAccessibilityValue(object, attribute)
     }
 
     private func accessibilityElements(_ root: NSObject) -> [NSObject] {
