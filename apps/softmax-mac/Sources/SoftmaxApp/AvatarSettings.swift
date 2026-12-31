@@ -8,7 +8,7 @@ import BabybearFace
     @Published private(set) var images: [String: CGImage] = [:]
     private(set) var scheme: String?
 
-    func load(looks: BearLooks) async {
+    func load(looks: BearLooks) {
         guard scheme != looks.scheme || images.count != looks.bearChoices.count else { return }
         scheme = looks.scheme
         images = [:]
