@@ -102,6 +102,13 @@ struct MapSurfaceView: View {
             }
         }
     }
+    @ViewBuilder private func reporter(_ element: MapSurfaceElement) -> some View {
+        if let onFrame {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }
+                action: { onFrame(element, $0) }
+        }
+    }
+
     private var callout: String {
         var labels = session.selectedLabel.map { [$0] } ?? []
         if let route = session.map.route {
