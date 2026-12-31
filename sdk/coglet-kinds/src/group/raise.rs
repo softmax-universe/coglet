@@ -568,6 +568,7 @@ fn raise(state: &mut State, body: Value, source: Source, ours: Option<Ours>) {
         answer: None,
         sent: None,
         binding: None,
+        binding_probe: None,
         ours,
     };
     state.raised.insert(id, raised);
