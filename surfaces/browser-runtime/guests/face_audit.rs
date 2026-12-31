@@ -13,6 +13,10 @@ const FILE: &str = "/data/face-audit.json";
 #[serde(deny_unknown_fields)]
 struct Control {
     audit_report: Report,
+    // Stored observers use an optimistic, durable reservation. Browser controls
+    // keep their original closed body; they are connection-local, not durable.
+    #[serde(default)]
+    expected_number: Option<u64>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
