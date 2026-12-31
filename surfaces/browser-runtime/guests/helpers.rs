@@ -281,7 +281,9 @@ pub fn heard<H: Host>(
 ) -> Result<(), HostError> {
     let raw = start(body["text"].as_str().unwrap_or_default().trim(), MAX_TEXT);
     let mut state: State = json_file(ctx, STATE)?;
-    if raw.is_empty() { return save(ctx, &mut state); }
+    if raw.is_empty() {
+        return save(ctx, &mut state);
+    }
     // Remember whether this was request-bound before pruning: expired ordinary answers
     // must not turn into unsolicited news either.
     let bound = state
