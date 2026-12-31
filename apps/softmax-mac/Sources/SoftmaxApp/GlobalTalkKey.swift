@@ -155,6 +155,7 @@ import SoftmaxCore
             if Self.sideBits[code] != nil { flags = 0 }
             recording = false; onRecorded?(code, flags); return
         }
+        if observeTypingChord(type, event, code: code) { return }
         if observeGesture(type, event, code: code) { return }
         guard type == .keyDown || type == .keyUp || type == .flagsChanged else { return }
         let required = event.flags.rawValue & modifiers == modifiers
