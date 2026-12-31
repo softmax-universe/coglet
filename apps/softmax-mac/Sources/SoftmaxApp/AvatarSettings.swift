@@ -11,7 +11,7 @@ import BabybearFace
     func load(looks: BearLooks) {
         guard scheme != looks.scheme || images.count != looks.bearChoices.count else { return }
         scheme = looks.scheme
-        images = [:]
+        var rendered: [String: CGImage] = [:]
         let palette = looks.scheme
         for choice in looks.bearChoices {
             guard !Task.isCancelled, palette == scheme else { return }
