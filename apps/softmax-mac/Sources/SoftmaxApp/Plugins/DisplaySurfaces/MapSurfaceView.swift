@@ -83,17 +83,23 @@ struct MapSurfaceView: View {
     var body: some View {
         MapSurfaceLayout {
             // At the 320-point window minimum, large Text size must scroll, not clip actions.
-            ScrollView(.horizontal) {
-                HStack(spacing: 16) {
-                    Text("Map").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-                    Button("Open in Maps") { session.openInMaps() }
-                        .softmaxFont(SoftmaxDesignTokens.fontBody)
-                }.padding(12)
-            }.fixedSize(horizontal: false, vertical: true)
-            Divider()
+            VStack(spacing: 0) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 16) {
+                        Text("Map").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                        Button("Open in Maps") { session.openInMaps() }
+                            .softmaxFont(SoftmaxDesignTokens.fontBody)
+                            .background { reporter(.action) }
+                    }.padding(12)
+                }.fixedSize(horizontal: false, vertical: true)
+                Divider()
+            }.background { reporter(.toolbar) }
             NativeMapSurface(session: session)
-                .frame(minHeight: 80)
-            if !callout.isEmpty { MapSurfaceCallout(text: callout) }
+                .background { reporter(.map) }
+            if !callout.isEmpty {
+                MapSurfaceCallout(text: callout, height: nil, onTextFrame: { onFrame?(.text, $0) })
+                    .background { reporter(.details) }
+            }
         }
     }
     private var callout: String {
