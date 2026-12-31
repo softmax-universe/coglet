@@ -189,6 +189,13 @@ final class BearLooksTests: XCTestCase {
         XCTAssertFalse(model.bears.schemeApplies)
         XCTAssertThrowsError(try press("settings.avatar.colors.original"))
         XCTAssertEqual(model.bears.scheme, "panda")
+        model.selectedTab = .general
+        XCTAssertThrowsError(try press("settings.avatar.bear.bramble"))
+        XCTAssertEqual(model.bears.bear, "classic")
+        model.selectedTab = .avatar
+        model.appInteractionAllowed = nil
+        XCTAssertThrowsError(try press("settings.avatar.bear.bramble"))
+        XCTAssertEqual(model.bears.bear, "classic", "unowned windows remain unavailable")
     }
 
     func testGridRastersAreCachedUntilColorsChangeAndNeverMountLiveViews() async throws {
