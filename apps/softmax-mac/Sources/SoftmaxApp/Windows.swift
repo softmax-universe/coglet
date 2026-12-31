@@ -202,7 +202,7 @@ struct SettingsView: View {
                         Group {
                             switch model.selectedTab {
                             case .general: generalSections
-                            case .avatar: if model.bears.offered { AvatarSettings(looks: model.bears, model: model) }
+                            case .avatar: if model.bears.offered { AvatarSettings(looks: model.bears, model: model, pictures: avatarPictures ?? AvatarPictures()) }
                             case .voice: voiceSections
                             case .permissions: PermissionsSettings(model: model)
                             case .connections: connectionSections
