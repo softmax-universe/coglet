@@ -35,6 +35,16 @@
 //! that can show what it did not ask for puts `"news": true` into `ask`, and may then get
 //! `{"news": TEXT, "number": 0}`.
 //!
+//! Optional `/data/settings.json` adds owner preferences to conversation rules: `name`
+//! uses the look-name grammar (24 characters); `about`, `pronouns`, `voice`, `personality`
+//! and `standing_instructions` are strings capped at 512/64/128/512/2048 characters.
+//! Whitespace is collapsed, non-whitespace controls rejected, and files over 16 KiB or
+//! malformed JSON ignored. A valid nonempty name replaces the name from `look.json`.
+//! `memory_paused: true` preserves old conversation history without adding exchanges,
+//! and refuses Primer writes with `memory_paused`; reads and conversation replies work.
+//! Pending Primer tending cannot add notes while paused. This is not deletion, and
+//! operational pending state and the host's inbox/history are not paused.
+//!
 //! Who it is stands in `/code/instructions.md`, and what it remembers under `/data`.
 //! It knows neither its owner nor its path, so both may change.
 use crate::talk::{
