@@ -42,9 +42,10 @@ import SoftmaxCore
 
     init(source: LiveStreamSurface, policy: DisplayURLPolicy, companion: (any LiveStreamCompanion)?,
          permission: @escaping @MainActor () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) },
-         load: Load? = nil, startAudio: StartAudio? = nil, captureInput: CaptureInput? = nil) {
+         load: Load? = nil, decode: Decode? = nil, startAudio: StartAudio? = nil, captureInput: CaptureInput? = nil) {
         self.source = source; self.policy = policy; self.companion = companion; self.permission = permission
         self.load = load ?? { try await LiveFrameLoader.load($0, policy: $1) }
+        self.decode = decode ?? PreparedLiveFrame.decode
         self.startAudio = startAudio ?? { try $0.start() }
         self.captureInput = captureInput ?? { engine in
             let input = engine.inputNode
@@ -57,16 +58,23 @@ import SoftmaxCore
 
     func start() {
         guard !ended, frames == nil else { return }
-        frames = Task { [weak self, source, policy, load] in
+        frames = Task { [weak self, source, policy, load, decode] in
             while !Task.isCancelled {
                 do {
                     try source.validate(policy: policy)
                     let data = try await load(source.frameURL, policy)
                     try Task.checkCancellation()
-                    guard let image = NSImage(data: data), image.size.width > 0, image.size.height > 0 else {
-                        throw URLError(.cannotDecodeContentData)
+                    // Await each decode before loading again: no queued frames or overlapping raster work.
+                    // Detached work captures bytes/decoder only, never the session or its private controls.
+                    let work = Task.detached(priority: .utility) { try decode(data) }
+                    let prepared = try await withTaskCancellationHandler {
+                        try await work.value
+                    } onCancel: {
+                        work.cancel()
                     }
+                    try Task.checkCancellation()
                     guard let self, !self.ended else { return }
+                    let image = NSImage(cgImage: prepared.raster, size: prepared.size)
                     self.image = image; self.videoFailure = nil
                 } catch {
                     guard !Task.isCancelled, let self, !self.ended else { return }
@@ -269,13 +277,6 @@ enum LiveFrameLoader {
             try Task.checkCancellation()
             guard data.count < maxBytes else { throw URLError(.dataLengthExceedsMaximum) }
             data.append(byte)
-        }
-        guard let image = CGImageSourceCreateWithData(data as CFData, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int,
-              let height = properties[kCGImagePropertyPixelHeight] as? Int,
-              (1...4096).contains(width), (1...4096).contains(height) else {
-            throw URLError(.cannotDecodeContentData)
         }
         return data
     }
