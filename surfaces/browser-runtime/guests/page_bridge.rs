@@ -197,6 +197,24 @@ mod tests {
         serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap()
     }
 
+    // Opt-in local browser harness. Only synthetic requests/outcomes cross stdin/stdout.
+    #[test]
+    #[ignore = "requires the local browser integration harness"]
+    fn browser_roundtrip_fixture() {
+        use std::io::{BufRead, Write};
+        let mut fake = Fake::new();
+        for line in std::io::stdin().lock().lines() {
+            let command: Value = serde_json::from_str(&line.unwrap()).unwrap();
+            let actions = if command["op"] == "outcome" {
+                fake.came_back(command["outcome"].clone())
+            } else {
+                fake.hears(command)
+            };
+            println!("BRIDGE:{}", serde_json::to_string(&actions).unwrap());
+            std::io::stdout().flush().unwrap();
+        }
+    }
+
     #[test]
     fn describe_and_act_are_asked_of_the_page_and_answered_once() {
         let mut fake = Fake::new();
