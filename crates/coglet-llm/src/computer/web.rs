@@ -60,7 +60,9 @@ impl Read {
             return;
         }
         self.public_web = true;
-        if result.get("error").is_some() { return; }
+        if result.get("error").is_some() {
+            return;
+        }
         if capability != "web.fetch" {
             for item in result["untrusted_results"]
                 .as_array()

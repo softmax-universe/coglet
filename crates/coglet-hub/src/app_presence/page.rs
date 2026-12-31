@@ -162,7 +162,9 @@ impl Page {
             _ => return json!({"error":"unknown_tool"}),
         };
         let left = budget.min(deadline.saturating_duration_since(Instant::now()));
-        if left.is_zero() { return json!({"error":"deadline_exceeded"}); }
+        if left.is_zero() {
+            return json!({"error":"deadline_exceeded"});
+        }
         let request =
             json!({"kind":"router.message", "body":body, "timeout_ms":left.as_millis() as u64});
         let path = format!("/v1/coglets{}:ask", self.target.coglet_path);
