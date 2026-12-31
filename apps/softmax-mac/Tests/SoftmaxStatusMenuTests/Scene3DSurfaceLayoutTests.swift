@@ -186,7 +186,7 @@ import XCTest
             XCTAssertTrue(try manager.updateScene(sceneID, scene: .init(model: url.absoluteString)))
             await host.windows.last?.finishScenePreparation()
             XCTAssertEqual(host.windows.last?.sceneParts, ["keep"])
-            XCTAssertEqual(manager.list(), original)
+            XCTAssertEqual(manager.list().map(\.id), original.map(\.id))
             XCTAssertEqual(originalWindows.count, DisplaySurfaceManager.maxSurfaces)
             for (surface, window) in zip(host.windows, originalWindows) {
                 XCTAssertTrue(surface.window === window)

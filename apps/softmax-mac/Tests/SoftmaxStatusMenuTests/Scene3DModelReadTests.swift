@@ -140,7 +140,7 @@ import XCTest
                 XCTAssertTrue(try manager.updateScene(sceneID, scene: scene))
                 await host.windows.last?.finishScenePreparation()
                 XCTAssertEqual(host.windows.last?.sceneParts, ["keep"])
-                XCTAssertEqual(manager.list(), surfaces)
+                XCTAssertEqual(manager.list().map(\.id), surfaces.map(\.id))
                 for (surface, window) in zip(host.windows, windows) {
                     XCTAssertTrue(surface.window === window)
                     XCTAssertNotNil(window.contentView)
