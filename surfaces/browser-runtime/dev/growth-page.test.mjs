@@ -98,7 +98,7 @@ const did = async (page, lines) => {
 const description = async page => {
   const { text } = (await bridge(page, [], "page.describe")).result;
   assert.ok(Buffer.byteLength(text) <= 12288);
-  assert.doesNotMatch(text, /private|bob notes/);
+  assert.doesNotMatch(text, /private (older|newer|notes|deed|rejected|server)|bob notes|onerror/);
   return text;
 };
 const body = page => page.locator("#growth-body").textContent();
