@@ -1,5 +1,5 @@
 //! Deterministic audit control, separate from conversation and model tools.
-use crate::{act, helpers, inbox};
+use crate::{act, helpers};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
