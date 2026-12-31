@@ -618,7 +618,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut answers = Vec::new();
                 let mut consumed = false;
                 for outcome in inbox::news(ctx, &wanted)? {
-                    crate::audit::settled(ctx, &manifest, &outcome, event)?;
+                    if audit_waiting.iter().any(|id| outcome["id"] == *id) {
+                        crate::audit::settled(ctx, &manifest, &outcome, event)?;
+                    }
                     if let Some((open, body)) = apps::refused(ctx, &outcome)? {
                         reply(ctx, &manifest, &open.from, open.number, body, event)?;
                         continue;
