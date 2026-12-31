@@ -31,6 +31,8 @@ import SoftmaxCore
     private let permission: @MainActor () async -> Bool
     typealias Load = @MainActor (URL, DisplayURLPolicy) async throws -> Data
     private let load: Load
+    typealias Decode = @Sendable (Data) throws -> PreparedLiveFrame
+    private let decode: Decode
     // Native tests use offline rendering and a synthetic input; production uses the device graph.
     typealias StartAudio = @MainActor (AVAudioEngine) throws -> Void
     typealias CaptureInput = @MainActor (AVAudioEngine) throws -> AVAudioNode
