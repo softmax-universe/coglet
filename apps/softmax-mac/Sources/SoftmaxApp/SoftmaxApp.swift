@@ -410,7 +410,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func placeBabybear() { face.place { [weak self] in self?.showFace() } }
-
     private func makeFace() -> FacePanelController {
         let face = FacePanelController(shell: model)
         face.onOpenSettings = { [weak self] in self?.showSettings() }
