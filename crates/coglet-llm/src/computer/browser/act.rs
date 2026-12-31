@@ -11,7 +11,7 @@ pub fn step_schema() -> Value {
             "option": {"type": "string", "description": "Option value for select."},
             "report": {"type": "boolean", "description": "For hide without a ref: report newly hidden ad boxes and their clipped viewport rectangles."},
             "dy_px": {"type": "integer", "description": "Pixels for scroll; positive is down."},
-            "key": {"type": "string", "description": "Tab, Escape or an arrow key such as ArrowDown. Also Enter, right after typing in a search box."},
+            "key": {"type": "string", "enum": ["Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Return", "Space"], "description": "Tab, Escape or an arrow key such as ArrowDown. Also Enter, right after typing in a search box."},
             "timeout_ms": {"type": "integer", "description": "For wait_for, 0 to 10000. All waits in one call must total under 20000."}
         },
         "required": ["kind"],
@@ -28,5 +28,30 @@ pub fn request(args: &mut Map<String, Value>) {
         {
             step.remove("ref");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_schema;
+    use serde_json::json;
+
+    #[test]
+    fn press_key_schema_constrains_supported_keys() {
+        let schema = step_schema();
+        assert_eq!(
+            schema["properties"]["key"]["enum"],
+            json!([
+                "Tab",
+                "Escape",
+                "ArrowUp",
+                "ArrowDown",
+                "ArrowLeft",
+                "ArrowRight",
+                "Enter",
+                "Return",
+                "Space"
+            ])
+        );
     }
 }
