@@ -1,6 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
+import { diary } from "./diary.js";
 import { settings } from "./settings.js";
 import { customize } from "./customize.js";
 import { wear } from "./babybear/looks.js";
