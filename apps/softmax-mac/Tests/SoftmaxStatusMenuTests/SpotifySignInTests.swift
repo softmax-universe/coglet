@@ -89,6 +89,41 @@ import XCTest
         XCTAssertFalse(account.signedIn)
     }
 
+    func testAnOccupiedCallbackPortFailsWithoutOpeningTheBrowserAndCanRetry() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: 43827)
+        let occupying = try NWListener(using: parameters)
+        defer { occupying.cancel() }
+        var listening = false
+        occupying.stateUpdateHandler = { change in
+            MainActor.assumeIsolated {
+                if case .ready = change { listening = true }
+            }
+        }
+        occupying.newConnectionHandler = { $0.cancel() }
+        occupying.start(queue: .main)
+        let ready = await waitFor { listening }
+        XCTAssertTrue(ready)
+        guard ready else { return }
+
+        let (account, keychain) = try make()
+        var pages: [URL] = []
+        let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
+        defer { flow.cancel() }
+        flow.start()
+        let failed = await waitFor { if case .failed = flow.state { return true }; return false }
+        XCTAssertTrue(failed, "an occupied registered port must fail instead of choosing another port")
+        XCTAssertTrue(pages.isEmpty)
+        XCTAssertFalse(account.signedIn)
+        XCTAssertNil(keychain.item)
+        occupying.cancel()
+        // Cancellation releases the listener asynchronously on its queue.
+        try? await Task.sleep(for: .milliseconds(200))
+        flow.start()
+        let retried = await waitFor { !pages.isEmpty }
+        XCTAssertTrue(retried, "the existing Connect Spotify action can retry after the port is released")
+    }
+
     func testAWrongClientIDOpensNothing() throws {
         let (account, _) = try make()
         account.clientID = "not one"
