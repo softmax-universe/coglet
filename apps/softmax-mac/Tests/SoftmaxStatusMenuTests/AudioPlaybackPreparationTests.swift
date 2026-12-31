@@ -26,8 +26,8 @@ import XCTest
         private weak var prepared: PreparedAudioPlayback?
 
         // Hold a genuinely prepared player and deliberately return it even after cancellation.
-        func prepare(_ data: Data) async throws -> PreparedAudioPlayback {
-            onMainThread = Thread.isMainThread
+        func prepare(_ data: Data, enteredOnMainThread: Bool) async throws -> PreparedAudioPlayback {
+            onMainThread = enteredOnMainThread
             let result = try PreparedAudioPlayback(data: data)
             prepared = result
             await withCheckedContinuation {
