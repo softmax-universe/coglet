@@ -1,5 +1,35 @@
 use super::*;
 
+fn select(targets: Vec<Target>, context: &Value) -> Option<Target> {
+    super::select(targets, context, "chrome")
+}
+
+#[test]
+fn chrome_hostname_never_selects_a_remote_runtime() {
+    let context = json!({"chrome":{"in_front":true,"tab":"open","site":"shop.example"}});
+    let remote = || target("https://shop.example", true, false);
+    assert!(select(vec![remote()], &context).is_none());
+    let selected = select(
+        vec![remote(), target("https://shop.example", true, true)],
+        &context,
+    ).unwrap();
+    assert!(selected.here);
+}
+
+#[test]
+fn background_chrome_does_not_disable_other_foreground_browsers() {
+    for bundle in ["com.apple.Safari", "org.mozilla.firefox", "com.microsoft.edgemac"] {
+        let family = browser_family(bundle).unwrap();
+        let context = json!({"chrome":{"in_front":false,"tab":"open","site":"other.example"}});
+        let local = || target("https://shop.example", true, true);
+        assert!(super::select(vec![local()], &context, family).is_some());
+        assert!(super::select(vec![], &context, family).is_none());
+        assert!(super::select(vec![local(), local()], &context, family).is_none());
+        assert!(super::select(vec![target("https://shop.example", true, false)], &context, family).is_none());
+        assert!(super::select(vec![target("https://shop.example", false, true)], &context, family).is_none());
+    }
+}
+
 fn target(origin: &str, visible: bool, here: bool) -> Target {
     Target {
         origin: origin.into(),
