@@ -76,7 +76,7 @@ reset a counter on an existing face identity; an installer replacing that
 identity must separately qualify its parent high-water/admission relationship.
 
 In trusted code on the connected, top-level, same-origin first-party account
-page containing that face, use the existing runtime module:
+page containing exactly one face with stored `settings.cogent`, use the existing runtime module:
 
 ```js
 import { submitAuditReport, watch } from '/runtime/js/coglet-runtime.js';
