@@ -14,7 +14,6 @@ import BabybearFace
         var rendered: [String: CGImage] = [:]
         let palette = looks.scheme
         for choice in looks.bearChoices {
-            guard !Task.isCancelled, palette == scheme else { return }
             let image: CGImage?
             if choice == BearCatalog.classic {
                 let renderer = ImageRenderer(content: FloatingBear(expression: BearBehaviour.resting,
