@@ -216,8 +216,10 @@ for (const replacement of [undefined, "Placement could not be verified."]) {
     assert.ok(it.element.engaged);
     finish(replacement);
     await settle();
-    it.says(`${replacement ?? "Done."}\n\nA new note arrived.\n\nAnother note arrived.`);
-    // Once shown with the answer, the news is not pending any more.
+    it.says(replacement ?? "Done.");
+    assert.ok(globalThis.spoken.includes(replacement ?? "Done."), "completion is spoken independently");
+    assert.ok(globalThis.spoken.every(text => !text.includes("\n\n")), "no news is concatenated into speech");
+    // Independently shown news is never buffered for this answer or a later one.
     it.element.beforeAnswer = undefined;
     it.element.ask("anything else?");
     it.told({ say: "Nothing else." });
