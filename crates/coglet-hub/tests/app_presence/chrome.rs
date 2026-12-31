@@ -460,17 +460,21 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(web["text"], "Open the shop in Chrome");
     assert_eq!(web["outcome"], "done");
     assert_eq!(web["reply"], "The shop is open.");
-    let steps: Vec<_> = web["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["step"].as_str().unwrap())
-        .collect();
-    assert_eq!(steps, ["context", "model", "tool", "model"]);
+    let all = web["steps"].as_array().unwrap();
+    for name in ["context_fetch", "turn_custody", "catch_up", "preparation_wait"] {
+        let phase = all.iter().find(|s| s["step"] == name).unwrap();
+        assert!(phase["at_ms"].is_u64() && phase["took_ms"].is_u64());
+        assert_eq!(phase.as_object().unwrap().len(), 3);
+    }
+    let steps: Vec<_> = all.iter().filter(|s| ![
+        "context_fetch", "turn_custody", "catch_up", "preparation_wait"
+    ].contains(&s["step"].as_str().unwrap())).collect();
+    let kinds: Vec<_> = steps.iter().map(|s| s["step"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["context", "model", "tool", "model"]);
     // Which screen facts there were and their size, not what they said.
-    assert_eq!(web["steps"][0]["attention"], json!({"app_in_front":7}));
-    assert_eq!(web["steps"][2]["tool"], "browser.open");
-    assert_eq!(web["steps"][2]["args"]["url"], "https://shop.example/");
+    assert_eq!(steps[0]["attention"], json!({"app_in_front":7}));
+    assert_eq!(steps[2]["tool"], "browser.open");
+    assert_eq!(steps[2]["args"]["url"], "https://shop.example/");
 }
 
 /// Where the time of a request about the page in Chrome goes, from the conversation log.
