@@ -40,7 +40,7 @@ async function check(name, test) {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.evaluate(() => customElements.whenDefined('coglet-babybear'));
   try { await test(page, requests); assert.deepEqual(errors, []); console.log('ok', name); }
-  catch (e) { cases.push(name); console.error('FAIL', name, e.message); }
+  catch (e) { cases.push(name); console.error('FAIL', name, e.message, errors, await page.locator('coglet-babybear').evaluate(b => ({hidden:b.hidden,html:b.shadowRoot?.innerHTML.slice(-200)}))); }
   finally { await page.close(); }
 }
 const add = (page, choice, visible = true) => page.evaluate(([choice, visible]) => {
