@@ -145,9 +145,19 @@ impl TurnLog {
         let body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         body.handed_over || body.private_from.is_some() || body.steps.iter().any(reads_private)
     }
+    /// Numeric-only phase observation; names are fixed at the call sites.
+    pub fn phase(&self, name: &'static str, began: Instant) {
+        let completed = Instant::now();
+        self.step_at(name, completed, json!({"took_ms": completed.duration_since(began).as_millis() as u64}));
+    }
     /// Adds a step, with the time since the turn began.
     pub fn step(&self, kind: &str, value: Value) {
-        let mut step = json!({"step": kind, "at_ms": self.0.began.elapsed().as_millis() as u64});
+        self.step_at(kind, Instant::now(), value);
+    }
+    /// A producer's monotonic completion, not the later channel receipt.
+    pub fn step_at(&self, kind: &str, completed: Instant, value: Value) {
+        let at = completed.saturating_duration_since(self.0.began).as_millis() as u64;
+        let mut step = json!({"step": kind, "at_ms": at});
         if let (Some(step), Value::Object(value)) = (step.as_object_mut(), value) {
             step.extend(value);
         }

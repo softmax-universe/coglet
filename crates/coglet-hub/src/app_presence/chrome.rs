@@ -129,7 +129,7 @@ mod graph {
         /// The Chrome tool to begin with, if the planner knows which page it is about.
         pub first: Option<&'static str>,
         /// Hears how long each model reply took, and what it used.
-        pub replied: &'a dyn Fn(Value),
+        pub replied: &'a dyn Fn(&'static str, Instant, Value),
     }
 
     #[derive(Debug, PartialEq)]
@@ -177,7 +177,10 @@ mod graph {
                 check: look::Check::default(),
                 editor: String::new(),
             };
-            let mut graph = warm.ready()?;
+            let waiting = Instant::now();
+            let opened = warm.ready();
+            (self.replied)("graph_ready", Instant::now(), json!({"took_ms": waiting.elapsed().as_millis() as u64}));
+            let mut graph = opened?;
             let mut text = self.task.to_owned();
             if self.task != self.words {
                 let heard = if self.spoken {
@@ -261,14 +264,16 @@ mod graph {
         lost: &'a RefCell<Option<String>>,
         /// From the threads that wait for the model. They may outlive the turn, so they
         /// do not get its log.
-        replies: (Sender<Value>, Receiver<Value>),
+        replies: (Sender<(Instant, Value)>, Receiver<(Instant, Value)>),
         /// An edit to look at, and the coglet that made it.
         check: look::Check,
         editor: String,
     }
     impl Outside<'_> {
         fn replied(&self) {
-            self.replies.1.try_iter().for_each(self.task.replied);
+            for (completed, value) in self.replies.1.try_iter() {
+                (self.task.replied)("chrome_model", completed, value);
+            }
         }
 
         /// Adds the picture to the editor's next model request. It is added here, so no
@@ -303,8 +308,9 @@ mod graph {
                 std::thread::spawn(move || {
                     let asked = Instant::now();
                     let result = chat(call);
-                    let _ = replies.send(json!({"took_ms": asked.elapsed().as_millis() as u64,
-                        "usage": result.as_ref().ok().map(|body| &body["usage"])}));
+                    let completed = Instant::now();
+                    let _ = replies.send((completed, json!({"took_ms": completed.duration_since(asked).as_millis() as u64,
+                        "usage": result.as_ref().ok().map(|body| &body["usage"])})));
                     reply.send(result);
                 });
                 return;
@@ -510,7 +516,7 @@ mod graph {
                 language: Some("en-US"),
                 left: Duration::from_secs(200),
                 first: None,
-                replied: &|_| {},
+                replied: &|_, _, _| {},
             }
         }
         fn uses(name: &str, args: Value) -> Value {
