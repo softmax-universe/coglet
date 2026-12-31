@@ -122,7 +122,7 @@ final class DisplaySurfaceFilePickerTests: XCTestCase {
                 for x in 0..<bitmap.pixelsWide {
                     let pixel = try XCTUnwrap(bitmap.colorAt(x: x, y: y))
                     let ink = try luminance(pixel.blended(withFraction: 1 - pixel.alphaComponent,
-                                                        of: .windowBackgroundColor) ?? pixel)
+                                                        of: backgroundColor) ?? pixel)
                     best = max(best, (max(ink, background) + 0.05) / (min(ink, background) + 0.05))
                 }
             }
