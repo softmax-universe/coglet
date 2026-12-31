@@ -52,7 +52,7 @@ pub fn heard<H: Host>(ctx: &mut Context<'_, H>, manifest: &Value, event: &Event)
         }
         let bytes = ctx.read_file_range("/code/settings.json", 0, 16385)?.unwrap_or_default();
         let settings: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-        let Some(cogent) = settings["cogent"].as_str().filter(|p| bytes.len() <= 16384 && p.starts_with("/user/") && p.len() <= 256 && p.split('/').skip(1).all(|s| !s.is_empty() && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_- .".contains(&b) && b != b' '))) else {
+        let Some(cogent) = settings["cogent"].as_str().filter(|p| bytes.len() <= 16384 && p.starts_with("/user/") && p.len() <= 256 && p.split('/').skip(1).all(|s| !s.is_empty() && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-.".contains(&b)))) else {
             show(ctx, manifest, json!({"error":"unconfigured"}), event)?;
             return Ok(true);
         };

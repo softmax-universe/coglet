@@ -81,6 +81,8 @@ pub(crate) struct Talk {
 /// The question that waits for an answer.
 #[derive(Deserialize, Serialize)]
 struct Open {
+    #[serde(default)]
+    number: Option<u64>,
     /// Of the action that asked.
     id: String,
     said: String,
@@ -310,6 +312,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 // A cogent's answer is not paired with the words here, so details are not kept.
                 let private = cogent.is_some() && crate::talk::detail_answer(&turn.text);
                 talk.open = Some(Open {
+                    number: Some(talk.asked),
                     id,
                     said: if private { String::new() } else { turn.text },
                     cogent,
@@ -350,6 +353,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     );
                     let id = ask_model(ctx, &manifest, &instructions, &talk.past, &turn, event)?;
                     talk.open = Some(Open {
+                        number: open.number,
                         id,
                         said: open.said,
                         cogent: None,
@@ -440,7 +444,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let asked = talk.asked;
                     let from = payload["sender_path"].as_str();
                     let answers = |open: &mut Open| {
-                        from.is_some() && open.cogent.as_deref() == from && said["number"] == asked
+                        from.is_some() && open.cogent.as_deref() == from && said["number"] == open.number.unwrap_or(asked)
                     };
                     // Superseding a question must not discard helper news already on
                     // its way. Show only the news, never the stale answer or its actions,
