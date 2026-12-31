@@ -188,7 +188,9 @@ export function pose(b, lib, player) {
     set("brow" + x, mm(frame, T(add(mix(0), mul(bn, b.brow.h * 0.25 + b.brow.out))),
       R(euler([asin(clamp(bn[2], -1, 1)) * -0.8, sg * (b.brow.ang - g(`br${x}a`)) * DEG, atan2(bn[0], -bn[1]) * 0.8]))));
   }
-  // Mouth.
+  // Mouth. The browser's no-voice signal closes it independently of mood.
+  const zipped = player.zip === true;
+  P.zip = zipped ? [-0.32, 0.32].map(x => point(frame, add(mc = r.muzzleC, [x * r.muzzleR[0], -r.muzzleR[1] - 0.035, b.mouth.tz - 0.1 * r.muzzleR[2]]))) : undefined;
   let op = 0;
   b.morph.keys.forEach((m, i) => { const v = clamp(g("m_" + m), -0.05, 1.1); P.morph[i] = v; op += v * ({ open: 1, wide: 0.55, grin: 1, O: 0.55, oo: 0.1 }[m] ?? 0); });
   op = clamp(op, 0, 1);
