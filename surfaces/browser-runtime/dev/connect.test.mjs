@@ -298,6 +298,7 @@ await page.keyboard.down("Alt"); await page.waitForTimeout(500); await page.keyb
     assert.equal(await state(), "account");
     const wrong = await page.evaluate(() => import("/runtime/js/adopt.js").then(({ adopt }) => adopt({ name: "<b>" })).catch((e) => e.message));
     assert.match(wrong, /only letters/);
+    assert.equal(await state(), "account", "invalid names do not sign the account out");
     await own.close();
   });
   await check("another site gets none of that, not even with Softmax's page in a frame", async () => {
