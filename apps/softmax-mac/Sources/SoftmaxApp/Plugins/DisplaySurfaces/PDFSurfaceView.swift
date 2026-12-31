@@ -247,7 +247,7 @@ struct PDFSurfaceView: View {
 
 /// A wrapping native label exposes the actual status geometry and ink to
 /// accessibility and the 1x contrast checks, unlike a SwiftUI Text drawing.
-private struct PDFSearchStatusLabel: NSViewRepresentable {
+struct PDFSearchStatusLabel: NSViewRepresentable {
     let status: String
     let identifier: String
     @Environment(\.softmaxTextScale) private var scale
