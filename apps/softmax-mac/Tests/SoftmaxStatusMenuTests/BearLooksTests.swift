@@ -14,6 +14,12 @@ import CogletTypes
     let bears: Set<String> = ["bramble"]
     let schemes: Set<String> = ["original", "panda"]
     let behaviours: Set<String> = ["idle", "speaking", "happy"]
+    var thumbnailSchemes: [String] = []
+    func thumbnail(bear: String, scheme: String) -> CGImage? {
+        thumbnailSchemes.append(scheme)
+        return CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    }
     var loads = true
     var drawn: [BearAvatarInput] = []
     func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView? {
@@ -148,7 +154,7 @@ final class BearLooksTests: XCTestCase {
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
         model.selectedTab = .avatar
         let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 1000),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -178,6 +184,23 @@ final class BearLooksTests: XCTestCase {
         XCTAssertFalse(model.bears.schemeApplies)
         XCTAssertThrowsError(try press("settings.avatar.colors.original"))
         XCTAssertEqual(model.bears.scheme, "panda")
+    }
+
+    func testGridRastersAreCachedUntilColorsChangeAndNeverMountLiveViews() async throws {
+        defer { forget() }
+        let provider = FakeBears()
+        let looks = BearLooks(preferences: try preferences(), provider: provider)
+        let pictures = AvatarPictures()
+        await pictures.load(looks: looks)
+        XCTAssertEqual(Set(pictures.images.keys), ["classic", "bramble"])
+        await pictures.load(looks: looks)
+        looks.bear = "bramble"
+        await pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"])
+        looks.scheme = "panda"
+        await pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original", "panda"])
+        XCTAssertTrue(provider.drawn.isEmpty, "tiles never ask for a live provider view")
     }
 
     func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {
