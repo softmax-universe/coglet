@@ -36,7 +36,8 @@ const PAGE = {
   events: { "page.click": { target: "tstr" }, "page.submit": { target: "tstr", text: "tstr" } },
   actions: {
     "page.render": { target: "tstr", text: "tstr" },
-    "page.describe": {}, "page.act": { payload_json: "tstr" },
+    // Cogora takes no operation without a field. The guest sends none, and the tab does not look here.
+    "page.describe": { unused: "tstr" }, "page.act": { payload_json: "tstr" },
   },
 };
 export const demos = JSON.parse(readFileSync(new URL("guests/manifests.json", root)));
