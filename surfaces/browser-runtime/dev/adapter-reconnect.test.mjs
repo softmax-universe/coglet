@@ -47,7 +47,11 @@ test("legacy adapter reconnect resamples visibility through the main thread and 
     };
     const runtime = await import(pathToFileURL(`${js}/coglet-runtime.js`));
     runtime.registerPageAdapter({ describe: () => ({ text: "" }), act: () => ({ payload_json: "{}" }) });
+    globalThis.fetch = async () => new Response(Uint8Array.of(0,97,115,109,1,0,0,0),
+      { headers: { "content-type": "application/wasm" } });
     await import(pathToFileURL(`${js}/worker.js`));
+    for (let i = 0; i < 100 && !frame; i++) await new Promise(setImmediate);
+    assert.ok(frame, "Worker connected");
     for (const data of pending) workerSelf.onmessage({ data });
     await new Promise(setImmediate);
     assert.deepEqual(sent.filter(m => m.type === "page_visibility").at(-1),
