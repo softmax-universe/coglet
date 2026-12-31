@@ -181,6 +181,7 @@ fn genuine_face_control_routes_without_a_conversation_and_survives_restarts() {
 }
 
 const STORED: &str = "/user/example/audit-observer";
+#[test]
 fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
     let parent = Code {
         wasm: parent_wasm(),
