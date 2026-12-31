@@ -56,11 +56,11 @@ impl Read {
         if !matches!(
             capability,
             "web.search" | "web.search_images" | "web.search_videos" | "web.fetch"
-        ) || result.get("error").is_some()
-        {
+        ) {
             return;
         }
         self.public_web = true;
+        if result.get("error").is_some() { return; }
         if capability != "web.fetch" {
             for item in result["untrusted_results"]
                 .as_array()
