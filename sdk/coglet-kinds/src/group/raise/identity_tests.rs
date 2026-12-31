@@ -224,3 +224,16 @@ fn previous_raised_schema_reads_new_state_and_rollback_keeps_pending_question() 
     assert!(lane.state.raised[&id].is_open());
     assert_eq!(lane.state.requests.len(), 1);
 }
+
+#[test]
+fn missing_original_source_id_stays_pending() {
+    let mut lane = Lane::new(json!({}));
+    lane.job("job");
+    lane.raise("a", "question", json!({"job":"0"}));
+    let id = pending(&lane);
+    if let Source::Below { coglet, .. } = &mut lane.state.raised.get_mut(&id).unwrap().source {
+        coglet.clear();
+    }
+    assert!(lane.gate(&id, &yes()).is_empty());
+    assert!(lane.state.raised[&id].is_open());
+}
