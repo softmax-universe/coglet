@@ -24,8 +24,13 @@ fn tool(value: &Value) -> &'static str {
 pub(super) fn summary(body: &Body) -> Value {
     let f = &body.fields;
     let ms = millis(f.get("ms").unwrap_or(&Value::Null));
-    let prep = body.steps.iter().find(|s| s["step"] == "preparation_wait")
-        .map(|s| millis(&s["at_ms"])).unwrap_or(0).min(ms);
+    let prep = body
+        .steps
+        .iter()
+        .find(|s| s["step"] == "preparation_wait")
+        .map(|s| millis(&s["at_ms"]))
+        .unwrap_or(0)
+        .min(ms);
     let route = match f.get("route").and_then(Value::as_str) {
         Some("computer") => "computer",
         Some("chat") => "chat",
@@ -66,23 +71,34 @@ pub(super) fn summary(body: &Body) -> Value {
 mod tests {
     use super::*;
     use crate::app_presence::turn_log::{Logs, SWITCH};
-    use std::{fs, sync::{Arc, mpsc}, time::{Duration, Instant}};
+    use std::{
+        fs,
+        sync::{Arc, mpsc},
+        time::{Duration, Instant},
+    };
 
     #[test]
     fn projection_is_closed_and_never_turns_content_into_codes() {
         let mut body = Body::default();
         body.fields = json!({"ms": 90, "route": "private.example", "cogent": "private.example",
             "outcome": "done", "text": "private.example", "reply": "secret"})
-            .as_object().unwrap().clone();
-        body.steps.push(json!({"step":"preparation_wait", "at_ms": 1000}));
+        .as_object()
+        .unwrap()
+        .clone();
+        body.steps
+            .push(json!({"step":"preparation_wait", "at_ms": 1000}));
         for _ in 0..100 {
-            body.steps.push(json!({"tool":"private.example", "args":{"secret":"secret"},
+            body.steps
+                .push(json!({"tool":"private.example", "args":{"secret":"secret"},
                 "result":{"error":{"code":"private.example"}}, "took_ms": u64::MAX}));
         }
         let out = summary(&body);
         assert_eq!(out["prep_ms"], 90);
         assert_eq!(out["steps"].as_array().unwrap().len(), 64);
-        assert_eq!(out["steps"][0], json!({"tool":"other", "error":"tool_error", "ms":u32::MAX}));
+        assert_eq!(
+            out["steps"][0],
+            json!({"tool":"other", "error":"tool_error", "ms":u32::MAX})
+        );
         assert_eq!(out["route"], "domain");
         assert_eq!(out["cogent"], "unavailable");
         assert_eq!(out["outcome"], "ok");
@@ -96,19 +112,38 @@ mod tests {
 
     #[test]
     fn fixed_codes_timings_and_outcomes() {
-        for (raw, mapped) in [("done","ok"),("failed","error"),("timed_out","timeout"),
-            ("cancelled","cancelled"),("not_finished","cancelled"),("unknown","error")] {
+        for (raw, mapped) in [
+            ("done", "ok"),
+            ("failed", "error"),
+            ("timed_out", "timeout"),
+            ("cancelled", "cancelled"),
+            ("not_finished", "cancelled"),
+            ("unknown", "error"),
+        ] {
             let mut body = Body::default();
-            body.fields = json!({"ms":u64::MAX,"outcome":raw,"route":"computer","cogent":"caught_up"})
-                .as_object().unwrap().clone();
+            body.fields =
+                json!({"ms":u64::MAX,"outcome":raw,"route":"computer","cogent":"caught_up"})
+                    .as_object()
+                    .unwrap()
+                    .clone();
             body.steps.push(json!({"tool":"search","took_ms":30}));
             let out = summary(&body);
-            assert_eq!(out["outcome"],mapped);
-            assert_eq!(out["ms"],u32::MAX);
-            assert_eq!(out["prep_ms"],0);
-            assert_eq!(out["steps"][0],json!({"tool":"search","error":null,"ms":30}));
+            assert_eq!(out["outcome"], mapped);
+            assert_eq!(out["ms"], u32::MAX);
+            assert_eq!(out["prep_ms"], 0);
+            assert_eq!(
+                out["steps"][0],
+                json!({"tool":"search","error":null,"ms":30})
+            );
         }
-        for raw in ["HTTPS://example/path", "/Users/name", "Error prose!", "", "Ä", &"x".repeat(65)] {
+        for raw in [
+            "HTTPS://example/path",
+            "/Users/name",
+            "Error prose!",
+            "",
+            "Ä",
+            &"x".repeat(65),
+        ] {
             assert_eq!(tool(&json!(raw)), "other");
         }
     }
@@ -120,11 +155,15 @@ mod tests {
         let dir = root.path().join("logs");
         fs::write(root.path().join(SWITCH), dir.to_str().unwrap()).unwrap();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: "/missing/cloudflared".into(), url: "http://127.0.0.1:9".into(), stream_turn_logs: true,
+            cloudflared: "/missing/cloudflared".into(),
+            url: "http://127.0.0.1:9".into(),
+            stream_turn_logs: true,
         }));
         let logs = Logs::start(root.path().to_owned(), Some(cogent)).unwrap();
         let began = Instant::now();
-        for _ in 0..8 { drop(logs.begin("synthetic")); }
+        for _ in 0..8 {
+            drop(logs.begin("synthetic"));
+        }
         assert!(began.elapsed() < Duration::from_secs(1));
         logs.finish(Duration::from_secs(3));
         assert_eq!(super::super::tests::lines(&dir).len(), 8);
@@ -137,12 +176,17 @@ mod tests {
         fs::write(root.path().join(SWITCH), dir.to_str().unwrap()).unwrap();
         let path = root.path().to_owned();
         let (send, _held) = mpsc::sync_channel(1);
-        let logs = Logs::with(move |body| if let Some(body) = body {
-            let summary = summary(&body);
-            super::super::write(&path, body);
-            let _ = send.try_send(summary);
-        }).unwrap();
-        for _ in 0..8 { drop(logs.begin("synthetic")); }
+        let logs = Logs::with(move |body| {
+            if let Some(body) = body {
+                let summary = summary(&body);
+                super::super::write(&path, body);
+                let _ = send.try_send(summary);
+            }
+        })
+        .unwrap();
+        for _ in 0..8 {
+            drop(logs.begin("synthetic"));
+        }
         logs.finish(Duration::from_secs(3));
         assert_eq!(super::super::tests::lines(&dir).len(), 8);
     }

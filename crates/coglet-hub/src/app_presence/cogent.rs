@@ -98,38 +98,58 @@ impl Cogent {
         }
     }
     /// A bounded, lossy transport owned by the conversation-log writer, not a turn.
-    pub(super) fn log_sender(self: &std::sync::Arc<Self>) -> Option<std::sync::mpsc::SyncSender<Value>> {
-        if !self.settings.stream_turn_logs { return None; }
+    pub(super) fn log_sender(
+        self: &std::sync::Arc<Self>,
+    ) -> Option<std::sync::mpsc::SyncSender<Value>> {
+        if !self.settings.stream_turn_logs {
+            return None;
+        }
         let (send, receive) = std::sync::mpsc::sync_channel(16);
         let cogent = self.clone();
-        if std::thread::Builder::new().name("turn-log-upload".into()).spawn(move || {
-            let mut state = State::default();
-            let mut paused: Option<Instant> = None;
-            for body in receive {
-                if paused.is_some_and(|at| at.elapsed() < PAUSE) {
-                    eprintln!("turn log: dropped during backoff");
-                    continue;
+        if std::thread::Builder::new()
+            .name("turn-log-upload".into())
+            .spawn(move || {
+                let mut state = State::default();
+                let mut paused: Option<Instant> = None;
+                for body in receive {
+                    if paused.is_some_and(|at| at.elapsed() < PAUSE) {
+                        eprintln!("turn log: dropped during backoff");
+                        continue;
+                    }
+                    // Never hold the conversation's request lock across telemetry I/O.
+                    if let Ok(shared) = cogent.state.try_lock() {
+                        if shared.token.is_some() {
+                            state.token.clone_from(&shared.token);
+                        }
+                        if shared.path.is_some() {
+                            state.path.clone_from(&shared.path);
+                        }
+                    }
+                    let result = cogent.upload_log(&mut state, &body);
+                    if let Err(why) = result {
+                        eprintln!("turn log: dropped ({why})");
+                        paused = Some(Instant::now());
+                    } else {
+                        paused = None;
+                    }
                 }
-                // Never hold the conversation's request lock across telemetry I/O.
-                if let Ok(shared) = cogent.state.try_lock() {
-                    if shared.token.is_some() { state.token.clone_from(&shared.token); }
-                    if shared.path.is_some() { state.path.clone_from(&shared.path); }
-                }
-                let result = cogent.upload_log(&mut state, &body);
-                if let Err(why) = result {
-                    eprintln!("turn log: dropped ({why})");
-                    paused = Some(Instant::now());
-                } else { paused = None; }
-            }
-        }).is_err() {
+            })
+            .is_err()
+        {
             eprintln!("turn log: uploader unavailable");
             return None;
         }
         Some(send)
     }
     fn upload_log(&self, state: &mut State, body: &Value) -> Result<(), &'static str> {
-        if state.token.is_none() { state.token = Some(self.token()?); }
-        if state.path.as_ref().is_none_or(|(_, at)| at.elapsed() >= WHOSE) {
+        if state.token.is_none() {
+            state.token = Some(self.token()?);
+        }
+        if state
+            .path
+            .as_ref()
+            .is_none_or(|(_, at)| at.elapsed() >= WHOSE)
+        {
             state.path = Some((self.whose(state)?, Instant::now()));
         }
         let path = &state.path.as_ref().ok_or("nobody")?.0;
@@ -137,8 +157,13 @@ impl Cogent {
         match response.status().as_u16() {
             204 => Ok(()),
             status => {
-                if matches!(status, 300..=399 | 401) { state.token = None; state.path = None; }
-                if matches!(status, 404 | 409) { state.path = None; }
+                if matches!(status, 300..=399 | 401) {
+                    state.token = None;
+                    state.path = None;
+                }
+                if matches!(status, 404 | 409) {
+                    state.path = None;
+                }
                 Err(refused(status))
             }
         }
@@ -554,7 +579,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (url, told) = cogora(vec![whose(), (204, String::new())]);
         let cogent = std::sync::Arc::new(Cogent::new(Settings {
-            cloudflared: tool(&dir, "echo aa.bb.cc"), url, stream_turn_logs: true,
+            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            url,
+            stream_turn_logs: true,
         }));
         let sender = cogent.log_sender().unwrap();
         sender.try_send(json!({"type":"turn_log"})).unwrap();
@@ -647,7 +674,7 @@ mod tests {
             ":",
         ] {
             let cogent = Cogent::new(Settings {
-            stream_turn_logs: false,
+                stream_turn_logs: false,
                 cloudflared: tool(&dir, script),
                 url: "http://127.0.0.1:9".into(),
             });
@@ -773,7 +800,14 @@ mod tests {
         let start = |replies| {
             let (url, told) = cogora(replies);
             let cloudflared = tool(&dir, "echo aa.bb.cc");
-            (Cogent::new(Settings { cloudflared, url, stream_turn_logs: false }), told)
+            (
+                Cogent::new(Settings {
+                    cloudflared,
+                    url,
+                    stream_turn_logs: false,
+                }),
+                told,
+            )
         };
         // One without that route, and a pick that is asked for again after a while.
         let home = (200, json!({"cwd": "/user/dana"}).to_string());
@@ -887,7 +921,11 @@ mod tests {
         ];
         let (url, told) = cogora(replies);
         let cloudflared = tool(&dir, "echo aa.bb.cc");
-        let cogent = Cogent::new(Settings { cloudflared, url, stream_turn_logs: false });
+        let cogent = Cogent::new(Settings {
+            cloudflared,
+            url,
+            stream_turn_logs: false,
+        });
         cogent.warm().unwrap();
         let ago = Instant::now().checked_sub(WHOSE).unwrap();
         cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
@@ -911,7 +949,14 @@ mod tests {
         let start = |replies| {
             let (url, told) = cogora(replies);
             let cloudflared = tool(&dir, "echo aa.bb.cc");
-            (Cogent::new(Settings { cloudflared, url, stream_turn_logs: false }), told)
+            (
+                Cogent::new(Settings {
+                    cloudflared,
+                    url,
+                    stream_turn_logs: false,
+                }),
+                told,
+            )
         };
         let (cogent, _told) = start(vec![whose(), past(json!([["Earlier", "Done."]]))]);
         cogent.warm().unwrap();
