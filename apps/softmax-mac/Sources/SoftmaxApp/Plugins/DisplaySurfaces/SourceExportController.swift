@@ -98,17 +98,26 @@ import SwiftUI
 struct SourceExportWindow: NSViewRepresentable {
     let controller: SourceExportController
     final class Probe: NSView {
-        var attach: ((NSWindow?) -> Void)?
+        weak var controller: SourceExportController?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            attach?(window)
+            controller?.attach(window)
         }
     }
     func makeNSView(context: Context) -> Probe {
         let view = Probe()
-        view.attach = { [weak controller] in controller?.attach($0) }
+        view.controller = controller
         return view
     }
-    func updateNSView(_ view: Probe, context: Context) {}
-    static func dismantleNSView(_ view: Probe, coordinator: ()) { view.attach?(nil); view.attach = nil }
+    func updateNSView(_ view: Probe, context: Context) {
+        if view.controller !== controller {
+            view.controller?.attach(nil)
+            view.controller = controller
+        }
+        controller.attach(view.window)
+    }
+    static func dismantleNSView(_ view: Probe, coordinator: ()) {
+        view.controller?.attach(nil)
+        view.controller = nil
+    }
 }
