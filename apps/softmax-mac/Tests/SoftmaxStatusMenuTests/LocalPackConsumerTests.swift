@@ -69,6 +69,27 @@ import BearKit
         XCTAssertEqual(session.stateName, "pack:nod")
         XCTAssertEqual(session.controller?.renderer.player.baseName, "idle")
         XCTAssertEqual(session.resources?.binding.loops, false)
+        let player = try XCTUnwrap(session.controller).renderer.player
+        XCTAssertEqual(player.playing, "pack:nod")
+        // Change intensity late in the one-second clip. It must finish on its original timeline.
+        for _ in 0..<3 { player.advance(0.25) }
+        input.intensity = 0.5
+        session.update(input, provider: provider)
+        XCTAssertEqual(player.playing, "pack:nod")
+        for _ in 0..<2 { player.advance(0.25) }
+        XCTAssertNil(player.playing, "Intensity changes must not restart an active one-shot")
+        XCTAssertEqual(player.baseName, "idle")
+        // The completed one-shot must not play again without leaving idle.
+        input.intensity = 0.25
+        session.update(input, provider: provider)
+        XCTAssertNil(player.playing, "Intensity changes must not replay a completed one-shot")
+        XCTAssertEqual(player.baseName, "idle")
+        // A genuine re-entry still plays the selected behavior once.
+        input.behaviour = "listening"
+        session.update(input, provider: provider)
+        input.behaviour = "idle"
+        session.update(input, provider: provider)
+        XCTAssertEqual(player.playing, "pack:nod")
         session.stop()
 
         // Missing/refused snapshots fall back to exactly the existing bundled selection.
