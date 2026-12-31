@@ -34,7 +34,10 @@ const BUDGETS = {
 const PAGE = {
   namespace: "page",
   events: { "page.click": { target: "tstr" }, "page.submit": { target: "tstr", text: "tstr" } },
-  actions: { "page.render": { target: "tstr", text: "tstr" } },
+  actions: {
+    "page.render": { target: "tstr", text: "tstr" },
+    "page.describe": {}, "page.act": { payload_json: "tstr" },
+  },
 };
 export const demos = JSON.parse(readFileSync(new URL("guests/manifests.json", root)));
 const base64 = (file) => readFileSync(new URL(file, root)).toString("base64");

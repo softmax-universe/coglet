@@ -5,7 +5,8 @@ import { customize } from "./customize.js";
 import { wear } from "./babybear/looks.js";
 import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
-import { reconnect, watch } from "./coglet-runtime.js";
+import { reconnect, registerPageAdapter, watch } from "./coglet-runtime.js";
+import { pageAdapter, serveSite } from "./playground/site.js";
 import { Pointer } from "./playground/pointer.js";
 import { parseGrowthEntries, renderGrowth } from "./playground/growth.js";
 import { World } from "./playground/world.js";
@@ -298,6 +299,9 @@ const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds *
 let knows;
 const begun = new Promise((resolve) => { knows = resolve; });
 bear.prepared = begun;
+// Coglets use this page as Babybear does, through `bear.page` and `bear.act` above.
+registerPageAdapter(pageAdapter(bear));
+serveSite({ watch, begun, signedIn: () => who.state === "account" });
 let came;
 async function begin() {
   came = location.hash.slice(1);
