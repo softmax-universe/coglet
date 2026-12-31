@@ -58,6 +58,20 @@ import XCTest
         XCTAssertTrue(session.thumbnails.images.isEmpty)
         XCTAssertNil(session.document); XCTAssertNil(session.view.document)
     }
+    func testLandscapeThumbnailPreservesRasterAspectRatio() async throws {
+        let url = try fixture(pages: 1, pageSize: CGSize(width: 800, height: 400))
+        let snapshot = try await PDFPreparationWorker().prepare(url: url, policy: .init(allowedFolders: [url]))
+        let session = PDFSurfaceSession(snapshot: snapshot)
+        defer { session.dispose() }
+        session.thumbnails.show(1)
+        let image = try await waitForImage(session.thumbnails, page: 1)
+        let raster = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        XCTAssertEqual(CGFloat(raster.width) / CGFloat(raster.height), 2, accuracy: 0.05)
+        XCTAssertEqual(image.size.width / image.size.height,
+                       CGFloat(raster.width) / CGFloat(raster.height), accuracy: 0.001)
+        XCTAssertLessThanOrEqual(image.size.width, 48)
+        XCTAssertLessThanOrEqual(image.size.height, 60)
+    }
     func testSnapshotReuseAndBoundedCache() async throws {
         let url = try fixture(pages: PDFThumbnails.capacity + 1)
         let snapshot = try await PDFPreparationWorker().prepare(url: url, policy: .init(allowedFolders: [url]))
