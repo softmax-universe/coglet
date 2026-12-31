@@ -19,6 +19,7 @@ writeFileSync(`${js}/link.js`, `export const openSocket = (cogora, register, { f
   const send = (message) => globalThis.sent.push(message);
   send.end = () => { globalThis.ended++; closed("lost"); };
   globalThis.server = { frame, closed };
+  globalThis.connections.push({ sent: globalThis.sent, frame });
   queueMicrotask(() => frame({ type: "registered", runtime_id: "r1", features: globalThis.features }));
   return send;
 }, openStream = openSocket, signedOut = () => false;`);
