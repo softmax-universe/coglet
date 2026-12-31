@@ -135,13 +135,14 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   bear.addEventListener("click", () => { if (!panel.hidden) tab(false); });
   $("tab-customize").addEventListener("click", () => tab(true));
   $("tab-settings")?.addEventListener("click", () => tab(false, true));
-  for (const id of ["tab-talk", "tab-customize", "tab-settings"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
+  $("tab-diary")?.addEventListener("click", () => tab(false, false, true));
+  for (const id of ["tab-talk", "tab-customize", "tab-settings", "tab-diary"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const tabs = ["tab-talk", "tab-customize", "tab-settings"].filter(id => $(id) && !$(id).hidden);
+    const tabs = ["tab-talk", "tab-customize", "tab-settings", "tab-diary"].filter(id => $(id) && !$(id).hidden);
     const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
-    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings");
+    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary");
   });
   $("look-undo").addEventListener("click", () => { draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
