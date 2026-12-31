@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class OverlayCardDragTests: XCTestCase {
     private func show(_ store: OverlayCardStore, display: OverlayDisplayDescriptor,
-                      anchor: UInt64 = 1000, canvas: OverlayCanvasView? = nil) throws -> OverlayCardState {
+                      anchor: Int = 1000, canvas: OverlayCanvasView? = nil) throws -> OverlayCardState {
         try store.upsertCard(id: "card", display: display,
                              anchor: OverlayMilliPoint(xMilli: anchor, yMilli: anchor),
                              title: "Review the proposed changes", markdown: "Body text",
