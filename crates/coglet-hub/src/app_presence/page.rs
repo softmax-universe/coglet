@@ -46,7 +46,7 @@ fn select(targets: Vec<Target>, context: &Value, family: &str) -> Option<Target>
                         coglet_llm::computer::context::facts(context).unwrap_or(Value::Null);
                     facts["chrome"]["site"].as_str() == Some(host)
                 }
-                None => t.here,
+                None => true,
             }
     });
     let first = matched.next()?;
