@@ -519,7 +519,10 @@ impl Host {
         let error = |code: &str| json!({"code": code, "message": code, "retryable": false});
         let my_path = self.slots[me].path.clone();
         if operation == "router.send" {
-            if self.denied_sends.contains(args["target_path"].as_str().unwrap_or_default()) {
+            if self
+                .denied_sends
+                .contains(args["target_path"].as_str().unwrap_or_default())
+            {
                 return Err(error("permission_denied"));
             }
             let body = serde_json::from_str(args["payload_json"].as_str().unwrap()).unwrap();
