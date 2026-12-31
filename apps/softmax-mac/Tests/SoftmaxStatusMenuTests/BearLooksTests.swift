@@ -18,6 +18,7 @@ import CogletTypes
     var thumbnailsAvailable = true
     func thumbnail(bear: String, scheme: String) -> CGImage? {
         thumbnailSchemes.append(scheme)
+        guard thumbnailsAvailable else { return nil }
         return CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
     }
