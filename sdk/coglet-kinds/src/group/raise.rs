@@ -367,6 +367,13 @@ impl<P: Policy> Group<P> {
         let Some(source) = raised.map(|r| r.source.clone()) else {
             return;
         };
+        if let Source::Below { coglet, job, .. } = &source {
+            let known = state.members.values().chain(state.guarded.values())
+                .any(|m| !m.coglet.is_empty() && m.coglet == *coglet);
+            if !known || job.is_some_and(|job| !has(state, coglet, job)) {
+                return cx.log(format!("source_binding_missing: {id}"));
+            }
+        }
         let decided = match serde_json::from_value::<Outcome<Handling>>(result.clone()) {
             Ok(Outcome::Ok(handling)) => Some(handling.what),
             Ok(Outcome::Error(f)) if !f.retryable => None,

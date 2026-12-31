@@ -794,3 +794,6 @@ fn the_panel_says_that_new_code_was_refused() {
     assert_eq!(rows(&lane)[0][1], "refused");
     assert_eq!(shown(&lane, "up").1, "bad");
 }
+
+#[path = "identity_tests.rs"]
+mod identity_tests;
