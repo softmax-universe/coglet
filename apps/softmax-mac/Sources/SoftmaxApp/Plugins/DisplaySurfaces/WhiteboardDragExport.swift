@@ -46,7 +46,7 @@ final class WhiteboardDragExport: @unchecked Sendable {
             requests[id] = Request(progress: progress, completion: completion)
             if worker == nil {
                 worker = Task.detached(priority: .utility) { [self] in
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled else { finish(.failure(CocoaError(.userCancelled))); return }
                     let output: Result<Data, Error> = autoreleasepool {
                         do { try board.validate() }
                         catch { return .failure(error) }
