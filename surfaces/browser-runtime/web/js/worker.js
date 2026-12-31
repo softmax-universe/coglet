@@ -246,6 +246,7 @@ const fromCogora = {
 };
 
 function pageEvent(kind, payload, only) {
+    let admitted = false;
     const correlation_id = crypto.randomUUID().replaceAll("-", "");
     for (const [id, { subscriptions }] of [...coglets]) {
       if ((only && id !== only) || !subscriptions.includes(kind)) continue;
