@@ -367,8 +367,12 @@ import XCTest
                     let imageView = try XCTUnwrap(descendants(host).first {
                         $0.accessibilityIdentifier() == imageID
                     } as? NSImageView)
-                    // Check AppKit's minimum as well as the SwiftUI slot: a
-                    // sizeThatFits override alone left tall rasters at 67 pt.
+                    // AppKit's alignment rect must equal its frame, for both
+                    // the SF Symbol placeholder and the completed PDF raster.
+                    XCTAssertEqual(imageView.alignmentRectInsets.top, 0)
+                    XCTAssertEqual(imageView.alignmentRectInsets.bottom, 0)
+                    XCTAssertEqual(imageView.alignmentRectInsets.left, 0)
+                    XCTAssertEqual(imageView.alignmentRectInsets.right, 0)
                     XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 48, height: 60))
                     let imageRect = imageView.convert(imageView.bounds, to: host)
                     XCTAssertEqual(imageRect.size, NSSize(width: 48, height: 60))
