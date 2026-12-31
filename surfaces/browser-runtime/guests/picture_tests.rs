@@ -60,7 +60,12 @@ impl Fake {
     }
 
     /// One step. Returns the capability and arguments of what it asked for.
-    pub(crate) fn step(&mut self, wake: Wake, kind: &str, payload: Value) -> Vec<(String, String, Value)> {
+    pub(crate) fn step(
+        &mut self,
+        wake: Wake,
+        kind: &str,
+        payload: Value,
+    ) -> Vec<(String, String, Value)> {
         let event: Event = serde_json::from_value(json!({
             "source": format!("coglet:{}", "1".repeat(64)), "kind": kind, "seq": 1,
             "logical_time": 1, "payload": payload, "correlation_id": "2".repeat(32)}))

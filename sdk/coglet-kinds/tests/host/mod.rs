@@ -206,9 +206,18 @@ impl Host {
         let code = &self.codes[revision];
         let mut manifest = manifest(id);
         if code.files["settings.json"]["cogent"].is_string() {
-            manifest["subscriptions"].as_array_mut().unwrap().push(json!("page.submit"));
-            manifest["required_capabilities"].as_array_mut().unwrap().push(json!("page.render"));
-            manifest["required_capabilities"].as_array_mut().unwrap().push(json!("page.submit"));
+            manifest["subscriptions"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("page.submit"));
+            manifest["required_capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("page.render"));
+            manifest["required_capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("page.submit"));
         }
         let unknown = "0".repeat(64);
         let provenance = json!({"version": "2.0", "source_tree": unknown, "recipe_sha256": unknown,
@@ -376,7 +385,14 @@ impl Host {
     }
 
     pub fn page_submit(&mut self, id: &str, target: &str, text: String) {
-        self.slots.get_mut(id).unwrap().queue.push_back(Work::Event { kind:"page.submit", payload:json!({"target":target,"text":text}) });
+        self.slots
+            .get_mut(id)
+            .unwrap()
+            .queue
+            .push_back(Work::Event {
+                kind: "page.submit",
+                payload: json!({"target":target,"text":text}),
+            });
     }
 
     /// Runs until `done`, moving the clock to the next timer when nothing is queued.
