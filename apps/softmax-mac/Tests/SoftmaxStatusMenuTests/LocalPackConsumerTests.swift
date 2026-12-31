@@ -49,6 +49,26 @@ import BearKit
         XCTAssertFalse(controller.isVisible)
         XCTAssertFalse(files.fileExists(atPath: folder.path))
 
+        // A load cancelled before it starts cannot install a controller or retain a folder.
+        let cancelled = Task { @MainActor in await session.prepare(pack, input: input, provider: provider) }
+        cancelled.cancel()
+        await cancelled.value
+        XCTAssertNil(session.controller)
+        XCTAssertNil(session.resources)
+        session.stop()
+
+        // Non-looping selection uses a one-shot over idle, never a looping base.
+        let nonloop = manifest.replacingOccurrences(of: "\"loop\":true", with: "\"loop\":false")
+        try Data(nonloop.utf8).write(to: source.appendingPathComponent("pack.json"))
+        let once = try LocalAvatarPack.importing(directory: source, bundled: BearKitResources.folder,
+                                                parent: root.appendingPathComponent("private"))
+        input.behaviour = "idle"
+        await session.prepare(once, input: input, provider: provider)
+        XCTAssertEqual(session.stateName, "pack:nod")
+        XCTAssertEqual(session.controller?.renderer.player.baseName, "idle")
+        XCTAssertEqual(session.resources?.binding.loops, false)
+        session.stop()
+
         // Missing/refused snapshots fall back to exactly the existing bundled selection.
         try files.removeItem(at: pack.directory)
         await session.prepare(pack, input: input, provider: provider)
