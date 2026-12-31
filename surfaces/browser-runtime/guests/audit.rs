@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const STATE: &str = "/data/audit-summary.json";
-const MAX_BYTES: usize = 4096;
+use crate::audit_report::{MAX_BYTES, Report};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
