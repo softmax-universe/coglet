@@ -90,6 +90,16 @@ mod tests {
     }
 
     #[test]
+    fn every_rule_has_a_character_limit() {
+        for (key, limit) in [("about", 512), ("pronouns", 64), ("voice", 128),
+            ("personality", 512), ("standing_instructions", 2048)] {
+            let value = serde_json::json!({key: "é".repeat(limit + 1)});
+            let settings = parse(value.to_string().as_bytes());
+            assert_eq!(settings.rules.matches('é').count(), limit, "{key}");
+        }
+    }
+
+    #[test]
     fn fields_are_validated_and_bounded_without_splitting_unicode() {
         let settings = parse(
             serde_json::json!({
