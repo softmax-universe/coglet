@@ -225,8 +225,15 @@ try {
     }
     if (process.argv[2]) await page.screenshot({ path: `${process.argv[2]}/customize-${width}.png`, fullPage: true });
     await page.getByRole('tab', { name: 'Talk', exact: true }).click();
-    const talkDraws = await page.evaluate(() => window.draws); await page.waitForTimeout(100);
-    assert.equal(await page.evaluate(() => window.draws), talkDraws, 'Talk stops preview drawing');
+    const talkDraws = await page.evaluate(async () => {
+      assertHidden();
+      function assertHidden() { if (!document.querySelector('#customize').hidden) throw Error('Talk not settled'); }
+      const before = window.draws;
+      // Cross two animation opportunities, not an arbitrary wall-clock delay.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      assertHidden(); return { before, after: window.draws };
+    });
+    assert.equal(talkDraws.after, talkDraws.before, 'Talk stops preview drawing');
     await page.evaluate(() => world.act(['place star on player']));
     const kept = await page.evaluate(() => structuredClone(world.state.placements));
     await page.getByRole('tab', { name: 'Customize', exact: true }).click(); await page.waitForTimeout(100);
