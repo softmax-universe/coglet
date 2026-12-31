@@ -21,6 +21,7 @@ struct DisplaySurfacesSettings: View {
         _manager = ObservedObject(wrappedValue: model.displaySurfaces)
         _failure = State(initialValue: failure)
         self.errorFrameChanged = errorFrameChanged
+        self.layoutFrameChanged = layoutFrameChanged
     }
 
     var body: some View {
