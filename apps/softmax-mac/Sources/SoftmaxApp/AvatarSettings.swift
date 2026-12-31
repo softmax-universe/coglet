@@ -18,7 +18,8 @@ import BabybearFace
         // shadow from the separate preview capture.
         if classicPreview == nil {
             let renderer = ImageRenderer(content: BearFaceFrame(expression: BearBehaviour.resting,
-                time: 0.5, renderer: .plush).frame(width: 120, height: 120))
+                time: 0.5, renderer: .plush)
+                .environment(\.floatingFace, .quiet).frame(width: 120, height: 120))
             renderer.scale = 2
             classicPreview = renderer.cgImage
         }
