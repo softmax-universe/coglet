@@ -168,9 +168,9 @@ final class BearLooksTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         // Yield the MainActor so SwiftUI can mount and refresh registrations.
         // A nested RunLoop does not settle SwiftUI's actor-scheduled updates.
-        func waitForEnabled(_ id: String) async throws {
+        func waitForEnabled(_ id: String, _ enabled: Bool = true) async throws {
             for _ in 0..<100 {
-                if model.appControls.registrationInventory().contains(where: { $0.id == id && $0.enabled }) { return }
+                if model.appControls.registrationInventory().contains(where: { $0.id == id && $0.enabled == enabled }) { return }
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTFail("Control did not become enabled: \(id)")
