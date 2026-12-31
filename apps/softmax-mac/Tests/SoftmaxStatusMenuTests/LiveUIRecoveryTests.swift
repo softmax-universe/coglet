@@ -64,6 +64,23 @@ import SoftmaxCore
         XCTAssertEqual(versions, [2])
     }
 
+    func testCloseWhileCompilationIsPendingCannotReviveSession() async throws {
+        _ = NSApplication.shared
+        let compiled = try await rules()
+        var completion: (@MainActor (WKContentRuleList?) -> Void)?
+        let session = LiveUISession(ui: DisplayLiveUI(html: html, state: try DisplayUIState([:])),
+                                    compileRules: { completion = $0 })
+        let old = session.makeWebView()
+        session.release()
+        completion?(compiled)
+        session.webViewWebContentProcessDidTerminate(old)
+        session.retry()
+        XCTAssertEqual(session.phase, .closed)
+        XCTAssertNil(session.webView)
+        XCTAssertFalse(old.isLoading)
+        XCTAssertEqual(session.receivedMessageCount, 0)
+    }
+
     func testBothNavigationFailuresAndProcessTerminationRecoverLatestState() async throws {
         _ = NSApplication.shared
         for failure in 0..<3 {

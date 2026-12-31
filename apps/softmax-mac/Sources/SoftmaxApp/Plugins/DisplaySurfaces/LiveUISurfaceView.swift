@@ -50,7 +50,13 @@ import SoftmaxCore
     func makeWebView() -> WKWebView {
         if let webView { return webView }
         // Representable callbacks after close must not resurrect the session or its bridge.
-        guard !closed else { return WKWebView(frame: .zero) }
+        guard !closed else {
+            let inert = WKWebViewConfiguration()
+            inert.websiteDataStore = .nonPersistent()
+            inert.defaultWebpagePreferences.isLockdownModeEnabled = true
+            inert.defaultWebpagePreferences.allowsContentJavaScript = false
+            return WKWebView(frame: .zero, configuration: inert)
+        }
         let currentAttempt = attempt
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
