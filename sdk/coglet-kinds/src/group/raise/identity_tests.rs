@@ -18,7 +18,12 @@ fn moved_supervisor_completes_original_question_before_replay() {
         let id = pending(&lane);
         let sent = lane.state.raised[&id].sent.clone();
         restart(&mut lane);
-        let out = lane.say("gate", route, "exception.handled", json!({"id":id,"result":yes()}));
+        let out = lane.say(
+            "gate",
+            route,
+            "exception.handled",
+            json!({"id":id,"result":yes()}),
+        );
         assert_eq!(kinds(&out), [("/a", "exception.handled")]);
         assert_eq!(lane.state.raised[&id].sent, sent);
         assert!(lane.state.raised[&id].answer.is_some());
@@ -41,7 +46,12 @@ fn member_admission_uses_persisted_id_after_move_and_reverse_move() {
     lane.say("a", "/new-root/a", crate::step::PONG, json!({"id":BEAT}));
     let out = lane.gate(&id, &yes());
     assert_eq!(kinds(&out), [("/new-root/a", "exception.handled")]);
-    let out = lane.say("a", "/new-root/a", "worker.done", json!({"id":"0","result":{"ok":1}}));
+    let out = lane.say(
+        "a",
+        "/new-root/a",
+        "worker.done",
+        json!({"id":"0","result":{"ok":1}}),
+    );
     assert_eq!(kinds(&out), [("/me", "worker.done")]);
 }
 
@@ -61,12 +71,25 @@ fn wrong_sender_kind_question_and_alias_retarget_do_not_answer() {
         assert!(lane.state.raised[&id].is_open());
     }
     // A new incarnation at the same alias cannot replace the saved binding.
-    lane.say("replacement", "/gate", crate::step::PONG, json!({"id":BEAT}));
+    lane.say(
+        "replacement",
+        "/gate",
+        crate::step::PONG,
+        json!({"id":BEAT}),
+    );
     lane.now += REPEAT;
     lane.feed(Input::Timer(BEAT.into()));
-    lane.say("replacement", "/gate", "exception.handled", json!({"id":id,"result":yes()}));
+    lane.say(
+        "replacement",
+        "/gate",
+        "exception.handled",
+        json!({"id":id,"result":yes()}),
+    );
     assert!(lane.state.raised[&id].is_open());
-    assert_eq!(kinds(&lane.gate(&id, &yes())), [("/a", "exception.handled")]);
+    assert_eq!(
+        kinds(&lane.gate(&id, &yes())),
+        [("/a", "exception.handled")]
+    );
 }
 
 #[test]
@@ -74,9 +97,17 @@ fn replacement_at_member_route_has_no_admission() {
     let mut lane = Lane::new(json!({}));
     lane.job("job");
     let body = json!({"id":"q", "about":{"job":"0"},"kind":"question","message":"which?"});
-    assert!(lane.say("replacement", "/a", "exception.raised", body).is_empty());
+    assert!(
+        lane.say("replacement", "/a", "exception.raised", body)
+            .is_empty()
+    );
     assert!(lane.state.raised.is_empty());
-    lane.say("replacement", "/a", "worker.done", json!({"id":"0","result":{"ok":1}}));
+    lane.say(
+        "replacement",
+        "/a",
+        "worker.done",
+        json!({"id":"0","result":{"ok":1}}),
+    );
     assert_eq!(lane.state.requests.len(), 1);
 }
 
@@ -87,16 +118,31 @@ fn legacy_binding_missing_stays_pending_across_restart_and_repeat() {
     lane.raise("a", "question", json!({"job":"0"}));
     let id = pending(&lane);
     let mut saved = serde_json::to_value(&lane.state).unwrap();
-    saved["raised"][&id].as_object_mut().unwrap().remove("binding");
+    saved["raised"][&id]
+        .as_object_mut()
+        .unwrap()
+        .remove("binding");
     lane.state = serde_json::from_value(saved).unwrap();
     for _ in 0..2 {
         restart(&mut lane);
         let mut cx = Cx::at(lane.now);
-        lane.group.handle(&mut lane.state, Input::Message(Message {
-            from:"/gate".into(), from_id:"gate".into(), kind:"exception.handled".into(),
-            body:json!({"id":id,"result":yes()}),
-        }), &mut cx).unwrap();
-        assert!(cx.effects.iter().any(|e| matches!(e, Effect::Log(s) if s.contains("legacy_binding_missing"))));
+        lane.group
+            .handle(
+                &mut lane.state,
+                Input::Message(Message {
+                    from: "/gate".into(),
+                    from_id: "gate".into(),
+                    kind: "exception.handled".into(),
+                    body: json!({"id":id,"result":yes()}),
+                }),
+                &mut cx,
+            )
+            .unwrap();
+        assert!(
+            cx.effects
+                .iter()
+                .any(|e| matches!(e, Effect::Log(s) if s.contains("legacy_binding_missing")))
+        );
         assert!(lane.state.raised[&id].is_open());
         assert!(lane.state.raised[&id].binding.is_none());
         lane.now += REPEAT;
@@ -107,7 +153,7 @@ fn legacy_binding_missing_stays_pending_across_restart_and_repeat() {
 #[test]
 fn new_question_gets_binding_before_first_send_via_existing_health_contract() {
     let mut lane = Lane::new(json!({}));
-    lane.state.guarded.retain(|id,_| id != "gate");
+    lane.state.guarded.retain(|id, _| id != "gate");
     lane.job("job");
     let mut cx = Cx::at(lane.now);
     lane.group.handle(&mut lane.state, Input::Message(Message {
@@ -117,8 +163,21 @@ fn new_question_gets_binding_before_first_send_via_existing_health_contract() {
     assert!(cx.effects.iter().any(|e| matches!(e, Effect::Send(s) if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding")));
     let id = pending(&lane);
     assert!(lane.state.raised[&id].sent.is_none());
-    let out = lane.say("gate", "/gate", crate::step::PONG, json!({"id":"group.raise_binding"}));
+    let out = lane.say(
+        "gate",
+        "/gate",
+        crate::step::PONG,
+        json!({"id":"group.raise_binding"}),
+    );
     assert_eq!(kinds(&out), [("/gate", "exception.raised")]);
     restart(&mut lane);
-    assert_eq!(kinds(&lane.say("gate", "/new-root/gate", "exception.handled", json!({"id":id,"result":yes()}))), [("/a", "exception.handled")]);
+    assert_eq!(
+        kinds(&lane.say(
+            "gate",
+            "/new-root/gate",
+            "exception.handled",
+            json!({"id":id,"result":yes()})
+        )),
+        [("/a", "exception.handled")]
+    );
 }

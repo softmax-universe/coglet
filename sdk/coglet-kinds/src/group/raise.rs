@@ -163,11 +163,16 @@ impl<P: Policy> Group<P> {
     /// Bind only questions never yet sent, using the host-attested response to
     /// our health probe at the configured supervisor route. No historical upgrade.
     pub(super) fn bind_unsent(&self, state: &mut State, m: &Message) {
-        if m.kind == crate::step::PONG && m.body["id"] == "group.raise_binding"
-            && self.config.raise_to.as_ref() == Some(&m.from) && !m.from_id.is_empty()
+        if m.kind == crate::step::PONG
+            && m.body["id"] == "group.raise_binding"
+            && self.config.raise_to.as_ref() == Some(&m.from)
+            && !m.from_id.is_empty()
         {
             for raised in state.raised.values_mut().filter(|r| r.sent.is_none()) {
-                raised.binding = Some(Binding { route: m.from.clone(), coglet: m.from_id.clone() });
+                raised.binding = Some(Binding {
+                    route: m.from.clone(),
+                    coglet: m.from_id.clone(),
+                });
             }
         }
     }
@@ -180,7 +185,10 @@ impl<P: Policy> Group<P> {
         if m.kind == "exception.handled" {
             return self.handled(state, &m, id, &m.body["result"], cx);
         }
-        let member = state.members.iter().find(|(_, x)| !x.coglet.is_empty() && x.coglet == m.from_id);
+        let member = state
+            .members
+            .iter()
+            .find(|(_, x)| !x.coglet.is_empty() && x.coglet == m.from_id);
         let member = member.map(|(name, _)| name.clone());
         if member.is_none() && !self.config.guards.contains(&m.from) {
             return cx.log(format!("ignored {} from {}", m.kind, m.from));
@@ -326,7 +334,10 @@ impl<P: Policy> Group<P> {
             return;
         };
         // One that lost the job has none, and another one that takes over asks again.
-        let member = state.members.values().chain(state.guarded.values())
+        let member = state
+            .members
+            .values()
+            .chain(state.guarded.values())
             .find(|m| !m.coglet.is_empty() && m.coglet == coglet);
         let route = member.map(|m| m.path.clone());
         let has = route.is_some() && job.is_none_or(|job| has(state, &coglet, job));
@@ -355,12 +366,15 @@ impl<P: Policy> Group<P> {
     /// The answer to an exception of this group from whoever it was sent to.
     fn handled(&self, state: &mut State, message: &Message, id: &str, result: &Value, cx: &mut Cx) {
         let raised = state.raised.get(id).filter(|r| r.is_open());
-        let Some(raised) = raised else { return; };
+        let Some(raised) = raised else {
+            return;
+        };
         let Some(binding) = &raised.binding else {
             return cx.log(format!("legacy_binding_missing: {id}"));
         };
         let raised = Some(raised).filter(|r| {
-            !binding.coglet.is_empty() && binding.coglet == message.from_id
+            !binding.coglet.is_empty()
+                && binding.coglet == message.from_id
                 && r.sent.as_ref().is_some_and(|(to, _)| *to == binding.route)
                 && self.config.raise_to.as_ref() == Some(&binding.route)
         });
@@ -368,7 +382,10 @@ impl<P: Policy> Group<P> {
             return;
         };
         if let Source::Below { coglet, job, .. } = &source {
-            let known = state.members.values().chain(state.guarded.values())
+            let known = state
+                .members
+                .values()
+                .chain(state.guarded.values())
                 .any(|m| !m.coglet.is_empty() && m.coglet == *coglet);
             if !known || job.is_some_and(|job| !has(state, coglet, job)) {
                 return cx.log(format!("source_binding_missing: {id}"));
@@ -469,9 +486,15 @@ impl<P: Policy> Group<P> {
         // Members are bound by host Create/Read outcomes; guarded peers by
         // host-attested messages at configured guard routes. Snapshot only evidence
         // already present when this question is first sent, never on a replay.
-        let binding = state.members.values().chain(state.guarded.values())
+        let binding = state
+            .members
+            .values()
+            .chain(state.guarded.values())
             .find(|m| m.path == *to && !m.coglet.is_empty())
-            .map(|m| Binding { route: to.clone(), coglet: m.coglet.clone() });
+            .map(|m| Binding {
+                route: to.clone(),
+                coglet: m.coglet.clone(),
+            });
         for (id, raised) in &mut state.raised {
             let last = raised.sent.as_ref();
             let elsewhere = last.filter(|(at, _)| at != to);

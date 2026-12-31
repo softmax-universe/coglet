@@ -40,13 +40,22 @@ impl Lane {
         let mut cx = Cx::at(self.now);
         self.group.handle(&mut self.state, input, &mut cx).unwrap();
         // The existing health contract answers probes before the first question.
-        if cx.effects.iter().any(|e| matches!(e, Effect::Send(s)
-            if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding"))
-        {
-            self.group.handle(&mut self.state, Input::Message(Message {
-                from: "/gate".into(), from_id: "gate".into(),
-                kind: crate::step::PONG.into(), body: json!({"id":"group.raise_binding"}),
-            }), &mut cx).unwrap();
+        if cx.effects.iter().any(|e| {
+            matches!(e, Effect::Send(s)
+            if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding")
+        }) {
+            self.group
+                .handle(
+                    &mut self.state,
+                    Input::Message(Message {
+                        from: "/gate".into(),
+                        from_id: "gate".into(),
+                        kind: crate::step::PONG.into(),
+                        body: json!({"id":"group.raise_binding"}),
+                    }),
+                    &mut cx,
+                )
+                .unwrap();
         }
         let sent = cx.effects.into_iter().filter_map(|e| match e {
             Effect::Send(s) if s.kind != crate::step::PING => Some((s.to, s.kind, s.body)),
