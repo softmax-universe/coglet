@@ -188,11 +188,11 @@ final class BearLooksTests: XCTestCase {
             let request = try model.appControls.prepare(args, sensitive: false)
             try model.appControls.perform(request, authorized: { true })
             host.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
         }
         XCTAssertFalse(try XCTUnwrap(entries.first { $0.id == "settings.avatar.colors.panda" }).enabled)
         try press("settings.avatar.bear.bramble")
         XCTAssertEqual(model.bears.bear, "bramble")
+        try await waitForEnabled("settings.avatar.colors.panda")
         try press("settings.avatar.colors.panda")
         XCTAssertEqual(model.bears.scheme, "panda")
         try press("settings.avatar.bear.classic")
