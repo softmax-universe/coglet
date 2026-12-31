@@ -3,6 +3,7 @@ import SoftmaxCore
 import SwiftUI
 
 @MainActor final class SourceSurfaceSession: ObservableObject {
+    let exporter = SourceExportController()
     @Published var content: DisplayContent
     @Published var decisions: [Int: Bool] = [:]
     var onDecision: (@MainActor (Int, Bool) -> Void)?
@@ -21,7 +22,7 @@ import SwiftUI
         decisions[hunk] = approved
         onDecision(hunk, approved)
     }
-    func release() { onDecision = nil; content = .text(""); decisions = [:] }
+    func release() { exporter.retire(); onDecision = nil; content = .text(""); decisions = [:] }
 }
 
 struct SourceSurfaceView: View {
@@ -31,9 +32,14 @@ struct SourceSurfaceView: View {
     @State private var jumpRevision = 0
     @State private var follow = true
     @State private var sideBySide = false
-    @State private var exportError: String?
+    @ObservedObject private var exporter: SourceExportController
     @State private var scrollSync = SourceScrollSync()
     @Environment(\.softmaxTextScale) private var scale
+
+    init(session: SourceSurfaceSession) {
+        self.session = session
+        self.exporter = session.exporter
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -45,7 +51,8 @@ struct SourceSurfaceView: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(session.text, forType: .string)
                 }.accessibilityLabel("Copy visible content")
-                Button("Export…", action: export)
+                Button("Export…") { exporter.export(text: session.text) }
+                    .disabled(exporter.pending)
                 Spacer(minLength: 0)
             }.padding(8)
             HStack {
@@ -60,7 +67,7 @@ struct SourceSurfaceView: View {
                 }
                 Spacer(minLength: 0)
             }.padding(.horizontal, 8).padding(.bottom, 8)
-            if let exportError {
+            if let exportError = exporter.error {
                 Text(exportError).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true).padding(8)
             }
             Divider()
@@ -101,6 +108,7 @@ struct SourceSurfaceView: View {
             }
         }
         }
+        .background(SourceExportWindow(controller: exporter).frame(width: 0, height: 0))
         .onAppear {
             if case .code(let code) = session.content { line = code.line; jump = String(line); jumpRevision += 1 }
             if case .diff(let diff) = session.content { sideBySide = diff.sideBySide }
@@ -115,17 +123,7 @@ struct SourceSurfaceView: View {
         line = min(max(requested, 1), session.text.components(separatedBy: "\n").count)
         jump = String(line); jumpRevision += 1
     }
-    private func export() {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "display.txt"
-        // Capture the visible tail at user invocation, not a later stream update.
-        let text = session.text
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            do { try text.write(to: url, atomically: true, encoding: .utf8); exportError = nil }
-            catch { exportError = "The content could not be exported. Choose another location." }
-        }
-    }
+
 }
 
 /// Native selectable read-only source text, with two-axis scrolling for long lines.
