@@ -435,6 +435,7 @@ class MacPathsTests(unittest.TestCase):
     def test_cold_mac_deep_jobs_keep_grandfathered_timeouts(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         expected = {
+            'macos-swift-packages': 20,
             'macos-runtime-conformance': 55,
             'macos-app-release': 75,
             'macos-snapshots': 75,
@@ -447,13 +448,17 @@ class MacPathsTests(unittest.TestCase):
                 self.assertIsNotNone(timeout)
                 self.assertEqual(int(timeout[1]), limit)
 
-    def test_runtime_helper_and_mock_builds_share_one_cargo_invocation(self):
+    def test_helper_and_mock_builds_share_one_cargo_invocation(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
-        job = workflow.split('  macos-runtime-conformance:\n', 1)[1].split('  macos-app-release:\n', 1)[0]
-        build = job.split('      - name: Build real hub helper and mock launcher\n', 1)[1].split('      - name:', 1)[0]
-        self.assertEqual(build.count('cargo build --locked'), 1)
-        self.assertIn('cargo build --locked -p softmax-hub-link -p coglet-mock --bin softmax-hub-link --example hub --example app_surface_peer', build)
-        self.assertIn('cargo test --locked -p coglet-mock --example app_surface_peer', build)
+        for name in ('macos-swift-packages', 'macos-runtime-conformance'):
+            with self.subTest(job=name):
+                job = re.split(r'\n  [a-z][\w-]*:', workflow.split(f'  {name}:\n', 1)[1], maxsplit=1)[0]
+                build = job.split('      - name: Build real hub helper and mock launcher\n', 1)[1].split('      - name:', 1)[0]
+                self.assertEqual(build.count('cargo build --locked'), 1)
+                self.assertIn('cargo build --locked -p softmax-hub-link -p coglet-mock --bin softmax-hub-link --example hub --example app_surface_peer', build)
+                self.assertIn('cargo test --locked -p coglet-mock --example app_surface_peer', build)
+                self.assertIn('set -euo pipefail', build)
+                self.assertNotIn('if:', build)
 
     def test_hosted_mac_qualification_and_release_runner_boundaries(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()

@@ -198,7 +198,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-latest
-    # Cold-cache scheduled runs build universal arm64+x86_64 helpers + xcframework.
+    # Keep the existing budget; resolve helper/mock features together below so
+    # cold or fallback Cargo caches do not build their shared dependencies twice.
     timeout-minutes: 20
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
@@ -262,8 +263,9 @@ jobs:
       - name: Build real hub helper and mock launcher
         run: |
           set -euo pipefail
-          cargo build --locked -p softmax-hub-link
-          cargo build --locked -p coglet-mock --example hub --example app_surface_peer
+          # Resolve helper and mock features together (including example dev
+          # dependencies), instead of recompiling shared dependencies twice.
+          cargo build --locked -p softmax-hub-link -p coglet-mock --bin softmax-hub-link --example hub --example app_surface_peer
           cargo test --locked -p coglet-mock --example app_surface_peer
       - name: Product app catalog differential and native registry tests
         env:
