@@ -5,21 +5,28 @@ import SoftmaxCore
 /// Never logs in, follows a redirect, keeps a token on disk, or tries a browser route.
 @MainActor final class BearAppearanceReader {
     private var task: Task<Void, Never>?
+    private let tokenConfiguration: BearAppearanceTokenCommand.Configuration
     private let cache: BearAppearanceCache
     private weak var looks: BearLooks?
 
-    init(looks: BearLooks, cache: BearAppearanceCache = BearAppearanceCache()) {
+    init(looks: BearLooks, cache: BearAppearanceCache = BearAppearanceCache(),
+         tokenConfiguration: BearAppearanceTokenCommand.Configuration = .init()) {
+        self.tokenConfiguration = tokenConfiguration
         self.looks = looks
         self.cache = cache
     }
 
     func configure(enabled: Bool) {
-        if !enabled { task?.cancel(); task = nil; return }
-        guard task == nil else { return }
+        // Retain the cancelled task until its native cleanup has finished. A new
+        // generation joins it before spawning, even across rapid off/on toggles.
+        if !enabled { task?.cancel(); return }
+        guard task == nil || task!.isCancelled else { return }
+        let previous = task
         task = Task { [weak self] in
+            await previous?.value
             while !Task.isCancelled {
                 guard let self else { return }
-                if let token = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
+                if let token = await self.existingToken(),
                    !Task.isCancelled {
                     await self.synchronize(token: token)
                 }
@@ -37,12 +44,12 @@ import SoftmaxCore
         guard let appearance = try? await Self.read(token: token), !Task.isCancelled else { return }
         // Refresh credentials after the read. Never send a queued choice with a
         // newly selected account's token, nor apply a reply to a new local edit.
-        guard let current = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
+        guard let current = await existingToken(),
               BearAppearanceSync.account(token: current) == owner,
               !Task.isCancelled else { return }
         if let change = sync.read(appearance, owner: owner, generation: generation) {
             guard let result = try? await Self.request(token: current, change: change), !Task.isCancelled,
-                  let latest = await Task.detached(priority: .utility, operation: { Self.existingToken() }).value,
+                  let latest = await existingToken(),
                   BearAppearanceSync.account(token: latest) == owner else { return }
             sync.finish(result.0, conflict: result.1 == 409, owner: owner, generation: generation)
         }
@@ -91,27 +98,11 @@ import SoftmaxCore
         return (appearance, status)
     }
 
-    private nonisolated static func existingToken() -> String? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/cloudflared").path
-        guard let tool = ["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared", home]
-            .first(where: FileManager.default.isExecutableFile(atPath:)) else { return nil }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        // Only reads a previous login. Unlike `access login`, never opens a page.
-        process.arguments = ["access", "token", "--app=https://cogora.nexus.softmax.com"]
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        do { try process.run() } catch { return nil }
-        let deadline = DispatchSource.makeTimerSource(queue: .global())
-        deadline.schedule(deadline: .now() + .seconds(10))
-        deadline.setEventHandler { if process.isRunning { process.terminate() } }
-        deadline.resume()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        deadline.cancel()
-        guard process.terminationStatus == 0 else { return nil }
+    private func existingToken() async -> String? {
+        guard let data = await BearAppearanceTokenCommand.collect(tokenConfiguration),
+              !Task.isCancelled else { return nil }
         return ConsoleCohortReader.token(printed: data)
     }
+
+    deinit { task?.cancel() }
 }
