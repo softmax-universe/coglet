@@ -111,10 +111,12 @@ final class DisplaySurfaceFilePickerTests: XCTestCase {
                 return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
                     + 0.0722 * linear(rgb.blueComponent)
             }
-            var background = 0.0
+            var resolvedBackground: NSColor?
             window.effectiveAppearance.performAsCurrentDrawingAppearance {
-                background = (try? luminance(.windowBackgroundColor)) ?? 0
+                resolvedBackground = NSColor.windowBackgroundColor.usingColorSpace(.sRGB)
             }
+            let backgroundColor = try XCTUnwrap(resolvedBackground)
+            let background = try luminance(backgroundColor)
             var best = 1.0
             for y in 0..<bitmap.pixelsHigh {
                 for x in 0..<bitmap.pixelsWide {
