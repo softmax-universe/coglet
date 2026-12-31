@@ -207,7 +207,7 @@ mod tests {
     use serde_json::json;
     use state::{PatchStatus, ToolError};
 
-    fn test_settings() -> Settings {
+    pub(super) fn test_settings() -> Settings {
         Settings {
             parent: "/user/alice/cogent/babybear".into(),
             self_id: Some("coglet:self".into()),
@@ -634,3 +634,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod coverage_tests;
