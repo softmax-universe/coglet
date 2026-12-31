@@ -25,7 +25,7 @@ fn pair(id: u8, peers: [EndpointId; 2]) -> Request {
     )
 }
 fn provision(peers: &[EndpointId]) -> Provisioning {
-    serde_json::from_value(json!({"uid":100,"actor":"coglet:test","operations":["peer.policy.admit_pair","issuance.get","peer.policy.set","enrollment.window","enrollment.invite"],"max_window_ms":300000,"grants":peers.iter().map(|p| json!({"peer":p.to_string(),"method":"hub.status","target":null,"max_expires_unix_s":100})).collect::<Vec<_>>()})).unwrap()
+    serde_json::from_value(json!({"uid":100,"actor":format!("coglet:{}", "11".repeat(32)),"operations":["peer.policy.admit_pair","issuance.get","peer.policy.set","enrollment.window","enrollment.invite"],"max_window_ms":300000,"grants":peers.iter().map(|p| json!({"peer":p.to_string(),"method":"hub.status","target":null,"max_expires_unix_s":100})).collect::<Vec<_>>()})).unwrap()
 }
 fn open(root: &Path, hub: EndpointId, peers: &[EndpointId]) -> (Kernel, Service) {
     let kernel = Kernel::open(root, hub, Arc::new(|| Some(10))).unwrap();
