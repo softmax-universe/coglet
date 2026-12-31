@@ -27,7 +27,9 @@ test('only same-origin top-level connected first-party client may submit; generi
   }
   const { context, posted } = client();
   assert.throws(() => context.emit('page.submit', { target:'babybear-audit' }), /reserved/);
-  const pending = context.submit({ measured_turns:4 });
+  await assert.rejects(context.submit({ measured_turns:4 }), /measured counts/);
+  assert.equal(posted.length, 0);
+  const pending = context.submit({ measured_turns:4, covered_sources:1, patches_verified:0, patches_unverified:1, scheduled_receipts:0, unavailable_metrics:[] });
   assert.equal(posted[0].type, 'audit-report');
   assert.deepEqual(Object.keys(posted[0]).sort(), ['reply','text','type']);
   context.handlers.reply({ reply:posted[0].reply, ok:{ admitted:true } });
