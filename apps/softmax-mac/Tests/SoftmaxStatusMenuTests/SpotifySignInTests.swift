@@ -54,6 +54,7 @@ import XCTest
         let (account, keychain) = try make(expectedRedirect: expected)
         var pages: [URL] = []
         let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
+        defer { flow.cancel() }
         flow.start()
         let opened = await waitFor { !pages.isEmpty }
         XCTAssertTrue(opened)
