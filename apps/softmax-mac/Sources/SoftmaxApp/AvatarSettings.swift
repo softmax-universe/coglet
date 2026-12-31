@@ -67,9 +67,13 @@ struct AvatarSettings: View {
                 } else {
                     BearAvatarView(looks: looks, behaviour: BearBehaviour.resting, intensity: 1, mouth: 0,
                         mode: .quiet, level: 0, still: freezeMotion || reduceMotion, visible: true) {
-                        FloatingBear(expression: BearBehaviour.resting, mode: .quiet,
-                            renderer: freezeMotion ? .plush : .automatic,
-                            still: freezeMotion || reduceMotion ? 0.5 : nil)
+                        // Settings needs a face, not the floating scene's broad
+                        // offscreen shadow (which is clipped by a Form row/raster).
+                        if reduceMotion {
+                            BearFaceFrame(expression: BearBehaviour.resting, time: 0.5)
+                        } else {
+                            BearFaceView(expression: BearBehaviour.resting, pokeable: false)
+                        }
                     }
                 }
             }
