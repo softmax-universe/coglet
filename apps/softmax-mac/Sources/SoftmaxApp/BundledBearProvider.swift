@@ -127,6 +127,7 @@ import FaceMac
         controller.isStill = input.still
         // Never restart a thinking sequence for each voice-level or view update.
         if stateName != name || intensity != input.intensity {
+            if stateName?.hasPrefix("pack:") == true { controller.renderer.player.stop() }
             if let custom, !custom.loops {
                 controller.setState("idle")
                 controller.play(name, intensity: input.intensity)
