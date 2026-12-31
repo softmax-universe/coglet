@@ -2,6 +2,8 @@
 // NODE_PATH=/tmp/browser-tests/node_modules node surfaces/browser-runtime/dev/settings.test.mjs
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -90,15 +92,42 @@ async function person(account, width = 390) {
   await page.goto(url); await page.locator("body.ready").waitFor();
   return { context, page, errors };
 }
+// Optional compiled, real page_bridge guest: router.message -> page capability ->
+// production browser adapter -> runtime.inbox -> correlated router.send page.reply.
+let guestBridge, bridgeLines;
+if (process.env.PAGE_BRIDGE_GUEST) {
+  guestBridge = spawn(process.env.PAGE_BRIDGE_GUEST, ["--ignored", "--exact", "page_bridge::tests::browser_roundtrip_fixture", "--nocapture"], { stdio: ["pipe", "pipe", "inherit"] });
+  bridgeLines = createInterface({ input: guestBridge.stdout })[Symbol.asyncIterator]();
+}
+async function guestCommand(command) {
+  guestBridge.stdin.write(JSON.stringify(command) + "\n");
+  for (;;) {
+    const { value, done } = await bridgeLines.next();
+    if (done) throw new Error("Guest bridge ended without an answer");
+    if (value.startsWith("BRIDGE:")) return JSON.parse(value.slice(7));
+  }
+}
 let next = 0;
 async function bridge(page, lines, capability = "page.act", raw) {
   const id = String(++next);
-  await page.evaluate(({ id, lines, capability, raw }) => {
+  let args = capability === "page.act" ? { payload_json: raw ?? JSON.stringify({ lines }) } : {};
+  if (guestBridge) {
+    const actions = await guestCommand(capability === "page.act" ? { op: "act", payload_json: args.payload_json } : { op: "describe" });
+    // The guest itself refuses oversized requests before reaching the page.
+    if (actions[0]?.[0] === "router.send") return JSON.parse(actions[0][1].payload_json);
+    assert.equal(actions[0][0], capability); args = actions[0][1];
+  }
+  await page.evaluate(({ id, capability, args }) => {
     workers[0].onmessage({ data: { type: "action", action: { id, correlation_id: id, capability,
-      args: capability === "page.act" ? { payload_json: raw ?? JSON.stringify({ lines }) } : {} } } });
-  }, { id, lines, capability, raw });
+      args } } });
+  }, { id, capability, args });
   await page.waitForFunction(id => workers[0].sent.some(m => m.type === "outcome" && m.outcome.id === id), id);
-  return page.evaluate(id => workers[0].sent.find(m => m.type === "outcome" && m.outcome.id === id).outcome, id);
+  const outcome = await page.evaluate(id => workers[0].sent.find(m => m.type === "outcome" && m.outcome.id === id).outcome, id);
+  if (!guestBridge) return outcome;
+  const replies = await guestCommand({ op: "outcome", outcome });
+  assert.equal(replies.length, 1); assert.equal(replies[0][0], "router.send");
+  assert.equal(replies[0][1].kind, "page.reply");
+  return JSON.parse(replies[0][1].payload_json);
 }
 const act = async (page, lines) => {
   const out = await bridge(page, lines);
@@ -218,4 +247,4 @@ try {
   assert.deepEqual(errors, []); assert.deepEqual(failures, []);
   await context.close(); await guest.context.close();
   console.log("Settings HTTP/page action integration: passed");
-} finally { held?.(); await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+} finally { guestBridge?.stdin.end(); held?.(); await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

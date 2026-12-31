@@ -149,6 +149,7 @@ export function settings({ navigate, renamed = () => {} }) {
           "Actions: setting name|about|pronouns|voice|instructions TEXT (empty clears); setting memory-paused true|false; settings-save (explicit save); settings-refresh."}` : ""}`;
     },
     async act(line) {
+      if (!owner || document.hidden) return false;
       if (/^navigate (talk|customize|settings)$/.test(line)) return !!owner && navigate(line.split(" ")[1]);
       if (!available()) return false;
       if (line === "settings-save") return save();
