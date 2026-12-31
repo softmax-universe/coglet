@@ -18,8 +18,8 @@ export function logSnapshot(value, limit) {
 const text = value => typeof value === "string" ? value : undefined;
 const stamp = entry => typeof entry.ts_ms === "number" && Number.isFinite(entry.ts_ms) ? entry.ts_ms : undefined;
 export function logSummary(entry) {
-  return text(entry.summary) ?? [entry.title, entry.text, entry.content, entry.message, entry.body]
-    .map(text).find(value => value !== undefined)?.slice(0, 280);
+  const fallback = [entry.title, entry.text, entry.content, entry.message, entry.body].map(text).find(value => value !== undefined);
+  return text(entry.summary) ?? (fallback === undefined ? undefined : Array.from(fallback).slice(0, 280).join(""));
 }
 export function activityLog({ navigate }) {
   const $ = id => document.getElementById(id), panel = $("activity-log");
