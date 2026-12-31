@@ -7,6 +7,7 @@ import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
 import { reconnect, watch } from "./coglet-runtime.js";
 import { Pointer } from "./playground/pointer.js";
+import { parseGrowthEntries, renderGrowth } from "./playground/growth.js";
 import { World } from "./playground/world.js";
 
 // In a frame of another site there is only the small bear, and that site's rules hold.
@@ -314,7 +315,10 @@ async function begin() {
   // Who just adopted it, or came to find it, meets it in its den.
   load(before && came ? { ...before, place: "den" } : before);
   if (came) scrollTo(0, 0);
-  if (world.home) await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
+  if (world.home) {
+    await connect("POST").catch(() => {}); // Their Cogent gets new code if there is some.
+    loadGrowth();
+  }
   ready = true;
   knows();
   wear(bear);
@@ -323,6 +327,20 @@ async function begin() {
   photos().catch(() => {}); // The page works without, and may be left before they are there.
   await known;
   if (!away) hello();
+}
+/** Owner-only Growth & changes timeline; stays hidden if unavailable or empty. */
+async function loadGrowth() {
+  const section = $("growth");
+  const body = $("growth-body");
+  if (!section || !body) return;
+  try {
+    const res = await connect("GET", "/growth");
+    if (!res.ok) return;
+    const entries = parseGrowthEntries(await res.json());
+    if (!entries.length) return;
+    renderGrowth(body, entries);
+    section.hidden = false;
+  } catch { /* Endpoint may not be deployed yet; keep section hidden. */ }
 }
 /** Its first words here, once. */
 let greeted = false;

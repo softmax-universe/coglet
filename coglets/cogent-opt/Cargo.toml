@@ -1,0 +1,14 @@
+[package]
+name = "coglet-cogent-opt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
+coglet-kinds = { path = "../../sdk/coglet-kinds" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
