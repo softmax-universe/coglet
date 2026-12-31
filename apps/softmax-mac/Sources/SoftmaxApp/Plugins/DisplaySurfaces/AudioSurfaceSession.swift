@@ -11,6 +11,8 @@ import SwiftUI
     enum Phase: Equatable { case loading, ready, failed }
     typealias Load = @Sendable (URL, DisplayURLPolicy) async throws -> Data
 
+    typealias PreparePlayback = @Sendable (Data) async throws -> PreparedAudioPlayback
+
     typealias DecodeWaveform = @Sendable (Data, String) async throws -> [Float]
 
     let audio: DisplayAudio
