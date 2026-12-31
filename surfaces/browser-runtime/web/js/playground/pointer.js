@@ -54,7 +54,7 @@ export class Pointer {
    *  words are there, and `thing` is whether the page tells about clicks on it already. */
   name(element, x, y) {
     const on = (selector) => element.closest(selector);
-    if (on("#diary, #settings, #activity-log")) return undefined; // Never retain private owner text in pointer history.
+    if (on("#diary, #settings, #activity-log, #growth")) return undefined; // Never retain private owner text in pointer history.
     const thing = on("[data-thing]")?.dataset.thing;
     if (thing) return { key: thing, text: `${thing} (${THINGS[thing].about})`, thing: true };
     if (on("#lamp")) return { key: "lamp", text: "the lamp", thing: true };
