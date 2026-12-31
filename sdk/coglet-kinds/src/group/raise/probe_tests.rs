@@ -8,8 +8,13 @@ fn raw(lane: &mut Lane, input: Input) -> Vec<Effect> {
 }
 
 fn probes(effects: &[Effect]) -> usize {
-    effects.iter().filter(|e| matches!(e, Effect::Send(s)
-        if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding")).count()
+    effects
+        .iter()
+        .filter(|e| {
+            matches!(e, Effect::Send(s)
+        if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding")
+        })
+        .count()
 }
 
 fn failed_probe() -> Input {
@@ -18,7 +23,9 @@ fn failed_probe() -> Input {
         kind: crate::step::PING.into(),
         body: json!({"id":"group.raise_binding"}),
         failure: Failure {
-            code: "unavailable".into(), message: "no route".into(), retryable: true,
+            code: "unavailable".into(),
+            message: "no route".into(),
+            retryable: true,
         },
     }
 }
@@ -27,10 +34,15 @@ fn failed_probe() -> Input {
 fn failed_binding_probe_waits_before_retry_even_after_restart() {
     let mut lane = Lane::new(json!({}));
     lane.job("job");
-    let effects = raw(&mut lane, Input::Message(Message {
-        from: "/a".into(), from_id: "a".into(), kind: "exception.raised".into(),
-        body: json!({"id":"question", "about":{"job":"0"},"kind":"permission","message":"may I?"}),
-    }));
+    let effects = raw(
+        &mut lane,
+        Input::Message(Message {
+            from: "/a".into(),
+            from_id: "a".into(),
+            kind: "exception.raised".into(),
+            body: json!({"id":"question", "about":{"job":"0"},"kind":"permission","message":"may I?"}),
+        }),
+    );
     assert_eq!(probes(&effects), 1);
     let id = lane.state.raised.keys().next().unwrap().clone();
     let pending = lane.state.raised[&id].body.clone();
@@ -48,11 +60,19 @@ fn failed_binding_probe_waits_before_retry_even_after_restart() {
     assert!(lane.state.raised[&id].binding.is_none());
     assert!(lane.state.raised[&id].is_open());
     // A successful response need not wait for the retry interval.
-    let effects = raw(&mut lane, Input::Message(Message {
-        from: "/gate".into(), from_id: "gate".into(), kind: crate::step::PONG.into(),
-        body: json!({"id":"group.raise_binding"}),
-    }));
+    let effects = raw(
+        &mut lane,
+        Input::Message(Message {
+            from: "/gate".into(),
+            from_id: "gate".into(),
+            kind: crate::step::PONG.into(),
+            body: json!({"id":"group.raise_binding"}),
+        }),
+    );
     assert!(effects.iter().any(|e| matches!(e, Effect::Send(s)
         if s.kind == "exception.raised" && s.body["id"] == id)));
-    assert_eq!(kinds(&lane.gate(&id, &yes())), [("/a", "exception.handled")]);
+    assert_eq!(
+        kinds(&lane.gate(&id, &yes())),
+        [("/a", "exception.handled")]
+    );
 }
