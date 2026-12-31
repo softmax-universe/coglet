@@ -361,7 +361,7 @@ async function begin() {
   ready = true;
   knows();
   wear(bear);
-  looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : undefined });
+  looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : where === "diary" ? ownerDiary.refresh() : undefined });
   if (world.home) { $("tab-talk").textContent = "Home"; $("tab-customize").textContent = "Avatar"; }
   document.body.classList.add("ready");
   photos().catch(() => {}); // The page works without, and may be left before they are there.
