@@ -496,7 +496,7 @@ final class SoftmaxUITests: XCTestCase {
             try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
         }
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
-            "settings.general", "settings.hotkey", "settings.privacy", "settings.plugins", "settings.connectedapps"])
+            "settings.general", "settings.avatar", "settings.hotkey", "settings.privacy", "settings.plugins", "settings.connectedapps"])
         // Exercise actual SwiftUI row identity / registry remounts, not just a
         // single-row fixture: removing first must preserve the second control id.
         let onlyChosen = settings.descendants(matching: .any)["settings.connectedapps.only_chosen"]
@@ -1416,7 +1416,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["general", "voice", "permissions", "connections", "plugins"] {
+        for tab in ["general", "avatar", "voice", "permissions", "connections", "plugins"] {
             XCTAssertTrue(settings.buttons["settings.tab." + tab].exists, "Missing settings tab: \(tab)")
         }
         settings.buttons["General"].click()

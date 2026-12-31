@@ -112,14 +112,14 @@ struct AvatarSettings: View {
                 lineWidth: selected ? 2 : 0.5))
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
         .accessibilityLabel(choice.name)
         .accessibilityValue(selected ? "Selected" : "Not selected")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .coglet(id: "settings.avatar.\(kind).\(choice.id)", registry: model.appControls,
             window: "settings", route: "avatar", role: "button", label: choice.name,
-            verbs: ["press"], enabled: enabled,
+            verbs: ["press"],
             value: { .map([.init("kind", .text("none"))]) },
             failure: model.appControlFailure, invoke: { _ in select() })
+        .disabled(!enabled)
     }
 }

@@ -25,7 +25,7 @@ final class SettingsLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(window.frame.height, 540)
         XCTAssertLessThan(window.frame.height, 580)
 
-        for route in ["general", "voice", "permissions", "connections", "plugins"] {
+        for route in ["general", "avatar", "voice", "permissions", "connections", "plugins"] {
             let tab = window.buttons["settings.tab." + route]
             XCTAssertTrue(tab.exists, route)
             tab.click()

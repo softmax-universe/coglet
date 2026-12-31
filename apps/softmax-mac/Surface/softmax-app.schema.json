@@ -1175,6 +1175,9 @@
         },
         {
           "const": "plugins"
+        },
+        {
+          "const": "avatar"
         }
       ]
     },

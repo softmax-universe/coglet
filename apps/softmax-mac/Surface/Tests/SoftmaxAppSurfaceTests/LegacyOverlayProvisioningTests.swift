@@ -108,6 +108,7 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         var rules = try XCTUnwrap(after["rules"] as? [String: Any])
         var route = try XCTUnwrap(rules["app-settings-route"] as? [String: Any])
         var items = try XCTUnwrap(route["items"] as? [[String: Any]])
+        XCTAssertEqual(items.popLast()?["value"] as? String, "avatar")
         XCTAssertEqual(items.popLast()?["value"] as? String, "plugins")
         route["items"] = items; rules["app-settings-route"] = route; after["rules"] = rules
         XCTAssertTrue(NSDictionary(dictionary: after).isEqual(to: before))

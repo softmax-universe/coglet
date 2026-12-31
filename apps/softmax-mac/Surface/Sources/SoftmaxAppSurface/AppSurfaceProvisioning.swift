@@ -7,8 +7,10 @@ import CogletSurface
 public struct AppSurfaceProvisioning {
     /// Qualified app catalog before the `plugins` Settings route: an installed runtime that names it still starts.
     public static let legacyCatalogPin = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f"
-    /// Current app catalog: adds the `plugins` Settings route.
-    public static let catalogPin = "bf0220ed1f9e40096eecca55ff2400f4f4b2d4b8ab41d72d32f965151bd8f421"
+    /// Qualified catalog before the Avatar route.
+    public static let pluginsCatalogPin = "bf0220ed1f9e40096eecca55ff2400f4f4b2d4b8ab41d72d32f965151bd8f421"
+    /// Current app catalog: adds the `avatar` Settings route.
+    public static let catalogPin = "7549e941e46e0f0dc585726a590884d55941a27886a0a2db8e2dd39691484145"
     public static let interactionSessionCatalogPin = "cafdc55c2845b13a3c6db39916770bb4de8b2a5aa3c7e87e60977c61665d1c35"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     /// Immutable rc9 catalog: retain its ledger identity; only unchanged native schemas are admitted.
@@ -22,7 +24,7 @@ public struct AppSurfaceProvisioning {
     public static let legacyMacOSCatalogPin = "1fc426b99e81c2c0ebf61f7afd5ef838de75a7fbc6dd7466b176719953529024"
     /// Current macOS catalog: adds `macos.open_file`.
     public static let macOSCatalogPin = "627bc1025fb6689685fa2b997fdb9d327c9193e141248b6061c5e982d29c4174"
-    static let appFamilyPins: Set<String> = [catalogPin, legacyCatalogPin]
+    static let appFamilyPins: Set<String> = [catalogPin, legacyCatalogPin, pluginsCatalogPin]
     static let overlayFamilyPins: Set<String> = [overlayCatalogPin, v1OverlayCatalogPin, legacyOverlayCatalogPin]
     static let macOSFamilyPins: Set<String> = [macOSCatalogPin, legacyMacOSCatalogPin]
     public let faceWork: FaceWorkProvisioning?
@@ -63,7 +65,7 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        var allowedPins: Set<String> = [Self.interactionSessionCatalogPin, Self.catalogPin, Self.legacyCatalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
+        var allowedPins: Set<String> = [Self.interactionSessionCatalogPin, Self.catalogPin, Self.legacyCatalogPin, Self.pluginsCatalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
         if faceWork?.browser != nil {
             guard profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
             allowedPins.formUnion([FaceWorkProvisioning.browserIntentPin, FaceWorkProvisioning.browserCatalogPin])
@@ -78,7 +80,7 @@ public struct AppSurfaceProvisioning {
                 throw AppSurfaceFailure.permissionDenied
             }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.interactionSessionCatalogPin, Self.catalogPin, Self.legacyCatalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
+               !([Self.interactionSessionCatalogPin, Self.catalogPin, Self.legacyCatalogPin, Self.pluginsCatalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
