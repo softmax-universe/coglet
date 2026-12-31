@@ -636,7 +636,10 @@ fn evicting_private_binding_retires_held_delivery_authority() {
     f.owner_asks(2, "Process the note through the ordinary helper");
     let (model, prompt) = f.model();
     assert!(prompt.contains(MARKER));
-    f.model_says(&model, &format!("Processing.\nASK_HELPER: {HELPER} {MARKER}"));
+    f.model_says(
+        &model,
+        &format!("Processing.\nASK_HELPER: {HELPER} {MARKER}"),
+    );
     let sent = f.sent();
     let (send, _, _, request) = &sent[0];
     let private_id = request["id"].clone();
@@ -649,7 +652,11 @@ fn evicting_private_binding_retires_held_delivery_authority() {
     // removes only their errands, forcing pending eviction before errand eviction.
     let mut models = Vec::new();
     for number in 1..=9 {
-        f.hears(OTHER, "cogent.ask", json!({"number":number,"ask":{"text":"Check invented cards","news":true}}));
+        f.hears(
+            OTHER,
+            "cogent.ask",
+            json!({"number":number,"ask":{"text":"Check invented cards","news":true}}),
+        );
         let (model, prompt) = f.model();
         assert!(!prompt.contains(MARKER));
         if number < 9 {
@@ -657,7 +664,10 @@ fn evicting_private_binding_retires_held_delivery_authority() {
         }
     }
     for model in models {
-        f.model_says(&model, &format!("Checking.\nASK_HELPER: {HELPER} Check invented cards."));
+        f.model_says(
+            &model,
+            &format!("Checking.\nASK_HELPER: {HELPER} Check invented cards."),
+        );
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].1, HELPER);
@@ -666,17 +676,31 @@ fn evicting_private_binding_retires_held_delivery_authority() {
     }
     let state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
     assert_eq!(state["pending"].as_array().unwrap().len(), 8);
-    assert!(!state["pending"].as_array().unwrap().iter().any(|p| p["id"] == private_id));
+    assert!(
+        !state["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == private_id)
+    );
     assert!(state["errands"].as_array().unwrap().is_empty());
     f.hears(HELPER, ANSWER, json!({"id":private_id,"text":MARKER}));
     assert!(f.sent().is_empty());
     let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     assert!(!saved["past"].to_string().contains(MARKER));
     assert!(!saved["store_past"].to_string().contains(HELPER));
-    f.hears(OTHER, "cogent.ask", json!({"number":10,"ask":{"text":"Repeat the note"}}));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":10,"ask":{"text":"Repeat the note"}}),
+    );
     let (_, prompt) = f.model();
     assert!(!prompt.contains(MARKER));
-    f.hears(OTHER, "cogent.ask", json!({"number":11,"catch_up":{"told":[]}}));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":11,"catch_up":{"told":[]}}),
+    );
     assert!(!f.sent()[0].3.to_string().contains(MARKER));
 }
 
