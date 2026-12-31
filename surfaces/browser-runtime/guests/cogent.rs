@@ -724,7 +724,7 @@ fn only_promises(say: &str) -> bool {
         "i will ",
         "i'm going to ",
         "i am going to ",
-        "i need to observe",
+        "i need to ",
         "let me ",
     ];
     const DOES: [&str; 8] = [
