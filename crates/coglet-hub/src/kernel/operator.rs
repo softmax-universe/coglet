@@ -71,6 +71,7 @@ fn apply_configuration(
     let r = request.value();
     let p = &r["params"];
     match r["op"].as_str() {
+        Some("peer.policy.admit_pair") => paired::admit_in(tx, p),
         Some("memory.source.bind") => {
             crate::memory_boundary::bind_in(tx, &serde_json::from_value(p.clone())?)?;
             Ok(Value::Null)
