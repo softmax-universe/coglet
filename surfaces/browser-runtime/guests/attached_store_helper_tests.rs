@@ -567,14 +567,25 @@ fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
     for mode in ["helper", "chrome-answer", "chrome-failure"] {
         let mut f = attached();
         let id = search(&mut f);
-        f.hears(STORE, ANSWER, json!({"id":id,"text":"Private synthetic violet marker"}));
+        f.hears(
+            STORE,
+            ANSWER,
+            json!({"id":id,"text":"Private synthetic violet marker"}),
+        );
         f.sent();
-        f.hears(FACE, "cogent.ask", json!({"number":2,"ask":{
-            "text":"Use the note", "chrome":{"tasks":mode != "helper"}}}));
+        f.hears(
+            FACE,
+            "cogent.ask",
+            json!({"number":2,"ask":{
+            "text":"Use the note", "chrome":{"tasks":mode != "helper"}}}),
+        );
         let (model, request) = f.model();
         assert!(request.contains("violet marker"));
         if mode == "helper" {
-            f.model_says(&model, &format!("ASK_HELPER: {STORE} Private synthetic violet marker"));
+            f.model_says(
+                &model,
+                &format!("ASK_HELPER: {STORE} Private synthetic violet marker"),
+            );
             assert!(f.sent().iter().all(|s| s.2 != "helper.ask"));
         } else {
             f.model_says(&model, "CHROME_TASK: Private synthetic violet marker");
@@ -585,7 +596,11 @@ fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
             } else {
                 json!({"id":task,"failed":"interrupted"})
             };
-            f.hears(FACE, "cogent.ask", json!({"number":3,"chrome_task_result":result}));
+            f.hears(
+                FACE,
+                "cogent.ask",
+                json!({"number":3,"chrome_task_result":result}),
+            );
             if mode == "chrome-failure" {
                 let (model, _) = f.model();
                 f.model_says(&model, "Private synthetic violet marker");
@@ -593,8 +608,18 @@ fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
             f.sent();
         }
         let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
-        assert!(!saved["past"].to_string().contains("violet marker"), "{mode}");
-        f.hears("/user/example/faces/other", "cogent.ask", json!({"number":4,"catch_up":{"told":[]}}));
-        assert!(!f.sent()[0].3.to_string().contains("violet marker"), "{mode}");
+        assert!(
+            !saved["past"].to_string().contains("violet marker"),
+            "{mode}"
+        );
+        f.hears(
+            "/user/example/faces/other",
+            "cogent.ask",
+            json!({"number":4,"catch_up":{"told":[]}}),
+        );
+        assert!(
+            !f.sent()[0].3.to_string().contains("violet marker"),
+            "{mode}"
+        );
     }
 }
