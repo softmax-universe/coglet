@@ -4,6 +4,25 @@ import SwiftUI
 import XCTest
 @testable import Softmax
 
+// Deliberately does not conform to NSAccessibilityProtocol. Like the virtual
+// node observed in CI, it only exposes the modern Objective-C selectors.
+private final class ModernAccessibilityNode: NSObject {
+    let name: String
+    let enabled: Bool
+    let children: [NSObject]
+
+    init(name: String, enabled: Bool, children: [NSObject] = []) {
+        self.name = name
+        self.enabled = enabled
+        self.children = children
+    }
+
+    @objc func accessibilityRole() -> String { "AXButton" }
+    @objc func accessibilityTitle() -> String { name }
+    @objc func accessibilityChildren() -> [NSObject] { children }
+    @objc func isAccessibilityEnabled() -> Bool { enabled }
+}
+
 /// Dedicated to the entry row, not the file picker or its PDF behavior.
 @MainActor final class DisplaySurfacesSettingsLayoutTests: XCTestCase {
     func testActionsAndStatusFitEveryTextSizeAndStateWithOneXContrast() throws {
