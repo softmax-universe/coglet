@@ -33,7 +33,7 @@ export async function submitStoredAuditReport(request, observer, report) {
   try {
     const sent = await request(`${endpoint}:event`, { method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({kind:'page.submit', payload:{target:'babybear-audit', text}, wait:'committed'}) });
-    return { number:number.toString(), admission:sent.ok ? 'accepted' : 'refused', delivery:'unknown' };
+    return { number:number.toString(), admission:sent.ok ? 'accepted' : 'unknown', delivery:'unknown' };
   } catch {
     return { number:number.toString(), admission:'unknown', delivery:'unknown' };
   }
