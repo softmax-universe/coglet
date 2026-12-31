@@ -242,9 +242,14 @@ fn missing_original_source_id_stays_pending() {
 fn moved_member_raises_and_gets_original_answer() {
     let mut lane = Lane::new(json!({}));
     lane.job("job");
-    let up = lane.say("a", "/other-root/a", "exception.raised", json!({
-        "id":"question", "about":{"job":"0"}, "kind":"permission", "message":"may I?"
-    }));
+    let up = lane.say(
+        "a",
+        "/other-root/a",
+        "exception.raised",
+        json!({
+            "id":"question", "about":{"job":"0"}, "kind":"permission", "message":"may I?"
+        }),
+    );
     assert_eq!(kinds(&up), [("/gate", "exception.raised")]);
     let id = up[0].2["id"].as_str().unwrap();
     let out = lane.gate(id, &yes());
