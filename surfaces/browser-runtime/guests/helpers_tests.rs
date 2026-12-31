@@ -766,3 +766,62 @@ fn expired_ordinary_request_cannot_become_unsolicited_after_an_intervening_prune
         );
     }
 }
+
+#[test]
+fn ordinary_followups_keep_origin_consent_and_expiry() {
+    const OTHER: &str = "/user/example/faces/other";
+    for takes_news in [false, true] {
+        let mut f = Fake::configured();
+        f.hears(FACE, "cogent.ask", json!({"number":1,"ask":{"text":"Check cards","news":takes_news}}));
+        let (model, _) = f.model();
+        f.model_says(&model, &format!("Checking.\nASK_HELPER: {HELPER} Check cards."));
+        let sent = f.sent();
+        let id = sent[0].3["id"].clone();
+        f.came_back(json!({"id":sent[0].0,"status":"ok"}));
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"Working on it."}));
+        assert_eq!(f.sent()[0].3["number"], 1);
+        f.hears(OTHER, "cogent.ask", json!({"number":1,"ask":{"text":"Hello","news":true}}));
+        f.model();
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"The card is done."}));
+        let sent = f.sent();
+        assert_eq!(sent.len(), usize::from(takes_news));
+        if takes_news {
+            assert_eq!(sent[0].1, FACE);
+            assert_eq!(sent[0].3["news"], "From my helper cards: The card is done.");
+        }
+        f.timer(NEWS_TTL + 1);
+        f.sent();
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"Expired synthetic update"}));
+        assert!(f.sent().is_empty());
+        assert!(!String::from_utf8_lossy(&f.files["/data/talk.json"]).contains("Expired synthetic update"));
+    }
+}
+
+#[test]
+fn previous_version_pending_preserves_only_held_answer() {
+    for expires in [false, true] {
+        let mut f = Fake::configured();
+        f.now = NEWS_TTL * 2;
+        let (id, send) = f.errand();
+        let mut state: Value = serde_json::from_slice(&f.files[STATE]).unwrap();
+        for p in state["pending"].as_array_mut().unwrap() {
+            let p = p.as_object_mut().unwrap();
+            for key in ["created_at", "takes_news", "store_scoped"] { p.remove(key); }
+        }
+        f.put(STATE, &state);
+        f.came_back(json!({"id":send,"status":"ok"}));
+        if expires {
+            f.timer(f.now + WAIT);
+            assert_eq!(f.sent()[0].3["say"], "I ask my card helper.");
+        } else {
+            f.hears(HELPER, ANSWER, json!({"id":id,"text":"Legacy held result"}));
+            let sent = f.sent();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].1, FACE);
+            assert_eq!(sent[0].3["number"], 1);
+            assert!(sent[0].3["say"].as_str().unwrap().contains("Legacy held result"));
+        }
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":"No legacy late news"}));
+        assert!(f.sent().is_empty());
+    }
+}

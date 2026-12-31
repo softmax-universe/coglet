@@ -755,6 +755,15 @@ fn private_scope_follows_ordinary_helper_round_trip() {
                 .unwrap()
                 .contains(MARKER)
         );
+        // A second answer retains the private scope and original face, even after
+        // another face became the news destination. It is never an unsolicited update.
+        f.hears(OTHER, "cogent.ask", json!({"number":20,"ask":{"text":"Hello","news":true}}));
+        f.model();
+        f.hears(HELPER, ANSWER, json!({"id":id,"text":MARKER}));
+        let followup = f.sent();
+        assert_eq!(followup.len(), 1);
+        assert_eq!(followup[0].1, FACE);
+        assert!(followup[0].3["news"].as_str().unwrap().contains(MARKER));
         let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
         assert!(!saved["past"].to_string().contains(MARKER));
         assert_eq!(saved["store_past"][1]["helper"], HELPER);
