@@ -319,6 +319,22 @@
   <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
 </nav>
 <main>
+  <section id="diary" role="tabpanel" aria-labelledby="tab-diary" hidden>
+    <h1>Your Cogent's diary</h1>
+    <p>Write an entry, pin it, or add an owner note. Entries are shown oldest first. Drafts stay only in this page.</p>
+    <p>Up to 90 entries and 128 KiB are retained. Creating an entry may evict the oldest unpinned entries. Pinned entries stay; if there is no room, creation is refused.</p>
+    <label>Title (120 UTF-8 bytes)<input id="diary-title" autocomplete="off"></label>
+    <label>Mood (32 UTF-8 bytes)<input id="diary-mood" autocomplete="off"></label>
+    <label>Entry (required, 6,144 UTF-8 bytes)<textarea id="diary-body"></textarea></label>
+    <label>Owner note (1,024 UTF-8 bytes)<textarea id="diary-owner_note"></textarea></label>
+    <p id="diary-status" role="status" aria-live="polite"></p>
+    <div class="settings-actions">
+      <button id="diary-create" type="button" disabled>Create entry</button>
+      <button id="diary-refresh" type="button">Fetch current diary</button>
+      <button id="diary-reconcile" type="button" hidden>I reviewed current entries; keep drafts for explicit retry</button>
+    </div>
+    <ol id="diary-entries" aria-label="Diary entries"></ol>
+  </section>
   <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
     <h1>Your Cogent's settings</h1>
     <p class="lead">A little about your companion, and how it remembers. Changes stay here until you save.</p>
