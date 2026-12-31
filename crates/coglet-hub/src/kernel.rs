@@ -443,6 +443,8 @@ impl Kernel {
         store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS realtime_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS presence_peer_grants(peer TEXT NOT NULL, method TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method)); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
         devices::initialize(&store.db)?;
+        #[cfg(unix)]
+        operator::paired::initialize(&store.db)?;
         let initial_fence = devices::load_revoked(&store.db)?;
         #[cfg(unix)]
         sender::initialize(&store.db)?;
