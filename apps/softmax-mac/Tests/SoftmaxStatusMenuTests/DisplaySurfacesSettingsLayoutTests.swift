@@ -120,7 +120,9 @@ import XCTest
         // Native disabled controls are WCAG-exempt; status/title must remain readable
         // in both states. Enabled button labels must also retain readable ink.
         for id in enabled ? ["title", "status", "url", "file"] : ["title", "status"] {
-            let frame = try XCTUnwrap(frames[id])
+            let bounds = try XCTUnwrap(frames[id])
+            // Exclude native button borders: chrome is not evidence of readable text.
+            let frame = (id == "url" || id == "file") ? bounds.insetBy(dx: 8, dy: 4) : bounds
             var readable = 0
             for y in max(0, Int(frame.minY))..<min(540, Int(frame.maxY)) {
                 for x in max(0, Int(frame.minX))..<min(Int(width), Int(frame.maxX)) {
