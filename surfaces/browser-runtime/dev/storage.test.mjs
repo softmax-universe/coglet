@@ -9,6 +9,7 @@ const base = new URL("../", import.meta.url);
 const runtime = `
   export const cogora = location.origin, check = () => {}, reconnect = () => {};
   export const leaveFace = () => {}, joinFace = () => {}, watchFace = () => {};
+  export const registerPageAdapter = () => false;
   export function watch(tell) {
     window.watched = (window.watched ?? 0) + 1;
     setTimeout(() => tell({event: 'connected', runtime: 'tab', path: '/user/test/runtimes/tab'}));
