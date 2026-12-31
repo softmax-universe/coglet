@@ -94,7 +94,11 @@ final class PDFThumbnailWorker: @unchecked Sendable {
                         if self.images.count == Self.capacity, let oldest = self.lru.first {
                             self.images.removeValue(forKey: oldest); self.lru.removeFirst()
                         }
-                        self.images[page] = NSImage(cgImage: raster.image, size: NSSize(width: 48, height: 60))
+                        // Logical size follows the raster, not the row's fixed 48 x 60 slot.
+                        // NSImageView fits these proportions into that slot without distortion.
+                        self.images[page] = NSImage(cgImage: raster.image,
+                            size: NSSize(width: CGFloat(raster.image.width) / 2,
+                                         height: CGFloat(raster.image.height) / 2))
                         self.touch(page)
                     } else { self.failed.insert(page) }
                 }
