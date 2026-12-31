@@ -259,18 +259,7 @@ import SwiftUI
         guard !closing else { return }
         // The window is already in its close sequence: release resources only, never re-enter win.close().
         closing = true
-        stopObserving()
-        liveUISession?.release(); liveUISession = nil
-        imageSession?.release(); imageSession = nil
-        presentationSession?.close(); presentationSession = nil; presentationModel = nil
-        sourceSession?.release(); sourceSession = nil
-        mapSession?.release(); mapSession = nil
-        pdfSession?.dispose(); pdfSession = nil
-        sceneSession?.release(); sceneSession = nil
-        audioSession?.stopAndRelease(); audioSession = nil
-        player?.stopAndRelease()
-        liveSession?.end(); liveSession = nil
-        liveWindowBox = nil
+        releaseResources()
         if let win = window {
             window = nil
             SoftmaxWindowExclusionRegistry.shared.unregister(win)
