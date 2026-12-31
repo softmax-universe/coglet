@@ -385,7 +385,12 @@ import XCTest
                     XCTAssertEqual(imageRect.size, NSSize(width: 48, height: 60))
                     XCTAssertTrue(host.bounds.contains(imageRect))
                     XCTAssertFalse(imageRect.intersects(rect))
-                    XCTAssertNotNil(imageView.image)
+                    let image = try XCTUnwrap(imageView.image)
+                    XCTAssertEqual(imageView.imageScaling, .scaleProportionallyUpOrDown)
+                    if completed {
+                        XCTAssertEqual(image.size.width / image.size.height,
+                                       pageSize.width / pageSize.height, accuracy: 0.05)
+                    }
                     if !completed { try assertSearchingContrast(host, dark: dark, identifier: imageID) }
                 }
             }
