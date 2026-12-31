@@ -66,9 +66,13 @@ struct AvatarSettings: View {
                     if result == .OK, let url = panel.url { looks.selectLocalPack(url) }
                 }
             }
+            .localOnlySetting(id: "settings.avatar.local_pack.choose", registry: model.appControls,
+                route: "avatar", label: "Choose Local Pack", failure: model.appControlFailure)
             .disabled(looks.importingPack)
             if looks.localPack != nil || looks.importingPack {
                 Button("Use Bundled Appearance") { looks.useBundledAppearance() }
+                    .localOnlySetting(id: "settings.avatar.local_pack.bundled", registry: model.appControls,
+                        route: "avatar", label: "Use Bundled Appearance", failure: model.appControlFailure)
             }
             if let message = looks.packMessage {
                 Text(message).fixedSize(horizontal: false, vertical: true)
