@@ -131,6 +131,7 @@ import SoftmaxCore
     func receive(_ type: CGEventType, _ event: CGEvent) {
         eventTimestamp = Double(event.timestamp) / 1_000_000_000
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            resetTypingChord()
             _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
             down = false; onEvent?(.cancelled)
             if CGPreflightListenEventAccess(), let tap { CGEvent.tapEnable(tap: tap, enable: true) }
