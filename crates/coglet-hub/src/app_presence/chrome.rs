@@ -675,7 +675,9 @@ mod graph {
             };
             let replies = RefCell::new(Vec::new());
             let replied = |kind, _, reply| {
-                if kind == "chrome_model" { replies.borrow_mut().push(reply); }
+                if kind == "chrome_model" {
+                    replies.borrow_mut().push(reply);
+                }
             };
             let mut task = task(&endpoint, &offered);
             (task.first, task.replied) = (Some("use_open_tab"), &replied);
