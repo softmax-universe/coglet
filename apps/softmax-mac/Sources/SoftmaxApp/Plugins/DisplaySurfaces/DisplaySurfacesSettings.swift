@@ -14,7 +14,7 @@ struct DisplaySurfacesSettings: View {
     @Environment(\.softmaxTextScale) private var scale
     @Environment(\.colorScheme) private var scheme
 
-    /// `failure` and `errorFrameChanged` are for layout tests.
+    /// Optional failure and geometry observations support native layout tests.
     init(model: ShellModel, failure: String? = nil, errorFrameChanged: ((CGRect) -> Void)? = nil,
          layoutFrameChanged: ((String, CGRect) -> Void)? = nil) {
         self.model = model
