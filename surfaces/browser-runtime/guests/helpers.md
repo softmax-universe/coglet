@@ -63,4 +63,15 @@ The answer to the owner's question waits 15 seconds for the helper. What comes l
 the face that asked last, if it put `"news": true` into its question, as the bear of
 `web/js/babybear.js` does. Without such a face it comes with the next answer. It is also part of the conversation
 that the model and `catch_up` see.
-News stays kept until the message that carries it is known to have arrived.
+News stays kept until the message that carries it is known to have arrived, for at most
+five minutes of logical time after receipt. Expired news is silently pruned on delivery or
+hold-expiry processing, including news still awaiting a send outcome. Legacy queued news
+without a receipt timestamp is discarded on upgrade.
+
+Attached Store answers are different from ordinary unsolicited helper news: queued Store
+answers can only go to the face that originated the request, whether appended to its next
+answer or sent as news when that same face takes news. Another face never receives that
+queued answer. If the origin is unknown in legacy state, it is not delivered as news.
+The request keeps its origin independently of the 15-second hold and send outcome; a
+follow-up question on that same face can still receive the result within the news lifetime.
+This scopes queued delivery only; the existing owner conversation history is unchanged.
