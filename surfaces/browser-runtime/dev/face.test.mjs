@@ -177,7 +177,7 @@ test("checked page actions finish before completion words, and failures replace 
   it.says('Placement could not be verified.');
 });
 
-test("news survives a checked answer without bypassing its completion gate", async () => {
+test("standalone news never joins a checked answer or bypasses its completion gate", async () => {
   const it = await bear();
   let finish, checks = 0;
   it.element.beforeAnswer = () => {
