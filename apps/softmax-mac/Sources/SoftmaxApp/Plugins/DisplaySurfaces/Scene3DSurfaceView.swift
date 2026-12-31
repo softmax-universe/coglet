@@ -21,7 +21,7 @@ import SwiftUI
     typealias Preparation = @Sendable (DisplayScene3D) async -> Prepared?
     private let prepare: Preparation
     private var preparation: Task<Prepared?, Never>?
-    private var publication: Task<Void, Never>?
+    private(set) var publication: Task<Void, Never>?
     private var generation = 0
     @Published private(set) var loading = false
 

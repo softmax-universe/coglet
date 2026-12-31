@@ -36,14 +36,14 @@ private actor HeldScenePreparation {
         try await wait(held, for: "first")
         let ran = await Task { @MainActor in session.loading }.value
         XCTAssertTrue(ran, "another UI task runs while preparation is held")
+        let oldPublication = session.publication
         XCTAssertTrue(session.update(.init(model: "second")))
         try await wait(held, for: "second")
         await held.resume("second")
         await session.finishPreparation()
         XCTAssertEqual(session.parts, ["second"])
         await held.resume("first")
-        // Drain actor handoffs without a timing threshold for model parsing.
-        for _ in 0..<20 { await Task.yield() }
+        await oldPublication?.value
         XCTAssertEqual(session.parts, ["second"])
         XCTAssertFalse(session.loading)
     }
@@ -52,9 +52,10 @@ private actor HeldScenePreparation {
         let held = HeldScenePreparation()
         let session = Scene3DSession(scene: .init(model: "closing"), prepare: { await held.run($0) })
         try await wait(held, for: "closing")
+        let oldPublication = session.publication
         session.release()
         await held.resume("closing")
-        for _ in 0..<20 { await Task.yield() }
+        await oldPublication?.value
         XCTAssertNil(session.description)
         XCTAssertTrue(session.graph.rootNode.childNodes.isEmpty)
         XCTAssertTrue(session.parts.isEmpty)
@@ -83,9 +84,10 @@ private actor HeldScenePreparation {
         XCTAssertEqual(session.orbit, session.home)
         XCTAssertTrue(session.update(.init(model: "obsolete")))
         try await wait(held, for: "obsolete")
+        let oldPublication = session.publication
         XCTAssertTrue(session.update(original))
         await held.resume("obsolete")
-        for _ in 0..<20 { await Task.yield() }
+        await oldPublication?.value
         XCTAssertEqual(session.description, original)
         XCTAssertEqual(session.parts, ["keep"])
     }
