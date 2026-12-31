@@ -452,7 +452,7 @@ fn private_store_history_is_face_bound_not_shared_or_exported_and_pause_preserve
     f.hears(STORE, ANSWER, json!({"id":id,"text":"Paused fixture"}));
     f.sent();
     let paused: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
-    assert_eq!(paused["store_past"], saved["store_past"]);
+    assert_eq!(paused["store_past"], derived["store_past"]);
     f.now = NEWS_TTL + 1;
     f.owner_asks(5, "Expired reference");
     let (_, request) = f.model();
