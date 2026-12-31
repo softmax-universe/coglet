@@ -24,13 +24,10 @@ private struct PDFThumbnailImage: NSViewRepresentable {
         view.imageScaling = .scaleProportionallyUpOrDown
         return view
     }
-    // NSImageView's intrinsic height follows the current image (including the
-    // SF Symbol placeholder). Do not let that native minimum enlarge the fixed
-    // SwiftUI slot or change sidebar geometry when the raster arrives.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSImageView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PDFThumbnailImageView, context: Context) -> CGSize? {
         CGSize(width: 48, height: 60)
     }
-    func updateNSView(_ view: NSImageView, context: Context) {
+    func updateNSView(_ view: PDFThumbnailImageView, context: Context) {
         view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         view.contentTintColor = surfaceColor(light: SoftmaxDesignTokens.Light.ink, dark: SoftmaxDesignTokens.Dark.ink)
         view.image = image ?? NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
