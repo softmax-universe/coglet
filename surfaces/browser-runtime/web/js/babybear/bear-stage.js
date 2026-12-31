@@ -48,7 +48,9 @@ export class Stage3D {
   load() { return this.#loading ??= this.#load(this.look.id, this.#generation); }
   async #load(id, generation) {
     try {
-      const assets = await shared(), model = await loadBear(id);
+      const assets = await shared();
+      if (this.look?.id !== id || generation !== this.#generation) return;
+      const model = await loadBear(id);
       if (this.look?.id !== id || generation !== this.#generation) return;
       if (!this.#renderer || this.#renderer.lost) this.#open(assets);
       this.#renderer.use(model); this.#assets = assets; this.#model = model;
