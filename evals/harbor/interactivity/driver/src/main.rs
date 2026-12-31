@@ -140,7 +140,7 @@ fn background_probe() -> Value {
     let mut replies = 0;
     // Two logical-time follow-ups and a barge-in while a simulated executor is
     // working. Realtime provider replies are fixtures, never inferred from ack.
-    for (step, now, seq, utterance) in [(5, 2_000_000, 3, "f"), (7, 5_000_000, 6, "9")] {
+    for (step, now, seq, utterance) in [(10, 2_000_000, 3, "f"), (14, 5_000_000, 6, "9")] {
         let id = utterance.repeat(32);
         let submitted = Instant::now();
         wake(&mut m, step, now, &[
@@ -163,13 +163,13 @@ fn background_probe() -> Value {
         let mut inbox = event("runtime.inbox", seq + 2, json!({"index":index}));
         inbox.source = coglet_face::ID.into();
         let before = actions(&m, "speech.speak_chunk").len();
-        wake(&mut m, step, now, &[inbox]);
+        wake(&mut m, step + 1, now, &[inbox]);
         let immediate = actions(&m, "speech.speak_chunk").len() == before + 1
             && submitted.elapsed().as_millis() <= 1000;
         replies += usize::from(immediate && retained);
         tape.push(json!({"at_us":now,"mission_retained":retained,"reply":immediate}));
-        if step == 5 {
-            wake(&mut m, 6, 3_000_000, &[event("speech.barge_in", 5, json!({}))]);
+        if step == 10 {
+            wake(&mut m, 12, 3_000_000, &[event("speech.barge_in", 5, json!({}))]);
         }
     }
     let mut payload = request.args.clone();
@@ -178,7 +178,7 @@ fn background_probe() -> Value {
     payload.insert("summary".into(), ciborium::Value::Text("scripted mission complete".into()));
     let report = Event { source:format!("surface:{}", "a".repeat(64)), kind:"intent.report".into(),
         seq:2, logical_time:10_000_000, correlation_id:request.correlation_id.clone(), payload };
-    wake(&mut m, 8, 10_000_000, &[report.clone(), report]);
+    wake(&mut m, 16, 10_000_000, &[report.clone(), report]);
     let notes = actions(&m, "interaction.inject_context");
     let injection = notes.len() == 1 && notes[0].args["session"] == open.args["session"]
         && notes[0].args["summary"].as_text() == Some("A background request finished: scripted mission complete");
