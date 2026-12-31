@@ -48,8 +48,8 @@ impl Lane {
                 .handle(
                     &mut self.state,
                     Input::Message(Message {
-                        from: "/gate".into(),
-                        from_id: "gate".into(),
+                        from: self.group.config.raise_to.clone().unwrap(),
+                        from_id: self.group.config.raise_to.as_ref().unwrap().trim_start_matches('/').into(),
                         kind: crate::step::PONG.into(),
                         body: json!({"id":"group.raise_binding"}),
                     }),
