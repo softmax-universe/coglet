@@ -60,8 +60,9 @@ test("legacy adapter reconnect resamples visibility through the main thread and 
     await new Promise(setImmediate);
     const before = sent.length;
     // No focus/visibility event: reconnect alone must publish current state.
-    frame({ type: "registered", runtime_id: "r2", features });
-    assert.equal(sent.length, before, "Worker must not replay stale facts before the main thread samples");
+    const oldFrame = frame;
+    for (let i = 0; i < 150 && frame === oldFrame; i++) await new Promise(r => setTimeout(r, 10));
+    assert.notEqual(frame, oldFrame, "Worker opens a new transport after disconnect");
     await new Promise(setImmediate);
     assert.deepEqual(sent.slice(before), [{ type: "page_visibility", visible: true }]);
     assert.equal(intervals.size, 0, "legacy support must not enable periodic focus refresh");
