@@ -14,40 +14,31 @@ const MAX_REPLY: usize = 256 * 1024;
 #[derive(Clone, Debug, Deserialize)]
 pub(super) struct Target {
     coglet_path: String,
-    origin: String,
+    runtime_id: String,
     visible: bool,
     here: bool,
+    #[serde(default)]
+    browser: Option<String>,
+    #[serde(default)]
+    focused: bool,
+    #[serde(default)]
+    fresh: bool,
+    #[serde(default)]
+    age_ms: Option<u64>,
+    #[serde(default)]
+    lease_ms: u64,
 }
 
-fn select(targets: Vec<Target>, context: &Value, family: &str) -> Option<Target> {
-    // Background Chrome facts do not describe Safari or Firefox's foreground tab.
-    let chrome = context.get("chrome").filter(|_| family == "chrome");
-    if chrome.is_some_and(|c| c["in_front"] != true || c["tab"] != "open") {
-        return None;
-    }
+fn select(targets: Vec<Target>, _context: &Value, family: &str) -> Option<Target> {
     let mut matched = targets.into_iter().filter(|t| {
         t.visible
             && t.here
-            && match chrome {
-                Some(_) => {
-                    let Ok(url) = reqwest::Url::parse(&t.origin) else {
-                        return false;
-                    };
-                    let Some(mut host) = url.host_str() else {
-                        return false;
-                    };
-                    while host.len() > 40 {
-                        let Some((_, rest)) = host.split_once('.') else {
-                            return false;
-                        };
-                        host = rest;
-                    }
-                    let facts =
-                        coglet_llm::computer::context::facts(context).unwrap_or(Value::Null);
-                    facts["chrome"]["site"].as_str() == Some(host)
-                }
-                None => true,
-            }
+            && t.focused
+            && t.fresh
+            && t.browser.as_deref() == Some(family)
+            && t.age_ms.is_some_and(|age| age < 3000)
+            && t.lease_ms > 0
+            && t.lease_ms <= 3000 - t.age_ms.unwrap_or(3000)
     });
     let first = matched.next()?;
     matched.next().is_none().then_some(first)
@@ -59,6 +50,9 @@ pub(super) struct Page {
     token: Option<String>,
     base: String,
     target: Target,
+    expires: Instant,
+    family: String,
+    invalid: bool,
 }
 impl Page {
     pub(super) async fn discover(
@@ -80,13 +74,24 @@ impl Page {
             token: None,
             target: Target {
                 coglet_path: String::new(),
-                origin: String::new(),
+                runtime_id: String::new(),
+                browser: None,
+                focused: false,
+                fresh: false,
+                age_ms: None,
+                lease_ms: 0,
                 visible: false,
                 here: false,
             },
+            expires: Instant::now(),
+            family: family.into(),
+            invalid: false,
         };
+        let sent = Instant::now();
         let listed = tokio::time::timeout(Duration::from_millis(1500), async {
-            let response = page.request("/v1/runtimes/page-coglets", None).await?;
+            let response = page
+                .request("/v1/runtimes/page-coglets", None, &|| true)
+                .await?;
             let bytes = bounded(response).await?;
             #[derive(Deserialize)]
             struct Listed {
@@ -98,6 +103,10 @@ impl Page {
         .ok()?
         .ok()?;
         page.target = select(listed.targets, context, family)?;
+        page.expires = sent + Duration::from_millis(page.target.lease_ms);
+        if Instant::now() >= page.expires {
+            return None;
+        }
         // Only canonical path segments may enter the URL; never queries, escapes or traversal.
         let path = &page.target.coglet_path;
         if !path.starts_with('/')
@@ -114,10 +123,37 @@ impl Page {
         }
         Some(page)
     }
+    // A discovery poll cannot renew a producer lease. Count all request time,
+    // and keep the exact runtime/path selected for this turn, never retarget it.
+    async fn validate(&mut self) -> Result<(), &'static str> {
+        let sent = Instant::now();
+        let response = self
+            .request("/v1/runtimes/page-coglets", None, &|| true)
+            .await?;
+        #[derive(Deserialize)]
+        struct Listed {
+            targets: Vec<Target>,
+        }
+        let listed: Listed =
+            serde_json::from_slice(&bounded(response).await?).map_err(|_| "invalid discovery")?;
+        let target =
+            select(listed.targets, &Value::Null, &self.family).ok_or("page unavailable")?;
+        if target.runtime_id != self.target.runtime_id
+            || target.coglet_path != self.target.coglet_path
+        {
+            return Err("page changed");
+        }
+        self.expires = sent + Duration::from_millis(target.lease_ms);
+        if Instant::now() >= self.expires {
+            return Err("page expired");
+        }
+        Ok(())
+    }
     async fn request(
         &mut self,
         path: &str,
         body: Option<&Value>,
+        current: &impl Fn() -> bool,
     ) -> Result<reqwest::Response, &'static str> {
         for attempt in 0..2 {
             if self.token.is_none() {
@@ -132,8 +168,13 @@ impl Page {
             let request = if let Some(body) = body {
                 self.client.post(url).json(body)
             } else {
-                self.client.get(url)
+                self.client
+                    .get(url)
+                    .header(reqwest::header::CACHE_CONTROL, "no-store")
             };
+            if body.is_some() && (Instant::now() >= self.expires || !current()) {
+                return Err("page changed or expired");
+            }
             let response = request
                 .header("cf-access-token", self.token.as_deref().unwrap_or_default())
                 .send()
@@ -151,7 +192,16 @@ impl Page {
         }
         Err("authentication unavailable")
     }
-    pub(super) async fn perform(&mut self, cap: &str, args: Value, deadline: Instant) -> Value {
+    pub(super) async fn perform(
+        &mut self,
+        cap: &str,
+        args: Value,
+        deadline: Instant,
+        current: impl Fn() -> bool,
+    ) -> Value {
+        if self.invalid {
+            return json!({"error":"page_unavailable"});
+        }
         let (body, budget) = match cap {
             "web_page.describe" => (json!({"op":"describe"}), Duration::from_secs(10)),
             "web_page.act" => match args["payload_json"]
@@ -174,10 +224,14 @@ impl Page {
             json!({"kind":"router.message", "body":body, "timeout_ms":left.as_millis() as u64});
         let path = format!("/v1/coglets{}:ask", self.target.coglet_path);
         let result = tokio::time::timeout(left, async {
-            let response = self.request(&path, Some(&request)).await?;
+            self.validate().await?;
+            let response = self.request(&path, Some(&request), &current).await?;
             answer(response).await
         })
         .await;
+        if !matches!(&result, Ok(Ok(_))) {
+            self.invalid = true;
+        }
         match result {
             Ok(Ok(value)) => json!({"untrusted_page":value}),
             Ok(Err(error)) => json!({"error":error}),

@@ -22,9 +22,12 @@ let runtime; // The id here, while Cogora knows it.
 let pageReady = false, pageFeature = false, pageAnnounced = false, pageSession;
 // Whether the page shows, told only for a page with an adapter, and only to a Cogora that
 // says it takes this: an older one closes the connection for a frame it does not know.
-let adapterFeature = false, pageVisible;
+let adapterFeature = false, focusFeature = false, pageVisible, pageFocused = false, pageBrowser;
 function tellVisibility() {
-  if (runtime && adapterFeature && pageVisible !== undefined) send({ type: "page_visibility", visible: pageVisible });
+  if (runtime && (adapterFeature || focusFeature) && pageVisible !== undefined) {
+    send({ type: "page_visibility", visible: pageVisible,
+      ...(focusFeature ? { focused: pageVisible && pageFocused, ...(pageBrowser ? { browser: pageBrowser } : {}) } : {}) });
+  }
 }
 function announcePage() {
   if (!runtime || !pageReady || !pageFeature || pageAnnounced) return;
@@ -176,6 +179,7 @@ const fromCogora = {
     pageFeature = features?.includes("page-listener-v1") === true;
     announcePage();
     adapterFeature = features?.includes("page-adapter-v1") === true;
+    focusFeature = features?.includes("page-focus-v1") === true;
     tellVisibility();
     faceFeature = features?.includes(FACE) === true;
     // Before "connected", so that no bear shows before it is known whose turn it is.
@@ -249,8 +253,10 @@ const fromPage = {
     endFace();
   },
   "page-ready"() { pageReady = true; announcePage(); },
-  "page-visibility"({ visible }) {
+  "page-visibility"({ visible, focused, browser }) {
     pageVisible = visible === true;
+    pageFocused = focused === true;
+    pageBrowser = ["safari", "firefox", "chrome", "edge", "other"].includes(browser) ? browser : undefined;
     tellVisibility();
   },
   page({ session, page }) {
@@ -318,7 +324,10 @@ function connection() {
         face = undefined;
         faceLeft = false;
         faceFeature = false;
-        adapterFeature = false;
+        adapterFeature = focusFeature = false;
+        pageVisible = undefined;
+        pageFocused = false;
+        pageBrowser = undefined;
         runtime = undefined;
         checked = -Infinity;
         // Cogora has forgotten these coglets, so nobody could reach them.

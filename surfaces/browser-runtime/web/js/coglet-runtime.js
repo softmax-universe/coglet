@@ -35,6 +35,7 @@ const UNKNOWN_FACE = { active: false, theirs: undefined, winner_kind: null };
 const FACE_PATIENCE = 5000; // Without an answer by then the page goes by what it knows itself.
 const faces = new Set();
 let faceKind, face = NO_FACE, facePatience;
+let focusTimer;
 let adapter; // what `registerPageAdapter` was given
 // As `core/src/page.catalog.json`. The core refuses a longer answer, and the coglet would
 // never hear of the action again.
@@ -75,6 +76,7 @@ function forget(why) {
 /** The only way to stop Wasm from outside. It ends the connection and with it
  *  every coglet here. The new Worker registers as a new runtime. */
 function restart(detail) {
+  clearInterval(focusTimer);
   clearTimeout(overrun);
   clearTimeout(retry);
   wait = 1000;
@@ -129,7 +131,11 @@ async function adapt({ capability, args }) {
 }
 
 function tellVisibility() {
-  worker.postMessage({ type: "page-visibility", visible: !document.hidden });
+  const ua = globalThis.navigator?.userAgent ?? "";
+  const browser = /Edg\//.test(ua) ? "edge" : /Firefox\//.test(ua) ? "firefox" :
+    /Chrome\//.test(ua) ? "chrome" : /Safari\//.test(ua) ? "safari" : undefined;
+  worker.postMessage({ type: "page-visibility", visible: !document.hidden,
+    focused: document.hasFocus?.() === true, ...(browser ? { browser } : {}) });
 }
 
 /** Lets coglets read and drive this page: `describe()` gives `{text}`, and
@@ -139,6 +145,11 @@ export function registerPageAdapter({ describe, act }) {
   if (parent !== globalThis || !/^https?:$/.test(location.protocol) || location.origin !== cogora.origin) return false;
   adapter = { describe, act };
   tellVisibility();
+  if (connected?.features?.includes("page-focus-v1")) {
+    clearInterval(focusTimer);
+    focusTimer = setInterval(() => { if (!document.hidden) tellVisibility(); }, 1000);
+    focusTimer.unref?.();
+  }
   return true;
 }
 
@@ -181,6 +192,14 @@ const handlers = {
   },
   face: ({ state }) => tellFace(state),
   status(data) {
+    if (["connected", "disconnected", "signed-out", "terminated", "failed"].includes(data.event)) {
+      clearInterval(focusTimer);
+      if (data.event === "connected" && adapter && data.features?.includes("page-focus-v1")) {
+        tellVisibility();
+        focusTimer = setInterval(() => { if (!document.hidden) tellVisibility(); }, 1000);
+        focusTimer.unref?.();
+      }
+    }
     if (faceKind && ["disconnected", "signed-out", "failed"].includes(data.event)) tellFace(NO_FACE);
     if (["disconnected", "signed-out", "terminated"].includes(data.event)) presence?.reset();
     if (data.event === "connected") presence?.ready();
@@ -206,6 +225,7 @@ document.addEventListener("submit", (event) => {
 
 /** Look whether Cogora still knows this runtime, and connect again if not. */
 export function check() { worker.postMessage({ type: "check" }); }
+for (const event of ["focus", "blur"]) addEventListener(event, () => { if (adapter) tellVisibility(); });
 document.addEventListener("visibilitychange", () => {
   if (adapter) tellVisibility();
   if (!document.hidden) check();
@@ -218,6 +238,7 @@ export function reconnect() { restart({}); }
 
 /** A presence-only frame leaving the page must not retain a live runtime in bfcache. */
 export function close() {
+  clearInterval(focusTimer);
   clearTimeout(overrun);
   clearTimeout(retry);
   presence?.reset();

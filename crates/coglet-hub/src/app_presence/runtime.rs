@@ -236,6 +236,7 @@ impl Runtime {
                             if turns.len()>=8 || cancellations.contains_key(&turn_id) {log.set("outcome", json!("too_many_turns"));let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
+                            let page_foreground = backend.page_foreground(focus_seq);
                             let mut target=if image.is_some() { Ok(("computer".to_owned(), String::new())) } else { backend.route_with_context(focus_seq) };
                             if let Ok((domain, _)) = &mut target
                                 && domain != "computer"
@@ -375,7 +376,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings, page_foreground }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -559,7 +560,7 @@ fn progress_step(step: coglet_llm::computer::progress::Step) -> ProgressStep {
     }
 }
 async fn run_turn(
-    backend: &AppPresenceBackend,
+    backend: &Arc<AppPresenceBackend>,
     bridge: &Arc<Bridge>,
     face: &FaceHandle,
     secrets: &SecretResolver,
@@ -583,14 +584,20 @@ async fn run_turn(
         shared,
         public_search_queries,
         page_settings,
+        page_foreground,
     } = request;
     let context = context.clone();
     let mut completed = None;
     if target == "computer" {
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
-        let mut page =
-            super::page::Page::discover(page_settings, &backend.foreground_bundle(), &context)
-                .await;
+        let mut page = match page_foreground
+            .as_ref()
+            .filter(|p| backend.page_foreground(None).as_ref() == Some(*p))
+        {
+            Some((_, bundle)) => super::page::Page::discover(page_settings, bundle, &context).await,
+            None => None,
+        };
+        let page_backend = backend.clone();
         let (mut catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
         if page.is_some() {
             super::page::offer(&mut catalog);
@@ -661,8 +668,9 @@ async fn run_turn(
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
                 if cap.starts_with("web_page.") {
+                    if page_backend.page_foreground(None) != page_foreground { page = None; }
                     return Ok(match page.as_mut().filter(|_| active(Duration::ZERO)) {
-                        Some(page) => runtime.block_on(page.perform(cap, args, deadline)),
+                        Some(page) => runtime.block_on(page.perform(cap, args, deadline, || active(Duration::ZERO) && page_backend.page_foreground(None) == page_foreground)),
                         None => json!({"error":"page_unavailable"}),
                     });
                 }

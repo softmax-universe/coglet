@@ -19,12 +19,9 @@ use std::{
     time::Instant,
 };
 use tokio::sync::watch;
-
 mod apps_state;
-
 type Result<T> = crate::face_presence::Result<T>;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
 pub(super) fn update_order(item: &serde_json::Value) -> u128 {
     item["id"]
         .as_str()
@@ -35,7 +32,6 @@ fn is_softmax_face_bundle(bundle: &str) -> bool {
     let lower = bundle.to_ascii_lowercase();
     lower == "com.softmax.app" || lower.starts_with("com.softmax.app.")
 }
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchRule {
@@ -260,9 +256,14 @@ impl AppPresenceBackend {
         }
         Ok((target, app_name))
     }
-    /// Reset on a new Face session so sequence numbers cannot alias an old PTT.
-    pub(super) fn foreground_bundle(&self) -> String {
-        self.local.lock().unwrap().foreground.clone()
+    // Only the current observation is usable; queued older turns fail closed.
+    pub(super) fn page_foreground(&self, seq: Option<u64>) -> Option<(u64, String)> {
+        let l = self.local.lock().unwrap();
+        let current = l.ring.back()?.0;
+        if seq.is_some_and(|seq| seq != current) {
+            return None;
+        }
+        Some((current, l.foreground.clone()))
     }
     pub fn reset_session(&self) {
         self.local.lock().unwrap().ring.clear();
