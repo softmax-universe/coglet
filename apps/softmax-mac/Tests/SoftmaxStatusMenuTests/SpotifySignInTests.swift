@@ -48,7 +48,10 @@ import XCTest
     }
 
     func testTheBrowsersAnswerSignsInAndAForeignOneDoesNot() async throws {
-        let (account, keychain) = try make()
+        let expected = "http://127.0.0.1:43827/spotify/callback"
+        let setup = SpotifyAccountRow.subtitle(signedIn: false, flow: .idle, signOutFailed: false, clientID: "")
+        XCTAssertTrue(setup.contains(expected))
+        let (account, keychain) = try make(expectedRedirect: expected)
         var pages: [URL] = []
         let flow = SpotifySignInFlow(account: account, openPage: { pages.append($0) })
         flow.start()
