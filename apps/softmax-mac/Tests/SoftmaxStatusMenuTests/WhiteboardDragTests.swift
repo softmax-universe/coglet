@@ -83,6 +83,29 @@ import XCTest
         XCTAssertEqual(calls.value, 1)
     }
 
+    func testCancellingOneRequestDoesNotCancelAnotherAndPendingRequestsAreBounded() async {
+        let entered = expectation(description: "render entered")
+        let gate = DispatchSemaphore(value: 0)
+        let item = WhiteboardDragExport(board: DisplayWhiteboard(), png: true) { _, _ in
+            entered.fulfill()
+            _ = gate.wait(timeout: .now() + 3)
+            return Data([7])
+        }
+        let cancelled = expectation(description: "one cancelled")
+        let first = item.load { data, error in XCTAssertNil(data); XCTAssertNotNil(error); cancelled.fulfill() }
+        await fulfillment(of: [entered], timeout: 1)
+        let finished = expectation(description: "remaining consumers")
+        finished.expectedFulfillmentCount = 15
+        for _ in 0..<15 {
+            item.load { data, error in XCTAssertEqual(data, Data([7])); XCTAssertNil(error); finished.fulfill() }
+        }
+        let bounded = expectation(description: "excess consumer refused")
+        item.load { data, error in XCTAssertNil(data); XCTAssertNotNil(error); bounded.fulfill() }
+        first.cancel()
+        gate.signal()
+        await fulfillment(of: [cancelled, bounded, finished], timeout: 2)
+    }
+
     func testFailureIsCachedAndInvalidSnapshotNeverRenders() async {
         for invalid in [false, true] {
             let calls = Counter()
