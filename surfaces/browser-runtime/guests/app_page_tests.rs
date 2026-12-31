@@ -124,8 +124,13 @@ fn a_promise_without_an_action_is_said_to_have_failed_and_is_not_kept() {
         let (_, shown) = turn(&mut cogent, &mut face, "Well?", reply);
         assert_eq!(shown, json!({"say": reply, "do": []}));
         let (messages, _) = turn(&mut cogent, &mut face, "Thanks", "You're welcome.");
-        let remembered = messages.as_array().unwrap().iter().rev()
-            .find(|message| message["role"] == "assistant").unwrap();
+        let remembered = messages
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|message| message["role"] == "assistant")
+            .unwrap();
         assert_eq!(remembered["content"], reply);
     }
 }
