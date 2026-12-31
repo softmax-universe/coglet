@@ -516,8 +516,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         }
                         rules += "\n\n";
                     }
+                    acts = OWNERS.contains(&kind) && !turn.page.is_empty() && !turn.seen;
                     // With tasks, `PAGE_FIRST` has said it.
-                    if OWNERS.contains(&kind) && !turn.page.is_empty() && !turn.seen && !tasks {
+                    if acts && !tasks {
                         rules += "\n\n";
                         rules += APP_ACTS;
                     }
