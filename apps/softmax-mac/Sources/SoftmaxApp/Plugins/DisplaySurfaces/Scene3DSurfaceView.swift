@@ -16,6 +16,18 @@ import SwiftUI
     private(set) var released = false
     private(set) var home = SceneOrbit()
     private var flight: Task<Void, Never>?
+    // The detached worker owns its graph exclusively until its single main-actor handoff.
+    struct Prepared: @unchecked Sendable { let root: SCNNode }
+    typealias Preparation = @Sendable (DisplayScene3D) async -> Prepared?
+    private let prepare: Preparation
+    private var preparation: Task<Prepared?, Never>?
+    private var publication: Task<Void, Never>?
+    private var generation = 0
+    @Published private(set) var loading = false
+
+    /// Also used by native tests to await a particular request, not by the UI.
+    func finishPreparation() async { await publication?.value }
+
     private var viewport = CGSize(width: 1, height: 1)
     private var manuallySteered = false
     private var emissions: [ObjectIdentifier: Any?] = [:]
@@ -25,7 +37,10 @@ import SwiftUI
     weak var nativeView: SCNView?
     var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    init(scene: DisplayScene3D) {
+    init(scene: DisplayScene3D, prepare: @escaping Preparation = { scene in
+        build(scene).map { Prepared(root: $0) }
+    }) {
+        self.prepare = prepare
         let lens = SCNCamera()
         lens.fieldOfView = SceneOrbit.fieldOfView
         lens.projectionDirection = .vertical
@@ -33,7 +48,7 @@ import SwiftUI
         graph.rootNode.addChildNode(camera)
         graph.rootNode.addChildNode(lights)
         graph.rootNode.addChildNode(content)
-        if !update(scene) { failure = "This model could not be opened." }
+        update(scene)
     }
 
     /// Keeps the person's view unless the model or the requested camera changed.
@@ -41,10 +56,40 @@ import SwiftUI
     @discardableResult
     func update(_ scene: DisplayScene3D) -> Bool {
         guard !released else { return false }
+        generation += 1
+        let request = generation
+        preparation?.cancel(); preparation = nil
+        publication?.cancel(); publication = nil
+        loading = false
         let previous = description
         let rebuild = previous == nil || previous?.model != scene.model || previous?.parts != scene.parts
-        if rebuild {
-            guard let next = Self.build(scene) else { return false }
+        if rebuild, scene.model != nil {
+            loading = true
+            failure = nil
+            let prepare = self.prepare
+            let worker = Task.detached(priority: .userInitiated) { await prepare(scene) }
+            preparation = worker
+            publication = Task { @MainActor [weak self] in
+                let result = await worker.value
+                guard let self, !self.released, self.generation == request, !Task.isCancelled else { return }
+                self.loading = false
+                self.preparation = nil
+                if let result {
+                    self.present(scene, next: result.root, previous: previous, rebuild: true)
+                } else {
+                    self.failure = "This model could not be opened."
+                }
+            }
+            return true // Accepted for preparation; failure is presented without discarding the old model.
+        }
+        let next = rebuild ? Self.build(scene) : nil
+        if rebuild, next == nil { failure = "This model could not be opened."; return false }
+        present(scene, next: next, previous: previous, rebuild: rebuild)
+        return true
+    }
+
+    private func present(_ scene: DisplayScene3D, next: SCNNode?, previous: DisplayScene3D?, rebuild: Bool) {
+        if let next {
             content.removeFromParentNode()
             content = next
             graph.rootNode.addChildNode(next)
@@ -64,7 +109,6 @@ import SwiftUI
             refreshHome()
             if previous == nil { apply(home) } else { fly(to: home) }
         }
-        return true
     }
 
     private func refreshHome() {
@@ -127,6 +171,10 @@ import SwiftUI
     func release() {
         guard !released else { return }
         released = true
+        generation += 1
+        preparation?.cancel(); preparation = nil
+        publication?.cancel(); publication = nil
+        loading = false
         flight?.cancel(); flight = nil
         if let view = nativeView {
             view.isPlaying = false
@@ -181,7 +229,8 @@ import SwiftUI
         content.childNode(withName: name, recursively: true).flatMap(Self.bounds)
     }
 
-    private static func build(_ scene: DisplayScene3D) -> SCNNode? {
+    nonisolated static func build(_ scene: DisplayScene3D) -> SCNNode? {
+        guard !Task.isCancelled else { return nil }
         let root = SCNNode()
         if let url = scene.modelURL {
             let file = url.resolvingSymlinksInPath()
@@ -229,7 +278,7 @@ import SwiftUI
     }
 
     /// Bounded Wavefront geometry; material libraries, textures and unsupported statements are never followed.
-    private static func obj(_ data: Data) -> SCNNode? {
+    nonisolated static func obj(_ data: Data) -> SCNNode? {
         guard let text = String(data: data, encoding: .utf8) else { return nil }
         var vertices: [SCNVector3] = [], indices: [Int32] = []
         // Whole-model budget: flushing a group must not grant another geometry allocation budget.
@@ -257,6 +306,7 @@ import SwiftUI
             root.addChildNode(node); indices = []
         }
         for line in text.split(whereSeparator: \.isNewline) {
+            guard !Task.isCancelled else { return nil }
             let fields = line.split(whereSeparator: \.isWhitespace)
             guard let command = fields.first else { continue }
             switch command {
@@ -292,7 +342,7 @@ import SwiftUI
         return root.childNodes.isEmpty ? nil : root
     }
 
-    private static func material(_ hex: String?) -> SCNMaterial {
+    nonisolated static func material(_ hex: String?) -> SCNMaterial {
         let value = hex.flatMap { UInt32($0.dropFirst(), radix: 16) } ?? 0x9AA5B1
         let material = SCNMaterial()
         material.diffuse.contents = NSColor(srgbRed: CGFloat((value >> 16) & 255) / 255,
@@ -301,7 +351,7 @@ import SwiftUI
         return material
     }
 
-    private static func names(in root: SCNNode) -> [String] {
+    nonisolated static func names(in root: SCNNode) -> [String] {
         var seen: [String] = []
         root.enumerateHierarchy { node, stop in
             guard let name = node.name, DisplayScene3D.validName(name), !seen.contains(name) else { return }
@@ -311,7 +361,7 @@ import SwiftUI
         return seen
     }
 
-    private static func bounds(_ root: SCNNode) -> (center: SIMD3<Double>, radius: Double)? {
+    nonisolated static func bounds(_ root: SCNNode) -> (center: SIMD3<Double>, radius: Double)? {
         var low = SIMD3<Double>(repeating: .infinity), high = SIMD3<Double>(repeating: -.infinity)
         root.enumerateHierarchy { node, _ in
             guard node.geometry != nil else { return }
@@ -332,7 +382,7 @@ import SwiftUI
         return ((high + low) / 2, (half * half).sum().squareRoot())
     }
 
-    private static func vector(_ v: SIMD3<Double>) -> SCNVector3 { SCNVector3(CGFloat(v.x), CGFloat(v.y), CGFloat(v.z)) }
+    nonisolated static func vector(_ v: SIMD3<Double>) -> SCNVector3 { SCNVector3(CGFloat(v.x), CGFloat(v.y), CGFloat(v.z)) }
 }
 
 struct Scene3DSurfaceView: View {
@@ -354,12 +404,12 @@ struct Scene3DSurfaceView: View {
                 .overlay { Scene3DPins(orbit: session.orbit, callouts: session.callouts).allowsHitTesting(false) }
                 .clipped()
                 .frame(minHeight: 80)
-            if !caption.isEmpty { MapSurfaceCallout(text: caption) }
+            if !caption.isEmpty { Scene3DStatusCaption(text: caption) }
         }
     }
     /// Every pin in full, so a truncated or off-screen callout can still be read.
     private var caption: String {
-        ([session.failure].compactMap { $0 } + session.callouts.map(\.label)).joined(separator: "\n")
+        ([session.loading ? "Opening 3D model…" : session.failure].compactMap { $0 } + session.callouts.map(\.label)).joined(separator: "\n")
     }
 }
 
@@ -489,5 +539,24 @@ struct NativeSceneSurface: NSViewRepresentable {
     static func dismantleNSView(_ view: OrbitSceneView, coordinator: ()) {
         view.session?.release()
         view.scene = nil
+    }
+}
+
+/// A scrolling status/pin transcript leaves room for the scene in a short window.
+struct Scene3DStatusCaption: View {
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        ScrollView(.vertical) {
+            Text(verbatim: text)
+                .softmaxFont(SoftmaxDesignTokens.fontBody)
+                .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.textPrimary : SoftmaxDesignTokens.Light.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+        }
+        .frame(height: 72)
+        .background(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
+        .accessibilityLabel(text)
     }
 }
