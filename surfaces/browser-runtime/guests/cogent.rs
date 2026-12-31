@@ -788,7 +788,13 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 // Site words must never be remembered as the owner's instructions.
                 if !asked.scoped {
                     if asked.store_scoped {
-                        crate::talk::remember_store(&mut talk.store_past, &asked.from, &asked.said, cut(kept), ctx.logical_time);
+                        crate::talk::remember_store(
+                            &mut talk.store_past,
+                            &asked.from,
+                            &asked.said,
+                            cut(kept),
+                            ctx.logical_time,
+                        );
                     } else {
                         talk.past.push((asked.said, cut(kept).to_owned()));
                         forget(&mut talk.past);

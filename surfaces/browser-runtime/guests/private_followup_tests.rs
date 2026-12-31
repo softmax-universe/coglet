@@ -7,7 +7,11 @@ fn private_model_exchange_is_remembered_only_by_its_face() {
     const TRANSLATION: &str = "Synthetic amber translation";
     let mut f = attached();
     let id = search(&mut f);
-    f.hears(STORE, ANSWER, json!({"id":id,"text":"Synthetic violet reference"}));
+    f.hears(
+        STORE,
+        ANSWER,
+        json!({"id":id,"text":"Synthetic violet reference"}),
+    );
     f.sent();
     f.owner_asks(2, "Translate an unrelated invented sentence");
     let (model, _) = f.model();
@@ -25,9 +29,17 @@ fn private_model_exchange_is_remembered_only_by_its_face() {
     f.sent();
     let paused: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     assert_eq!(paused["store_past"], saved["store_past"]);
-    f.hears(OTHER, "cogent.ask", json!({"number":1,"ask":{"text":"Hello"}}));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":1,"ask":{"text":"Hello"}}),
+    );
     let (_, prompt) = f.model();
     assert!(!prompt.contains(TRANSLATION));
-    f.hears(OTHER, "cogent.ask", json!({"number":2,"catch_up":{"told":[]}}));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":2,"catch_up":{"told":[]}}),
+    );
     assert!(!f.sent()[0].3.to_string().contains(TRANSLATION));
 }
