@@ -149,6 +149,31 @@ import XCTest
         }
     }
 
+    // SwiftUI's virtual elements may use the still-public informal AppKit API.
+    // Keep this compatibility bridge confined to the native test fixture.
+    private func accessibilityValue(_ object: NSObject, _ attribute: NSAccessibility.Attribute) -> Any? {
+        if let value = object.accessibilityAttributeValue(attribute) { return value }
+        guard let element = object as? NSAccessibilityProtocol else { return nil }
+        switch attribute {
+        case .role: return element.accessibilityRole()?.rawValue
+        case .title: return element.accessibilityTitle()
+        case .description: return element.accessibilityLabel()
+        case .enabled: return NSNumber(value: element.isAccessibilityEnabled())
+        default: return nil
+        }
+    }
+
+    private func accessibilityElements(_ root: NSObject) -> [NSObject] {
+        var visited = Set<ObjectIdentifier>()
+        func visit(_ object: NSObject) -> [NSObject] {
+            guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
+            let legacy = object.accessibilityAttributeValue(.children) as? [NSObject] ?? []
+            let modern = (object as? NSAccessibilityProtocol)?.accessibilityChildren() as? [NSObject] ?? []
+            return [object] + (legacy + modern).flatMap { visit($0) }
+        }
+        return visit(root)
+    }
+
     private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
         let rgb = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
         func linear(_ v: CGFloat) -> Double {
