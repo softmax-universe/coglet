@@ -45,7 +45,7 @@ const server = createServer(async (req, res) => {
         if (Object.keys(changes).some(k => changes[k] !== saved[k])) next.revision++;
         accounts.set(account, next);
         if (holdWrite) { holdWrite = false; await new Promise(resolve => { held = resolve; }); }
-        if (drop) { drop = false; return res.destroy(); }
+        if (drop) { drop = false; res.writeHead(200, { "Content-Type": "application/json", "Content-Length": "1000" }); res.write("{"); return setTimeout(() => res.destroy(), 20); }
         if (uncertain) { uncertain = false; return json(503, {}); } // Canonical commit, failed mirror.
         if (malformed) { malformed = false; return res.writeHead(200).end("not JSON"); }
         return json(200, next);
