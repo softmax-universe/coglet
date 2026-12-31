@@ -11,6 +11,7 @@ const runtime = `
   export const cogora = location.origin, check = () => {}, reconnect = () => {};
   export const leaveFace = () => {}, joinFace = () => {}, watchFace = () => {};
   const listeners = [];
+  export const registerPageAdapter = () => false;
   export function watch(tell) {
     listeners.push(tell);
     setTimeout(() => tell({event: 'connected', runtime: 'tab', path: '/user/test/runtimes/tab'}));

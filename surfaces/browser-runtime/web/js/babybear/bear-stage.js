@@ -9,13 +9,14 @@ import { BearPlayer, behaviors as bearBehaviors } from "./bear-player.js";
 import { Stage } from "./stage.js";
 import { appearance, selection } from "./selection.js";
 import { behaviors } from "./catalog.js";
+import { extend, wear } from "./wear.js";
 
 const LOOPS = ["idle", "thinking", "speaking"];
 let library; // shared by every stage, fetched with the first 3D bear
 function shared() {
   return library ??= loadLibrary().then(async l => ({
     lib: bearBehaviors(l.behaviors), schemes: l.schemes.schemes,
-    props: await readProps(Uint8Array.from(atob(l.props), c => c.charCodeAt(0))),
+    props: extend(await readProps(Uint8Array.from(atob(l.props), c => c.charCodeAt(0)))),
   })).catch(e => { library = undefined; throw e; });
 }
 
@@ -40,7 +41,8 @@ export class Stage3D {
   get solid() { return Boolean(this.#model) && !this.#failed; }
   select(choice) {
     const id = this.look?.id;
-    this.look = { ...appearance(choice), scheme: selection(choice).scheme };
+    const chosen = selection({ outfit: this.look?.outfit ?? null, ...choice });
+    this.look = { ...appearance(chosen), scheme: chosen.scheme, outfit: chosen.outfit };
     this.#compact.select(choice); this.#still = undefined;
     if (this.look.id !== id || this.#failed) { this.#generation++; this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
   }
@@ -103,6 +105,7 @@ export class Stage3D {
         }
         player.zip = signals.zip === true;
         const size = this.canvas.width, g = this.canvas.getContext("2d");
+        this.#renderer.wear = this.look.outfit ? wear(this.look.outfit) : null;
         this.#renderer.draw(size, lib, scheme, player);
         if (!this.#renderer.lost) {
           this.#last = clock; this.canvas.dataset.renderer = "3d";
