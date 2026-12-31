@@ -518,6 +518,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-cogent-opt"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-common"
 version = "0.1.0"
 dependencies = [
