@@ -17,6 +17,7 @@ test('snapshots preserve unknowns and absence; refuse malformed or unbounded ent
 });
 test('summary uses only supplied text, prioritizes summary and bounds fallback', () => {
   for (const key of ['title', 'text', 'content', 'message', 'body']) assert.equal(logSummary({ [key]: 'x'.repeat(300) }), 'x'.repeat(280));
+  assert.equal(logSummary({ body: '🐝'.repeat(300) }), '🐝'.repeat(280));
   assert.equal(logSummary({ title: 'title', body: 'body', summary: 'actual' }), 'actual');
   assert.equal(logSummary({ summary: '', title: 'title' }), '');
   assert.equal(logSummary({ content: { text: 'not a string' }, ts_ms: 123 }), undefined);
