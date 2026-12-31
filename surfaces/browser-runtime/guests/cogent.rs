@@ -759,22 +759,19 @@ fn only_promises(say: &str) -> bool {
                 let s = s.strip_prefix("now ").unwrap_or(s);
                 s.strip_prefix("go ahead and ").unwrap_or(s)
             });
-            // Match an action immediately after the opening, never a word elsewhere
-            // ("I'll be here if you want to switch back") or a substring ("openly").
-            let announces = action.is_some_and(|s| {
+            // Recognize complete, small phrase shapes, not arbitrary text following
+            // an action verb. A trailing clause may be an offer or the answer itself.
+            let action = action.and_then(|s| {
+                s.strip_prefix("observe first, then i can ")
+                    .or(Some(s))
+            });
+            action.is_some_and(|s| {
                 DOES.iter().any(|verb| {
                     s.strip_prefix(verb)
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+                        .and_then(|rest| rest.strip_prefix(' '))
+                        .is_some_and(promise_target)
                 })
-            });
-            // A colon or comma can introduce an answer rather than a bare promise.
-            // Retain the known observe-first promise, with no general clause matching.
-            announces
-                && (!s.contains([':', ','])
-                    || s.starts_with("i need to observe first, then i can "))
-                && ![" not ", "n't", "let me know"]
-                    .iter()
-                    .any(|it| s.contains(it))
+            })
         })
 }
 
