@@ -79,9 +79,7 @@ import FoundationXML
             "gsrsearch": "\(query) filetype:\(video ? "video" : "bitmap")", "gsrlimit": String(limit),
             "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "1200"
         ])
-        let response = try await load(url)
-        guard let root = try JSONSerialization.jsonObject(with: response.data) as? [String: Any],
-              root["error"] == nil else { throw WebToolFailure.unavailable }
+        let root = try await media(url)
         let pages = (root["query"] as? [String: Any])?["pages"] as? [String: [String: Any]] ?? [:]
         var results: [[String: Any]] = []
         for page in pages.values.sorted(by: { ($0["index"] as? Int ?? 0) < ($1["index"] as? Int ?? 0) }) {

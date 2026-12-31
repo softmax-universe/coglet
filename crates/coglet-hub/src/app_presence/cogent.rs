@@ -25,8 +25,10 @@ pub(super) const PAUSE: Duration = Duration::from_secs(60);
 const LONG_PAUSE: Duration = Duration::from_secs(600);
 /// Exchanges that wait while the cogent can't be reached. It takes 8 at once.
 const MAX_WAITING: usize = 8;
-/// How long the answer to who their cogent is counts. They can pick another one.
-const WHOSE: Duration = Duration::from_secs(300);
+/// Keep discovery off ordinary post-idle turns for one day. Authentication is still
+/// checked on every request; signed-out or missing cogents invalidate this cache.
+/// A changed selection is rediscovered at expiry (or on helper restart).
+const WHOSE: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_REPLY: u64 = 512 * 1024;
 
 /// Present only once the person chose to share the conversation.
@@ -779,6 +781,26 @@ mod tests {
         let (all, places) = cogent(full, &[]).joined(vec![pair("Mine", "m")], vec![None], &[true]);
         assert_eq!((all.len(), places.len()), (8, 8));
         assert_eq!(all[7], pair("Mine", "m"));
+    }
+
+    #[test]
+    fn post_idle_turn_reuses_discovery_without_extending_its_expiry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, told) = cogora(vec![whose(), past(json!([])), past(json!([]))]);
+        let cogent = Cogent::new(Settings {
+            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            url,
+        });
+        cogent.warm().unwrap();
+        let ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap();
+        cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
+        cogent.catch_up().unwrap();
+        assert!(told.recv().unwrap().0.starts_with("get /v1/connect/cogent "));
+        for _ in 0..2 {
+            assert!(told.recv().unwrap().0.starts_with("post /v1/coglets/"));
+        }
+        assert_eq!(cogent.state.lock().unwrap().path.as_ref().unwrap().1, ago);
+        assert_eq!(WAIT, Duration::from_millis(1500));
     }
 
     #[test]
