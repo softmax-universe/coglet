@@ -144,6 +144,19 @@ supervisor, the coglet that manages it, keeps the job open and goes on when
   with the job under the name its own caller gave it, and that caller in `caller`
   unless the job came from `raise_to`. It repeats that about every ten minutes, so whoever
   gets it may forget one that has not come for an hour.
+  Before a new question's first send, Group saves the supervisor's host-attested
+  incarnation ID and the authorized route. It uses existing member/guard evidence
+  when available, otherwise the existing `health.ping`/`health.pong` contract at
+  `raise_to`; peers using `step::run` already answer it. A peer that does not answer
+  health probes leaves the question pending, not sent without a binding. Answers
+  correlate by the saved ID even after a move, not by path coincidence. Member
+  admission likewise uses persisted host-attested IDs and follows their new paths.
+  The additive saved `binding` defaults to absent; old `sent` tuples are unchanged.
+  Previously sent records without that historical binding stay pending and log
+  `legacy_binding_missing`, including after replay. There is no caller-supplied
+  identity migration API. Older code can read the state, but rewriting it with
+  that version loses the additive binding; upgrading again safely leaves those
+  questions pending rather than inventing their earlier identity.
 - A Group also raises a member that it gave up and a guarded coglet that it cannot
   bring back. `retry` has it try again, `give_up` leaves that coglet alone until it gets
   other code or somebody starts it.
