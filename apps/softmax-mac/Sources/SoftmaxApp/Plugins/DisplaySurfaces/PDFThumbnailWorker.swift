@@ -88,6 +88,7 @@ final class PDFThumbnailWorker: @unchecked Sendable {
                 case .busy:
                     try? await Task.sleep(for: .milliseconds(100))
                 case .completed(let raster):
+                    self.visible.removeAll { $0 == page }
                     if let raster {
                         if self.images.count == Self.capacity, let oldest = self.lru.first {
                             self.images.removeValue(forKey: oldest); self.lru.removeFirst()
