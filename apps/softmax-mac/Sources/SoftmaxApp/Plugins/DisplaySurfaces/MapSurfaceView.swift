@@ -160,9 +160,15 @@ struct MapSurfaceCallout: View {
                     .textSelection(.enabled)
                     .frame(width: max(0, geometry.size.width - 24), alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        if let onTextFrame {
+                            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) }
+                                action: { onTextFrame($0) }
+                        }
+                    }
                     .padding(12)
             }
-        }.frame(height: 100)
+        }.frame(height: height)
         .accessibilityLabel(text)
     }
 }
