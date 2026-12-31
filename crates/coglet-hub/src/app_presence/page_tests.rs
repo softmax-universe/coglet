@@ -74,7 +74,7 @@ fn discovery_is_strictly_single_visible_target() {
         .is_none()
     );
     let long = format!("https://{}.shop.example", "a".repeat(40));
-    assert!(select(vec![target(&long, true, false)], &chrome).is_some());
+    assert!(select(vec![target(&long, true, true)], &chrome).is_some());
     assert!(select(vec![], &chrome).is_none());
     let off = json!({"error":"off"});
     assert!(select(vec![target("https://shop.example", true, true)], &off).is_some());
