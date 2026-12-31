@@ -187,7 +187,10 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
         files: json!({"manifest.json":{"id":format!("coglet:{}", coglet_runtime::digest(PARENT.as_bytes()))}, "settings.json":{"helpers":{CHILD:"Optimizer"},"audit_summary":{"owner":PARENT,"target":CHILD,"observers":[STORED]}}}),
     };
     let face = Code {
-        wasm: &guest_wasm("audit_observer"),
+        wasm: {
+            static WASM: OnceLock<Vec<u8>> = OnceLock::new();
+            WASM.get_or_init(|| guest_wasm("audit_observer"))
+        },
         files: json!({"audit_only":true,"manifest.json":{"id":format!("coglet:{}", coglet_runtime::digest(STORED.as_bytes()))}, "settings.json":{"cogent":PARENT}}),
     };
     let child = Code {
