@@ -138,6 +138,7 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
   if (on && !on.thing) world.saw(`clicked on ${on.text}`, undefined, on.more); // The world tells about the rest.
 });
 bear.page = (unasked, voice) => {
+  if (!$("settings").hidden) return ownerSettings.describe();
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
   return ownerSettings.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
@@ -146,10 +147,15 @@ bear.act = async (lines) => {
   acts += 1;
   try {
     const missed = [];
+    let pending = [];
+    const flush = async () => { if (pending.length) missed.push(...await world.act(pending)); pending = []; };
     for (const line of lines) {
-      if (/^(setting(?: |s-)|navigate )/.test(line)) { if (!await ownerSettings.act(line)) missed.push(line); }
-      else missed.push(...await world.act([line]));
+      if (/^(setting(?: |s-)|navigate )/.test(line)) {
+        await flush();
+        if (!await ownerSettings.act(line)) missed.push(line);
+      } else pending.push(line);
     }
+    await flush();
     return missed;
   } finally { acts -= 1; }
 };

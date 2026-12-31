@@ -26,13 +26,15 @@ export function settings({ navigate, renamed = () => {} }) {
   tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", "settings"); tab.setAttribute("aria-selected", "false");
   $("cogent-tabs").append(tab);
   const invalid = new Set();
-  let owner, epoch = 0, loaded, draft = blank(), current, busy = false, uncertain = false, message = "";
+  let owner, epoch = 0, loaded, draft = blank(), current, busy = false, uncertain = false;
   const available = () => !!owner && !panel.hidden && !document.hidden;
   const changed = () => loaded && fields.filter(key => draft[key] !== loaded[key]);
-  const say = text => { message = text; $("settings-status").textContent = text; };
+  const say = text => { $("settings-status").textContent = text; };
   function paint() {
     for (const key of fields) {
       const input = $(`setting-${key}`);
+      if (!invalid.has(key)) input.removeAttribute("aria-invalid");
+      if (invalid.has(key)) continue;
       if (key === "memory_paused") input.checked = draft[key]; else input.value = draft[key];
       input.disabled = busy || !loaded || uncertain;
     }
