@@ -120,6 +120,7 @@ async function bear({ running = true, cogora = {}, onDevice = false, early = tru
   timers = [];
   globalThis.cogora = { speaks: true, hears: true, ...cogora };
   browsers.length = 0;
+  globalThis.spoken = [];
   page = new EventTarget(); // Earlier bears are gone.
   const element = new Babybear();
   if (!tab) element.setAttribute("always", "");
