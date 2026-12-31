@@ -25,7 +25,6 @@ import BabybearFace
                 image = looks.provider?.thumbnail(bear: choice.id, scheme: palette)
             }
             images[choice.id] = image
-            await Task.yield()
         }
     }
 }
