@@ -21,7 +21,7 @@ struct PDFThumbnailRow: View {
 // intrinsicContentSize. Own both metrics so pending and raster rows match.
 private final class PDFThumbnailImageView: NSImageView {
     override var intrinsicContentSize: NSSize { NSSize(width: 48, height: 60) }
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
+    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
 }
 
 private struct PDFThumbnailImage: NSViewRepresentable {
