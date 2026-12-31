@@ -466,7 +466,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     // against this same render shape before adding `helper_news`.
                     if from.is_some()
                         && talk.news_from.as_deref() == from
-                        && !talk.open.as_ref().is_some_and(|open| said["number"] == open.number.unwrap_or(asked))
+                        && !talk
+                            .open
+                            .as_ref()
+                            .is_some_and(|open| said["number"] == open.number.unwrap_or(asked))
                         && said["number"].as_u64().is_some_and(|n| n < asked)
                         && let Some(news) = said["helper_news"].as_str()
                     {
