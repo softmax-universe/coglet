@@ -4,6 +4,8 @@
 //!
 //! The sign-in is the one that `cloudflared` keeps. Nothing here opens a browser to get one,
 //! and the token stays in memory.
+mod upload;
+
 use super::turn_log::scrub;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -95,77 +97,6 @@ impl Cogent {
             settings,
             state: Mutex::default(),
             talk: Mutex::default(),
-        }
-    }
-    /// A bounded, lossy transport owned by the conversation-log writer, not a turn.
-    pub(super) fn log_sender(
-        self: &std::sync::Arc<Self>,
-    ) -> Option<std::sync::mpsc::SyncSender<Value>> {
-        if !self.settings.stream_turn_logs {
-            return None;
-        }
-        let (send, receive) = std::sync::mpsc::sync_channel(16);
-        let cogent = self.clone();
-        if std::thread::Builder::new()
-            .name("turn-log-upload".into())
-            .spawn(move || {
-                let mut state = State::default();
-                let mut paused: Option<Instant> = None;
-                for body in receive {
-                    if paused.is_some_and(|at| at.elapsed() < PAUSE) {
-                        eprintln!("turn log: dropped during backoff");
-                        continue;
-                    }
-                    // Never hold the conversation's request lock across telemetry I/O.
-                    if let Ok(shared) = cogent.state.try_lock() {
-                        if shared.token.is_some() {
-                            state.token.clone_from(&shared.token);
-                        }
-                        if shared.path.is_some() {
-                            state.path.clone_from(&shared.path);
-                        }
-                    }
-                    let result = cogent.upload_log(&mut state, &body);
-                    if let Err(why) = result {
-                        eprintln!("turn log: dropped ({why})");
-                        paused = Some(Instant::now());
-                    } else {
-                        paused = None;
-                    }
-                }
-            })
-            .is_err()
-        {
-            eprintln!("turn log: uploader unavailable");
-            return None;
-        }
-        Some(send)
-    }
-    fn upload_log(&self, state: &mut State, body: &Value) -> Result<(), &'static str> {
-        if state.token.is_none() {
-            state.token = Some(self.token()?);
-        }
-        if state
-            .path
-            .as_ref()
-            .is_none_or(|(_, at)| at.elapsed() >= WHOSE)
-        {
-            state.path = Some((self.whose(state)?, Instant::now()));
-        }
-        let path = &state.path.as_ref().ok_or("nobody")?.0;
-        let response = self.send(state, &format!("/v1/coglets{path}:logs"), Some(body))?;
-        match response.status().as_u16() {
-            204 => Ok(()),
-            status => {
-                if matches!(status, 300..=399 | 401) {
-                    state.token = None;
-                    state.path = None;
-                }
-                if matches!(status, 404 | 409) {
-                    state.path = None;
-                }
-                Err(refused(status))
-            }
         }
     }
     /// Notes a finished exchange, without what looks like a secret. `tell` sends it. `id` must
@@ -509,7 +440,7 @@ mod tests {
     }
 
     /// Answers each request with the next reply, and passes on what was asked.
-    fn cogora(replies: Vec<(u16, String)>) -> (String, mpsc::Receiver<(String, Value)>) {
+    pub(super) fn cogora(replies: Vec<(u16, String)>) -> (String, mpsc::Receiver<(String, Value)>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (tell, told) = mpsc::channel();
@@ -540,7 +471,7 @@ mod tests {
         });
         (url, told)
     }
-    fn tool(dir: &tempfile::TempDir, script: &str) -> PathBuf {
+    pub(super) fn tool(dir: &tempfile::TempDir, script: &str) -> PathBuf {
         let path = dir.path().join("cloudflared");
         std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -561,17 +492,8 @@ mod tests {
             ),
         )
     }
-    fn whose() -> (u16, String) {
+    pub(super) fn whose() -> (u16, String) {
         (200, json!({"path": "/user/dana/cogent-web"}).to_string())
-    }
-
-    #[test]
-    fn log_streaming_is_opt_in() {
-        let settings: Settings = serde_json::from_value(json!({"cloudflared":"/missing"})).unwrap();
-        assert!(!settings.stream_turn_logs);
-        let cogent = std::sync::Arc::new(Cogent::new(settings));
-        assert!(cogent.log_sender().is_none());
-        assert!(cogent.state.lock().unwrap().token.is_none());
     }
 
     #[test]
