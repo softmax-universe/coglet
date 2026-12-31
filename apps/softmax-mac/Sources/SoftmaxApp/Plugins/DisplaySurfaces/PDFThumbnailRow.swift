@@ -6,20 +6,28 @@ struct PDFThumbnailRow: View {
     let page: Int
     var body: some View {
         HStack {
-            Group {
-                if let image = thumbnails.images[page] {
-                    Image(nsImage: image).resizable().scaledToFit()
-                        .accessibilityIdentifier("pdf-thumbnail-image-\(page)")
-                } else {
-                    // Same geometry before/after rendering; page navigation never waits.
-                    RoundedRectangle(cornerRadius: 3).strokeBorder(.primary, lineWidth: 1)
-                        .overlay(Image(systemName: "doc").foregroundStyle(.primary))
-                        .accessibilityIdentifier("pdf-thumbnail-placeholder-\(page)")
-                }
-            }.frame(width: 48, height: 60).accessibilityHidden(true)
+            PDFThumbnailImage(image: thumbnails.images[page], page: page)
+                .frame(width: 48, height: 60).accessibilityHidden(true)
             PDFSearchStatusLabel(status: "Page \(page)", identifier: "pdf-thumbnail-label-\(page)")
         }
         .onAppear { thumbnails.show(page) }
         .onDisappear { thumbnails.hide(page) }
+    }
+}
+
+private struct PDFThumbnailImage: NSViewRepresentable {
+    let image: NSImage?
+    let page: Int
+    @Environment(\.colorScheme) private var scheme
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.imageScaling = .scaleProportionallyUpOrDown
+        return view
+    }
+    func updateNSView(_ view: NSImageView, context: Context) {
+        view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        view.contentTintColor = surfaceColor(light: SoftmaxDesignTokens.Light.ink, dark: SoftmaxDesignTokens.Dark.ink)
+        view.image = image ?? NSImage(systemSymbolName: "doc", accessibilityDescription: nil)
+        view.setAccessibilityIdentifier("pdf-thumbnail-\(image == nil ? "placeholder" : "image")-\(page)")
     }
 }
