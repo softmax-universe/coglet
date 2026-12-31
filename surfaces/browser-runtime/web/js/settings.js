@@ -21,7 +21,10 @@ const errors = { 401: "Sign in again to edit settings.", 403: "These settings ar
   503: "Settings are temporarily unavailable." };
 
 export function settings({ navigate, renamed = () => {} }) {
-  const $ = id => document.getElementById(id), panel = $("settings"), tab = $("tab-settings");
+  const $ = id => document.getElementById(id), panel = $("settings");
+  const tab = Object.assign(document.createElement("button"), { id: "tab-settings", type: "button", textContent: "Settings", hidden: true, tabIndex: -1 });
+  tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", "settings"); tab.setAttribute("aria-selected", "false");
+  $("cogent-tabs").append(tab);
   const invalid = new Set();
   let owner, epoch = 0, loaded, draft = blank(), current, busy = false, uncertain = false, message = "";
   const available = () => !!owner && !panel.hidden && !document.hidden;
