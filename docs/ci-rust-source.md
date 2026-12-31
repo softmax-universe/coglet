@@ -18,8 +18,8 @@ runs no Mac job when `main` is already qualified, finishes the active run, keeps
 the latest pending one, and inspects the full diff since the last fully
 qualified scheduled run. A red run is found up to two hours plus queue and run
 time after the merge. The non-required `softmax-mac-deep-signal` check repeats
-the latest scheduled result on each `main` push until a later run passes. Relevant or uncertain changes still select all four native
-jobs. This scheduling change does not replace the newest-main invariant in
+the latest scheduled result on each `main` push until a later run passes.
+Relevant or uncertain changes still select all four native jobs. This scheduling change does not replace the newest-main invariant in
 AGENTS.md or OPTIMIZE.md. A labelled PR run of Softmax Mac deep selects from the
 PR's own diff. No merge-group event starts these deep workflows.
 Repeated manual Mac dispatches reuse only successful exact-checkout-SHA evidence
