@@ -33,6 +33,8 @@ export function diary({ navigate }) {
     $("diary-create").disabled = busy || !loaded || blocked || !valid();
     $("diary-refresh").disabled = busy;
     $("diary-reconcile").hidden = !blocked || !fetched; $("diary-reconcile").disabled = busy;
+    const ids = new Set((loaded?.entries ?? []).map(entry => entry.id));
+    for (const id of notes.keys()) if (!ids.has(id)) notes.delete(id);
     const list = $("diary-entries"); list.replaceChildren();
     for (const entry of loaded?.entries ?? []) {
       const item = document.createElement("li"); item.dataset.id = entry.id;
