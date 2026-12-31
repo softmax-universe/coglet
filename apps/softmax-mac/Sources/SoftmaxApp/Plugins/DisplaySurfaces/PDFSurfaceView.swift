@@ -53,8 +53,11 @@ import SwiftUI
         return PDFSurfaceSession(snapshot: snapshot, worker: worker)
     }
 
-    init(snapshot: PDFPreparationWorker.Snapshot, worker: PDFSearchWorker = PDFSearchWorker()) {
+    init(snapshot: PDFPreparationWorker.Snapshot, worker: PDFSearchWorker = PDFSearchWorker(),
+         thumbnailWorker: PDFThumbnailWorker = PDFThumbnailWorker()) {
         self.worker = worker
+        let preparedDocument = snapshot.takeDocument()
+        thumbnails = PDFThumbnails(data: snapshot.data, pages: preparedDocument?.pageCount ?? 0, worker: thumbnailWorker)
         super.init()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
