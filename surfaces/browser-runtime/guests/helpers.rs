@@ -177,13 +177,7 @@ fn save<H: Host>(ctx: &mut Context<'_, H>, state: &mut State) -> Result<(), Host
     let old = state.errands.len().saturating_sub(MAX_KEPT);
     state.errands.drain(..old);
     let old = state.pending.len().saturating_sub(MAX_KEPT);
-    // Eviction retires the entire request, including any authority to deliver a held
-    // answer. Never leave an errand alive after losing its request's privacy scope.
-    for pending in state.pending.drain(..old) {
-        state
-            .errands
-            .retain(|e| e.id != pending.id || e.helper != pending.helper);
-    }
+    state.pending.drain(..old);
     let old = state.news.len().saturating_sub(MAX_KEPT);
     state.news.drain(..old);
     let bytes = serde_json::to_vec(state).map_err(|_| HostError::InvalidArgument)?;
