@@ -23,9 +23,19 @@ pub(super) struct Raised {
     answer: Option<Value>,
     /// To whom it went last, and when.
     sent: Option<(String, u64)>,
+    /// Identity evidence present before the first send. Never learned from an answer
+    /// or filled in when replaying a path-only record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<Binding>,
     /// The answer of the policy. It stays here after it was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ours: Option<Ours>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Binding {
+    route: String,
+    coglet: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -156,9 +166,9 @@ impl<P: Policy> Group<P> {
             return cx.log(format!("{} from {} has no id", m.kind, m.from));
         };
         if m.kind == "exception.handled" {
-            return self.handled(state, &m.from, id, &m.body["result"], cx);
+            return self.handled(state, &m, id, &m.body["result"], cx);
         }
-        let member = state.members.iter().find(|(_, x)| x.path == m.from);
+        let member = state.members.iter().find(|(_, x)| !x.coglet.is_empty() && x.coglet == m.from_id);
         let member = member.map(|(name, _)| name.clone());
         if member.is_none() && !self.config.guards.contains(&m.from) {
             return cx.log(format!("ignored {} from {}", m.kind, m.from));
@@ -304,7 +314,10 @@ impl<P: Policy> Group<P> {
             return;
         };
         // One that lost the job has none, and another one that takes over asks again.
-        let has = job.is_none_or(|job| has(state, &coglet, job));
+        let member = state.members.values().chain(state.guarded.values())
+            .find(|m| !m.coglet.is_empty() && m.coglet == coglet);
+        let route = member.map(|m| m.path.clone());
+        let has = route.is_some() && job.is_none_or(|job| has(state, &coglet, job));
         let kind = |r: &Raised| serde_json::from_value(r.body["kind"].clone()).ok();
         let ours = state.raised.get(id).filter(|r| r.ours.is_some());
         let ours = ours.and_then(kind);
@@ -324,13 +337,21 @@ impl<P: Policy> Group<P> {
                 *request.handled.entry(kind).or_default() += 1;
             }
         }
-        answer(cx, &path, &theirs, result);
+        answer(cx, route.as_deref().unwrap_or(&path), &theirs, result);
     }
 
     /// The answer to an exception of this group from whoever it was sent to.
-    fn handled(&self, state: &mut State, from: &str, id: &str, result: &Value, cx: &mut Cx) {
+    fn handled(&self, state: &mut State, message: &Message, id: &str, result: &Value, cx: &mut Cx) {
         let raised = state.raised.get(id).filter(|r| r.is_open());
-        let raised = raised.filter(|r| r.sent.as_ref().is_some_and(|(to, _)| to == from));
+        let Some(raised) = raised else { return; };
+        let Some(binding) = &raised.binding else {
+            return cx.log(format!("legacy_binding_missing: {id}"));
+        };
+        let raised = Some(raised).filter(|r| {
+            !binding.coglet.is_empty() && binding.coglet == message.from_id
+                && r.sent.as_ref().is_some_and(|(to, _)| *to == binding.route)
+                && self.config.raise_to.as_ref() == Some(&binding.route)
+        });
         let Some(source) = raised.map(|r| r.source.clone()) else {
             return;
         };
@@ -426,6 +447,12 @@ impl<P: Policy> Group<P> {
             let body = json!({"about": {"coglet": path}, "kind": "fault", "message": message});
             raise(state, body, Source::Own { name }, None);
         }
+        // Members are bound by host Create/Read outcomes; guarded peers by
+        // host-attested messages at configured guard routes. Snapshot only evidence
+        // already present when this question is first sent, never on a replay.
+        let binding = state.members.values().chain(state.guarded.values())
+            .find(|m| m.path == *to && !m.coglet.is_empty())
+            .map(|m| Binding { route: to.clone(), coglet: m.coglet.clone() });
         for (id, raised) in &mut state.raised {
             let last = raised.sent.as_ref();
             let elsewhere = last.filter(|(at, _)| at != to);
@@ -435,6 +462,12 @@ impl<P: Policy> Group<P> {
             }
             if let Some((old, _)) = elsewhere {
                 cx.send(old, "exception.withdrawn", json!({"id": id}));
+            }
+            if raised.sent.is_none() {
+                raised.binding = binding.clone();
+            }
+            if raised.binding.is_none() {
+                cx.log(format!("legacy_binding_missing: {id}"));
             }
             raised.sent = Some((to.clone(), cx.now));
             let mut body = raised.body.clone();
@@ -470,6 +503,7 @@ fn raise(state: &mut State, body: Value, source: Source, ours: Option<Ours>) {
         source,
         answer: None,
         sent: None,
+        binding: None,
         ours,
     };
     state.raised.insert(id, raised);
