@@ -27,8 +27,21 @@ import XCTest
         var frames: [String: CGRect] = [:]
         let surface = scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface
         let size = NSSize(width: width, height: 540)
-        let host = NSHostingView(rootView: DisplaySurfacesSettings(model: model, layoutFrameChanged: { frames[$0] = $1 })
-            .padding(20)
+        let row = DisplaySurfacesSettings(model: model, layoutFrameChanged: { frames[$0] = $1 })
+        let host = NSHostingView(rootView: Group {
+            if width == 579 {
+                // The actual grouped Form proposal at the minimum Settings window size,
+                // including native row insets (not just a generously sized bare row).
+                Form {
+                    Section { row.listRowBackground(surface) }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+            } else {
+                row.padding(20)
+            }
+        }
+            .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(surface)
             .modifier(SoftmaxTheme(paintsBackground: false))
