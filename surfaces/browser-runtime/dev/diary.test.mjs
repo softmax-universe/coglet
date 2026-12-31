@@ -217,7 +217,15 @@ try {
   assert.equal((await act(page, ["diary-create"])).did, 0); assert.equal(accounts.get("ann").entries.length, 90);
   malformed = true;
   assert.equal((await act(page, ["diary-refresh"])).did, 0); assert.match(await status(page), /Invalid/); malformed = false;
+  await page.locator("#diary-entries .diary-body").first().hover();
+  const privatePointer = await page.evaluate(async () => {
+    const { Pointer } = await import('/runtime/js/playground/pointer.js');
+    const pointer = new Pointer(() => true);
+    return pointer.name(document.querySelector('#diary-entries .diary-body'), 0, 0);
+  });
+  assert.equal(privatePointer, undefined);
   await act(page, ["navigate talk"]);
+  assert.doesNotMatch((await bridge(page, [], "page.describe")).result.text, /no capacity|Held write|adapter note/);
   assert.equal((await act(page, ["diary-create", `diary-pin ${id} true`])).did, 0);
   assert.equal((await act(page, ["weather snow"])).did, 1);
   await page.evaluate(() => Object.defineProperty(document, "hidden", { configurable: true, value: true }));
