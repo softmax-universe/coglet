@@ -1,3 +1,4 @@
+import Network
 import SoftmaxCore
 import XCTest
 @testable import Softmax
