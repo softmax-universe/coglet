@@ -1113,7 +1113,11 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["settings.tab.permissions"].exists)
         input("firstDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("firstReturn") { settings.typeKey(.return, modifierFlags: []) }
-        XCTAssertTrue(settings.buttons["settings.hotkey.record"].exists, "Focused search Down must select Voice & Shortcuts")
+        XCTAssertEqual(settings.staticTexts["settings.detail.title"].label, "Avatar",
+                       "Focused search Down must select Avatar")
+        input("avatarDown") { settings.typeKey(.downArrow, modifierFlags: []) }
+        input("avatarReturn") { settings.typeKey(.return, modifierFlags: []) }
+        XCTAssertTrue(settings.buttons["settings.hotkey.record"].exists, "Next Down must select Voice & Shortcuts")
         input("secondDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("secondReturn") { settings.typeKey(.return, modifierFlags: []) }
         XCTAssertTrue(settings.buttons["settings.permissions.grant_all"].exists, "Second Down must select Permissions")
