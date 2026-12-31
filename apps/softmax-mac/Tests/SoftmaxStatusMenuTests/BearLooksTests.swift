@@ -153,6 +153,11 @@ final class BearLooksTests: XCTestCase {
         let model = ShellModel(testing: true)
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
         model.selectedTab = .avatar
+        // This isolated host has no AppDelegate to install window ownership.
+        // Match the real Settings owner; mounting tiles alone grants no route.
+        model.appSurfaceRoute = { $0 == "settings" ? model.selectedTab.rawValue : nil }
+        model.appInteractionAllowed = { $0 == "settings" }
+        defer { model.appSurfaceRoute = nil; model.appInteractionAllowed = nil }
         let host = NSHostingView(rootView: AvatarSettings(looks: model.bears, model: model))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 1000),
                               styleMask: [.titled], backing: .buffered, defer: false)
