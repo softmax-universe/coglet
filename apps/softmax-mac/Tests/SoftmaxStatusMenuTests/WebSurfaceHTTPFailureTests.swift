@@ -271,6 +271,7 @@ final class HTTPFixture {
     func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)\(path)")! }
 
     private func accept(_ connection: NWConnection) {
+        guard !stopped else { connection.cancel(); return }
         connections.append(connection)
         connection.start(queue: .main)
         receive(connection, bytes: Data())
