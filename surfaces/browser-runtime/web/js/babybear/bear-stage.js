@@ -70,9 +70,10 @@ export class Stage3D {
   show(name, clock = performance.now() / 1000) {
     this.name = name; this.since = clock; this.#still = undefined;
     if (!this.#player) return;
+    const loop = this.#assets.lib.find(name, this.#model.h.num).loop;
     this.#player.stop();
-    this.#player.setBase(LOOPS.includes(name) ? name : "idle");
-    if (!LOOPS.includes(name)) this.#player.play(name);
+    this.#player.setBase(loop ? name : "idle");
+    if (!loop) this.#player.play(name);
   }
   /** `level` is the loudness of the voice being played, 0...1, or null. */
   pause() { this.#last = undefined; }
@@ -95,14 +96,20 @@ export class Stage3D {
             this.show(this.name, this.since); this.#last = undefined;
             this.#player.advance(0.25);
           }
-          player = this.#player; player.level = level;
+          player = this.#player; player.level = level; player.gaze = signals.gaze ?? null;
           player.advance(this.#last === undefined ? 0 : clock - this.#last);
         }
+        player.zip = signals.zip === true;
         const size = this.canvas.width, g = this.canvas.getContext("2d");
         this.#renderer.draw(size, lib, scheme, player);
         if (!this.#renderer.lost) {
           this.#last = clock; this.canvas.dataset.renderer = "3d";
           g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, size, size); g.drawImage(this.#renderer.canvas, 0, 0);
+          if (this.#renderer.zipLine) {
+            const [a, b] = this.#renderer.zipLine;
+            g.strokeStyle = "#777"; g.lineWidth = Math.max(2, size / 100); g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+            for (let i = 0; i <= 8; i++) { const x = a[0] + (b[0]-a[0])*i/8, y = a[1] + (b[1]-a[1])*i/8; g.beginPath(); g.moveTo(x,y-size/160); g.lineTo(x,y+size/160); g.stroke(); }
+          }
           return;
         }
       } catch (e) { this.#fail(e); }
