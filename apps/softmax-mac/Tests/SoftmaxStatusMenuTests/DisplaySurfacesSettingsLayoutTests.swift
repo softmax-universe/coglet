@@ -1,0 +1,130 @@
+import AppKit
+import SoftmaxCore
+import SwiftUI
+import XCTest
+@testable import Softmax
+
+/// Dedicated to the entry row, not the file picker or its PDF behavior.
+@MainActor final class DisplaySurfacesSettingsLayoutTests: XCTestCase {
+    func testActionsAndStatusFitEveryTextSizeAndStateWithOneXContrast() throws {
+        // Settings opens at 760 × 540; Windows.swift reserves 181 pt for its sidebar.
+        // Also exercise a narrower detail proposal so the action pair must stack.
+        for width in [579.0, 360.0] {
+            for enabled in [true, false] {
+                for scale in [1.0, 1.3, 1.6] {
+                    for scheme in [ColorScheme.light, .dark] {
+                        try check(width: width, enabled: enabled, scale: scale, scheme: scheme)
+                    }
+                }
+            }
+        }
+    }
+
+    private func check(width: CGFloat, enabled: Bool, scale: Double, scheme: ColorScheme) throws {
+        let context = "width=\(width) enabled=\(enabled) scale=\(scale) \(scheme)"
+        let model = ShellModel(testing: true)
+        model.displaySurfaces.setEnabled(enabled)
+        var frames: [String: CGRect] = [:]
+        let surface = scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface
+        let size = NSSize(width: width, height: 540)
+        let host = NSHostingView(rootView: DisplaySurfacesSettings(model: model, layoutFrameChanged: { frames[$0] = $1 })
+            .padding(20)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .background(surface)
+            .modifier(SoftmaxTheme(paintsBackground: false))
+            .environment(\.groupedSettingsText, true)
+            .environment(\.softmaxTextScale, scale)
+            .environment(\.displayScale, 1)
+            .environment(\.colorScheme, scheme))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        host.frame = NSRect(origin: .zero, size: size)
+        window.orderBack(nil)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        window.display()
+
+        let viewport = host.bounds.insetBy(dx: 19.5, dy: 19.5)
+        for id in ["title", "status", "url", "file"] {
+            let frame = try XCTUnwrap(frames[id], "\(context) \(id)")
+            XCTAssertGreaterThan(frame.width, 0, context)
+            XCTAssertGreaterThan(frame.height, 0, context)
+            XCTAssertTrue(viewport.contains(frame), "\(context) \(id): \(frame)")
+        }
+        let title = try XCTUnwrap(frames["title"])
+        let status = try XCTUnwrap(frames["status"])
+        let url = try XCTUnwrap(frames["url"])
+        let file = try XCTUnwrap(frames["file"])
+        XCTAssertFalse(url.intersects(file), context)
+        for action in [url, file] {
+            XCTAssertFalse(action.intersects(title), context)
+            XCTAssertFalse(action.intersects(status), context)
+        }
+        XCTAssertFalse(title.intersects(status), context)
+        let statusText = enabled ? "0 open (max \(DisplaySurfaceManager.maxSurfaces))."
+            : "Turn on the Display surfaces plugin in Settings → Plugins."
+        let font = NSFont.systemFont(ofSize: SettingsTypography.subtitleSize * scale, weight: .semibold)
+        let needed = (statusText as NSString).boundingRect(
+            with: NSSize(width: status.width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]).height
+        XCTAssertGreaterThanOrEqual(status.height + 1, needed, context)
+        if !enabled && width == 360 && scale == 1.6 {
+            XCTAssertGreaterThan(status.height, NSLayoutManager().defaultLineHeight(for: font) * 1.5, context)
+            XCTAssertGreaterThanOrEqual(min(url.minY, file.minY), status.maxY, context)
+            XCTAssertGreaterThanOrEqual(file.minY, url.maxY, context)
+        }
+
+        func buttons(_ view: NSView) -> [NSButton] {
+            (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) }
+        }
+        let native = buttons(host)
+        for label in ["Open URL in Surface…", "Open File in Surface…"] {
+            let button = try XCTUnwrap(native.first { $0.title == label }, context)
+            XCTAssertEqual(button.isEnabled, enabled, context)
+            let textFont = try XCTUnwrap(button.font)
+            let labelSize = (label as NSString).size(withAttributes: [.font: textFont])
+            XCTAssertGreaterThanOrEqual(button.bounds.width, labelSize.width, "Complete label: \(context)")
+            XCTAssertGreaterThanOrEqual(button.bounds.height + 1, labelSize.height, context)
+            XCTAssertTrue(host.bounds.contains(button.convert(button.bounds, to: host)), context)
+        }
+        let ids = model.appControls.registrationInventory().map(\.id)
+        for id in ["settings.connections.display_surface_open_url", "settings.connections.display_surface_open_file"] {
+            XCTAssertEqual(ids.filter { $0 == id }.count, 1, "One visible local-only registration: \(context)")
+        }
+
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil,
+            pixelsWide: Int(width), pixelsHigh: 540, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size // explicitly 1x, even on a Retina CI screen
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let background = try luminance(bitmap, x: Int(width) - 4, y: 536)
+        XCTAssertEqual(background < 0.5, scheme == .dark, context)
+        // Native disabled controls are WCAG-exempt; status/title must remain readable
+        // in both states. Enabled button labels must also retain readable ink.
+        for id in enabled ? ["title", "status", "url", "file"] : ["title", "status"] {
+            let frame = try XCTUnwrap(frames[id])
+            var readable = 0
+            for y in max(0, Int(frame.minY))..<min(540, Int(frame.maxY)) {
+                for x in max(0, Int(frame.minX))..<min(Int(width), Int(frame.maxX)) {
+                    let ink = try luminance(bitmap, x: x, y: y)
+                    if (max(ink, background) + 0.05) / (min(ink, background) + 0.05) >= 4.5 { readable += 1 }
+                }
+            }
+            XCTAssertGreaterThan(readable, 20, "1x readable ink \(id) \(context)")
+        }
+    }
+
+    private func luminance(_ bitmap: NSBitmapImageRep, x: Int, y: Int) throws -> Double {
+        let rgb = try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        func linear(_ v: CGFloat) -> Double {
+            v <= 0.04045 ? Double(v) / 12.92 : pow((Double(v) + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
+            + 0.0722 * linear(rgb.blueComponent)
+    }
+}
