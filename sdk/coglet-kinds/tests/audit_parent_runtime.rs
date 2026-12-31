@@ -48,5 +48,10 @@ fn authenticated_parent_summary_reaches_persisted_journal_and_replays() {
     h.send(PARENT,CHILD,"cogent_opt.audit_summary",wrong);
     h.send(FACE,PARENT,"cogent.ask",request(3));
     h.until(|h|h.state(CHILD)["native"]["summary_cursor"]==3);
+    h.denied_sends.insert(CHILD.into());
+    h.send(FACE,PARENT,"cogent.ask",request(4));
+    h.until(|h|h.outside.iter().any(|(_,_,b)| b["number"]==4 && b["audit_summary"]["status"]=="failed"));
+    assert_eq!(h.state(CHILD)["native"]["summary_cursor"],3);
+    h.replay_wal(&p);h.replay_wal(&c);
     assert!(h.faults.is_empty());
 }
