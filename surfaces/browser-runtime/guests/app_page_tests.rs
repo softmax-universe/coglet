@@ -107,6 +107,7 @@ fn a_promise_without_an_action_is_said_to_have_failed_and_is_not_kept() {
     for reply in [
         "Okay.",
         "I'm here.",
+        "I can open lanes and switch the theme.",
         "The garden is open. I can switch the theme too.",
         "No control has that name. If you want, I can open the garden lane.",
         "I can open the garden or the home. Which one",
