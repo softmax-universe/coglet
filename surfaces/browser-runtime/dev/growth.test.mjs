@@ -97,7 +97,7 @@ test("display is latest first from an oldest-first source and uses reported metr
     success: { latest: 96, delta: 8 }, p50: { latest: 820, delta: -380 },
   });
   const { text } = render({ entries: source });
-  assert.match(text, /success 88% · p50 1200 ms|turns 3 · success 88% · p50 1200 ms/);
+  assert.match(text, /turns 3 · success 88% · p50 1200 ms/);
   assert.ok(!text.includes("idle"));
 });
 
