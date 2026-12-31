@@ -216,7 +216,9 @@ fn previous_raised_schema_reads_new_state_and_rollback_keeps_pending_question() 
     for key in ["body", "source", "answer", "sent"] {
         assert_eq!(rollback[key], before[key]);
     }
-    lane.state.raised.insert(id.clone(), serde_json::from_value(rollback).unwrap());
+    lane.state
+        .raised
+        .insert(id.clone(), serde_json::from_value(rollback).unwrap());
     restart(&mut lane);
     assert!(lane.gate(&id, &yes()).is_empty());
     assert!(lane.state.raised[&id].is_open());

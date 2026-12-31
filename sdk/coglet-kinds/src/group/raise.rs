@@ -168,7 +168,9 @@ impl<P: Policy> Group<P> {
             && self.config.raise_to.as_ref() == Some(&m.from)
             && !m.from_id.is_empty()
         {
-            for raised in state.raised.values_mut().filter(|r| r.sent.is_none() || r.binding.as_ref().is_some_and(|b| b.route != m.from)) {
+            for raised in state.raised.values_mut().filter(|r| {
+                r.sent.is_none() || r.binding.as_ref().is_some_and(|b| b.route != m.from)
+            }) {
                 raised.binding = Some(Binding {
                     route: m.from.clone(),
                     coglet: m.from_id.clone(),
@@ -506,7 +508,8 @@ impl<P: Policy> Group<P> {
                 cx.send(old, "exception.withdrawn", json!({"id": id}));
             }
             if (raised.sent.is_none() && raised.binding.is_none())
-                || raised.binding.as_ref().is_some_and(|b| b.route != *to) {
+                || raised.binding.as_ref().is_some_and(|b| b.route != *to)
+            {
                 raised.binding = binding.clone();
                 if raised.binding.is_none() {
                     cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
