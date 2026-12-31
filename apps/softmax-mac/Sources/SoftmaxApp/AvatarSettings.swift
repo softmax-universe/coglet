@@ -45,10 +45,14 @@ struct AvatarSettings: View {
     var body: some View {
         Section {
             Group {
-                if freezeMotion, let image = pictures.images[looks.bear] {
+                if freezeMotion {
                     // Native captures use the same settled pose as the tiles,
                     // without a live Canvas/Metal layer in the Form preview.
-                    Image(decorative: image, scale: 2).resizable().scaledToFit()
+                    if let image = pictures.images[looks.bear] {
+                        Image(decorative: image, scale: 2).resizable().scaledToFit()
+                    } else {
+                        Color.clear
+                    }
                 } else {
                     BearAvatarView(looks: looks, behaviour: BearBehaviour.resting, intensity: 1, mouth: 0,
                         mode: .quiet, level: 0, still: freezeMotion || reduceMotion, visible: true) {
