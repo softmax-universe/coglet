@@ -180,6 +180,8 @@ try {
     assert.equal((await act(page, ['log-refresh'])).did, 0);
     assert.match(await status(page), /unavailable/); assert.equal(await page.locator('#log-entries li').count(), 0);
   }
+  denied = 403;
+  assert.equal((await act(page, ['navigate talk', 'navigate log'])).did, 1); // no success for failed fetch on navigation
   denied = 0; malformed = true;
   assert.equal((await act(page, ['log-refresh'])).did, 0); assert.match(await status(page), /Invalid/); malformed = false;
   let done = false;
