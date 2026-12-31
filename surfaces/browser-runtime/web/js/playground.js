@@ -1,6 +1,7 @@
 // The page where a visitor plays with a Cogent that would like to be adopted, and the den
 // where it lives once it is. pages/playground.html has the markup, playground/world.js the
 // world, and Cogora's crates/cogorad/src/connect.rs the other side of /v1/connect.
+import { settings } from "./settings.js";
 import { customize } from "./customize.js";
 import { wear } from "./babybear/looks.js";
 import { adopt, signIn } from "./adopt.js";
@@ -21,6 +22,8 @@ const bear = document.querySelector("coglet-babybear");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const connect = (method, path = "") => fetch(`/v1/connect${path}`, { method, headers: { "content-type": "application/json" } });
 const world = new World(bear);
+let looks;
+const ownerSettings = settings({ navigate: where => looks?.navigate(where) ?? false, renamed: name => world.call(name) });
 const pointer = new Pointer(() => world.state.place === "den");
 if (location.hash) history.scrollRestoration = "manual";
 let who = { state: "nobody" }; // what GET /v1/connect says
@@ -39,7 +42,7 @@ const tell = (text) => { if (away) $("wrong").textContent = text; else bear.say(
 $("act").querySelector("button").addEventListener("click", async () => {
   const lines = $("what").value.split("\n").map((line) => line.replace(/^[\s>-]+/, "").trim()).filter(Boolean).slice(0, 40);
   $("did").textContent = "";
-  const missed = await world.act(lines);
+  const missed = await bear.act(lines);
   $("did").textContent = `Did ${lines.length - missed.length} of ${lines.length}.${missed.length ? ` Not understood: ${missed.join("; ")}` : ""}`;
 });
 world.addEventListener("change", () => { if (away) $("how").textContent = world.guide(); });
@@ -136,12 +139,19 @@ addEventListener("click", ({ target, clientX, clientY, detail }) => {
 });
 bear.page = (unasked, voice) => {
   const picked = unasked ? "" : String(getSelection()).trim().slice(0, 500);
-  return world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
+  return ownerSettings.describe() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 bear.act = async (lines) => {
   since = [];
   acts += 1;
-  return world.act(lines).finally(() => { acts -= 1; });
+  try {
+    const missed = [];
+    for (const line of lines) {
+      if (/^(setting(?: |s-)|navigate )/.test(line)) { if (!await ownerSettings.act(line)) missed.push(line); }
+      else missed.push(...await world.act([line]));
+    }
+    return missed;
+  } finally { acts -= 1; }
 };
 // The bubble must not claim completion before the live geometry check finishes.
 bear.beforeAnswer = async (actions) => {
@@ -160,6 +170,7 @@ async function greet() {
   if (met?.ok) {
     const before = who.cogent;
     who = await met.json();
+    ownerSettings.session(who);
     if (before && who.cogent !== before) return again(); // Signed out meanwhile. Nothing here is the new one's.
     if (world.home !== (who.state === "account")) return again(); // Before anything here replaces what that one has.
     const mine = saved();
@@ -208,7 +219,7 @@ bear.addEventListener("cogent-ready", async () => {
   if (there?.at > at) load(world.joined(there));
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
-watch(({ event }) => { if (event === "disconnected" || event === "terminated") running = false; });
+watch(({ event }) => { if (event === "signed-out") ownerSettings.session(undefined); if (event === "disconnected" || event === "terminated") running = false; });
 for (const each of document.querySelectorAll("[data-actions]")) {
   each.addEventListener("click", async () => {
     touched = true;
@@ -273,8 +284,9 @@ $("tag").addEventListener("click", () => {
 for (const each of document.querySelectorAll("[data-over]")) each.addEventListener("click", async () => {
   // Said beside the button: with another bear here, `tell` writes on papers that a den hides.
   $("stayed").textContent = "";
+  ownerSettings.session(undefined);
   const left = await connect("POST", "/sign-out").catch(() => undefined);
-  if (!left?.ok) return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again.");
+  if (!left?.ok) { ownerSettings.session(who); return void ($("stayed").textContent = "Signing out did not work, so you may still be signed in. Please try again."); }
   try { localStorage.removeItem("playground nobody"); } catch { /* Storage may be blocked. */ }
   location.replace(location.pathname);
 });
@@ -307,6 +319,7 @@ async function begin() {
   came = location.hash.slice(1);
   if (came) history.replaceState(null, "", location.pathname);
   who = await connect("GET").then((r) => r.json()).catch(() => who);
+  ownerSettings.session(who);
   world.home = who.state === "account";
   if (came === "adopted" && !saved()) {
     // They had only played before they signed in, and their Cogent is as new as the account.
@@ -326,7 +339,8 @@ async function begin() {
   ready = true;
   knows();
   wear(bear);
-  customize({ bear, meet });
+  looks = customize({ bear, meet, onNavigate: where => { if (where === "settings") ownerSettings.refresh(); } });
+  if (world.home) { $("tab-talk").textContent = "Home"; $("tab-customize").textContent = "Avatar"; }
   document.body.classList.add("ready");
   photos().catch(() => {}); // The page works without, and may be left before they are there.
   await known;
@@ -373,6 +387,7 @@ async function hello() {
 /** That bear speaks for the Cogent of this session, which may be newer than this page. */
 async function current() {
   const now = await connect("GET").then((r) => r.ok ? r.json() : who).catch(() => who);
+  ownerSettings.session(now);
   if (now.state === who.state && now.cogent === who.cogent) return;
   if (now.state === "nobody") again(); else meet();
 }

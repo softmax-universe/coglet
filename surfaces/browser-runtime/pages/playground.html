@@ -292,6 +292,21 @@
     #look-status { min-width: 0; overflow-wrap: anywhere; }
     #look-save:disabled, #look-undo:disabled { background: var(--card); color: var(--muted); border-color: var(--line); opacity: .55; }
   }
+  /* Inline with the generated page: no separate stylesheet request. */
+  #settings { max-width: 760px; margin: auto; padding: 2rem var(--edge) calc(var(--bear) + 5rem); }
+  #settings h1 { color: var(--accent); }
+  #settings .settings-fields { display: grid; gap: 1rem; margin: 1.5rem 0; }
+  #settings label { display: grid; gap: .35rem; font-weight: 500; }
+  #settings input:not([type=checkbox]), #settings textarea { width: 100%; min-width: 0; background: #0c2521; border: 1px solid #39766b; border-radius: 10px; padding: .65rem; }
+  #settings textarea { min-height: 7rem; resize: vertical; }
+  #settings input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+  #settings .pause { grid-template-columns: auto 1fr; align-items: center; }
+  #settings small, #settings-status { color: var(--muted); overflow-wrap: anywhere; }
+  .settings-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+  #settings button { min-height: 44px; border-radius: 10px; }
+  #settings-save { background: #0b4f4a; color: #96f7e4; }
+  #settings :disabled { opacity: .55; cursor: default; }
+  .editing-settings #box, .editing-settings #hat { display: none !important; }
 </style>
 </head>
 <body>
@@ -302,8 +317,31 @@
 <nav aria-label="Your Cogent" role="tablist" id="cogent-tabs">
   <button id="tab-talk" type="button" role="tab" aria-controls="talk-content" aria-selected="true">Talk</button>
   <button id="tab-customize" type="button" role="tab" aria-controls="customize" aria-selected="false" tabindex="-1">Customize</button>
+  <button id="tab-settings" type="button" role="tab" aria-controls="settings" aria-selected="false" tabindex="-1" hidden>Settings</button>
 </nav>
 <main>
+  <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h1>Your Cogent's settings</h1>
+    <p class="lead">A little about your companion, and how it remembers. Changes stay here until you save.</p>
+    <div class="settings-fields">
+      <label>Name <input id="setting-name" autocomplete="off" aria-describedby="settings-name-help"></label>
+      <small id="settings-name-help">Up to 24 characters: letters, digits, spaces, hyphens and apostrophes.</small>
+      <label>About <textarea id="setting-about" aria-describedby="settings-about-help"></textarea></label>
+      <small id="settings-about-help">Up to 280 characters.</small>
+      <label>Pronouns <input id="setting-pronouns" autocomplete="off" aria-label="Pronouns, up to 32 characters"></label>
+      <label>Voice <input id="setting-voice" autocomplete="off" aria-label="Voice, up to 32 characters"></label>
+      <label>Standing instructions <textarea id="setting-standing_instructions" aria-describedby="settings-instructions-help"></textarea></label>
+      <small id="settings-instructions-help">Up to 2,000 characters. No scheduled diary or numeric personality controls are offered here.</small>
+      <label class="pause"><input id="setting-memory_paused" type="checkbox" aria-describedby="settings-pause-help">Pause memory updates</label>
+      <small id="settings-pause-help">Existing memories are retained. Replies and operational work can continue; this does not stop all operational history.</small>
+    </div>
+    <p id="settings-status" role="status" aria-live="polite"></p>
+    <div class="settings-actions">
+      <button id="settings-save" class="quiet" type="button" disabled>Save settings</button>
+      <button id="settings-refresh" class="quiet" type="button">Fetch current settings</button>
+      <button id="settings-reconcile" class="quiet" type="button" hidden>Keep my edits against current settings</button>
+    </div>
+  </section>
   <section id="customize" role="tabpanel" aria-labelledby="tab-customize" hidden>
     <h1>Make it yours</h1>
     <div class="looks-layout">

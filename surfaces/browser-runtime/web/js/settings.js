@@ -14,7 +14,7 @@ function supported(value) {
     if (typeof value[key] !== typeof out[key]) throw new Error("Invalid settings response.");
     out[key] = value[key];
   }
-  return { ...out, revision: value.revision };
+  return { ...value, ...out, revision: value.revision };
 }
 const errors = { 401: "Sign in again to edit settings.", 403: "These settings are not available to this account.",
   404: "Settings are not available here.", 422: "The server refused these settings. Check your changes.",

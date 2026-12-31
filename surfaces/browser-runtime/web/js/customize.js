@@ -5,7 +5,7 @@ import { Stage } from "./babybear/stage.js";
 import { Stage3D, pictures } from "./babybear/bear-stage.js";
 import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
 
-export function customize({ bear, meet, stage }) {
+export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   const $ = id => document.getElementById(id), panel = $("customize");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   let saved, draft, busy = false, frame, loading, painted, wanted;
@@ -112,12 +112,16 @@ export function customize({ bear, meet, stage }) {
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
   }
-  async function tab(custom) {
-    panel.hidden = !custom; $("talk-content").hidden = custom;
+  async function tab(custom, settings = false) {
+    panel.hidden = !custom; $("talk-content").hidden = custom || settings;
+    const ownerPanel = $("settings");
+    if (ownerPanel) ownerPanel.hidden = !settings;
+    document.body.classList.toggle("editing-settings", settings);
     document.body.classList.toggle("customizing", custom);
-    for (const [id, selected] of [["tab-talk", !custom], ["tab-customize", custom]]) {
+    for (const [id, selected] of [["tab-talk", !custom && !settings], ["tab-customize", custom], ...($("tab-settings") ? [["tab-settings", settings]] : [])]) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
+    onNavigate(settings ? "settings" : custom ? "customize" : "talk");
     cancelAnimationFrame(frame);
     if (!custom) { wanted = undefined; return; }
     if (!draft) {
@@ -129,11 +133,14 @@ export function customize({ bear, meet, stage }) {
   $("tab-talk").addEventListener("click", () => tab(false));
   bear.addEventListener("click", () => { if (!panel.hidden) tab(false); });
   $("tab-customize").addEventListener("click", () => tab(true));
-  for (const id of ["tab-talk", "tab-customize"]) $(id).addEventListener("keydown", event => {
+  $("tab-settings")?.addEventListener("click", () => tab(false, true));
+  for (const id of ["tab-talk", "tab-customize", "tab-settings"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const custom = event.key === "End" || (event.key !== "Home" && id === "tab-talk");
-    $(custom ? "tab-customize" : "tab-talk").focus(); tab(custom);
+    const tabs = ["tab-talk", "tab-customize", "tab-settings"].filter(id => $(id) && !$(id).hidden);
+    const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+      (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
+    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings");
   });
   $("look-undo").addEventListener("click", () => { draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
@@ -149,4 +156,8 @@ export function customize({ bear, meet, stage }) {
   document.addEventListener("visibilitychange", () => { if (draft) portray(); });
   document.addEventListener("visibilitychange", paint);
   enabled();
+  return { async navigate(where) {
+    if (!["talk", "customize", "settings"].includes(where) || (where === "settings" && $("tab-settings")?.hidden)) return false;
+    await tab(where === "customize", where === "settings"); return true;
+  } };
 }
