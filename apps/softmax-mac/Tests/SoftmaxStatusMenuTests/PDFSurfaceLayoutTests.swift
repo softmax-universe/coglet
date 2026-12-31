@@ -363,6 +363,16 @@ import XCTest
                     XCTAssertGreaterThan(pdf.height, 40); XCTAssertGreaterThan(pdf.width, 100)
                     XCTAssertFalse(pdf.intersects(rect))
                     try assertSearchingContrast(host, dark: dark, identifier: "pdf-thumbnail-label-1")
+                    let imageID = "pdf-thumbnail-\(completed ? "image" : "placeholder")-1"
+                    let imageView = try XCTUnwrap(descendants(host).first {
+                        $0.accessibilityIdentifier() == imageID
+                    } as? NSImageView)
+                    let imageRect = imageView.convert(imageView.bounds, to: host)
+                    XCTAssertEqual(imageRect.size, NSSize(width: 48, height: 60))
+                    XCTAssertTrue(host.bounds.contains(imageRect))
+                    XCTAssertFalse(imageRect.intersects(rect))
+                    XCTAssertNotNil(imageView.image)
+                    if !completed { try assertSearchingContrast(host, dark: dark, identifier: imageID) }
                 }
             }
         }
