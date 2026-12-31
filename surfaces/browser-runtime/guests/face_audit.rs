@@ -203,3 +203,7 @@ pub fn settled<H: Host>(
     show(ctx, manifest, shown(&s), event)?;
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "face_audit_tests.rs"]
+mod tests;

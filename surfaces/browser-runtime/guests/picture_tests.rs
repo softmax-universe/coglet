@@ -15,8 +15,8 @@ mod settings_tests;
 type Wake = fn(&mut Context<'_, Fake>, &[Event]) -> Result<(), HostError>;
 
 #[derive(Default)]
-struct Fake {
-    files: BTreeMap<String, Vec<u8>>,
+pub(crate) struct Fake {
+    pub(crate) files: BTreeMap<String, Vec<u8>>,
     asked: Vec<Action>,
     rows: u64,
     steps: u64,
@@ -50,7 +50,7 @@ impl Host for Fake {
 }
 
 impl Fake {
-    fn new(capabilities: &[&str]) -> Self {
+    pub(crate) fn new(capabilities: &[&str]) -> Self {
         let manifest = json!({"id": format!("coglet:{}", "1".repeat(64)),
             "required_capabilities": capabilities});
         let mut fake = Self::default();
@@ -60,7 +60,7 @@ impl Fake {
     }
 
     /// One step. Returns the capability and arguments of what it asked for.
-    fn step(&mut self, wake: Wake, kind: &str, payload: Value) -> Vec<(String, String, Value)> {
+    pub(crate) fn step(&mut self, wake: Wake, kind: &str, payload: Value) -> Vec<(String, String, Value)> {
         let event: Event = serde_json::from_value(json!({
             "source": format!("coglet:{}", "1".repeat(64)), "kind": kind, "seq": 1,
             "logical_time": 1, "payload": payload, "correlation_id": "2".repeat(32)}))
@@ -76,7 +76,7 @@ impl Fake {
     }
 
     /// The outcome of the action `id`.
-    fn came_back(
+    pub(crate) fn came_back(
         &mut self,
         wake: Wake,
         mut outcome: Value,
@@ -102,7 +102,7 @@ impl Fake {
     }
 }
 
-fn inner(args: &Value, name: &str) -> Value {
+pub(crate) fn inner(args: &Value, name: &str) -> Value {
     serde_json::from_str(args[name].as_str().unwrap()).unwrap()
 }
 
