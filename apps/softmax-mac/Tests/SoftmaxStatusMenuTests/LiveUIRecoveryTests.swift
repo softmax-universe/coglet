@@ -33,7 +33,8 @@ import SoftmaxCore
         XCTAssertEqual(session.phase, .loading)
         callbacks[0](nil)
         XCTAssertEqual(session.phase, .failed)
-        XCTAssertTrue(await wait { self.find(SurfaceFailureControls.Controls.self, in: host) != nil })
+        let settled1 = await wait { self.find(SurfaceFailureControls.Controls.self, in: host) != nil }
+        XCTAssertTrue(settled1)
         let controls = try XCTUnwrap(find(SurfaceFailureControls.Controls.self, in: host))
         XCTAssertEqual(controls.message.stringValue, "Unable to load Interactive UI")
         XCTAssertEqual(controls.button.accessibilityIdentifier(), "live-ui.try-again")
@@ -47,10 +48,12 @@ import SoftmaxCore
         XCTAssertFalse(old.isLoading)
         XCTAssertEqual(session.phase, .loading)
         callbacks[1](compiled)
-        XCTAssertTrue(await wait { versions == [2] && session.phase == .ready })
+        let settled2 = await wait { versions == [2] && session.phase == .ready }
+        XCTAssertTrue(settled2)
         XCTAssertTrue(window.contentView === host)
         XCTAssertFalse(session.webView === old)
-        XCTAssertTrue(await wait { self.find(SurfaceFailureControls.Controls.self, in: host) == nil })
+        let settled3 = await wait { self.find(SurfaceFailureControls.Controls.self, in: host) == nil }
+        XCTAssertTrue(settled3)
         session.release()
         callbacks[1](compiled)
         session.retry()
@@ -71,22 +74,24 @@ import SoftmaxCore
             var versions: [Int] = []
             session.configure { versions.append($0.payload.object["version"] as? Int ?? -1) }
             let old = session.makeWebView()
-            XCTAssertTrue(await wait { versions == [1] })
+            let settled4 = await wait { versions == [1] }
+            XCTAssertTrue(settled4)
             // Capture the actual admitted navigation, not a synthetic unrelated navigation.
-            // Termination has no navigation identity; failure callbacks also have a nil variant.
             if failure == 0 {
-                session.webView(old, didFailProvisionalNavigation: nil, withError: URLError(.cannotLoadFromNetwork))
+                session.webView(old, didFailProvisionalNavigation: session.navigation, withError: URLError(.cannotLoadFromNetwork))
             } else if failure == 1 {
-                session.webView(old, didFail: nil, withError: URLError(.cannotLoadFromNetwork))
+                session.webView(old, didFail: session.navigation, withError: URLError(.cannotLoadFromNetwork))
             } else { session.webViewWebContentProcessDidTerminate(old) }
             XCTAssertEqual(session.phase, .failed)
-            XCTAssertTrue(await wait { self.find(SurfaceFailureControls.Controls.self, in: host) != nil })
+            let settled5 = await wait { self.find(SurfaceFailureControls.Controls.self, in: host) != nil }
+            XCTAssertTrue(settled5)
             XCTAssertTrue(session.update(try DisplayUIState(["version": 7])))
             session.retry()
             // All these old-view callbacks must be harmless, including late termination.
             session.webViewWebContentProcessDidTerminate(old)
             session.webView(old, didFail: nil, withError: URLError(.cancelled))
-            XCTAssertTrue(await wait { versions == [1, 7] && session.phase == .ready })
+            let settled6 = await wait { versions == [1, 7] && session.phase == .ready }
+            XCTAssertTrue(settled6)
             let count = session.receivedMessageCount
             // Old page has its handler removed: a direct isolated-world send must not reach native.
             _ = try? await old.callAsyncJavaScript(
@@ -115,7 +120,8 @@ import SoftmaxCore
                 let host = NSHostingView(rootView: LiveUISurfaceView(session: session).defaultAppStorage(defaults))
                 let window = present(host)
                 defer { session.release(); window.contentView = nil; window.close() }
-                XCTAssertTrue(await wait { self.find(SurfaceFailureControls.Controls.self, in: host) != nil })
+                let settled7 = await wait { self.find(SurfaceFailureControls.Controls.self, in: host) != nil }
+                XCTAssertTrue(settled7)
                 host.layoutSubtreeIfNeeded()
                 let controls = try XCTUnwrap(find(SurfaceFailureControls.Controls.self, in: host))
                 controls.layoutSubtreeIfNeeded()

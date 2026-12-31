@@ -12,7 +12,7 @@ import SoftmaxCore
     typealias CompileRules = (@escaping @MainActor (WKContentRuleList?) -> Void) -> Void
     private let compileRules: CompileRules
     private var attempt = UUID()
-    private var navigation: WKNavigation?
+    private(set) var navigation: WKNavigation?
     private var readinessTimeout: Task<Void, Never>?
     private(set) var receivedMessageCount = 0
     private static let bridgeWorld = WKContentWorld.world(name: "SoftmaxLiveUIBridge")
@@ -72,7 +72,7 @@ import SoftmaxCore
         // Never load an unfiltered fallback. Every retry recompiles before admitting HTML.
         compileRules { [weak self, weak view] rules in
             guard let self, let view, self.isCurrent(view), self.attempt == currentAttempt,
-                  self.phase == .loading else { return }
+                  self.phase == .loading, !self.started else { return }
             guard let rules else { self.fail(view); return }
             view.configuration.userContentController.add(rules)
             self.started = true
