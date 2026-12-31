@@ -8,9 +8,12 @@ export class FaceStage {
   select(choice) { this.#choice = choice; this.#stage.select(choice); }
   pause() { this.#stage.pause(); }
   dispose() { this.#stage.dispose(); this.#name = undefined; }
-  draw(clock, still, pose, { name = pose.name, gaze = [0, 0], level = null } = {}) {
+  draw(clock, still, pose, { name = pose.name, instance, gaze = [0, 0], level = null } = {}) {
     if (this.#stage.look === undefined) this.#stage.select(this.#choice);
-    if (name !== this.#name) { this.#name = name; this.#stage.show(name, clock); }
+    // A repeated beat is a new playback even when its name is unchanged.
+    if (name !== this.#name || instance !== this.#instance) {
+      this.#name = name; this.#instance = instance; this.#stage.show(name, clock);
+    }
     this.#stage.draw(clock, still, level, { gaze, zip: pose.zip, held: true });
     if (this.canvas.dataset.renderer !== '3d') {
       // Preserve exact legacy expression timing, gaze and zip during fallback.
