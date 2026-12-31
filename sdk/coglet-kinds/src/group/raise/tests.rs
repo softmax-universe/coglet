@@ -38,13 +38,6 @@ impl Lane {
     }
     fn feed(&mut self, input: Input) -> Sent {
         let mut cx = Cx::at(self.now);
-        if matches!(&input, Input::Message(m) if m.kind == "exception.raised") {
-            // The host-attested health response is already available in this fixture.
-            self.group.bind_unsent(&mut self.state, &Message {
-                from: "/gate".into(), from_id: "gate".into(), kind: crate::step::PONG.into(),
-                body: json!({"id":"group.raise_binding"}),
-            });
-        }
         self.group.handle(&mut self.state, input, &mut cx).unwrap();
         // The existing health contract answers probes before the first question.
         if cx.effects.iter().any(|e| {
@@ -68,9 +61,7 @@ impl Lane {
             Effect::Send(s) if s.kind != crate::step::PING => Some((s.to, s.kind, s.body)),
             _ => None,
         });
-        let mut sent: Sent = sent.collect();
-        sent.sort_by_key(|(_, kind, _)| kind == "worker.job");
-        sent
+        sent.collect()
     }
     /// The host has done `step` for `name`, which is the coglet with this id.
     fn host(&mut self, step: &str, name: &str, id: &str, now: &str) -> Sent {
@@ -191,7 +182,7 @@ fn a_job_that_waits_for_an_answer_blocks_nobody_and_is_not_taken_away() {
     let up = lane.raise("a", "e1", json!({"job": "0"}));
     assert_eq!(
         kinds(&up),
-        [("/gate", "exception.raised"), ("/a", "worker.job")]
+        [("/a", "worker.job"), ("/gate", "exception.raised")]
     );
     let id = up[0].2["id"].as_str().unwrap().to_owned();
     lane.now += 5 * patience;
