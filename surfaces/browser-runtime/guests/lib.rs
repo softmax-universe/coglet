@@ -1,6 +1,7 @@
 //! Demo coglets. Each feature builds one of them, because a coglet is a module
 //! with one entry point.
 #[cfg(feature = "babybear")]
+#[cfg_attr(feature = "audit_observer", allow(dead_code))]
 mod babybear;
 #[cfg(feature = "chat")]
 mod chat;
@@ -9,6 +10,7 @@ mod cogent;
 #[cfg(feature = "counter")]
 mod counter;
 #[cfg(any(feature = "babybear", feature = "cogent"))]
+#[cfg_attr(feature = "audit_observer", allow(dead_code))]
 mod talk;
 
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
