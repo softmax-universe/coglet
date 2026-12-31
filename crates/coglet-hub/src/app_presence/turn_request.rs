@@ -1,5 +1,8 @@
 //! Inputs retained by one app-presence turn.
-use super::runtime::*;
+use super::{cogent, turn_log::TurnLog};
+use coglet_llm::computer::TurnModality;
+use serde_json::Value;
+use std::sync::{Arc, atomic::AtomicBool};
 pub(super) struct TurnRequest<'a> {
     pub(super) target: &'a str,
     pub(super) turn: &'a str,
