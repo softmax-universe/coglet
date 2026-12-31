@@ -1,8 +1,8 @@
 # Avatar pack v1 — offline authoring profile
 
 Status: authoring contract, with a local native binding for bundled geometry
-(below) that no app uses yet. Existing bundled BEA1 files remain unchanged. `skills/avatar-maker/validate.py` is the reference
-checker; `test_validate.py` supplies generated valid and hostile fixtures.
+(below) that no app uses yet. Existing bundled BEA1 files remain unchanged.
+`skills/avatar-maker/validate.py` is the reference checker; `test_validate.py` supplies generated valid and hostile fixtures.
 
 ## Boundary and ownership
 
