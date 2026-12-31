@@ -7,6 +7,7 @@ import BabybearFace
 @MainActor final class AvatarPictures: ObservableObject {
     @Published private(set) var images: [String: CGImage] = [:]
     private(set) var scheme: String?
+    private(set) var classicPreview: CGImage?
 
     func load(looks: BearLooks) {
         // A failed raster stays a placeholder for this palette, not a reason
