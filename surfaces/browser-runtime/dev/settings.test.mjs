@@ -239,6 +239,10 @@ try {
     assert.equal(await page.evaluate(async patch => (await fetch('/v1/connect/settings', { method: 'PUT',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })).status, patch), 422);
   }
+  const same = accounts.get("ann").revision;
+  const noOp = await page.evaluate(async revision => (await fetch('/v1/connect/settings', { method: 'PUT',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ if_revision: revision }) })).json(), same);
+  assert.equal(noOp.revision, same);
   assert.equal((await bridge(page, [], "page.act", '{"lines":')).status, "failed");
   assert.equal((await bridge(page, [], "page.act", JSON.stringify({ lines: ["🐝".repeat(5000)] }))).status, "failed");
   await act(page, ["navigate talk"]);
@@ -265,6 +269,11 @@ try {
   held(); held = undefined; await pending;
   assert.equal(await page.locator("#setting-name").inputValue(), "");
   assert.equal(await page.locator("#tab-settings").isVisible(), false);
+  await context.clearCookies();
+  await page.reload(); await page.locator("body.ready").waitFor();
+  assert.equal(await page.locator("#tab-settings").isVisible(), false);
+  assert.equal(await page.locator("#setting-about").inputValue(), "");
+  assert.ok(await page.locator("#papers").isVisible());
   assert.deepEqual(errors, []); assert.deepEqual(failures, []);
   await context.close(); await guest.context.close();
   console.log("Settings HTTP/page action integration: passed");
