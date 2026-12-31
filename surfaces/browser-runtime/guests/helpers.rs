@@ -284,7 +284,10 @@ pub fn heard<H: Host>(
     if raw.is_empty() {
         return save(ctx, &mut state);
     }
-    let bound = state.pending.iter().any(|p| p.helper == from && body["id"] == p.id);
+    let bound = state
+        .pending
+        .iter()
+        .any(|p| p.helper == from && body["id"] == p.id);
     prune(&mut state, ctx.logical_time);
     let pending = state
         .pending
