@@ -1,5 +1,8 @@
 //! Host-owned native telemetry. Never interpret event payloads as trusted log files.
-use crate::{journal, state::{GrowthEntry, Settings, State, ToolError, TurnRecord}};
+use crate::{
+    journal,
+    state::{GrowthEntry, Settings, State, ToolError, TurnRecord},
+};
 use coglet_kinds::step::Cx;
 use serde::{Deserialize, Serialize};
 
@@ -35,30 +38,71 @@ struct NativeTurn {
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Outcome { Ok, Error, Cancelled, Timeout }
+enum Outcome {
+    Ok,
+    Error,
+    Cancelled,
+    Timeout,
+}
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Step { tool: String, error: Option<String>, ms: u32 }
+struct Step {
+    tool: String,
+    error: Option<String>,
+    ms: u32,
+}
 
 fn code(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b))
 }
-fn version(s: &str) -> bool { code(s) && s.as_bytes()[0].is_ascii_digit() }
+fn version(s: &str) -> bool {
+    code(s) && s.as_bytes()[0].is_ascii_digit()
+}
 impl NativeTurn {
     fn valid(&self) -> bool {
-        self.seq > 0 && self.kind == "turn_log" && code(&self.route) && code(&self.cogent)
-            && version(&self.app_version) && version(&self.extension_version)
-            && self.prep_ms <= self.ms && self.steps.len() <= 64
-            && self.steps.iter().all(|s| code(&s.tool) && s.error.as_deref().is_none_or(code))
+        self.seq > 0
+            && self.kind == "turn_log"
+            && code(&self.route)
+            && code(&self.cogent)
+            && version(&self.app_version)
+            && version(&self.extension_version)
+            && self.prep_ms <= self.ms
+            && self.steps.len() <= 64
+            && self
+                .steps
+                .iter()
+                .all(|s| code(&s.tool) && s.error.as_deref().is_none_or(code))
     }
     fn observation(self, now: u64) -> TurnRecord {
         // Native `ok` deliberately maps to observer `done`; legacy observe stays unchanged.
-        let outcome = match self.outcome { Outcome::Ok => "done", Outcome::Error => "error", Outcome::Cancelled => "cancelled", Outcome::Timeout => "timeout" };
-        TurnRecord { at_us: now, route: self.route, outcome: outcome.into(), ms: self.ms.into(),
-            prep_ms: self.prep_ms.into(), tool_errors: self.steps.into_iter().filter_map(|s| {
-                let _ = s.ms;
-                s.error.map(|error| ToolError { tool: s.tool, error })
-            }).collect(), ..TurnRecord::default() }
+        let outcome = match self.outcome {
+            Outcome::Ok => "done",
+            Outcome::Error => "error",
+            Outcome::Cancelled => "cancelled",
+            Outcome::Timeout => "timeout",
+        };
+        TurnRecord {
+            at_us: now,
+            route: self.route,
+            outcome: outcome.into(),
+            ms: self.ms.into(),
+            prep_ms: self.prep_ms.into(),
+            tool_errors: self
+                .steps
+                .into_iter()
+                .filter_map(|s| {
+                    let _ = s.ms;
+                    s.error.map(|error| ToolError {
+                        tool: s.tool,
+                        error,
+                    })
+                })
+                .collect(),
+            ..TurnRecord::default()
+        }
     }
 }
 
@@ -67,16 +111,30 @@ impl NativeTurn {
 pub fn ingest(state: &mut State, bytes: Option<&[u8]>, now: u64) {
     state.native.stream_present = bytes.is_some();
     let Some(bytes) = bytes else { return };
-    if bytes.len() > MAX_BYTES { state.native.rejected = state.native.rejected.saturating_add(1); return; }
+    if bytes.len() > MAX_BYTES {
+        state.native.rejected = state.native.rejected.saturating_add(1);
+        return;
+    }
     // Process at most the rolling tail's lines; incomplete final lines wait for the next wake.
     for line in bytes.split_inclusive(|b| *b == b'\n') {
-        if !line.ends_with(b"\n") { break; }
+        if !line.ends_with(b"\n") {
+            break;
+        }
         let Ok(turn) = serde_json::from_slice::<NativeTurn>(line) else {
-            state.native.rejected = state.native.rejected.saturating_add(1); continue;
+            state.native.rejected = state.native.rejected.saturating_add(1);
+            continue;
         };
-        if !turn.valid() { state.native.rejected = state.native.rejected.saturating_add(1); continue; }
-        if turn.seq <= state.native.cursor { continue; }
-        state.native.sequence_gaps = state.native.sequence_gaps.saturating_add(turn.seq - state.native.cursor - 1);
+        if !turn.valid() {
+            state.native.rejected = state.native.rejected.saturating_add(1);
+            continue;
+        }
+        if turn.seq <= state.native.cursor {
+            continue;
+        }
+        state.native.sequence_gaps = state
+            .native
+            .sequence_gaps
+            .saturating_add(turn.seq - state.native.cursor - 1);
         state.native.cursor = turn.seq;
         state.native.accepted = state.native.accepted.saturating_add(1);
         state.native.ingested_at_us = Some(now);
@@ -98,18 +156,49 @@ pub struct AuditSummary {
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Unavailable { TurnAge, PromptBytes, ModelRounds, ReplyClass, HeardShape, CogentSync }
+enum Unavailable {
+    TurnAge,
+    PromptBytes,
+    ModelRounds,
+    ReplyClass,
+    HeardShape,
+    CogentSync,
+}
 
 /// Router authentication is checked by the caller, never accepted from direct events.
 pub fn summary(settings: &Settings, state: &mut State, cx: &mut Cx, body: serde_json::Value) {
-    let Ok(s) = serde_json::from_value::<AuditSummary>(body) else { return };
-    if s.owner != settings.parent || s.seq <= state.native.summary_cursor || s.unavailable_metrics.len() > 6 { return; }
+    let Ok(s) = serde_json::from_value::<AuditSummary>(body) else {
+        return;
+    };
+    if s.owner != settings.parent
+        || s.seq <= state.native.summary_cursor
+        || s.unavailable_metrics.len() > 6
+    {
+        return;
+    }
     state.native.summary_cursor = s.seq;
-    journal::record(state, cx, GrowthEntry {
-        ts_ms: cx.now / 1000, kind: "audit_summary".into(), axis: "meta".into(),
-        summary: format!("Measured turns={} sources={} unavailable={:?} patch_verified={} patch_unverified={} scheduled_receipts={}", s.measured_turns, s.covered_sources, s.unavailable_metrics, s.patches_verified, s.patches_unverified, s.scheduled_receipts),
-        target: None, lane: None, dedup_key: None, metrics: None,
-    });
+    journal::record(
+        state,
+        cx,
+        GrowthEntry {
+            ts_ms: cx.now / 1000,
+            kind: "audit_summary".into(),
+            axis: "meta".into(),
+            summary: format!(
+                "Measured turns={} sources={} unavailable={:?} patch_verified={} patch_unverified={} scheduled_receipts={}",
+                s.measured_turns,
+                s.covered_sources,
+                s.unavailable_metrics,
+                s.patches_verified,
+                s.patches_unverified,
+                s.scheduled_receipts
+            ),
+            target: None,
+            lane: None,
+            dedup_key: None,
+            metrics: None,
+        },
+    );
 }
 
 #[cfg(test)]
@@ -118,10 +207,24 @@ mod tests;
 
 pub fn coverage(state: &mut State, cx: &mut Cx) {
     let c = state.native;
-    let fresh = c.stream_present && c.ingested_at_us.is_some_and(|at| at <= cx.now && cx.now - at <= FRESH_US);
-    journal::record(state, cx, GrowthEntry {
-        ts_ms: cx.now / 1000, kind: "native_coverage".into(), axis: "meta".into(),
-        summary: format!("Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync", c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected),
-        target: None, lane: None, dedup_key: None, metrics: None,
-    });
+    let fresh = c.stream_present
+        && c.ingested_at_us
+            .is_some_and(|at| at <= cx.now && cx.now - at <= FRESH_US);
+    journal::record(
+        state,
+        cx,
+        GrowthEntry {
+            ts_ms: cx.now / 1000,
+            kind: "native_coverage".into(),
+            axis: "meta".into(),
+            summary: format!(
+                "Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync",
+                c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected
+            ),
+            target: None,
+            lane: None,
+            dedup_key: None,
+            metrics: None,
+        },
+    );
 }
