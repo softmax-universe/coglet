@@ -263,8 +263,9 @@ jobs:
       - name: Build real hub helper and mock launcher
         run: |
           set -euo pipefail
-          cargo build --locked -p softmax-hub-link
-          cargo build --locked -p coglet-mock --example hub --example app_surface_peer
+          # Resolve helper and mock features together (including example dev
+          # dependencies), instead of recompiling shared dependencies twice.
+          cargo build --locked -p softmax-hub-link -p coglet-mock --bin softmax-hub-link --example hub --example app_surface_peer
           cargo test --locked -p coglet-mock --example app_surface_peer
       - name: Product app catalog differential and native registry tests
         env:
