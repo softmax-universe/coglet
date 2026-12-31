@@ -8,7 +8,7 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
 use coglet_extension_catalog::{catalog, cbor};
 type Result<T> = std::result::Result<T, String>;
 fn validate(rule: &str, value: &Value) -> Result<()> {
-    coglet_types::validate(rule, &coglet_extension_catalog::profile_value(value)?)
+    coglet_types::validate(rule, &coglet_extension_catalog::profile_value(value, 0)?)
 }
 #[path = "../../../../../crates/coglet-runtime/src/heard.rs"]
 mod heard;
