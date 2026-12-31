@@ -24,8 +24,9 @@ import BabybearFace
             } else {
                 image = looks.provider?.thumbnail(bear: choice.id, scheme: palette)
             }
-            images[choice.id] = image
+            rendered[choice.id] = image
         }
+        images = rendered
     }
 }
 
