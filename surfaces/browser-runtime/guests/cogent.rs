@@ -132,6 +132,9 @@ struct Waiting {
     older: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     avatar: Option<String>,
+    /// The question came from its owner with a page to act on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    acts: bool,
 }
 
 #[derive(Deserialize)]
