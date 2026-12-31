@@ -63,6 +63,7 @@ impl Page {
         context: &Value,
     ) -> Option<Self> {
         browser_family(bundle)?;
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let settings = settings?;
         let mut page = Self {
             client: reqwest::Client::builder()

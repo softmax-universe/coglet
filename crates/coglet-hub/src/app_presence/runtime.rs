@@ -7,7 +7,7 @@ use super::{
     media_call::{bind_media_call, media_wait},
     secret_talk::{self, Quiet},
     socket::DomainSocket,
-    turn_log::{Logs, TurnLog},
+    turn_log::Logs,
 };
 use crate::face_presence::PresenceBackend;
 use crate::{

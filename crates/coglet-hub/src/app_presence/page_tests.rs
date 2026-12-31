@@ -73,6 +73,7 @@ async fn non_browser_never_starts_discovery() {
 }
 
 async fn response(parts: &[&str]) -> reqwest::Response {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -112,6 +113,7 @@ async fn hosted_sse_rejects_end_failure_truncation_and_oversize() {
 
 #[tokio::test]
 async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
