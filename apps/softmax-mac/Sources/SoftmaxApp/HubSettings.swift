@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import CoreImage
 import UniformTypeIdentifiers
 import SoftmaxCore
 import SoftmaxAppSurface
@@ -154,6 +153,7 @@ private struct HubPairingSheet: View {
     @State private var error: String?
     @State private var inputEdited = false
     @State private var enrollmentLifetime = HubEnrollmentLifetime()
+    @StateObject private var qrImport = HubPairingQRImport()
     @FocusState private var focusedField: String?
     @State private var fieldAnchors: [String: NativeFieldAnchor] = Dictionary(uniqueKeysWithValues: [
         "pairing.code", "pairing.router_name", "pairing.router_node", "pairing.router_addresses",
@@ -202,6 +202,7 @@ private struct HubPairingSheet: View {
             binding.wrappedValue = $0
             inputEdited = true
             error = nil
+            qrImport.cancel()
         })
     }
     var body: some View {
@@ -215,6 +216,7 @@ private struct HubPairingSheet: View {
                     CogletButton("Import QR image…", id: "\(idPrefix).pairing.import_qr", registry: model.appControls,
                         window: window, route: route, sensitive: true, adapterSynchronous: false, failure: model.appControlFailure, action: importQR)
                         .disabled(manual)
+                    HubPairingQRStatus(phase: qrImport.phase)
                     DisclosureGroup(isExpanded: $manual) {
                         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
                             TextField("Router name", text: edited($name))
@@ -285,6 +287,7 @@ private struct HubPairingSheet: View {
             .onChange(of: manual) { _, _ in
                 model.hubPairingRoute = route
                 error = nil
+                qrImport.cancel()
             }
             .onDisappear {
                 enrollmentLifetime.cancel(); clearSecrets(); model.hubPairingRoute = nil
@@ -324,6 +327,7 @@ private struct HubPairingSheet: View {
     private func clearSecrets() {
         code = ""; invite = ""; name = ""; node = ""; address = ""; relay = ""
         manual = false; inputEdited = false; error = nil
+        qrImport.cancel()
     }
     @MainActor private func connect(context: ControlRegistry.EffectContext?) async throws {
         // Completing real enrollment changes identity authority. Keep the shared
@@ -333,6 +337,8 @@ private struct HubPairingSheet: View {
         guard !model.testing, let connection = model.hubConnection else {
             throw HubError.unavailable
         }
+        // A late QR result must not replace the input being enrolled.
+        qrImport.cancel()
         do {
             try await connection.enrollOnce(configuration, lifetime: enrollmentLifetime,
                                             authorized: { if let context { try context.perform {} } })
@@ -352,17 +358,12 @@ private struct HubPairingSheet: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg, .heic, .tiff]
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard let size = attributes[.size] as? NSNumber, size.intValue <= 10 * 1024 * 1024,
-                  let image = CIImage(contentsOf: url),
-                  let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
-                                           options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { throw HubError.pairing }
-            let values = detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-            guard values.count == 1, let value = values.first, (try? HubPairing.parse(value)) != nil else { throw HubError.pairing }
+        guard panel.runModal() == .OK, let url = panel.url, enrollmentLifetime.isActive else { return }
+        error = nil
+        qrImport.start(url) { value in
+            guard !manual else { return }
             code = value; inputEdited = true; error = nil
-        } catch { self.error = "Choose an image containing one valid router pairing QR code." }
+        }
     }
 }
 
