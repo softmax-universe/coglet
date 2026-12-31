@@ -275,11 +275,11 @@ fn a_late_answer_reaches_the_owner() {
     assert_eq!(news[0].1, FACE);
     assert_eq!(news[0].3["news"], "From my helper cards: The card is done.");
     f.came_back(json!({"id": news[0].0, "status": "failed"}));
-    // Failure drops the notice; a separate unsolicited update is independent.
+    // Failure drops the notice, not the ordinary request binding.
     f.hears(
         HELPER,
         ANSWER,
-        json!({"id": "unsolicited-reopened", "text": "It was reopened."}),
+        json!({"id": id, "text": "It was reopened."}),
     );
     assert_eq!(
         f.sent()[0].3["news"],

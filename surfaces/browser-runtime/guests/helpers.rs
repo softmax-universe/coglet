@@ -64,8 +64,8 @@ struct State {
     face: Option<String>,
 }
 
-/// An unanswered request. Keep at most the latest MAX_KEPT, independently of errands.
-#[derive(Deserialize, Serialize)]
+/// A request binding, retained for ordinary follow-ups until TTL or bounded eviction.
+#[derive(Clone, Deserialize, Serialize)]
 struct Pending {
     id: String,
     helper: String,
@@ -105,7 +105,12 @@ fn prune(state: &mut State, now: u64) {
     state.news.clear();
     state.errands.retain(|e| {
         !state.pending.iter().any(|p| {
-            p.id == e.id && p.helper == e.helper && now.saturating_sub(p.created_at) > NEWS_TTL
+            p.id == e.id
+                && p.helper == e.helper
+                && now.saturating_sub(p.created_at) > NEWS_TTL
+                // Pre-upgrade bindings lack a clock and consent. Preserve only their
+                // still-held numbered answer, never late news.
+                && !(p.created_at == 0 && e.held.as_ref().is_some_and(|h| now <= h.until))
         }) && e
             .held
             .as_ref()
@@ -278,7 +283,8 @@ pub fn requested<H: Host>(
         || state.errands.iter().any(|e| e.held.is_some() && e.helper == from && body["id"] == e.id))
 }
 
-/// Deliver once, bound to the request even while its face waits for a newer model turn.
+/// Deliver bound to the request even while its face waits for a newer model turn.
+/// Stores are one-shot; ordinary follow-ups retain the original consent, scope and TTL.
 #[allow(clippy::too_many_arguments)]
 pub fn heard<H: Host>(
     ctx: &mut Context<'_, H>,
@@ -304,7 +310,13 @@ pub fn heard<H: Host>(
         .pending
         .iter()
         .position(|p| p.helper == from && body["id"] == p.id)
-        .map(|at| state.pending.remove(at));
+        .map(|at| {
+            if attached {
+                state.pending.remove(at)
+            } else {
+                state.pending[at].clone()
+            }
+        });
     let held = state
         .errands
         .iter()
