@@ -47,7 +47,7 @@ final class OverlayCardDragTests: XCTestCase {
         let first = try show(store, display: display)
         store.setPinned(id: "card", pinned: false)
         store.moveCard(id: "card", delta: CGSize(width: 100, height: 100))
-        let replacement = try show(store, display: display, anchor: 999_000)
+        let replacement = try show(store, display: display, anchor: 10_000)
         XCTAssertEqual(first.resolvedFrame.size, replacement.resolvedFrame.size)
         XCTAssertEqual(replacement.effectiveFrame.maxX, 1192, accuracy: 0.01)
         XCTAssertEqual(replacement.effectiveFrame.maxY, 792, accuracy: 0.01)
