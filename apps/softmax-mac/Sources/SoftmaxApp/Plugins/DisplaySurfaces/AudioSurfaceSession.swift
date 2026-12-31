@@ -33,6 +33,7 @@ import SwiftUI
     private let policy: DisplayURLPolicy
     private let load: Load
     private let decodeWaveform: DecodeWaveform
+    private let preparePlayback: PreparePlayback
 
     init(audio: DisplayAudio, policy: DisplayURLPolicy,
          load: @escaping Load = { try await ImageSurfaceLoader.load($0, policy: $1) },
