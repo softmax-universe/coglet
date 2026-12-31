@@ -19,7 +19,8 @@ final class HubPairingQRImportTests: XCTestCase {
 
     func testMissingMultipleAndInvalidCodesAreRefused() throws {
         let blank = try write("blank.png", png(width: 400, height: 400))
-        for url in [blank, try qrFile([envelope, envelope]), try qrFile(["not a pairing envelope"])] {
+        let refused = try [blank, qrFile([envelope, envelope]), qrFile(["not a pairing envelope"])]
+        for url in refused {
             assertFailure(.noPairingCode, url)
         }
     }
