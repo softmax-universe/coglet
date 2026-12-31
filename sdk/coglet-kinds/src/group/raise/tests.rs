@@ -39,6 +39,31 @@ impl Lane {
     fn feed(&mut self, input: Input) -> Sent {
         let mut cx = Cx::at(self.now);
         self.group.handle(&mut self.state, input, &mut cx).unwrap();
+        // The existing health contract answers probes before the first question.
+        if cx.effects.iter().any(|e| {
+            matches!(e, Effect::Send(s)
+            if s.kind == crate::step::PING && s.body["id"] == "group.raise_binding")
+        }) {
+            self.group
+                .handle(
+                    &mut self.state,
+                    Input::Message(Message {
+                        from: self.group.config.raise_to.clone().unwrap(),
+                        from_id: self
+                            .group
+                            .config
+                            .raise_to
+                            .as_ref()
+                            .unwrap()
+                            .trim_start_matches('/')
+                            .into(),
+                        kind: crate::step::PONG.into(),
+                        body: json!({"id":"group.raise_binding"}),
+                    }),
+                    &mut cx,
+                )
+                .unwrap();
+        }
         let sent = cx.effects.into_iter().filter_map(|e| match e {
             Effect::Send(s) if s.kind != crate::step::PING => Some((s.to, s.kind, s.body)),
             _ => None,
@@ -164,9 +189,9 @@ fn a_job_that_waits_for_an_answer_blocks_nobody_and_is_not_taken_away() {
     let up = lane.raise("a", "e1", json!({"job": "0"}));
     assert_eq!(
         kinds(&up),
-        [("/gate", "exception.raised"), ("/a", "worker.job")]
+        [("/a", "worker.job"), ("/gate", "exception.raised")]
     );
-    let id = up[0].2["id"].as_str().unwrap().to_owned();
+    let id = up[1].2["id"].as_str().unwrap().to_owned();
     lane.now += 5 * patience;
     let late = lane.feed(Input::Timer(BEAT.into()));
     let to_me = late.iter().filter(|m| m.0 == "/me");
@@ -793,3 +818,8 @@ fn the_panel_says_that_new_code_was_refused() {
     assert_eq!(rows(&lane)[0][1], "refused");
     assert_eq!(shown(&lane, "up").1, "bad");
 }
+
+#[path = "identity_tests.rs"]
+mod identity_tests;
+#[path = "probe_tests.rs"]
+mod probe_tests;

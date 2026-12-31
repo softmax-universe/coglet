@@ -23,9 +23,23 @@ pub(super) struct Raised {
     answer: Option<Value>,
     /// To whom it went last, and when.
     sent: Option<(String, u64)>,
+    /// Identity evidence present before the first send. Never learned from an answer
+    /// or filled in when replaying a path-only record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding: Option<Binding>,
+    /// Last binding probe, separate from `sent`: probing is not sending the
+    /// question and must not turn an unsent question into a legacy record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding_probe: Option<(String, u64)>,
     /// The answer of the policy. It stays here after it was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ours: Option<Ours>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Binding {
+    route: String,
+    coglet: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -150,15 +164,37 @@ fn needs_help(state: &mut State, job: Option<u64>) {
 }
 
 impl<P: Policy> Group<P> {
+    /// Bind only questions never yet sent, using the host-attested response to
+    /// our health probe at the configured supervisor route. No historical upgrade.
+    pub(super) fn bind_unsent(&self, state: &mut State, m: &Message) {
+        if m.kind == crate::step::PONG
+            && m.body["id"] == "group.raise_binding"
+            && self.config.raise_to.as_ref() == Some(&m.from)
+            && !m.from_id.is_empty()
+        {
+            for raised in state.raised.values_mut().filter(|r| {
+                r.sent.is_none() || r.binding.as_ref().is_some_and(|b| b.route != m.from)
+            }) {
+                raised.binding = Some(Binding {
+                    route: m.from.clone(),
+                    coglet: m.from_id.clone(),
+                });
+            }
+        }
+    }
+
     /// A message about an exception, from above or from a coglet of this group.
     pub(super) fn exception(&self, state: &mut State, m: Message, cx: &mut Cx) {
         let Some(id) = m.body["id"].as_str() else {
             return cx.log(format!("{} from {} has no id", m.kind, m.from));
         };
         if m.kind == "exception.handled" {
-            return self.handled(state, &m.from, id, &m.body["result"], cx);
+            return self.handled(state, &m, id, &m.body["result"], cx);
         }
-        let member = state.members.iter().find(|(_, x)| x.path == m.from);
+        let member = state
+            .members
+            .iter()
+            .find(|(_, x)| !x.coglet.is_empty() && x.coglet == m.from_id);
         let member = member.map(|(name, _)| name.clone());
         if member.is_none() && !self.config.guards.contains(&m.from) {
             return cx.log(format!("ignored {} from {}", m.kind, m.from));
@@ -304,7 +340,13 @@ impl<P: Policy> Group<P> {
             return;
         };
         // One that lost the job has none, and another one that takes over asks again.
-        let has = job.is_none_or(|job| has(state, &coglet, job));
+        let member = state
+            .members
+            .values()
+            .chain(state.guarded.values())
+            .find(|m| !m.coglet.is_empty() && m.coglet == coglet);
+        let route = member.map(|m| m.path.clone());
+        let has = route.is_some() && job.is_none_or(|job| has(state, &coglet, job));
         let kind = |r: &Raised| serde_json::from_value(r.body["kind"].clone()).ok();
         let ours = state.raised.get(id).filter(|r| r.ours.is_some());
         let ours = ours.and_then(kind);
@@ -324,16 +366,37 @@ impl<P: Policy> Group<P> {
                 *request.handled.entry(kind).or_default() += 1;
             }
         }
-        answer(cx, &path, &theirs, result);
+        answer(cx, route.as_deref().unwrap_or(&path), &theirs, result);
     }
 
     /// The answer to an exception of this group from whoever it was sent to.
-    fn handled(&self, state: &mut State, from: &str, id: &str, result: &Value, cx: &mut Cx) {
+    fn handled(&self, state: &mut State, message: &Message, id: &str, result: &Value, cx: &mut Cx) {
         let raised = state.raised.get(id).filter(|r| r.is_open());
-        let raised = raised.filter(|r| r.sent.as_ref().is_some_and(|(to, _)| to == from));
+        let Some(raised) = raised else {
+            return;
+        };
+        let Some(binding) = &raised.binding else {
+            return cx.log(format!("legacy_binding_missing: {id}"));
+        };
+        let raised = Some(raised).filter(|r| {
+            !binding.coglet.is_empty()
+                && binding.coglet == message.from_id
+                && r.sent.as_ref().is_some_and(|(to, _)| *to == binding.route)
+                && self.config.raise_to.as_ref() == Some(&binding.route)
+        });
         let Some(source) = raised.map(|r| r.source.clone()) else {
             return;
         };
+        if let Source::Below { coglet, .. } = &source {
+            let known = state
+                .members
+                .values()
+                .chain(state.guarded.values())
+                .any(|m| !m.coglet.is_empty() && m.coglet == *coglet);
+            if !known {
+                return cx.log(format!("source_binding_missing: {id}"));
+            }
+        }
         let decided = match serde_json::from_value::<Outcome<Handling>>(result.clone()) {
             Ok(Outcome::Ok(handling)) => Some(handling.what),
             Ok(Outcome::Error(f)) if !f.retryable => None,
@@ -426,6 +489,18 @@ impl<P: Policy> Group<P> {
             let body = json!({"about": {"coglet": path}, "kind": "fault", "message": message});
             raise(state, body, Source::Own { name }, None);
         }
+        // Members are bound by host Create/Read outcomes; guarded peers by
+        // host-attested messages at configured guard routes. Snapshot only evidence
+        // already present when this question is first sent, never on a replay.
+        let binding = state
+            .members
+            .values()
+            .chain(state.guarded.values())
+            .find(|m| m.path == *to && !m.coglet.is_empty())
+            .map(|m| Binding {
+                route: to.clone(),
+                coglet: m.coglet.clone(),
+            });
         for (id, raised) in &mut state.raised {
             let last = raised.sent.as_ref();
             let elsewhere = last.filter(|(at, _)| at != to);
@@ -433,8 +508,30 @@ impl<P: Policy> Group<P> {
             if !due || !raised.is_open() || raised.ours.is_some() {
                 continue;
             }
+            if (raised.sent.is_none() && raised.binding.is_none())
+                || raised.binding.as_ref().is_some_and(|b| b.route != *to)
+            {
+                if let Some(binding) = &binding {
+                    raised.binding = Some(binding.clone());
+                } else {
+                    let due = raised.binding_probe.as_ref().is_none_or(|(route, at)| {
+                        route != to || cx.now.saturating_sub(*at) >= REPEAT
+                    });
+                    if due {
+                        // Health-send failures are surfaced immediately, without
+                        // step's ordinary-message backoff. Persist before sending
+                        // so Undelivered (and restart) cannot spin another probe.
+                        raised.binding_probe = Some((to.clone(), cx.now));
+                        cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
+                    }
+                    continue;
+                }
+            }
             if let Some((old, _)) = elsewhere {
                 cx.send(old, "exception.withdrawn", json!({"id": id}));
+            }
+            if raised.binding.is_none() {
+                cx.log(format!("legacy_binding_missing: {id}"));
             }
             raised.sent = Some((to.clone(), cx.now));
             let mut body = raised.body.clone();
@@ -470,6 +567,8 @@ fn raise(state: &mut State, body: Value, source: Source, ours: Option<Ours>) {
         source,
         answer: None,
         sent: None,
+        binding: None,
+        binding_probe: None,
         ours,
     };
     state.raised.insert(id, raised);

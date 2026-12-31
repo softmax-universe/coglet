@@ -373,6 +373,10 @@ impl Host {
     /// Queues a message; one to an unknown path is kept in `outside`.
     pub fn send(&mut self, from: &str, to: &str, kind: &str, body: Value) {
         let Some(slot) = self.slots.values_mut().find(|s| s.path == to) else {
+            // Outside peers implement the existing step health contract too.
+            if kind == "health.ping" {
+                return self.send(to, from, "health.pong", body);
+            }
             return self.outside.push((to.into(), kind.into(), body));
         };
         let from_id = format!("coglet:{}", digest(from.as_bytes()));

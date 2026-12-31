@@ -24,7 +24,7 @@ fn feed_at(state: &mut State, input: Input, later: u64) -> Vec<Effect> {
 fn message(from: &str, kind: &str, body: Value) -> Input {
     Input::Message(Message {
         from: from.into(),
-        from_id: String::new(),
+        from_id: from.trim_start_matches('/').into(),
         kind: kind.into(),
         body,
     })

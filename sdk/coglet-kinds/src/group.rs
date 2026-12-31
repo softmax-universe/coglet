@@ -437,6 +437,16 @@ impl<P: Policy> Group<P> {
     }
 
     fn message(&self, state: &mut State, m: Message, cx: &mut Cx) {
+        self.bind_unsent(state, &m);
+        // A host-attested message follows the member's incarnation across moves.
+        // A replacement at its old path is not that member.
+        if let Some(member) = state
+            .members
+            .values_mut()
+            .find(|x| !x.coglet.is_empty() && x.coglet == m.from_id)
+        {
+            member.path.clone_from(&m.from);
+        }
         if self.config.guards.contains(&m.from) {
             let member = guard(state, &m.from_id, &m.from);
             if m.kind == PONG {
@@ -460,7 +470,10 @@ impl<P: Policy> Group<P> {
             let about = about.filter(|_| m.body["caller"].is_null());
             let about = about.and_then(|id| meant(&state.requests, id));
             let request = about.and_then(|key| state.requests.get_mut(&key));
-            let member = state.members.iter().find(|(_, x)| x.path == m.from);
+            let member = state
+                .members
+                .iter()
+                .find(|(_, x)| !x.coglet.is_empty() && x.coglet == m.from_id);
             if let (Some(r), Some((name, _))) = (request, member)
                 && r.is_with(name)
             {
@@ -469,10 +482,13 @@ impl<P: Policy> Group<P> {
             return self.exception(state, m, cx);
         }
         // A guarded coglet may ask for work like any other caller.
-        let from = |(_, x): &(&String, &Member)| x.path == m.from;
+        let from = |(_, x): &(&String, &Member)| !x.coglet.is_empty() && x.coglet == m.from_id;
         let from = state.members.iter().find(from);
         let others_may = from.is_some_and(|(name, _)| self.is_open_to_others(state, name));
-        let member = state.members.iter_mut().find(|(_, x)| x.path == m.from);
+        let member = state
+            .members
+            .iter_mut()
+            .find(|(_, x)| !x.coglet.is_empty() && x.coglet == m.from_id);
         if m.kind == PONG {
             if let Some((_, member)) = member {
                 member.unanswered = 0;
