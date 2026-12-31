@@ -5,6 +5,7 @@ import SoftmaxAppSurface
 
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general = "General"
+    case avatar = "Avatar"
     case voice = "Voice & Shortcuts"
     case permissions = "Permissions"
     case connections = "Connections & Advanced"
@@ -14,6 +15,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .avatar: "person.crop.square"
         case .voice: "waveform"
         case .permissions: "lock.shield"
         case .connections: "network"
@@ -23,6 +25,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var route: String {
         switch self {
         case .general: "general"
+        case .avatar: "avatar"
         case .voice: "hotkey"
         case .permissions: "privacy"
         case .connections: "connectedapps"
@@ -32,6 +35,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var controlID: String {
         switch self {
         case .general: "settings.tab.general"
+        case .avatar: "settings.tab.avatar"
         case .voice: "settings.tab.voice"
         case .permissions: "settings.tab.permissions"
         case .connections: "settings.tab.connections"
@@ -42,6 +46,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     init?(route: String) {
         switch route {
         case "general", "updates": self = .general
+        case "avatar": self = .avatar
         case "hotkey", "audio": self = .voice
         case "privacy": self = .permissions
         case "hub", "coglets", "connectedapps": self = .connections
@@ -57,6 +62,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .general: "launch at login startup appearance theme system dark light mode dock orb face text size updates version download install release"
+        case .avatar: "avatar bear colors colours " + BearCatalog.bears.map(\.name).joined(separator: " ")
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues route speech on-device mac openai realtime gemini live google text only"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation supervised drive finder window counts display surfaces mcp servers tools developer device identity restart signed browser work session cogent cogora share sharing conversation memory"
@@ -79,7 +85,7 @@ struct SettingsView: View {
     @Environment(\.softmaxTextScale) private var layoutTextScale
     private var accent: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.accent : SoftmaxDesignTokens.Light.accent }
     private var tabs: [SettingsTab] {
-        SettingsTab.matching(query)
+        SettingsTab.matching(query).filter { $0 != .avatar || model.bears.offered }
     }
     #if SOFTMAX_TEST_HOST
     private func capture(_ phase: SettingsArrowCapture.Phase) {
@@ -195,6 +201,7 @@ struct SettingsView: View {
                         Group {
                             switch model.selectedTab {
                             case .general: generalSections
+                            case .avatar: if model.bears.offered { AvatarSettings(looks: model.bears, model: model) }
                             case .voice: voiceSections
                             case .permissions: PermissionsSettings(model: model)
                             case .connections: connectionSections
@@ -313,7 +320,6 @@ struct SettingsView: View {
         Section("Updates") {
             UpdatesView(updates: model.updates, registry: model.appControls, failure: model.appControlFailure)
         }
-        if model.bears.offered { BearSettingsSection(looks: model.bears, model: model) }
     }
 
     @ViewBuilder
