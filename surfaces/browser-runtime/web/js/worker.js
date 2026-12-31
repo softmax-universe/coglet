@@ -256,8 +256,10 @@ function pageEvent(kind, payload, only) {
         status("refused", { coglet: id, error: error.message });
         continue;
       }
+      admitted = true;
       run(id);
     }
+    return admitted;
 }
 
 const fromPage = {
