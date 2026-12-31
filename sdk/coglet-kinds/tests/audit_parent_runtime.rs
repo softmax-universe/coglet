@@ -214,7 +214,7 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
         h.until(|h| {
             let files = h.files(&f);
             files.get("/data/face-audit.json").is_some_and(|s| {
-                let s: Value = serde_json::from_str(s).unwrap();
+                let s: Value = serde_json::from_slice(&hex::decode(s).unwrap()).unwrap();
                 s["number"] == n && s["summary"]["status"] == "sent"
             })
         });
@@ -245,7 +245,7 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
     h.page_submit(&f, "babybear-audit", control(3));
     h.until(|h| {
         h.files(&f).get("/data/face-audit.json").is_some_and(|s| {
-            let s: Value = serde_json::from_str(s).unwrap();
+            let s: Value = serde_json::from_slice(&hex::decode(s).unwrap()).unwrap();
             s["number"] == 3 && s["routing"] == "failed"
         })
     });
