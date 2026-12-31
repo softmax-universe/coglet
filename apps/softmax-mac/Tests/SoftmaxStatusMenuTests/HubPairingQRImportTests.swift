@@ -11,16 +11,7 @@ import XCTest
 @MainActor
 final class HubPairingQRImportTests: XCTestCase {
     private let envelope = #"{"name":"Test router","hub":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","addresses":["127.0.0.1:443"]}"#
-    private var directory = FileManager.default.temporaryDirectory
-
-    override func setUp() async throws {
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    }
-
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: directory)
-    }
+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     func testOneValidCodeIsReturned() throws {
         XCTAssertEqual(try HubPairingQRDecoder.decode(try qrFile([envelope])), envelope)
@@ -34,6 +25,7 @@ final class HubPairingQRImportTests: XCTestCase {
     }
 
     func testUnreadableUndecodableAndOversizedFilesAreRefused() throws {
+        try makeDirectory()
         assertFailure(.unreadable, directory.appendingPathComponent("missing.png"))
         assertFailure(.unreadable, directory)
         assertFailure(.undecodable, try write("garbage.png", Data("not an image".utf8)))
@@ -185,7 +177,13 @@ final class HubPairingQRImportTests: XCTestCase {
         }
     }
 
+    private func makeDirectory() throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { [directory] in try? FileManager.default.removeItem(at: directory) }
+    }
+
     private func write(_ name: String, _ data: Data) throws -> URL {
+        try makeDirectory()
         let url = directory.appendingPathComponent(name)
         try data.write(to: url)
         return url
