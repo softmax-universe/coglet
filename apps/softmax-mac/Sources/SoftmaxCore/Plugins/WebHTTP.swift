@@ -14,6 +14,7 @@ public enum WebHTTP {
         public let url: URL
         public let mime: String
         public let data: Data
+        public var apiError: String? = nil
     }
     public static let maxBytes = 512 * 1024
 
@@ -222,7 +223,7 @@ public enum WebHTTP {
             for line in lines.dropFirst() {
                 guard let colon = line.firstIndex(of: ":") else { continue }
                 let key = line[..<colon].lowercased()
-                guard ["location", "content-type"].contains(key) else { continue }
+                guard ["location", "content-type", "mediawiki-api-error"].contains(key) else { continue }
                 guard headers[key] == nil else { throw WebToolFailure.unavailable }
                 headers[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             }
@@ -236,7 +237,7 @@ public enum WebHTTP {
             let body = Data(raw[start...])
             guard body.count <= maxBytes else { throw WebToolFailure.tooLarge }
             let mime = headers["content-type"]?.split(separator: ";").first.map(String.init)?.lowercased() ?? ""
-            return Response(url: url, mime: mime, data: body)
+            return Response(url: url, mime: mime, data: body, apiError: headers["mediawiki-api-error"])
         }
         throw WebToolFailure.unavailable
     }

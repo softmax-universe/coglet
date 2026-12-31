@@ -25,8 +25,12 @@ pub(super) const PAUSE: Duration = Duration::from_secs(60);
 const LONG_PAUSE: Duration = Duration::from_secs(600);
 /// Exchanges that wait while the cogent can't be reached. It takes 8 at once.
 const MAX_WAITING: usize = 8;
-/// How long the answer to who their cogent is counts. They can pick another one.
+/// How long the answer to who their cogent is counts before anything is told to it. They
+/// can pick another one.
 const WHOSE: Duration = Duration::from_secs(300);
+/// The same when nothing is told, so that a turn after an idle time doesn't wait to ask
+/// again. Telling what was said, after that turn, asks again.
+const WHOSE_TO_READ: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_REPLY: u64 = 512 * 1024;
 
 /// Present only once the person chose to share the conversation.
@@ -235,8 +239,13 @@ impl Cogent {
         if state.token.is_none() {
             state.token = Some(self.token()?);
         }
+        let counts = if told.is_empty() {
+            WHOSE_TO_READ
+        } else {
+            WHOSE
+        };
         let path = match &state.path {
-            Some((path, at)) if at.elapsed() < WHOSE => path.clone(),
+            Some((path, at)) if at.elapsed() < counts => path.clone(),
             _ => {
                 let path = self.whose(state)?;
                 state.path = Some((path.clone(), Instant::now()));
@@ -690,6 +699,7 @@ mod tests {
         cogent.catch_up().unwrap();
         let ago = Instant::now().checked_sub(WHOSE).unwrap();
         cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
+        cogent.note("1".into(), "Hi", "Hello.");
         cogent.catch_up().unwrap();
         for path in [
             "get /v1/connect/cogent ",
@@ -779,6 +789,37 @@ mod tests {
         let (all, places) = cogent(full, &[]).joined(vec![pair("Mine", "m")], vec![None], &[true]);
         assert_eq!((all.len(), places.len()), (8, 8));
         assert_eq!(all[7], pair("Mine", "m"));
+    }
+
+    #[test]
+    fn a_turn_after_an_idle_time_reads_without_asking_whose_cogent() {
+        let dir = tempfile::tempdir().unwrap();
+        let picked = (200, json!({"path": "/user/dana/other"}).to_string());
+        let replies = vec![
+            whose(),
+            past(json!([])),
+            past(json!([])),
+            picked,
+            past(json!([])),
+        ];
+        let (url, told) = cogora(replies);
+        let cloudflared = tool(&dir, "echo aa.bb.cc");
+        let cogent = Cogent::new(Settings { cloudflared, url });
+        cogent.warm().unwrap();
+        let ago = Instant::now().checked_sub(WHOSE).unwrap();
+        cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
+        cogent.catch_up().unwrap();
+        cogent.note("1".into(), "Hi", "Hello.");
+        cogent.tell().unwrap();
+        for path in [
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/user/dana/cogent-web:ask ",
+            "post /v1/coglets/user/dana/cogent-web:ask ",
+            "get /v1/connect/cogent ",
+            "post /v1/coglets/user/dana/other:ask ",
+        ] {
+            assert!(told.recv().unwrap().0.starts_with(path), "{path}");
+        }
     }
 
     #[test]
