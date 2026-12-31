@@ -136,7 +136,12 @@ try {
       if (!stops.includes('rgba(41,41,45,1)')) throw Error('Tuxedo fur absent');
       const original = Stage.prototype.draw;
       window.draws = 0;
-      Stage.prototype.draw = function(...args) { window.draws++; return original.apply(this, args); };
+      // Count only the preview. The corner also uses Stage during fallback,
+      // and Talk deliberately keeps that independent face drawing.
+      Stage.prototype.draw = function(...args) {
+        if (this.canvas.id === 'look-preview') window.draws++;
+        return original.apply(this, args);
+      };
       const stage = new Stage(document.createElement('canvas'));
       stage.show('hello'); stage.draw(stage.since + 4); if (stage.name !== 'idle') throw Error('one-shot did not finish');
       for (const name of ['idle', 'thinking', 'speaking']) {
