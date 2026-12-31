@@ -244,7 +244,7 @@ struct SpotifyAccountRow: View {
         case .failed(let message): return message
         case .idle where isID(clientID): return "Lets you ask for a song, album, artist or playlist by name. Connect opens Spotify in your browser, where you approve it."
         case .idle where !clientID.isEmpty: return "That is not a client ID. It has 32 characters, 0 to 9 and a to f."
-        case .idle: return "Lets you ask for a song, album, artist or playlist by name. Use the client ID of your app at developer.spotify.com, with the redirect URI http://127.0.0.1:43827/spotify/callback."
+        case .idle: return "Lets you ask for a song, album, artist or playlist by name. Use the client ID of your app at developer.spotify.com, with the redirect URI \(SpotifySignInFlow.callbackAddress)."
         }
     }
 }
