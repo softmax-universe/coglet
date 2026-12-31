@@ -148,7 +148,7 @@ final class BearLooksTests: XCTestCase {
             .contains { $0.id.hasPrefix("next-bear") })
     }
 
-    func testSettingsAvatarTilesRegisterWithoutInvalidSelectionWires() throws {
+    func testSettingsAvatarTilesRegisterWithoutInvalidSelectionWires() async throws {
         defer { forget() }
         let model = ShellModel(testing: true)
         model.bears = BearLooks(preferences: try preferences(), provider: FakeBears())
