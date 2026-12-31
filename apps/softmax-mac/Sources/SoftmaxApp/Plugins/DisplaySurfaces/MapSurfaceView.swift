@@ -87,6 +87,7 @@ struct MapSurfaceView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 16) {
                         Text("Map").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                            .background { reporter(.title) }
                         Button("Open in Maps") { session.openInMaps() }
                             .softmaxFont(SoftmaxDesignTokens.fontBody)
                             .background { reporter(.action) }
