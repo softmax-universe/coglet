@@ -135,8 +135,8 @@ fn corrupt_audit_state_does_not_block_conversation_outcomes() {
         assert_eq!(args["target_path"], FACE);
         assert_eq!(body["number"], 42);
         assert_eq!(body["say"], "Hello back");
-        let talk: crate::talk::Talk = crate::talk::read(&mut Context::new(&mut d, 99, 99, 7)).unwrap();
-        assert!(talk.waiting.is_empty());
+        let talk: Value = crate::talk::read(&mut Context::new(&mut d, 99, 99, 7)).unwrap();
+        assert!(talk["waiting"].as_array().unwrap().is_empty());
         // Repeated wakes cannot reply twice or repair/reset the audit cursor.
         d.wake("runtime.inbox", json!({}));
         assert!(d.actions.is_empty());
