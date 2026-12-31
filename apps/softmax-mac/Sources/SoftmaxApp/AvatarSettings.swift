@@ -70,7 +70,7 @@ struct AvatarSettings: View {
                 if freezeMotion {
                     // Native captures use the same settled pose as the tiles,
                     // without a live Canvas/Metal layer in the Form preview.
-                    if let image = pictures.images[looks.bear] {
+                    if let image = looks.schemeApplies ? pictures.images[looks.bear] : pictures.classicPreview {
                         Image(decorative: image, scale: 2).resizable().scaledToFit()
                     } else {
                         Color.clear
