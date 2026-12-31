@@ -123,9 +123,9 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     for (const [id, selected] of [["tab-talk", !custom && !settings && !diary && !log], ["tab-customize", custom], ["tab-settings", settings], ["tab-diary", diary], ["tab-log", log]].filter(([id]) => $(id))) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
-    await onNavigate(log ? "log" : diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
+    const fetched = await onNavigate(log ? "log" : diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
     cancelAnimationFrame(frame);
-    if (!custom) { wanted = undefined; return; }
+    if (!custom) { wanted = undefined; return log ? fetched : undefined; }
     if (!draft) {
       if (!loading) loading = (async () => { if (await meet()) await load(); else say("Meet your Cogent in Talk first, then try again."); })().finally(() => { loading = undefined; });
       await loading;
