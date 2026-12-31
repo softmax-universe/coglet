@@ -150,14 +150,21 @@ fn background_probe() -> Value {
         ]);
         let state: Value = serde_json::from_slice(&m.files[coglet_face::STATE_PATH]).unwrap();
         let retained = state["work"]["detached"].as_object().is_some_and(|d| d.len() == 1);
-        // Drive a second Face instance's local reply route, independently of the
-        // fixture realtime provider; this is a responsiveness regression probe.
-        let mut local = Memory::default();
-        wake(&mut local, 1, now, &[
-            event("speech.start", 1, json!({"utterance":id})),
-            event("speech.end", 2, json!({"utterance":id,"revision":1,"text":"hello","position_ms":0})),
-        ]);
-        let immediate = !actions(&local, "speech.speak_chunk").is_empty()
+        // The scripted router supplies a reply through the normal inbox of the
+        // SAME Face that owns the detached binding. No second reply-only guest.
+        let index = tape.len();
+        let router = format!("hub:{}", "a".repeat(64));
+        let row = json!({"index":index,"id":format!("{:032x}",index + 1),
+            "sender":router,"event":{"source":router,"kind":"face.say",
+            "seq":index + 1,"logical_time":now,"correlation_id":"d".repeat(32),
+            "payload":{"text":"Yes, the background mission is still running."}}});
+        m.files.entry(coglet_face::INBOX_PATH.into()).or_default()
+            .extend_from_slice(format!("{row}\n").as_bytes());
+        let mut inbox = event("runtime.inbox", seq + 2, json!({"index":index}));
+        inbox.source = coglet_face::ID.into();
+        let before = actions(&m, "speech.speak_chunk").len();
+        wake(&mut m, step, now, &[inbox]);
+        let immediate = actions(&m, "speech.speak_chunk").len() == before + 1
             && submitted.elapsed().as_millis() <= 1000;
         replies += usize::from(immediate && retained);
         tape.push(json!({"at_us":now,"mission_retained":retained,"reply":immediate}));
