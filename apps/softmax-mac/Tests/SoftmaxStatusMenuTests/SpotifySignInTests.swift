@@ -58,6 +58,9 @@ import XCTest
         let opened = await waitFor { !pages.isEmpty }
         XCTAssertTrue(opened)
         let page = try XCTUnwrap(pages.first)
+        let redirect = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?
+            .first { $0.name == "redirect_uri" }?.value
+        XCTAssertEqual(redirect, expected)
         let foreign = try await status(try returned(page, "code=c", state: "other"))
         XCTAssertEqual(foreign, 404)
         XCTAssertEqual(flow.state, .waiting)
