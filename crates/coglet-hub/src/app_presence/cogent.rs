@@ -792,10 +792,17 @@ mod tests {
             url,
         });
         cogent.warm().unwrap();
-        let ago = Instant::now().checked_sub(Duration::from_secs(3600)).unwrap();
+        let ago = Instant::now()
+            .checked_sub(Duration::from_secs(3600))
+            .unwrap();
         cogent.state.lock().unwrap().path.as_mut().unwrap().1 = ago;
         cogent.catch_up().unwrap();
-        assert!(told.recv().unwrap().0.starts_with("get /v1/connect/cogent "));
+        assert!(
+            told.recv()
+                .unwrap()
+                .0
+                .starts_with("get /v1/connect/cogent ")
+        );
         for _ in 0..2 {
             assert!(told.recv().unwrap().0.starts_with("post /v1/coglets/"));
         }
