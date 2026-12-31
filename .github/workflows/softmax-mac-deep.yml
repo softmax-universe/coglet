@@ -648,6 +648,49 @@ jobs:
         if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         run: xcodegen generate
+      # Xcode runs these always-out-of-date phases for both app targets. Build
+      # sequentially once, then let each bundling phase validate/copy the result.
+      # Only host builds support the prebuilt override; universal qualification
+      # keeps the existing two-architecture Cargo/lipo path unchanged.
+      - name: Key app helper inputs
+        if: needs.changes.outputs.ui_app == 'true' && needs.changes.outputs.universal != 'true'
+        id: app-helper-inputs
+        run: |
+          set -euo pipefail
+          hash="$(git ls-files -s -- . | shasum -a 256 | cut -c1-64)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          rm -rf "$RUNNER_TEMP/app-release-helpers"
+      - name: Restore app release helpers
+        if: needs.changes.outputs.ui_app == 'true' && needs.changes.outputs.universal != 'true'
+        id: app-helpers
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/app-release-helpers
+          key: softmax-app-release-helpers-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ steps.app-helper-inputs.outputs.hash }}
+      - name: Prebuild app release helpers once
+        if: needs.changes.outputs.ui_app == 'true' && needs.changes.outputs.universal != 'true'
+        env:
+          COGLET_HELPER_HOST_ONLY: '1'
+          SOFTMAX_HUB_HELPER_HOST_ONLY: '1'
+          SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/app-release-helpers"
+          mkdir -p "$out"
+          # A partial/missing cache is a build miss, never a qualification hit.
+          for entry in hub:softmax-hub-link runtime:softmax-runtime browser:browser-installed-host router-receiver:coglet-router-receiver work-hub:coglet-hub; do
+            helper="${entry%%:*}"
+            binary="${entry#*:}"
+            if [[ ! -x "$out/$binary" ]]; then
+              bash apps/softmax-mac/scripts/build-helper.sh "$helper" "$out/$binary"
+            fi
+          done
+      - name: Save app release helpers
+        if: github.event_name != 'pull_request' && needs.changes.outputs.ui_app == 'true' && needs.changes.outputs.universal != 'true' && steps.app-helpers.outputs.cache-matched-key != steps.app-helpers.outputs.cache-primary-key
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/app-release-helpers
+          key: ${{ steps.app-helpers.outputs.cache-primary-key }}
       - name: Build Debug products for unit and UI tests
         if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
@@ -655,6 +698,7 @@ jobs:
           COGLET_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_HUB_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
+          SOFTMAX_CI_PREBUILT_HELPER_DIR: ${{ needs.changes.outputs.universal != 'true' && format('{0}/app-release-helpers', runner.temp) || '' }}
         run: >-
           xcodebuild build-for-testing -project Softmax.xcodeproj -scheme Softmax
           -destination 'platform=macOS' -derivedDataPath build
@@ -679,6 +723,7 @@ jobs:
           COGLET_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_HUB_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
+          SOFTMAX_CI_PREBUILT_HELPER_DIR: ${{ needs.changes.outputs.universal != 'true' && format('{0}/app-release-helpers', runner.temp) || '' }}
         run: >-
           xcodebuild build -project Softmax.xcodeproj -scheme SoftmaxShipping -configuration Release
           -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
