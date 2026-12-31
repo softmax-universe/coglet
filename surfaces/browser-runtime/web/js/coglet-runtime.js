@@ -294,6 +294,7 @@ addEventListener("pagehide", ({ persisted }) => { if (!persisted) leaveFace(); }
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
+  if (kind === "page.submit" && payload?.target === "babybear-audit") throw new Error("reserved control");
   worker.postMessage({ type: "event", kind, payload });
 }
 /** Watch runtime status, from "connected" if it is. Returns a function that stops watching. */
@@ -309,5 +310,19 @@ export function inspect(op, coglet, extra = {}) {
     const reply = nextReply++;
     replies.set(reply, { resolve, reject });
     worker.postMessage({ type: "command", reply, request: { ...extra, op, coglet } });
+  });
+}
+
+/** Closed audit control for trusted first-party account code only. Not a page action,
+ * postMessage handler or model tool. Resolves to local admission, NOT delivery. */
+export async function submitAuditReport(report) {
+  if (parent !== globalThis || !/^https?:$/.test(location.protocol) || location.origin !== cogora.origin ||
+      location.origin !== new URL(import.meta.url).origin || !connected) throw new Error("first-party account face required");
+  const text = JSON.stringify({ audit_report: report });
+  if (new TextEncoder().encode(text).length > 4096) throw new Error("report too large");
+  return new Promise((resolve, reject) => {
+    const reply = nextReply++;
+    replies.set(reply, { resolve, reject });
+    worker.postMessage({ type: "audit-report", text, reply });
   });
 }

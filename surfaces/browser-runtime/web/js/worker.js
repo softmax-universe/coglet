@@ -237,6 +237,20 @@ const fromCogora = {
   },
 };
 
+function pageEvent(kind, payload) {
+    const correlation_id = crypto.randomUUID().replaceAll("-", "");
+    for (const [id, { subscriptions }] of [...coglets]) {
+      if (!subscriptions.includes(kind)) continue;
+      try {
+        core.command({ op: "deliver", coglet: id, kind, payload, correlation_id, now: now() });
+      } catch (error) {
+        status("refused", { coglet: id, error: error.message });
+        continue;
+      }
+      run(id);
+    }
+}
+
 const fromPage = {
   "face-join"({ kind }) {
     faceKind = kind;
@@ -265,17 +279,18 @@ const fromPage = {
     }
   },
   event({ kind, payload }) {
-    const correlation_id = crypto.randomUUID().replaceAll("-", "");
-    for (const [id, { subscriptions }] of [...coglets]) {
-      if (!subscriptions.includes(kind)) continue;
-      try {
-        core.command({ op: "deliver", coglet: id, kind, payload, correlation_id, now: now() });
-      } catch (error) {
-        status("refused", { coglet: id, error: error.message });
-        continue;
-      }
-      run(id);
-    }
+    if (kind === "page.submit" && payload?.target === "babybear-audit") return;
+    pageEvent(kind, payload);
+  },
+  async "audit-report"({ text, reply }) {
+    const mine = send, id = runtime;
+    try {
+      if (ELSEWHERE || !id || typeof text !== "string" || new TextEncoder().encode(text).length > 4096) throw new Error("account face required");
+      const response = await fetch(new URL("/v1/connect", COGORA), { credentials: "include", cache: "no-store", redirect: "error" });
+      if (!response.ok || (await response.json()).state !== "account" || mine !== send || id !== runtime) throw new Error("account face required");
+      pageEvent("page.submit", { target: "babybear-audit", text });
+      post({ type: "reply", reply, ok: { admitted: true } });
+    } catch { post({ type: "reply", reply, error: "audit control not admitted" }); }
   },
   outcome({ outcome }) {
     const id = waiting.get(outcome.id);
@@ -297,6 +312,7 @@ const fromPage = {
   renew() { if (runtime) send.end(); },
   command({ request, reply }) {
     try {
+      if (request.op === "deliver" && request.kind === "page.submit" && request.payload?.target === "babybear-audit") throw new Error("reserved control");
       post({ type: "reply", reply, ok: core.command({ now: now(), ...request }) });
     } catch (error) {
       post({ type: "reply", reply, error: error.message });
