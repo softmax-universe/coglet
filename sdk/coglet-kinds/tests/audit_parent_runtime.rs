@@ -203,7 +203,8 @@ fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
     h.start(&c);
     h.restarts = true;
     h.check_wal = true;
-    let control = |n| json!({"audit_report":request(1)["audit_report"],"expected_number":n}).to_string();
+    let control =
+        |n| json!({"audit_report":request(1)["audit_report"],"expected_number":n}).to_string();
     for n in 1..=2 {
         h.page_submit(&f, "babybear-audit", control(n));
         h.until(|h| {
