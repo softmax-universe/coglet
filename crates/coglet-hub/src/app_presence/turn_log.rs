@@ -19,6 +19,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod stream;
+
 pub const SWITCH: &str = "conversation-log-dir";
 /// A day's file goes 29 days after the day began, so before any entry is 30.
 const KEEP: Duration = Duration::from_secs(29 * 24 * 3600);
@@ -43,9 +45,17 @@ enum Message {
     Written(SyncSender<()>),
 }
 impl Logs {
-    pub fn start(root: PathBuf) -> std::io::Result<Self> {
+    pub(super) fn start(root: PathBuf, cogent: Option<Arc<super::cogent::Cogent>>) -> std::io::Result<Self> {
+        let upload = cogent.and_then(|c| c.log_sender());
         Self::with(move |body| match body {
-            Some(body) => write(&root, body),
+            Some(body) => {
+                let summary = upload.as_ref().map(|_| stream::summary(&body));
+                write(&root, body);
+                if let (Some(send), Some(summary)) = (&upload, summary)
+                    && send.try_send(summary).is_err() {
+                    eprintln!("turn log: upload queue full; dropped");
+                }
+            },
             None => expire(&root, SystemTime::now()),
         })
     }

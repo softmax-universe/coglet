@@ -177,7 +177,7 @@ impl Runtime {
                 let _ = c.warm();
             });
         }
-        let logs = Logs::start(root.to_path_buf())?;
+        let logs = Logs::start(root.to_path_buf(), cogent.clone())?;
         let arbitration = settings
             .web_presence
             .clone()
