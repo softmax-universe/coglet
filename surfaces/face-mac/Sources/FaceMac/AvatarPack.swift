@@ -140,7 +140,7 @@ public struct AvatarPack {
             behaviors[iid] = (length, loop, tracks)
         }
         for (iid, item) in try parts(manifest["outfits"], reserved: "none") {
-            outfits[iid] = try accessory(item, roles: roles)
+            outfits[iid] = try Self.accessory(item, roles: roles, avatars: avatars)
         }
 
         let saved = try object(manifest["choice"], ["avatar", "style", "colors", "behavior", "outfit"])
@@ -208,7 +208,7 @@ public struct AvatarPack {
         try JSONSerialization.data(withJSONObject: file).write(to: target)
     }
 
-    private func accessory(_ item: Any, roles: Set<String>) throws -> Accessory {
+    private static func accessory(_ item: Any, roles: Set<String>, avatars: [String: Avatar]) throws -> Accessory {
         let part = try object(item, ["id", "point", "vertices", "triangles", "role", "fits"])
         guard let point = part["point"] as? String, ["chest", "headc", "hip"].contains(point),
               let role = part["role"] as? String, roles.contains(role), let fits = part["fits"] as? [String: Any]
