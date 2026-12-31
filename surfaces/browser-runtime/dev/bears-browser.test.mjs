@@ -55,15 +55,15 @@ try {
   await bear.locator('select[aria-label="Palette"]').selectOption('mint');
   await page.reload();
   assert.equal(await bear.locator('select[aria-label="Outfit"]').inputValue(), 'emerald-scarf');
-  assert.equal(await bear.evaluate(b => b.appearance.outfit), 'emerald-scarf');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('babybear-appearance-v1')).outfit), 'emerald-scarf');
   // A newer client's unknown choice remains selectable and survives a partial edit.
   await page.evaluate(() => localStorage.setItem('babybear-appearance-v1', JSON.stringify({bear:1,scheme:'original',outfit:'future-outfit'})));
   await page.reload();
   assert.equal(await bear.locator('select[aria-label="Outfit"]').inputValue(), 'future-outfit');
   await bear.locator('select[aria-label="Palette"]').selectOption('mint');
-  assert.equal(await bear.evaluate(b => b.appearance.outfit), 'future-outfit');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('babybear-appearance-v1')).outfit), 'future-outfit');
   await bear.locator('select[aria-label="Outfit"]').selectOption('');
-  assert.equal(await bear.evaluate(b => b.appearance.outfit), null);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('babybear-appearance-v1')).outfit), null);
   // Every combination really draws; palette switches do not replace the canvas or conversation.
   const checksums = new Set();
   for (let id = 1; id <= 10; id++) {
