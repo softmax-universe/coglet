@@ -147,9 +147,9 @@ fn authenticated_parent_summary_reaches_persisted_journal_and_replays() {
     h.replay_wal(&p);
     h.replay_wal(&c);
     assert!(h.faults.is_empty());
+    genuine_face_control_routes_without_a_conversation_and_survives_restarts();
 }
 
-#[test]
 fn genuine_face_control_routes_without_a_conversation_and_survives_restarts() {
     let parent = Code {
         wasm: parent_wasm(),

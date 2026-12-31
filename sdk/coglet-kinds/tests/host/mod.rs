@@ -471,7 +471,7 @@ impl Host {
                 .unwrap();
         let budgets = slot.service.managed_setup()["manifest"]["budgets"].clone();
         let context = json!({"trace_id": &id[7..39], "seed": seed, "logical_time": now, "budgets": budgets,
-            "grants": ACTIONS.iter().map(|(n, _)| *n).collect::<Vec<_>>(), "boundary": []});
+            "grants": slot.service.managed_setup()["manifest"]["required_capabilities"], "boundary": []});
         let result = slot
             .service
             .step_hosted(&context, &mut slot.engine)
