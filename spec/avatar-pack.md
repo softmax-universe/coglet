@@ -1,8 +1,8 @@
 # Avatar pack v1 — offline authoring profile
 
-Status: authoring contract, not an installed runtime capability. Existing bundled
-BEA1 files remain unchanged. `skills/avatar-maker/validate.py` is the reference
-checker; `test_validate.py` supplies generated valid and hostile fixtures.
+Status: authoring contract, with a local native binding for bundled geometry
+(below) that no app uses yet. Existing bundled BEA1 files remain unchanged.
+`skills/avatar-maker/validate.py` is the reference checker; `test_validate.py` supplies generated valid and hostile fixtures.
 
 ## Boundary and ownership
 
@@ -21,6 +21,26 @@ remain readable and keep their existing fallbacks; no migration in this change.
 `coglets/face` consumes choices, not authoring jobs. A maker coglet would be a
 separate, permissioned worker. No second face or microphone is started: ADR-0072
 and rejected ADR-0074 remain unchanged. Customization UI is out of scope here.
+
+## Native local binding
+
+`AvatarPack` in `surfaces/face-mac` loads a local pack and writes BearKit's
+resource layout for a saved choice. It admits less than the authoring checker:
+every `.bear` file must be byte-identical to the bundled file of that avatar, so
+no pack geometry is parsed or given to Metal. Other packs are refused and the
+app keeps its bundled face. It copies bundled files and adds the checked color
+sheet (laid over the avatar palette) and behavior; it never changes the pack.
+The caller supplies the owner's private, unchanging directory: this is not an
+upload, download or owner-authentication adapter. Style and outfit are returned
+as checked data; BearKit does not draw them yet.
+
+```swift
+let pack = try AvatarPack(directory: packURL, bundled: BearKitResources.folder)
+guard let bound = try pack.bind(savedChoice, into: newPrivateFolder) else { return } // bundled face
+let assets = try BearAssets(folder: bound.folder)
+let controller = try BearController(assets: assets, bear: bound.bear, scheme: bound.scheme)
+if bound.loops { controller.setState(bound.behavior) } else { controller.play(bound.behavior) }
+```
 
 ## Directory and manifest
 
