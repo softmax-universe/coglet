@@ -570,7 +570,7 @@ fn private_reference_scope_survives_helper_lines_and_chrome_outcomes() {
         f.hears(STORE, ANSWER, json!({"id":id,"text":"Private synthetic violet marker"}));
         f.sent();
         f.hears(FACE, "cogent.ask", json!({"number":2,"ask":{
-            "text":"Use the note", "chrome":{"tasks":true}}}));
+            "text":"Use the note", "chrome":{"tasks":mode != "helper"}}}));
         let (model, request) = f.model();
         assert!(request.contains("violet marker"));
         if mode == "helper" {
