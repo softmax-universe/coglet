@@ -223,14 +223,14 @@ final class BearLooksTests: XCTestCase {
         let provider = FakeBears()
         let looks = BearLooks(preferences: try preferences(), provider: provider)
         let pictures = AvatarPictures()
-        await pictures.load(looks: looks)
+        pictures.load(looks: looks)
         XCTAssertEqual(Set(pictures.images.keys), ["classic", "bramble"])
-        await pictures.load(looks: looks)
+        pictures.load(looks: looks)
         looks.bear = "bramble"
-        await pictures.load(looks: looks)
+        pictures.load(looks: looks)
         XCTAssertEqual(provider.thumbnailSchemes, ["original"])
         looks.scheme = "panda"
-        await pictures.load(looks: looks)
+        pictures.load(looks: looks)
         XCTAssertEqual(provider.thumbnailSchemes, ["original", "panda"])
         XCTAssertTrue(provider.drawn.isEmpty, "tiles never ask for a live provider view")
     }
