@@ -10,12 +10,12 @@
 //! never carried out, and nothing else from a helper is taken at all.
 //!
 //! The owner gets the answer to their question if it comes within [`WAIT`]. Later it goes to
-//! the face that asked last, if that one takes news, and else with the next answer.
-//! Attached Store news stays on its originating face; all queued news expires.
+//! its originating face, only if that request opted into news. Nothing is queued or
+//! spliced onto later replies. Attached Store history is private to that face.
 use crate::act;
 use crate::cogent::reply;
 use crate::inbox::json_file;
-use crate::talk::{Past, split, start};
+use crate::talk::{Past, StoreTurn, split, start};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,9 +30,9 @@ const ASKS: &str = "ASK_HELPER:";
 const SETTINGS: &str = "/code/settings.json";
 const STATE: &str = "/data/helpers.json";
 /// How long an answer to the owner waits for the helper's.
-const WAIT: u64 = 15_000_000;
+pub const WAIT: u64 = 15_000_000;
 /// Queued news lives for at most five minutes of logical time.
-const NEWS_TTL: u64 = 300_000_000;
+pub const NEWS_TTL: u64 = 300_000_000;
 const MAX_HELPERS: usize = 8;
 const MAX_PATH: usize = 256;
 const MAX_ABOUT: usize = 600;
@@ -40,8 +40,7 @@ const MAX_REQUEST: usize = 4096;
 const MAX_TEXT: usize = 2048;
 /// Requests and news that are kept at once. The oldest is given up.
 const MAX_KEPT: usize = 8;
-/// The most bytes of news that join one answer. The page has room for about twice as much.
-const MAX_JOINED: usize = 8192;
+pub const DIRECT_WAIT: u64 = 30_000_000;
 const ASKED: &str = "I have asked my helper. I will tell you what it says.";
 
 /// Each helper's path and what the owner says of it.
@@ -56,7 +55,8 @@ struct Settings {
 #[derive(Default, Deserialize, Serialize)]
 struct State {
     errands: Vec<Errand>,
-    news: Vec<News>,
+    #[serde(default)]
+    news: Vec<Value>,
     /// Sender/ID correlation outlives the face's answer hold and send outcome.
     #[serde(default)]
     pending: Vec<Pending>,
@@ -70,7 +70,12 @@ struct Pending {
     id: String,
     helper: String,
     #[serde(default)]
-    from: Option<String>,
+    #[serde(rename = "from", alias = "origin")]
+    origin: Option<String>,
+    #[serde(default)]
+    takes_news: bool,
+    #[serde(default)]
+    created_at: u64,
 }
 
 /// A request that a helper was sent, until it got it and nobody waits for the answer.
@@ -92,32 +97,15 @@ struct Held {
     until: u64,
 }
 
-/// What the owner has not been told for sure.
-#[derive(Deserialize, Serialize)]
-struct News {
-    text: String,
-    #[serde(default)]
-    origin: Option<String>,
-    #[serde(default)]
-    store: bool,
-    // None distinguishes legacy entries from news created at logical time zero.
-    #[serde(default)]
-    created_at: Option<u64>,
-    /// The action that tells it to a face.
-    send: Option<String>,
-}
-
-impl News {
-    fn for_face(&self, target: &str) -> bool {
-        !self.store || self.origin.as_deref() == Some(target)
-    }
-}
-
+/// Drop old request bindings and all legacy queued news on every wake that uses them.
 fn prune(state: &mut State, now: u64) {
-    state.news.retain(|news| {
-        news.created_at
-            .is_some_and(|at| now.saturating_sub(at) < NEWS_TTL)
+    state.news.clear();
+    state.errands.retain(|e| {
+        !state.pending.iter().any(|p| p.id == e.id && p.helper == e.helper
+            && now.saturating_sub(p.created_at) > NEWS_TTL)
+            && e.held.as_ref().is_none_or(|h| now.saturating_sub(h.until) <= NEWS_TTL)
     });
+    state.pending.retain(|p| now.saturating_sub(p.created_at) <= NEWS_TTL);
 }
 
 pub fn configured<H: Host>(ctx: &mut Context<'_, H>) -> Result<Helpers, HostError> {
@@ -177,6 +165,7 @@ fn name(path: &str) -> &str {
 }
 
 fn save<H: Host>(ctx: &mut Context<'_, H>, state: &mut State) -> Result<(), HostError> {
+    prune(state, ctx.logical_time);
     let old = state.errands.len().saturating_sub(MAX_KEPT);
     state.errands.drain(..old);
     let old = state.pending.len().saturating_sub(MAX_KEPT);
@@ -189,12 +178,14 @@ fn save<H: Host>(ctx: &mut Context<'_, H>, state: &mut State) -> Result<(), Host
 
 /// Sends the request, and holds the answer to the owner's question for a moment if `hold`
 /// gives its face and number.
+#[allow(clippy::too_many_arguments)]
 pub fn ask<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
     (path, request): (&str, &str),
-    from: &str,
-    hold: Option<(&str, Value, &str)>,
+    origin: &str,
+    takes_news: bool,
+    hold: Option<(&str, Value, &str, u64)>,
     cause: &Event,
 ) -> Result<(), HostError> {
     let id = ctx.next_id()?;
@@ -203,8 +194,8 @@ pub fn ask<H: Host>(
         "payload_json": body.to_string()});
     let send = act(ctx, manifest, "router.send", args, cause)?;
     let held = match hold {
-        Some((from, number, words)) => {
-            let until = ctx.logical_time.saturating_add(WAIT);
+        Some((from, number, words, wait)) => {
+            let until = ctx.logical_time.saturating_add(wait);
             ctx.timer(&id, until)?;
             Some(Held {
                 from: from.into(),
@@ -219,7 +210,9 @@ pub fn ask<H: Host>(
     state.pending.push(Pending {
         id: id.clone(),
         helper: path.into(),
-        from: Some(from.into()),
+        origin: Some(origin.into()),
+        takes_news,
+        created_at: ctx.logical_time,
     });
     state.errands.push(Errand {
         id,
@@ -245,105 +238,10 @@ pub fn asked<H: Host>(
     state
         .errands
         .retain(|e| e.send.is_some() || e.held.is_some());
-    if let Some(takes_news) = takes_news {
-        state.face = takes_news.then(|| from.into());
+    if takes_news == Some(true) {
+        state.face = Some(from.into());
     }
     save(ctx, &mut state)
-}
-
-/// Answers the owner's latest question, and adds what they have not been told. That is kept
-/// until the answer is known to have arrived.
-pub fn reply_with_news<H: Host>(
-    ctx: &mut Context<'_, H>,
-    manifest: &Value,
-    to: &str,
-    number: Value,
-    mut body: Value,
-    cause: &Event,
-) -> Result<(), HostError> {
-    let mut state: State = json_file(ctx, STATE)?;
-    prune(&mut state, ctx.logical_time);
-    let mut joins: Vec<usize> = Vec::new();
-    if let Some(say) = body["say"].as_str() {
-        let mut all = say.to_owned();
-        let mut joined = 0;
-        for (at, news) in state.news.iter().enumerate() {
-            if !news.for_face(to) || news.send.is_some() || joined + news.text.len() > MAX_JOINED {
-                continue;
-            }
-            let candidate = if all.is_empty() {
-                news.text.clone()
-            } else {
-                format!("{all}\n\n{}", news.text)
-            };
-            let news_only = joins
-                .iter()
-                .map(|&at| state.news[at].text.as_str())
-                .chain(std::iter::once(news.text.as_str()))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            // Budget what Babybear renders, serialized (a control character takes six
-            // bytes): news it would cut off must not count as delivered.
-            let shown = json!({"say": candidate, "do": body["do"],
-                "news_tail": news_only.encode_utf16().count()});
-            let stale = json!({"news": news_only});
-            if shown.to_string().len() <= crate::talk::MAX_SHOWN
-                && stale.to_string().len() <= crate::talk::MAX_SHOWN
-            {
-                joined += news.text.len();
-                all = candidate;
-                joins.push(at);
-            }
-        }
-        if !joins.is_empty() {
-            // A numbered answer may become stale in transit. Give the face the joined
-            // news separately too, so it can show just that without reviving the answer.
-            body["helper_news"] = joins
-                .iter()
-                .map(|&at| state.news[at].text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n\n")
-                .into();
-            body["say"] = all.into();
-        }
-    }
-    let send = reply(ctx, manifest, to, number, body, cause)?;
-    for at in joins {
-        state.news[at].send = Some(send.clone());
-    }
-    save(ctx, &mut state)
-}
-
-/// Tells the owner now if the face that asked last takes news and waits for no answer.
-fn tell<H: Host>(
-    ctx: &mut Context<'_, H>,
-    manifest: &Value,
-    state: &mut State,
-    mut news: News,
-    busy: &[String],
-    cause: &Event,
-) -> Result<(), HostError> {
-    prune(state, ctx.logical_time);
-    let held = |face: &String| {
-        let mut held = state.errands.iter().filter_map(|e| e.held.as_ref());
-        held.any(|held| held.from == *face)
-    };
-    let face = state.face.clone();
-    let send = match face.filter(|face| news.for_face(face) && !busy.contains(face) && !held(face))
-    {
-        Some(face) => Some(reply(
-            ctx,
-            manifest,
-            &face,
-            0,
-            json!({"news": news.text}),
-            cause,
-        )?),
-        None => None,
-    };
-    news.send = send;
-    state.news.push(news);
-    Ok(())
 }
 
 /// Attached stores only answer an open helper request of their own. Ordinary helpers
@@ -353,153 +251,88 @@ pub fn requested<H: Host>(
     from: &str,
     body: &Value,
 ) -> Result<bool, HostError> {
-    let state: State = json_file(ctx, STATE)?;
+    let mut state: State = json_file(ctx, STATE)?;
+    prune(&mut state, ctx.logical_time);
+    save(ctx, &mut state)?;
     Ok(state
         .pending
         .iter()
         .any(|e| e.helper == from && body["id"] == e.id)
         // Accept still-active requests persisted by the previous version too.
-        || state.errands.iter().any(|e| e.helper == from && body["id"] == e.id))
+        || state.errands.iter().any(|e| e.held.is_some() && e.helper == from && body["id"] == e.id))
 }
 
-/// An answer from the helper at `from`, which is a configured one. `busy` are the faces that
-/// wait for the model.
+/// Deliver once, bound to the request even while its face waits for a newer model turn.
+#[allow(clippy::too_many_arguments)]
 pub fn heard<H: Host>(
-    ctx: &mut Context<'_, H>,
-    manifest: &Value,
-    from: &str,
-    body: &Value,
-    past: &mut Past,
-    busy: &[String],
-    cause: &Event,
+    ctx: &mut Context<'_, H>, manifest: &Value, from: &str, body: &Value,
+    past: &mut Past, store_past: &mut Vec<StoreTurn>, attached: bool, cause: &Event,
 ) -> Result<(), HostError> {
-    let text = start(body["text"].as_str().unwrap_or_default().trim(), MAX_TEXT);
-    if text.is_empty() {
-        return Ok(());
-    }
-    let name = name(from);
-    past.push((
-        format!("(I said nothing. My helper {name} wrote.)"),
-        format!("{FROM}{text}"),
-    ));
-    let text = format!("From my helper {name}: {text}");
+    let raw = start(body["text"].as_str().unwrap_or_default().trim(), MAX_TEXT);
     let mut state: State = json_file(ctx, STATE)?;
-    let origin = state
-        .pending
-        .iter()
-        .find(|e| e.helper == from && body["id"] == e.id)
-        .and_then(|e| e.from.clone())
-        .or_else(|| {
-            state
-                .errands
-                .iter()
-                .find(|e| e.helper == from && body["id"] == e.id)
-                .and_then(|e| e.held.as_ref().map(|held| held.from.clone()))
-        });
-    let news = News {
-        text,
-        send: None,
-        origin,
-        store: crate::attached_stores::configured(ctx)?
-            .iter()
-            .any(|s| s.path == from),
-        created_at: Some(ctx.logical_time),
-    };
-    state
-        .pending
-        .retain(|e| !(e.helper == from && body["id"] == e.id));
-    let errands = &mut state.errands;
-    let at = errands
-        .iter()
-        .position(|e| e.helper == from && body["id"] == *e.id);
-    match at.and_then(|at| errands.remove(at).held) {
-        Some(held) => {
-            state.news.push(news);
-            save(ctx, &mut state)?;
-            return reply_with_news(
-                ctx,
-                manifest,
-                &held.from,
-                held.number,
-                json!({"say": held.words.trim()}),
-                cause,
-            );
+    // Remember whether this was request-bound before pruning: expired ordinary answers
+    // must not turn into unsolicited news either.
+    let bound = state.pending.iter().any(|p| p.helper == from && body["id"] == p.id);
+    prune(&mut state, ctx.logical_time);
+    let pending = state.pending.iter().position(|p| p.helper == from && body["id"] == p.id)
+        .map(|at| state.pending.remove(at));
+    let held = state.errands.iter().position(|e| e.helper == from && body["id"] == e.id)
+        .and_then(|at| state.errands.remove(at).held);
+    let text = format!("From my helper {}: {raw}", name(from));
+    let delivery = if let Some(held) = held {
+        Some((held.from, held.number, json!({"say": joined(&held.words, &text)})))
+    } else if let Some(pending) = pending {
+        pending.origin.filter(|_| pending.takes_news)
+            .map(|face| (face, json!(0), json!({"news": text})))
+    } else if !attached && !bound {
+        state.face.clone().map(|face| (face, json!(0), json!({"news": text})))
+    } else { None };
+    save(ctx, &mut state)?;
+    if !raw.is_empty() && let Some((face, number, body)) = delivery
+        && reply(ctx, manifest, &face, number, body, cause).is_ok() {
+        if attached {
+            store_past.push(StoreTurn { face, helper: from.into(), text: raw.into(), at: ctx.logical_time });
+            crate::talk::prune_store(store_past, ctx.logical_time);
+        } else {
+            past.push((format!("(I said nothing. My helper {} wrote.)", name(from)), format!("{FROM}{raw}")));
         }
-        None => tell(ctx, manifest, &mut state, news, busy, cause)?,
     }
-    save(ctx, &mut state)
+    Ok(())
 }
 
-/// The actions whose outcomes are of interest here.
+fn joined(words: &str, text: &str) -> String {
+    if words.trim().is_empty() { text.into() } else { format!("{}\n\n{text}", words.trim()) }
+}
+
 pub fn waiting<H: Host>(ctx: &mut Context<'_, H>) -> Result<Vec<String>, HostError> {
     let state: State = json_file(ctx, STATE)?;
-    let errands = state.errands.into_iter().filter_map(|e| e.send);
-    Ok(errands
-        .chain(state.news.into_iter().filter_map(|n| n.send))
-        .collect())
+    Ok(state.errands.into_iter().filter_map(|e| e.send).collect())
 }
 
-/// Whether a request or news arrived, as far as the outcome is about one.
+/// Failed sends are never retried or redirected to the last active face.
 pub fn came_back<H: Host>(
-    ctx: &mut Context<'_, H>,
-    manifest: &Value,
-    outcome: &Value,
-    busy: &[String],
-    cause: &Event,
+    ctx: &mut Context<'_, H>, manifest: &Value, outcome: &Value, cause: &Event,
 ) -> Result<(), HostError> {
-    let failed = outcome["status"] == "failed";
-    let is = |send: &Option<String>| send.as_ref().is_some_and(|id| outcome["id"] == **id);
     let mut state: State = json_file(ctx, STATE)?;
-    if state.news.iter().any(|news| is(&news.send)) {
-        // One answer can carry several.
-        if failed {
-            // That face is gone.
-            for news in state.news.iter_mut().filter(|news| is(&news.send)) {
-                news.send = None;
-            }
-            state.face = None;
-        } else {
-            state.news.retain(|news| !is(&news.send));
-        }
-    } else if let Some(at) = state.errands.iter().position(|e| is(&e.send)) {
-        if failed {
+    prune(&mut state, ctx.logical_time);
+    if let Some(at) = state.errands.iter().position(|e| e.send.as_ref().is_some_and(|id| outcome["id"] == *id)) {
+        if outcome["status"] == "failed" {
             let errand = state.errands.remove(at);
-            state
-                .pending
-                .retain(|e| e.helper != errand.helper || e.id != errand.id);
-            let why = format!(
-                "I could not reach my helper {}, so it did not get my request.",
-                name(&errand.helper)
-            );
-            let news = News {
-                text: why,
-                send: None,
-                origin: None,
-                store: false,
-                created_at: Some(ctx.logical_time),
+            let pending = state.pending.iter().position(|p| p.id == errand.id && p.helper == errand.helper)
+                .map(|at| state.pending.remove(at));
+            let why = format!("I could not reach my helper {}, so it did not get my request.", name(&errand.helper));
+            let delivery = match errand.held {
+                Some(held) => Some((held.from, held.number, json!({"say": joined(&held.words, &why)}))),
+                None => pending.and_then(|p| p.origin.filter(|_| p.takes_news))
+                    .map(|face| (face, json!(0), json!({"news": why}))),
             };
-            match errand.held {
-                Some(held) => {
-                    state.news.push(news);
-                    save(ctx, &mut state)?;
-                    return reply_with_news(
-                        ctx,
-                        manifest,
-                        &held.from,
-                        held.number,
-                        json!({"say": ""}),
-                        cause,
-                    );
-                }
-                None => tell(ctx, manifest, &mut state, news, busy, cause)?,
+            save(ctx, &mut state)?;
+            if let Some((face, number, body)) = delivery {
+                let _ = reply(ctx, manifest, &face, number, body, cause);
             }
-        } else if state.errands[at].held.is_some() {
-            state.errands[at].send = None;
-        } else {
-            state.errands.remove(at);
-        }
-    } else {
-        return Ok(());
+            return Ok(());
+        } else if state.errands[at].held.is_some() { state.errands[at].send = None; }
+        else { state.errands.remove(at); }
     }
     save(ctx, &mut state)
 }
@@ -528,7 +361,7 @@ pub fn expire<H: Host>(
             held.words
         };
         let body = json!({"say": say});
-        reply_with_news(ctx, manifest, &held.from, held.number, body, cause)?;
+        let _ = reply(ctx, manifest, &held.from, held.number, body, cause);
     }
     Ok(())
 }

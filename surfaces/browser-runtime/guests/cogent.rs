@@ -97,6 +97,8 @@ const MAX_PLACE: usize = 16 * 1024;
 #[derive(Clone, Default, Deserialize, Serialize)]
 struct Talk {
     past: Past,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    store_past: Vec<crate::talk::StoreTurn>,
     waiting: Vec<Waiting>,
     /// Handed over, and not back yet.
     #[serde(default)]
@@ -133,6 +135,8 @@ struct Waiting {
     /// Whether the model was told of the helpers, so that it may ask one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     helpers: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    takes_news: bool,
     /// A site question isolated from owner history, private context and helper news.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     scoped: bool,
@@ -272,10 +276,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if !helpers.is_empty() && (helpers.contains_key(from) || kind == helpers::ANSWER) {
                     if helpers.contains_key(from) && kind == helpers::ANSWER {
                         let mut talk: Talk = read(ctx)?;
-                        let busy = busy(&talk);
-                        let past = &mut talk.past;
-                        helpers::heard(ctx, &manifest, from, &body, past, &busy, event)?;
-                        forget(past);
+                        helpers::heard(ctx, &manifest, from, &body, &mut talk.past, &mut talk.store_past, attached, event)?;
+                        forget(&mut talk.past);
                         keep(ctx, &talk)?;
                     }
                     continue;
@@ -407,7 +409,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             reply(ctx, &manifest, from, number, body, event)?;
                         } else {
                             let number = number.into();
-                            helpers::reply_with_news(ctx, &manifest, from, number, body, event)?;
+                            reply(ctx, &manifest, from, number, body, event)?;
                         }
                         continue;
                     }
@@ -485,6 +487,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         rules += "\n\n";
                         rules += ELSEWHERE;
                     }
+                    if !scoped {
+                        rules += &crate::talk::store_rules(&talk.store_past, from, ctx.logical_time);
+                    }
                     if !scoped && let Some(primer) = primer::about(ctx)? {
                         rules += "\n\n";
                         rules += &primer;
@@ -519,7 +524,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                                 &manifest,
                                 (path, &search_text),
                                 from,
-                                Some((from, number.into(), words)),
+                                body["ask"]["news"] == true,
+                                Some((from, number.into(), words, helpers::DIRECT_WAIT)),
                                 event,
                             )?;
                             talk.past.push((
@@ -588,6 +594,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     form,
                     picture,
                     helpers: may_ask,
+                    takes_news: body["ask"]["news"] == true,
                     scoped,
                     older: false,
                     avatar,
@@ -628,8 +635,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     form_details::came_back(ctx, &manifest, &outcome, event)?;
                     if !helpers.is_empty() {
-                        let busy = busy(&talk);
-                        helpers::came_back(ctx, &manifest, &outcome, &busy, event)?;
+                        helpers::came_back(ctx, &manifest, &outcome, event)?;
                     }
                     let older = talk
                         .waiting
@@ -668,18 +674,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         if helpers.contains_key(path) {
                             // A face that asked again shows only the answer to that.
                             let words = text("words");
-                            let hold = (!older).then_some((to.as_str(), number, words));
-                            helpers::ask(ctx, &manifest, (path, request), &to, hold, event)?;
+                            let hold = (!older).then_some((to.as_str(), number, words, helpers::WAIT));
+                            helpers::ask(ctx, &manifest, (path, request), &to, asks["takes_news"] == true, hold, event)?;
                             continue;
                         }
                         body = json!({"say": "I have no such helper, so nothing was asked."});
                     }
-                    // Its face does not show an older answer, so news would be lost with it.
-                    if helpers.is_empty() || older {
-                        reply(ctx, &manifest, &to, number, body, event)?;
-                    } else {
-                        helpers::reply_with_news(ctx, &manifest, &to, number, body, event)?;
-                    }
+                    reply(ctx, &manifest, &to, number, body, event)?;
                 }
             }
             _ => {}
@@ -695,17 +696,12 @@ fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError>
         let mut saved = talk.clone();
         let old: Talk = read(ctx)?;
         saved.past = old.past;
+        saved.store_past = old.store_past;
         saved.told = old.told;
         crate::talk::keep(ctx, &saved)
     } else {
         crate::talk::keep(ctx, talk)
     }
-}
-
-/// The faces whose latest question waits for the model.
-fn busy(talk: &Talk) -> Vec<String> {
-    let latest = talk.waiting.iter().filter(|w| !w.older);
-    latest.map(|w| w.from.clone()).collect()
 }
 
 /// What became of an action, if the conversation waits for it: whom to answer, and what.
@@ -752,7 +748,7 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 let kept = helpers::remembered(&words, &path, &request);
                 talk.past.push((asked.said, cut(&kept).to_owned()));
                 forget(&mut talk.past);
-                json!({"_helper": {"words": words, "path": path, "request": request}})
+                json!({"_helper": {"words": words, "path": path, "request": request, "takes_news": asked.takes_news}})
             }
             None => {
                 let (mut say, done) = split(&text);
