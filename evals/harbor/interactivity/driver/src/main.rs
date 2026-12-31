@@ -78,6 +78,7 @@ fn latency_probe() -> Value {
         trace.milestone(coglet_face::ID, &id, latency::Milestone::FirstReply);
         trace.milestone(coglet_face::ID, &id, latency::Milestone::FirstAction);
         trace.stages(coglet_face::ID, &id, latency::Measurements::default());
+        assert!(!trace.has_prompt_tokens(coglet_face::ID, &id));
     }
     let snapshot = trace.snapshot(coglet_face::ID);
     let rolling = &snapshot["rolling"];
