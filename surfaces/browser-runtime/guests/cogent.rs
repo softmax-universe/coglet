@@ -759,9 +759,8 @@ fn only_promises(say: &str) -> bool {
             });
             // Recognize complete, small phrase shapes, not arbitrary text following
             // an action verb. A trailing clause may be an offer or the answer itself.
-            let action = action.and_then(|s| {
-                s.strip_prefix("observe first, then i can ")
-                    .or(Some(s))
+            let action = action.map(|s| {
+                s.strip_prefix("observe first, then i can ").unwrap_or(s)
             });
             action.is_some_and(|s| {
                 DOES.iter().any(|verb| {
