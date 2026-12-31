@@ -11,7 +11,7 @@ enum HubPairingQRFailure: Error, Equatable, CaseIterable {
     var message: String {
         switch self {
         case .unreadable: "Softmax could not open that file. Choose another image, or paste the pairing code."
-        case .tooLarge: "That image is too large. Choose one of at most 10 MB and 50 megapixels, such as a screenshot of the QR code."
+        case .tooLarge: "That image is too large. Choose one of at most 10 MB, 50 megapixels and 16,384 pixels a side, such as a screenshot of the QR code."
         case .undecodable: "Softmax could not read that image. Choose a PNG, JPEG, HEIC or TIFF file, or paste the pairing code."
         case .noPairingCode: "Choose an image containing one valid router pairing QR code."
         }
