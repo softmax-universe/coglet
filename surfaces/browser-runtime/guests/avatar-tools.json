@@ -1,0 +1,74 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "avatar_make",
+      "description": "Make three private avatar alternatives; never applies them.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "brief": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "avatar_edit",
+      "description": "Revise a private candidate using a brief OR closed pack-part changes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "type": "string"
+          },
+          "brief": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "candidate"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "avatar_preview",
+      "description": "Private swatches, outfit mesh and behavior keys, not a native render.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "avatar_current",
+      "description": "Read the explicitly selected authoring choice.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  }
+]

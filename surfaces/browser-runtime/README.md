@@ -702,3 +702,30 @@ the two `cargo` commands, or change the last argument.
   the runtime hashes the whole snapshot, code included.
 - Tested in Chromium. The playground passes its test in Firefox 155 and WebKit 26.6 too, with
   stand-ins for the microphone and speech. Safari itself was never tried.
+
+### Private avatar chat dispatch
+
+An already-qualified account session can attach its existing private avatar
+conversation to Babybear's chat turns. The guest uses its existing `chat.step`
+binding (never a new grant) and the four closed Maker tools. Structured calls
+travel back through the current face/turn reply, directly to that conversation's
+transport. Prose and DOM events are not tool calls. Candidate references stay in
+that private session; authoring turns and responses do not join shared chat history.
+Selection and undo are still unavailable. No active appearance changes.
+
+The account capability indication and deployment opt-in are unchanged here.
+Missing indication, visitors and old guests keep their previous behavior. The
+host must qualify the dispatch plus its authenticated producer boundary before
+advertising it. Compact canvas checks below are not full-renderer qualification
+or rollout authority.
+
+Local fixture qualification (no provider calls): build the guest test binary with
+`cargo test --locked --manifest-path surfaces/browser-runtime/guests/Cargo.toml
+--features cogent,babybear --no-run --message-format=json`, then set
+`AVATAR_CHAT_GUEST` to the emitted test executable when running
+`node surfaces/browser-runtime/dev/avatar-options.test.mjs` with Playwright on
+`NODE_PATH`. This drives actual guest chat entry points with fixture model tool
+outcomes through the real Maker into private make/edit preview pixels; it also
+checks conversation mismatch, teardown, held responses and producer failure.
+Guest and face unit tests separately cover current Cogent/turn correlation and
+exclusion from public answer events. No test here qualifies a live installation.
