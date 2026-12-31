@@ -93,6 +93,8 @@ fn a_promise_without_an_action_is_said_to_have_failed_and_is_not_kept() {
         "I need to observe first, then I can open garden cleanly.",
         "Okay. I can do that now.",
         "Sure, I’ll switch to dark.",
+        "I'll now open the garden.",
+        "Let me go ahead and switch to dark.",
         "> \nLet me open it.",
     ] {
         let (messages, shown) = turn(&mut cogent, &mut face, "Open the Garden Forge", reply);
