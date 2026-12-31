@@ -9,7 +9,8 @@ export function bearOf(avatar) {
 export const avatarOf = bear => bear.name.toLowerCase();
 export function selectionOf(choice) {
   return { bear: bearOf(choice?.avatar) ?? 1,
-    scheme: schemes.some(s => s.name === choice?.colors) ? choice.colors : "original" };
+    scheme: schemes.some(s => s.name === choice?.colors) ? choice.colors : "original",
+    outfit: choice?.outfit ?? null };
 }
 // A newer account load/save invalidates reads already in flight for this face.
 const revisions = new WeakMap();

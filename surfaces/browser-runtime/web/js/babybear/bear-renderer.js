@@ -95,6 +95,7 @@ export class BearRenderer {
     const gl = this.#gl, { model, body, atlas, morph } = this.#bear, h = model.h;
     if (this.canvas.width !== size || this.canvas.height !== size) this.canvas.width = this.canvas.height = size;
     const P = pose(h, lib, player), pal = palette(h, scheme);
+    if (this.wear) P.props.push(...this.wear(h, P));
     // Camera: the framing of the app's stage.
     const top = h.rig.top + max(h.camera.headroom, 1), H = max(top + 0.22, h.camera.minw), cz = (top - 0.22) / 2, dist = H * 80 / 36 + 0.9;
     const eye = [0, -dist, cz + dist * 0.075], t = 18 / 80, n = dist - 4, f = dist + 5;
