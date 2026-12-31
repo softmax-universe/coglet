@@ -224,10 +224,7 @@ struct PDFSurfaceView: View {
                                 ForEach(1...max(1, session.document?.pageCount ?? 1), id: \.self) { page in
                                     Button { navigate(page) } label: {
                                         HStack {
-                                            if let image = session.document?.page(at: page - 1)?.thumbnail(of: NSSize(width: 48, height: 60), for: .cropBox) {
-                                                Image(nsImage: image).resizable().scaledToFit().frame(width: 48, height: 60)
-                                            }
-                                            Text("Page \(page)")
+                                            PDFThumbnailRow(thumbnails: session.thumbnails, page: page)
                                         }
                                     }.accessibilityLabel("Go to page \(page)")
                                 }
