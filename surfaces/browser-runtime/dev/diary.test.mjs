@@ -230,7 +230,7 @@ try {
   assert.equal(await page.locator("#tab-diary").isVisible(), false); assert.equal(await page.locator("#diary-entries li").count(), 0);
   assert.equal(await page.locator("#diary-body").inputValue(), "");
   await page.reload(); await page.locator("body.ready").waitFor(); await act(page, ["navigate diary"]);
-  hold = true; const stale = bridge(page, ["diary-refresh"]);
+  hold = true; const stale = bridge(page, ["diary-draft body Held write", "diary-create"]);
   for (let i = 0; !held && i < 100; i++) await page.waitForTimeout(10);
   assert.ok(held); await page.evaluate(() => workers[0].onmessage({ data: { type: "status", event: "signed-out" } }));
   held(); held = undefined; await stale;
