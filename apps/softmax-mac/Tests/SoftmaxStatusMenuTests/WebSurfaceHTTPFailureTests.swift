@@ -218,6 +218,8 @@ final class WebSurfaceHTTPFailureTests: XCTestCase {
 final class HTTPFixture {
     private let listener: NWListener
     private var connections: [NWConnection] = []
+    private var readiness: Result<Void, Error>?
+    private var stopped = false
     var status = 200
     private(set) var paths: [String] = []
     private(set) var held: NWConnection?
