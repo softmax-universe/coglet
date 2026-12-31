@@ -41,7 +41,7 @@ fn target(origin: &str, visible: bool, here: bool) -> Target {
 #[test]
 fn discovery_is_strictly_single_visible_target() {
     let chrome = json!({"chrome":{"in_front":true,"tab":"open","site":"shop.example"}});
-    let yes = || target("https://shop.example:8443", true, false);
+    let yes = || target("https://shop.example:8443", true, true);
     assert!(select(vec![yes()], &chrome).is_some());
     assert!(select(vec![yes(), yes()], &chrome).is_none());
     assert!(select(vec![target("https://shop.example", false, true)], &chrome).is_none());
