@@ -11,6 +11,7 @@
 //!
 //! The owner gets the answer to their question if it comes within [`WAIT`]. Later it goes to
 //! the face that asked last, if that one takes news, and else with the next answer.
+//! Attached Store news stays on its originating face; all queued news expires.
 use crate::act;
 use crate::cogent::reply;
 use crate::inbox::json_file;
@@ -30,6 +31,8 @@ const SETTINGS: &str = "/code/settings.json";
 const STATE: &str = "/data/helpers.json";
 /// How long an answer to the owner waits for the helper's.
 const WAIT: u64 = 15_000_000;
+/// Queued news lives for at most five minutes of logical time.
+const NEWS_TTL: u64 = 300_000_000;
 const MAX_HELPERS: usize = 8;
 const MAX_PATH: usize = 256;
 const MAX_ABOUT: usize = 600;
@@ -66,6 +69,8 @@ struct State {
 struct Pending {
     id: String,
     helper: String,
+    #[serde(default)]
+    from: Option<String>,
 }
 
 /// A request that a helper was sent, until it got it and nobody waits for the answer.
@@ -91,8 +96,28 @@ struct Held {
 #[derive(Deserialize, Serialize)]
 struct News {
     text: String,
+    #[serde(default)]
+    origin: Option<String>,
+    #[serde(default)]
+    store: bool,
+    // None distinguishes legacy entries from news created at logical time zero.
+    #[serde(default)]
+    created_at: Option<u64>,
     /// The action that tells it to a face.
     send: Option<String>,
+}
+
+impl News {
+    fn for_face(&self, target: &str) -> bool {
+        !self.store || self.origin.as_deref() == Some(target)
+    }
+}
+
+fn prune(state: &mut State, now: u64) {
+    state.news.retain(|news| {
+        news.created_at
+            .is_some_and(|at| now.saturating_sub(at) < NEWS_TTL)
+    });
 }
 
 pub fn configured<H: Host>(ctx: &mut Context<'_, H>) -> Result<Helpers, HostError> {
@@ -168,6 +193,7 @@ pub fn ask<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
     (path, request): (&str, &str),
+    from: &str,
     hold: Option<(&str, Value, &str)>,
     cause: &Event,
 ) -> Result<(), HostError> {
@@ -193,6 +219,7 @@ pub fn ask<H: Host>(
     state.pending.push(Pending {
         id: id.clone(),
         helper: path.into(),
+        from: Some(from.into()),
     });
     state.errands.push(Errand {
         id,
@@ -235,12 +262,13 @@ pub fn reply_with_news<H: Host>(
     cause: &Event,
 ) -> Result<(), HostError> {
     let mut state: State = json_file(ctx, STATE)?;
+    prune(&mut state, ctx.logical_time);
     let mut joins: Vec<usize> = Vec::new();
     if let Some(say) = body["say"].as_str() {
         let mut all = say.to_owned();
         let mut joined = 0;
         for (at, news) in state.news.iter().enumerate() {
-            if news.send.is_some() || joined + news.text.len() > MAX_JOINED {
+            if !news.for_face(to) || news.send.is_some() || joined + news.text.len() > MAX_JOINED {
                 continue;
             }
             let candidate = if all.is_empty() {
@@ -280,9 +308,6 @@ pub fn reply_with_news<H: Host>(
         }
     }
     let send = reply(ctx, manifest, to, number, body, cause)?;
-    if joins.is_empty() {
-        return Ok(());
-    }
     for at in joins {
         state.news[at].send = Some(send.clone());
     }
@@ -294,27 +319,30 @@ fn tell<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
     state: &mut State,
-    text: String,
+    mut news: News,
     busy: &[String],
     cause: &Event,
 ) -> Result<(), HostError> {
+    prune(state, ctx.logical_time);
     let held = |face: &String| {
         let mut held = state.errands.iter().filter_map(|e| e.held.as_ref());
         held.any(|held| held.from == *face)
     };
     let face = state.face.clone();
-    let send = match face.filter(|face| !busy.contains(face) && !held(face)) {
+    let send = match face.filter(|face| news.for_face(face) && !busy.contains(face) && !held(face))
+    {
         Some(face) => Some(reply(
             ctx,
             manifest,
             &face,
             0,
-            json!({"news": text}),
+            json!({"news": news.text}),
             cause,
         )?),
         None => None,
     };
-    state.news.push(News { text, send });
+    news.send = send;
+    state.news.push(news);
     Ok(())
 }
 
@@ -356,6 +384,27 @@ pub fn heard<H: Host>(
     ));
     let text = format!("From my helper {name}: {text}");
     let mut state: State = json_file(ctx, STATE)?;
+    let origin = state
+        .pending
+        .iter()
+        .find(|e| e.helper == from && body["id"] == e.id)
+        .and_then(|e| e.from.clone())
+        .or_else(|| {
+            state
+                .errands
+                .iter()
+                .find(|e| e.helper == from && body["id"] == e.id)
+                .and_then(|e| e.held.as_ref().map(|held| held.from.clone()))
+        });
+    let news = News {
+        text,
+        send: None,
+        origin,
+        store: crate::attached_stores::configured(ctx)?
+            .iter()
+            .any(|s| s.path == from),
+        created_at: Some(ctx.logical_time),
+    };
     state
         .pending
         .retain(|e| !(e.helper == from && body["id"] == e.id));
@@ -365,7 +414,7 @@ pub fn heard<H: Host>(
         .position(|e| e.helper == from && body["id"] == *e.id);
     match at.and_then(|at| errands.remove(at).held) {
         Some(held) => {
-            state.news.push(News { text, send: None });
+            state.news.push(news);
             save(ctx, &mut state)?;
             return reply_with_news(
                 ctx,
@@ -376,7 +425,7 @@ pub fn heard<H: Host>(
                 cause,
             );
         }
-        None => tell(ctx, manifest, &mut state, text, busy, cause)?,
+        None => tell(ctx, manifest, &mut state, news, busy, cause)?,
     }
     save(ctx, &mut state)
 }
@@ -422,12 +471,16 @@ pub fn came_back<H: Host>(
                 "I could not reach my helper {}, so it did not get my request.",
                 name(&errand.helper)
             );
+            let news = News {
+                text: why,
+                send: None,
+                origin: None,
+                store: false,
+                created_at: Some(ctx.logical_time),
+            };
             match errand.held {
                 Some(held) => {
-                    state.news.push(News {
-                        text: why,
-                        send: None,
-                    });
+                    state.news.push(news);
                     save(ctx, &mut state)?;
                     return reply_with_news(
                         ctx,
@@ -438,7 +491,7 @@ pub fn came_back<H: Host>(
                         cause,
                     );
                 }
-                None => tell(ctx, manifest, &mut state, why, busy, cause)?,
+                None => tell(ctx, manifest, &mut state, news, busy, cause)?,
             }
         } else if state.errands[at].held.is_some() {
             state.errands[at].send = None;
@@ -459,12 +512,10 @@ pub fn expire<H: Host>(
 ) -> Result<(), HostError> {
     let now = ctx.logical_time;
     let mut state: State = json_file(ctx, STATE)?;
+    prune(&mut state, now);
     let mut over = Vec::new();
     for errand in &mut state.errands {
         over.extend(errand.held.take_if(|held| now >= held.until));
-    }
-    if over.is_empty() {
-        return Ok(());
     }
     state
         .errands

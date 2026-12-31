@@ -518,6 +518,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                                 ctx,
                                 &manifest,
                                 (path, &search_text),
+                                from,
                                 Some((from, number.into(), words)),
                                 event,
                             )?;
@@ -668,7 +669,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                             // A face that asked again shows only the answer to that.
                             let words = text("words");
                             let hold = (!older).then_some((to.as_str(), number, words));
-                            helpers::ask(ctx, &manifest, (path, request), hold, event)?;
+                            helpers::ask(ctx, &manifest, (path, request), &to, hold, event)?;
                             continue;
                         }
                         body = json!({"say": "I have no such helper, so nothing was asked."});
