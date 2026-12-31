@@ -714,22 +714,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     Ok(())
 }
 
-/// Preserve existing history while paused, but still settle waiting actions and tasks.
-/// The stored Talk shape is unchanged, so preceding guests can read it.
-fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
-    if crate::settings::read(ctx)?.memory_paused {
-        let mut saved = talk.clone();
-        let old: Talk = read(ctx)?;
-        saved.past = old.past;
-        saved.store_past = old.store_past;
-        saved.told = old.told;
-        crate::talk::keep(ctx, &saved)
-    } else {
-        crate::talk::keep(ctx, talk)
-    }
-}
+#[path = "cogent_history.rs"]
+mod history;
+use history::keep;
 
-/// What became of an action, if the conversation waits for it: whom to answer, and what.
 fn came_back(talk: &mut Talk, outcome: &Value, now: u64) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
     let asked = talk.waiting.remove(at);
