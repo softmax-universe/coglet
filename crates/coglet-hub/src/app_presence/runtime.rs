@@ -266,11 +266,11 @@ impl Runtime {
                                 // app with a coglet of its own, that one keeps its conversation.
                                 let cogent = cogent.filter(|_| target == "computer");
                                 let catching_up = cogent.clone().map(|c| {
-                                    let log = log.clone();
+                                    let observe = log.observer();
                                     tokio::task::spawn_blocking(move || {
                                         let began = std::time::Instant::now();
                                         let result = c.catch_up();
-                                        log.phase("catch_up", began);
+                                        observe("catch_up", began);
                                         result
                                     })
                                 });

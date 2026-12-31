@@ -145,6 +145,15 @@ impl TurnLog {
         let body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
         body.handed_over || body.private_from.is_some() || body.steps.iter().any(reads_private)
     }
+    /// Optional workers may outlive a turn, but must not prolong its log lifetime.
+    pub fn observer(&self) -> impl Fn(&'static str, Instant) + Send + 'static {
+        let entry = Arc::downgrade(&self.0);
+        move |name, began| {
+            if let Some(entry) = entry.upgrade() {
+                TurnLog(entry).phase(name, began);
+            }
+        }
+    }
     /// Numeric-only phase observation; names are fixed at the call sites.
     pub fn phase(&self, name: &'static str, began: Instant) {
         let completed = Instant::now();
