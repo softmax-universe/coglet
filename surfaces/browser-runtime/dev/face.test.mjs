@@ -101,6 +101,7 @@ Object.assign(globalThis, {
   matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
   MutationObserver: class { constructor(tell) { this.tell = tell; } observe(node) { observers.push({ node, tell: this.tell }); } },
   ResizeObserver: class { observe() {} },
+  IntersectionObserver: class { constructor(tell) { this.tell = tell; } observe() { queueMicrotask(() => this.tell([{ isIntersecting: true }])); } disconnect() {} },
   addEventListener: (...all) => page.addEventListener(...all),
   dispatchEvent: (event) => page.dispatchEvent(event),
   // The browser's own, which must not be used.
