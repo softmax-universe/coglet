@@ -356,9 +356,7 @@ final class BubbleState: ObservableObject {
     private(set) var imagePasteRequest: UUID?
     private(set) var imagePasteTask: Task<Void, Never>?
 
-    init(imageDecoder: @escaping ImageDecoder = { input in
-        try await Task.detached(priority: .userInitiated) { try input.load() }.value
-    }) {
+    init(imageDecoder: @escaping ImageDecoder = { try $0.load() }) {
         self.imageDecoder = imageDecoder
     }
 
