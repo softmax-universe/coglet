@@ -23,6 +23,25 @@ A slow or failing disk never delays a request. Entries are lost instead, and the
 hub says so on its error output. A request that is running when Softmax is closed
 is logged as far as it got. One that is running when the hub crashes is lost.
 
+## Send turn summaries to your cogent
+
+Separately from the files, the hub can send a summary of each finished request to
+your own cogent on Cogora. It is off unless `"stream_turn_logs": true` is set
+beside `cloudflared` in `app_presence.cogent` of the hub's configuration. The
+Softmax app does not set it. It needs no log folder.
+
+A summary says where the request went (`computer`, `domain` or `none`), how it
+ended, how long it and its preparation took, the hub's version, and at most 64
+tool calls with their time. Tool names and error codes come from fixed lists;
+anything else is sent as `other` or `tool_error`. No text of yours, address, path,
+argument, result or error message is sent. Cogora's format is in its
+`docs/turn-log-ingest.md`.
+
+Sending uses the sign-in that `cloudflared` keeps and never delays a request or
+the local file. A summary that cannot be sent is dropped, and the hub says so on
+its error output. After a failure other than a missing sign-in, it drops
+summaries for a minute.
+
 ## What a line holds
 
 | Field | Meaning |
