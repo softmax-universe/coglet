@@ -66,7 +66,9 @@ import SoftmaxCore
                     try Task.checkCancellation()
                     // Await each decode before loading again: no queued frames or overlapping raster work.
                     // Detached work captures bytes/decoder only, never the session or its private controls.
-                    let work = Task.detached(priority: .utility) { try decode(data) }
+                    let work = Task.detached(priority: .utility) {
+                        try autoreleasepool { try decode(data) }
+                    }
                     let prepared = try await withTaskCancellationHandler {
                         try await work.value
                     } onCancel: {
