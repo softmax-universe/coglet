@@ -2,7 +2,7 @@
 //! real guests carry its page to the model and the action lines back. The page and the
 //! model's replies are invented.
 use super::*;
-use crate::cogent::APP_ACTS;
+use crate::cogent::{APP_ACTS, NOT_DONE};
 
 const COGENT: &str = "/user/example/cogent";
 /// How this made-up app says what can be done, and what it shows now.
