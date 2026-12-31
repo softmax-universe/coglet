@@ -615,13 +615,16 @@ async fn run_turn(
         context,
         places,
         shared,
-        public_search_queries, page_settings,
+        public_search_queries,
+        page_settings,
     } = request;
     let context = context.clone();
     let mut completed = None;
     if target == "computer" {
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
-        let mut page = super::page::Page::discover(page_settings, &backend.foreground_bundle(), &context).await;
+        let mut page =
+            super::page::Page::discover(page_settings, &backend.foreground_bundle(), &context)
+                .await;
         let (mut catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
         if page.is_some() {
             super::page::offer(&mut catalog);

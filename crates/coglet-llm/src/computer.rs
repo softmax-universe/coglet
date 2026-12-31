@@ -491,7 +491,11 @@ impl Planner {
         let opens = names
             .iter()
             .find(|(_, cap)| cap.as_str() == "web_page.describe")
-            .or_else(|| names.iter().find(|(_, cap)| ["browser.use_open_tab", browser::TASK].contains(&cap.as_str())))
+            .or_else(|| {
+                names.iter().find(|(_, cap)| {
+                    ["browser.use_open_tab", browser::TASK].contains(&cap.as_str())
+                })
+            })
             .map(|(name, _)| name.clone());
         let mut skills = skills::Skills::offered(names.values().map(String::as_str));
         let edits = names.values().any(|cap| cap == "browser.edit");
@@ -588,7 +592,10 @@ impl Planner {
             )}));
         }
         if self.context.is_some() || opens.as_deref() == Some("web_page_describe") {
-            messages.push(context::message(self.context.as_ref().unwrap_or(&Value::Null), opens.as_deref()));
+            messages.push(context::message(
+                self.context.as_ref().unwrap_or(&Value::Null),
+                opens.as_deref(),
+            ));
         }
         messages.push(json!({"role":"system","content":format!(
             "Current host local wall-clock time: {time}. Use this context to answer date/time questions.{skill_index}"
@@ -743,7 +750,11 @@ impl Planner {
                 if let Some(tool) = opens.as_deref().filter(|_| {
                     calls == 0
                         && set_aside.is_none()
-                        && context::asks_which_page_with_site(text, self.context.as_ref(), opens.as_deref() == Some("web_page_describe"))
+                        && context::asks_which_page_with_site(
+                            text,
+                            self.context.as_ref(),
+                            opens.as_deref() == Some("web_page_describe"),
+                        )
                 }) {
                     *set_aside = Some(text.to_owned());
                     self.trace("look_first", || json!({"instead_of":text}));

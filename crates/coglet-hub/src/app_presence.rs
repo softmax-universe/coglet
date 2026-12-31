@@ -15,6 +15,7 @@ pub mod clock;
 pub mod cogent;
 mod dispatcher;
 mod media_call;
+mod page;
 pub mod runtime;
 mod secret_talk;
 pub mod secrets;
@@ -22,7 +23,6 @@ pub mod socket;
 mod turn_log;
 mod unread;
 pub mod web;
-mod page;
 pub use backend::{AppPresenceBackend, Focus, MatchRule};
 pub use dispatcher::PresenceOutboxDispatcher;
 

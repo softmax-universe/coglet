@@ -207,9 +207,15 @@ pub fn page_in_front(facts: &Value) -> bool {
 pub fn asks_which_page(answer: &str, facts: Option<&Value>) -> bool {
     asks_which_page_with_site(answer, facts, false)
 }
-pub fn asks_which_page_with_site(answer: &str, facts: Option<&Value>, site_available: bool) -> bool {
+pub fn asks_which_page_with_site(
+    answer: &str,
+    facts: Option<&Value>,
+    site_available: bool,
+) -> bool {
     // Another app in front leaves "this" open, so asking is right.
-    if !site_available && !facts.is_some_and(page_in_front) { return false; }
+    if !site_available && !facts.is_some_and(page_in_front) {
+        return false;
+    }
     let facts = facts.unwrap_or(&Value::Null);
     const ASKS: [char; 13] = [
         '?', '\u{ff1f}', '\u{61f}', '\u{37e}', '"', '\u{201c}', '\u{201e}', '\u{ab}', '\u{300c}',
