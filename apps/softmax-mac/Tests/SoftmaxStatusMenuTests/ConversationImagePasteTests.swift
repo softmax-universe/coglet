@@ -153,6 +153,36 @@ final class ConversationImagePasteTests: XCTestCase {
         XCTAssertEqual(state.attachment?.id, previous); XCTAssertNotNil(state.imageError)
     }
 
+    func testFileRefusalsAndMetadataStripping() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("fixture.png")
+        let bytes = try png()
+        try bytes.write(to: file)
+        let link = folder.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+        let directory = folder.appendingPathComponent("directory.png")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let oversized = folder.appendingPathComponent("large.png")
+        FileManager.default.createFile(atPath: oversized.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: oversized)
+        try handle.truncate(atOffset: UInt64(ConversationImagePaste.maximumInputBytes + 1)); try handle.close()
+        for url in [link, directory, oversized] {
+            do {
+                _ = try await Task.detached { try ConversationImagePaste.Input.file(url).load() }.value
+                XCTFail("accepted nonregular, linked, or oversized file")
+            } catch { /* Refused without replacing any draft state. */ }
+        }
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: bytes))
+        bitmap.setProperty(.exifData, withValue: ["UserComment": "private fixture metadata"])
+        let tagged = try XCTUnwrap(bitmap.representation(using: .jpeg, properties: [:]))
+        let decoded = try await Task.detached { try ConversationImagePaste.decodeImage(tagged) }.value
+        let jpeg = try XCTUnwrap(Data(base64Encoded: decoded.image.data))
+        let output = try XCTUnwrap(NSBitmapImageRep(data: jpeg))
+        XCTAssertNil(output.value(forProperty: .exifData))
+    }
+
     func testNativePasteHandlerDoesNotInsertAttachmentIntoText() throws {
         let scroll = ConversationDraftEditor.makeScrollView(textScale: 1)
         let editor = try XCTUnwrap(scroll.documentView as? ConversationDraftEditor.DraftTextView)
