@@ -612,7 +612,9 @@ async fn run_turn(
             super::page::Page::discover(page_settings, &backend.foreground_bundle(), &context)
                 .await;
         let (mut catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
-        if page.is_some() { super::page::offer(&mut catalog); }
+        if page.is_some() {
+            super::page::offer(&mut catalog);
+        }
         if let Some(offered) = &mut coglets {
             super::chrome::offer_search(&catalog, offered, &public_search_queries);
         }
