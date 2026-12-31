@@ -25,7 +25,8 @@ final class WebSearchBusyTests: XCTestCase {
         for kind in ["web.search_images", "web.search_videos"] {
             for headerOnly in [false, true] {
                 let replies = MediaReplies(failures: 2, headerOnly: headerOnly)
-                let reader = WebSearchReader(backoff: { await replies.sleep($0) }, load: { await replies.load($0) })
+                let reader = WebSearchReader { await replies.load($0) }
+                reader.backoff = { await replies.sleep($0) }
                 let results = try await reader.search("dogs", kind: kind, limit: 3)
                 XCTAssertTrue(results.isEmpty)
                 let calls = await replies.calls, delays = await replies.delays
@@ -37,7 +38,8 @@ final class WebSearchBusyTests: XCTestCase {
 
     @MainActor func testExhaustionReturnsActionableToolError() async throws {
         let replies = MediaReplies(failures: 99)
-        let reader = WebSearchReader(backoff: { await replies.sleep($0) }, load: { await replies.load($0) })
+        let reader = WebSearchReader { await replies.load($0) }
+        reader.backoff = { await replies.sleep($0) }
         let tool = WebTools.toolSet(reader: reader).tools[1]
         let result = try await tool.perform(["query": "dogs"])
         XCTAssertEqual(result["error"] as? String, "Unavailable")
@@ -48,7 +50,8 @@ final class WebSearchBusyTests: XCTestCase {
 
     @MainActor func testCancellationDuringBackoffDoesNotRetry() async throws {
         let replies = MediaReplies(failures: 99)
-        let reader = WebSearchReader(backoff: { _ in throw CancellationError() }, load: { await replies.load($0) })
+        let reader = WebSearchReader { await replies.load($0) }
+        reader.backoff = { _ in throw CancellationError() }
         do {
             _ = try await reader.search("dogs", kind: "web.search_images", limit: 1)
             XCTFail("expected cancellation")
@@ -58,9 +61,10 @@ final class WebSearchBusyTests: XCTestCase {
     }
 
     @MainActor func testOtherProviderErrorsAreNotRetried() async throws {
-        let reader = WebSearchReader(backoff: { _ in XCTFail("unexpected retry") }) { url in
+        let reader = WebSearchReader { url in
             WebHTTP.Response(url: url, mime: "application/json", data: Data(#"{"error":{"code":"badvalue"}}"#.utf8))
         }
+        reader.backoff = { _ in XCTFail("unexpected retry") }
         do {
             _ = try await reader.search("dogs", kind: "web.search_images", limit: 1)
             XCTFail("expected failure")

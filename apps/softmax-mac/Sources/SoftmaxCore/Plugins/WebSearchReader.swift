@@ -7,14 +7,11 @@ import FoundationXML
 /// Commons (images/video). Media results retain their source page for attribution.
 @MainActor public final class WebSearchReader: WebReading {
     public typealias Load = @Sendable (URL) async throws -> WebHTTP.Response
-    public typealias Backoff = @Sendable (Duration) async throws -> Void
+    typealias Backoff = @Sendable (Duration) async throws -> Void
     private let load: Load
-    private let backoff: Backoff
-    public init(backoff: @escaping Backoff = { try await Task.sleep(for: $0) },
-                load: @escaping Load = { try await WebHTTP.get($0) }) {
-        self.load = load
-        self.backoff = backoff
-    }
+    /// Tests replace this. Not an `init` parameter, so a trailing closure stays `load`.
+    var backoff: Backoff = { try await Task.sleep(for: $0) }
+    public init(load: @escaping Load = { try await WebHTTP.get($0) }) { self.load = load }
 
     /// Cirrus can return HTTP 200 for overload. Retry only that transient failure,
     /// with bounded, cancellable delays; never forward provider text as instructions.
