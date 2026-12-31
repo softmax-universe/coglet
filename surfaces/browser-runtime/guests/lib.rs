@@ -72,7 +72,7 @@ mod store_search;
 #[cfg(any(feature = "babybear", feature = "cogent"))]
 mod avatar_chat;
 
-#[cfg(feature = "cogent")]
-mod settings;
 #[cfg(feature = "page_bridge")]
 mod page_bridge;
+#[cfg(feature = "cogent")]
+mod settings;
