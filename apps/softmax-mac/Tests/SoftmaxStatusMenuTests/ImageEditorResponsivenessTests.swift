@@ -103,6 +103,53 @@ private final class HeldImageRender: @unchecked Sendable {
         XCTAssertEqual(held.calls, [nil, 200])
     }
 
+    func testExportGeometryRetiresBusyFramesAfterRepeatedFastUndo() async throws {
+        let session = ImageEditorSession(original: try fixture())
+        defer { session.release() }
+        try await settle(session)
+        var frames: [String: CGRect] = [:]
+        let host = NSHostingView(rootView: ImageEditorExportControls(session: session,
+            copy: {}, save: {}, provider: { NSItemProvider() }, onFrames: { frames = $0 })
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.contentView = nil; window.close() }
+        func awaitReadyFrames() async throws {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                if Set(frames.keys) == Set(["copy", "save", "drag"]) { return }
+                try await Task.sleep(for: .milliseconds(5))
+            } while ContinuousClock.now < deadline
+            XCTFail("Export geometry did not settle: \(frames.keys.sorted())")
+        }
+        try await awaitReadyFrames()
+        for width in 21...26 {
+            session.replace(.init(outputWidth: width))
+            XCTAssertTrue(session.busy)
+            host.layoutSubtreeIfNeeded()
+            // Undo before yielding: the small render can finish in the same
+            // display turn as the transient busy layout. No root-view reset.
+            session.undo()
+            host.layoutSubtreeIfNeeded()
+            try await settle(session)
+            XCTAssertTrue(session.canExport)
+            try await awaitReadyFrames()
+            XCTAssertNil(frames["busy"])
+            XCTAssertNil(frames["drag-unavailable"])
+            for id in ["copy", "save", "drag"] {
+                let frame = try XCTUnwrap(frames[id])
+                XCTAssertGreaterThan(frame.width, 0)
+                XCTAssertGreaterThan(frame.height, 0)
+                XCTAssertTrue(host.bounds.insetBy(dx: -0.5, dy: -0.5).contains(frame))
+            }
+        }
+    }
+
     func testBusyAndExportControlsFitMinimumWindowAndHaveOneXContrast() async throws {
         for dark in [false, true] {
             for scale in [1.0, 1.3, 1.6] {
