@@ -113,15 +113,16 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     finally { busy = false; enabled(); }
   }
   async function tab(custom, settings = false, diary = false) {
-    panel.hidden = !custom; $("talk-content").hidden = custom || settings;
+    panel.hidden = !custom; $("talk-content").hidden = custom || settings || diary;
     const ownerPanel = $("settings");
     if (ownerPanel) ownerPanel.hidden = !settings;
-    document.body.classList.toggle("editing-settings", settings);
+    if ($("diary")) $("diary").hidden = !diary;
+    document.body.classList.toggle("editing-settings", settings || diary);
     document.body.classList.toggle("customizing", custom);
-    for (const [id, selected] of [["tab-talk", !custom && !settings], ["tab-customize", custom], ...($("tab-settings") ? [["tab-settings", settings]] : [])]) {
+    for (const [id, selected] of [["tab-talk", !custom && !settings && !diary], ["tab-customize", custom], ["tab-settings", settings], ["tab-diary", diary]].filter(([id]) => $(id))) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
-    await onNavigate(settings ? "settings" : custom ? "customize" : "talk");
+    await onNavigate(diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
     cancelAnimationFrame(frame);
     if (!custom) { wanted = undefined; return; }
     if (!draft) {
