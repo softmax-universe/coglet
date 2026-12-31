@@ -68,6 +68,41 @@ final class CompanionIconArtworkTests: XCTestCase {
         XCTAssertEqual(CompanionIconArtwork.tile(for: computer), .computer)
     }
 
+    /// CI attachment uses the app-host's native bear icon as representative local-app artwork.
+    /// This is a fixture snapshot, not a capture of an installed companion app.
+    func testCompanionRowSnapshotWithoutLetterTiles() throws {
+        let native = try XCTUnwrap(NSRunningApplication.current.icon)
+        let game = RunningCompanionApp(bundleID: "java:minecraft-client", name: "Minecraft", pid: 43)
+        var context = context(babybear, domain: "babybear", front: true, bytes: nil)
+        context.updateApps(from: .init(foreground: babybear, running: [babybear, game]))
+        context.routerReported(places: [
+            .init(id: "app:babybear", name: "Babybear", icon: nil, inFront: true),
+            .init(id: "app:minecraft", name: "Minecraft", icon: nil, inFront: false)
+        ])
+        // The known Minecraft mapping admits the background game without altering row policy.
+        let state = DomainUpdateBubblesState()
+        state.icons = CompanionApps.icons(context: context, pending: [])
+        XCTAssertEqual(state.icons.map(\.id), ["babybear", "minecraft"])
+        for icon in state.icons {
+            state.images[icon.id] = CompanionIconArtwork.image(for: icon, context: context) { _ in native }
+        }
+        XCTAssertNotNil(state.images["babybear"])
+        XCTAssertNil(state.images["minecraft"])
+        XCTAssertEqual(CompanionIconArtwork.tile(for: state.icons[1]), .minecraft)
+        let view = NSHostingView(rootView: DomainUpdateBubblesView(state: state, onSelectIcon: { _ in }, actions: .init())
+            .frame(width: 160, height: CompanionIconLayout.rowHeight))
+        view.frame = CGRect(x: 0, y: 0, width: 160, height: CompanionIconLayout.rowHeight)
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let image = NSImage(size: view.bounds.size)
+        image.addRepresentation(bitmap)
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "companion-row-native-bear-and-minecraft-fixture"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testValidSuppliedImageWinsOverNativeAndGameTile() throws {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16,
                                                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
