@@ -1079,7 +1079,7 @@ final class SoftmaxUITests: XCTestCase {
                 && records.last?["phase"] as? String == "arrival"
                 && records.last?["keyCode"] as? Int == 53
                 && records.contains { $0["phase"] as? String == "arrival" }
-                && driver.count == 28
+                && driver.count == 32
             let dropped = document?["dropped"] as? Int
             let status = (dropped ?? 0) > 0 ? "overflow" : (valid && dropped == 0 ? "complete" : "missingOrInvalid")
             var envelope: [String: Any] = ["schema": 1, "captureStatus": status, "driver": driver]
