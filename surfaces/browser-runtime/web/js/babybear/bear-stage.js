@@ -30,7 +30,7 @@ export function settled(lib, header, name) {
 }
 
 export class Stage3D {
-  #compact; #renderer; #model; #assets; #player; #loading; #last; #still; #failed = false;
+  #compact; #renderer; #model; #assets; #player; #loading; #last; #still; #failed = false; #generation = 0;
   name = "idle"; since = 0;
   /** `ready` requests repaint after async loading or context loss, even when not animating. */
   constructor(canvas, ready = () => {}) {
@@ -42,19 +42,19 @@ export class Stage3D {
     const id = this.look?.id;
     this.look = { ...appearance(choice), scheme: selection(choice).scheme };
     this.#compact.select(choice); this.#still = undefined;
-    if (this.look.id !== id || this.#failed) { this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
+    if (this.look.id !== id || this.#failed) { this.#generation++; this.#model = this.#player = this.#loading = undefined; this.#failed = false; }
   }
   /** Fetches the chosen bear, once. draw() does this by itself. */
-  load() { return this.#loading ??= this.#load(this.look.id); }
-  async #load(id) {
+  load() { return this.#loading ??= this.#load(this.look.id, this.#generation); }
+  async #load(id, generation) {
     try {
       const assets = await shared(), model = await loadBear(id);
-      if (this.look?.id !== id) return;
+      if (this.look?.id !== id || generation !== this.#generation) return;
       if (!this.#renderer || this.#renderer.lost) this.#open(assets);
       this.#renderer.use(model); this.#assets = assets; this.#model = model;
       this.ready();
     } catch (e) {
-      if (this.look?.id === id) this.#fail(e);
+      if (this.look?.id === id && generation === this.#generation) this.#fail(e);
     }
   }
   #open(assets) {
@@ -118,7 +118,7 @@ export class Stage3D {
     this.#compact.name = this.name; this.#compact.since = this.since;
     this.#compact.draw(clock, still);
   }
-  dispose() { this.look = this.#model = this.#player = this.#loading = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
+  dispose() { this.#generation++; this.look = this.#model = this.#player = this.#loading = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
 }
 
 /**
