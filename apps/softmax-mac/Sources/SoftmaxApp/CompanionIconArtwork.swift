@@ -21,9 +21,10 @@ enum CompanionIconArtwork {
         guard icon.id != CompanionApps.computerID, let app = icon.app,
               !app.bundleID.hasPrefix("java:") else { return nil }
         if let place = icon.place {
-            guard place.id == "app:\(icon.id)",
+            guard (place.isRuntimeApp || place.id == "app:\(icon.id)"),
                   context.running.contains(app) || context.foreground == app,
-                  (context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)) == icon.id
+                  (place.isRuntimeApp ? place.id == "app:runtime:\(app.bundleID)" :
+                   (context.domainByBundleID[app.bundleID] ?? CompanionApps.domain(bundleID: app.bundleID)) == icon.id)
             else { return nil }
         }
         return app

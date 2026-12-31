@@ -1,5 +1,6 @@
 //! Host-owned Face and application-domain presence orchestration.
 mod accounts;
+pub mod apps;
 mod arbitration;
 mod backend;
 mod media;

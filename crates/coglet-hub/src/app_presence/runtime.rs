@@ -2,12 +2,14 @@
 use super::{
     AppPresenceBackend, Settings,
     accounts::{self, Accounts},
+    apps,
     bridge::Bridge,
     cogent::{self, Cogent},
     media_call::{bind_media_call, media_wait},
     secret_talk::{self, Quiet},
     socket::DomainSocket,
     turn_log::{Logs, TurnLog},
+    unread,
 };
 use crate::face_presence::PresenceBackend;
 use crate::{
@@ -99,7 +101,7 @@ fn not_sent() -> serde_json::Value {
     json!({"kind":"tool_result","result":{"error":"not_sent"}})
 }
 
-struct CancelOnDrop(Arc<AtomicBool>);
+pub(super) struct CancelOnDrop(pub(super) Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Release);
@@ -177,6 +179,8 @@ impl Runtime {
                 let _ = c.warm();
             });
         }
+        let shares = settings.web_presence.is_some();
+        let apps = apps::start(backend.clone(), cogent.clone(), shares);
         let logs = Logs::start(root.to_path_buf(), cogent.clone())?;
         let arbitration = settings
             .web_presence
@@ -301,6 +305,19 @@ impl Runtime {
                                     let _=handle.fail_turn(&turn_id).await;
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
+                                }
+                                // With an app in front that answers, the question is for that app.
+                                if target == "computer" && image.is_none()
+                                    && !(bridge.offers_browser() && coglet_llm::computer::browser::names_chrome(&text))
+                                    && let Some(question) = apps::shared_question(&quiet, &text)
+                                    && let Some((cogent, app)) = cogent.clone().zip(backend.runtime_app_at(focus_seq))
+                                {
+                                    let (session, face) = (backend.clone(), handle.clone());
+                                    let current = move || session.computer_session() == epoch && face.generation() == generation;
+                                    if apps::answer(&backend, &handle, cogent, app, &turn_id, &question, matches!(source, Source::Voice), current, cancelled.clone(), &log, &quiet).await.is_break() {
+                                        let _=backend.attention_call(&target,&turn_id,true).await;
+                                        return turn_id;
+                                    }
                                 }
                                 let (prior, places, withheld, private_before): (cogent::Past, Vec<Option<Value>>, Vec<bool>, bool) = {
                                     let mut h = history.lock().unwrap();
@@ -454,7 +471,7 @@ impl Runtime {
                                     let _ = handle.fail_turn(&turn_id).await;
                                     return turn_id;
                                 }
-                                let spoken = format_consumed_updates(&label, &items);
+                                let spoken = unread::spoken(&label, &items);
                                 let spoke = tokio::select! {
                                     biased;
                                     _ = cancelled.wait_for(|v| *v) => Ok(false),
@@ -496,7 +513,11 @@ impl Runtime {
             face,
             stop: Some(stop),
             bridge: runtime_bridge,
-            tasks: [domain_task, host].into_iter().chain(pages).collect(),
+            tasks: [domain_task, host]
+                .into_iter()
+                .chain(pages)
+                .chain(apps)
+                .collect(),
             logs: turn_logs,
             arbitration,
         })
@@ -535,29 +556,6 @@ impl Drop for Runtime {
             task.abort();
         }
     }
-}
-fn format_consumed_updates(label: &str, items: &[String]) -> String {
-    let raw = match items {
-        [] => format!("No new updates from {label}."),
-        [only] => format!("Update from {label}: {only}"),
-        many => {
-            let numbered = many
-                .iter()
-                .enumerate()
-                .map(|(idx, text)| format!("{}: {text}", idx + 1))
-                .collect::<Vec<_>>()
-                .join(" ");
-            format!("{} updates from {label}. {numbered}", many.len())
-        }
-    };
-    if raw.len() <= 3800 {
-        return raw;
-    }
-    let mut end = 3800;
-    while !raw.is_char_boundary(end) {
-        end -= 1;
-    }
-    raw[..end].trim_end().to_owned()
 }
 struct TurnRequest<'a> {
     target: &'a str,

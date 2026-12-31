@@ -12,6 +12,31 @@ use coglet_proto::conversation::{
 /// `PresenceUpdate` around them.
 const ITEM_BUDGET: usize = MAX_FRAME * 5 / 8;
 
+/// What is said when the person asks for the updates of the app `label`.
+pub(super) fn spoken(label: &str, items: &[String]) -> String {
+    let raw = match items {
+        [] => format!("No new updates from {label}."),
+        [only] => format!("Update from {label}: {only}"),
+        many => {
+            let numbered = many
+                .iter()
+                .enumerate()
+                .map(|(idx, text)| format!("{}: {text}", idx + 1))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("{} updates from {label}. {numbered}", many.len())
+        }
+    };
+    if raw.len() <= 3800 {
+        return raw;
+    }
+    let mut end = 3800;
+    while !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    raw[..end].trim_end().to_owned()
+}
+
 pub(super) fn pending(s: &Store, cogent: &str) -> crate::Result<Vec<PendingDomainUpdate>> {
     Ok(summaries(
         s.domain_pending_updates(cogent)?,
