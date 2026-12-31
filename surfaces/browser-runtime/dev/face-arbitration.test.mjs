@@ -219,6 +219,9 @@ for (const [name, features, then] of [
     then();
     assert.deepEqual(it.state(), [false, false, null]);
     const count = it.faces().length;
+    it.say({ type: "face-leave" });
+    it.say({ type: "face-join", kind: "web" });
+    assert.deepEqual(it.state(), [false, false, null], "reappearing preserves fallback without retrying refusal");
     pass(4000);
     assert.equal(it.faces().length, count);
     assert.equal(ended, 0);
