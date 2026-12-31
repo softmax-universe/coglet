@@ -70,6 +70,64 @@ fn an_app_page_opens_a_place_changes_the_theme_and_answers_a_question() {
     assert_eq!(shown, json!({"say": "The garden.", "do": []}));
 }
 
+/// People say Forge where a page says lane.
+#[test]
+fn another_word_for_a_lane_still_opens_it() {
+    let (mut cogent, mut face) = (cogent(Fake::new(None)), Fake::new(None));
+    let action = r#"{"do":"open","place":"/garden"}"#;
+    let reply = format!("I'll open it.\n> {action}");
+    let said = "Open the Garden Forge";
+    let (messages, shown) = turn(&mut cogent, &mut face, said, &reply);
+    let system = messages[0]["content"].as_str().unwrap();
+    assert!(system.contains("a Forge and a lane are the same thing"));
+    // A promise that comes with its action stays as it is.
+    assert_eq!(shown, json!({"say": "I'll open it.", "do": [action]}));
+}
+
+#[test]
+fn a_promise_without_an_action_is_said_to_have_failed_and_is_not_kept() {
+    let (mut cogent, mut face) = (cogent(Fake::new(None)), Fake::new(None));
+    for reply in [
+        "I'll open the garden lane and its chat now.",
+        "I can open the garden Forge from here.",
+        "I need to observe first, then I can open garden cleanly.",
+        "Okay. I can do that now.",
+        "Sure, I’ll switch to dark.",
+        "> \nLet me open it.",
+    ] {
+        let (messages, shown) = turn(&mut cogent, &mut face, "Open the Garden Forge", reply);
+        assert_eq!(shown, json!({"say": NOT_DONE, "do": []}), "{reply}");
+        // No earlier promise is there for the model to make again.
+        for message in messages.as_array().unwrap() {
+            if message["role"] == "assistant" {
+                assert_eq!(message["content"], NOT_DONE);
+            }
+        }
+    }
+    for reply in [
+        "Okay.",
+        "I'm here.",
+        "The garden is open. I can switch the theme too.",
+        "No control has that name. If you want, I can open the garden lane.",
+        "I can open the garden or the home. Which one",
+        "I will not open that.",
+        "Let me know what to open.",
+        "I can open it, or shall I wait?",
+    ] {
+        let (_, shown) = turn(&mut cogent, &mut face, "Well?", reply);
+        assert_eq!(shown, json!({"say": reply, "do": []}));
+    }
+}
+
+#[test]
+fn without_a_page_a_promise_stays_as_it_is() {
+    let mut cogent = cogent(Fake::new(None));
+    cogent.owner_asks(1, "Open the garden");
+    let (id, _) = cogent.model();
+    cogent.model_says(&id, "I'll open it.");
+    assert_eq!(cogent.sent()[0].3["say"], "I'll open it.");
+}
+
 #[test]
 fn without_a_page_the_prompt_says_nothing_about_acting_on_one() {
     let mut cogent = cogent(Fake::new(None));
