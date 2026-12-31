@@ -43,6 +43,23 @@ test("every behavior renders finite compact poses on every bear, including reduc
   }
 });
 
+test("playback instance follows the rendered layer and repeated beats, not every draw", () => {
+  const p = new CompactPlayer(legacy);
+  p.show('poke', 0); p.pose(0);
+  const first = p.instance;
+  p.pose(.8); assert.equal(p.instance, first);
+  p.show('poke', .9); p.pose(.9);
+  assert.notEqual(p.instance, first);
+  const second = p.instance;
+  p.pose(1.7); assert.equal(p.instance, second);
+  p.pose(1.8, false, 'listening'); const voice = p.instance;
+  p.show('poke', 1.9); p.pose(1.9, false, 'listening');
+  assert.equal(p.instance, voice, 'covered beats do not restart attention');
+  p.pose(2); assert.notEqual(p.instance, voice);
+  p.show('working', 3.1); p.pose(3.1); const work = p.instance;
+  p.show('working', 3.2); p.pose(3.2); assert.equal(p.instance, work);
+});
+
 test("long waits change ideas but only explicit work signals reach working poses", () => {
   assert.ok(sequences['long-wait'].every(([name]) => !['working','long-work'].includes(name)));
   const player = new CompactPlayer(legacy);
