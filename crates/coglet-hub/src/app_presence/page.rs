@@ -240,3 +240,7 @@ pub(super) fn offer(catalog: &mut Vec<Value>) {
         json!({"name":"web_page.act", "description":"Act on the active site using the payload schema returned by web_page_describe. Only do what the person requested.", "parameters":{"type":"object","properties":{"payload_json":{"type":"string"}},"required":["payload_json"],"additionalProperties":false}}),
     ]);
 }
+
+#[cfg(test)]
+#[path = "page_tests.rs"]
+mod tests;
