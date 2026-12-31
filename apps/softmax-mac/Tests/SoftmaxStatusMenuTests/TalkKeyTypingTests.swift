@@ -79,6 +79,101 @@ final class TalkKeyTypingTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(utterance.endedAt, end, line: line)
     }
 
+    func testCommandOptionTypesWithoutPressOrHideWhenCommandIsFirst() throws {
+        for cmd in [54, 55] {
+            for opt in [58, 61] {
+                let talk = Talk()
+                talk.keys.key.keyCode = opt
+                var types = 0, hides = 0, presses = 0
+                talk.keys.key.onType = { types += 1 }
+                talk.keys.key.onHide = { hides += 1 }
+                talk.keys.key.onEvent = { if case .press = $0 { presses += 1 } }
+                let command = CGEventFlags.maskCommand.rawValue | (cmd == 54 ? 0x10 : 0x8)
+                let option = CGEventFlags.maskAlternate.rawValue | (opt == 58 ? 0x20 : 0x40)
+                try talk.send(CGKeyCode(cmd), .flagsChanged, at: 10, flags: command)
+                try talk.send(CGKeyCode(opt), .flagsChanged, at: 10.1, flags: command | option)
+                XCTAssertEqual(types, 0)
+                try talk.send(CGKeyCode(cmd), .flagsChanged, at: 10.2, flags: option)
+                try talk.send(CGKeyCode(opt), .flagsChanged, at: 10.3)
+                XCTAssertEqual(types, 1)
+                XCTAssertEqual(presses, 0)
+                XCTAssertEqual(hides, 0)
+                talk.ptt.shutdown()
+            }
+        }
+    }
+
+    func testOptionFirstCancelsProvisionalCaptureAndDoubleTap() throws {
+        for mode in [TalkMode.hold, .toggle] {
+            for secondTap in [false, true] {
+                let talk = Talk(mode)
+                var types = 0, hides = 0, starts = 0
+                talk.ptt.willStartCapture = { starts += 1 }
+                talk.keys.key.onType = { types += 1 }
+                talk.keys.key.onHide = { hides += 1 }
+                if secondTap {
+                    try talk.option(down: true, at: 9.8)
+                    try talk.option(down: false, at: 9.9)
+                }
+                try talk.option(down: true, at: 10)
+                let command = CGEventFlags.maskCommand.rawValue | 0x8
+                try talk.send(55, .flagsChanged, at: 10.1, flags: Self.rightOption | command)
+                XCTAssertEqual(talk.ptt.state, .idle)
+                try talk.send(55, .flagsChanged, at: 10.2, flags: Self.rightOption)
+                try talk.option(down: false, at: 10.3)
+                talk.keys.time = 11; talk.ptt.tick()
+                XCTAssertEqual(types, 1)
+                XCTAssertEqual(hides, 0)
+                XCTAssertEqual(starts, 1, "only the provisional Option press can start capture")
+                XCTAssertEqual(talk.ptt.state, .idle, "cancelled speech must not be sent")
+                talk.ptt.shutdown()
+            }
+        }
+    }
+
+    func testTypingChordRejectsKeysClicksAndExtraModifiers() throws {
+        for interruption in [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged] {
+            let talk = Talk()
+            var types = 0, hides = 0, presses = 0
+            talk.keys.key.onType = { types += 1 }
+            talk.keys.key.onHide = { hides += 1 }
+            talk.keys.key.onEvent = { if case .press = $0 { presses += 1 } }
+            let command = CGEventFlags.maskCommand.rawValue | 0x8
+            let pair = command | Self.rightOption
+            try talk.send(55, .flagsChanged, at: 10, flags: command)
+            try talk.send(61, .flagsChanged, at: 10.1, flags: pair)
+            try talk.send(interruption == .flagsChanged ? 56 : 34, interruption, at: 10.2,
+                          flags: pair | (interruption == .flagsChanged ? CGEventFlags.maskShift.rawValue : 0))
+            try talk.send(55, .flagsChanged, at: 10.3, flags: Self.rightOption)
+            try talk.option(down: false, at: 10.4)
+            XCTAssertEqual(types, 0)
+            XCTAssertEqual(hides, 0)
+            XCTAssertEqual(presses, 0)
+            talk.ptt.shutdown()
+        }
+    }
+
+    func testTypingChordIgnoredDuringShortcutRecordingAndAfterTapReset() throws {
+        let talk = Talk()
+        var types = 0
+        talk.keys.key.onType = { types += 1 }
+        talk.keys.key.recording = true
+        talk.keys.key.mayRecord = { true }
+        let command = CGEventFlags.maskCommand.rawValue | 0x8
+        try talk.send(55, .flagsChanged, at: 10, flags: command)
+        try talk.send(61, .flagsChanged, at: 10.1, flags: command | Self.rightOption)
+        try talk.send(55, .flagsChanged, at: 10.2, flags: Self.rightOption)
+        try talk.option(down: false, at: 10.3)
+        XCTAssertEqual(types, 0)
+        try talk.send(55, .flagsChanged, at: 11, flags: command)
+        try talk.send(61, .flagsChanged, at: 11.1, flags: command | Self.rightOption)
+        try talk.send(0, .tapDisabledByTimeout, at: 11.2)
+        try talk.send(55, .flagsChanged, at: 11.3, flags: Self.rightOption)
+        try talk.option(down: false, at: 11.4)
+        XCTAssertEqual(types, 0)
+        talk.ptt.shutdown()
+    }
+
     func testDoubleTapHidesWithoutSpeechOrSecondStartInEitherMode() async throws {
         for mode in [TalkMode.hold, .toggle] {
             for code in [CGKeyCode(58), CGKeyCode(61)] {

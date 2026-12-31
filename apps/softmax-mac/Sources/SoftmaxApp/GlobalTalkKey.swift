@@ -8,12 +8,34 @@ import SoftmaxCore
     var onRecorded: ((Int, UInt64) -> Void)?
     private(set) var eventTimestamp: TimeInterval?
     var onHide: (() -> Void)?
+    var onType: (() -> Void)?
+    private var typingChord = CommandOptionChord()
+    private func resetTypingChord() { typingChord.reset() }
+    private func observeTypingChord(_ type: CGEventType, _ event: CGEvent, code: Int) -> Bool {
+        let wasSuppressing = typingChord.suppressesTalk
+        var action = CommandOptionChord.Action.none
+        if type == .flagsChanged {
+            action = typingChord.receive(code: code, flags: event.flags.rawValue)
+        } else if type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            typingChord.interrupt(flags: event.flags.rawValue)
+        }
+        guard wasSuppressing || typingChord.suppressesTalk else { return false }
+        // Command may have joined a provisional Option push-to-talk or second tap.
+        // Never resume the suppressed Option: the whole chord belongs to typing.
+        if !wasSuppressing {
+            down = false; onEvent?(.cancelled)
+            _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
+        }
+        if action == .type { onType?() }
+        return true
+    }
     private var gesture = OptionDoubleTap()
     private var gestureTimer: Task<Void, Never>?
     private var suppressedOption: Int?
     var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var allowsLiveFrames: Bool { !gesture.provisional(at: now()) }
     var recording = false { didSet {
+        resetTypingChord()
         _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
         down = false; pendingModifier = nil; onEvent?(.cancelled)
     } }
@@ -95,6 +117,7 @@ import SoftmaxCore
         return suppressedOption != nil
     }
     func stop() {
+        resetTypingChord()
         _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         if let tap { CFMachPortInvalidate(tap) }
@@ -108,6 +131,7 @@ import SoftmaxCore
     func receive(_ type: CGEventType, _ event: CGEvent) {
         eventTimestamp = Double(event.timestamp) / 1_000_000_000
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            resetTypingChord()
             _ = gesture.interrupt(); gestureTimer?.cancel(); suppressedOption = nil
             down = false; onEvent?(.cancelled)
             if CGPreflightListenEventAccess(), let tap { CGEvent.tapEnable(tap: tap, enable: true) }
@@ -131,6 +155,7 @@ import SoftmaxCore
             if Self.sideBits[code] != nil { flags = 0 }
             recording = false; onRecorded?(code, flags); return
         }
+        if observeTypingChord(type, event, code: code) { return }
         if observeGesture(type, event, code: code) { return }
         guard type == .keyDown || type == .keyUp || type == .flagsChanged else { return }
         let required = event.flags.rawValue & modifiers == modifiers
