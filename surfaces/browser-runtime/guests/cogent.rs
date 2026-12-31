@@ -682,12 +682,18 @@ fn came_back(talk: &mut Talk, outcome: &Value) -> Option<(String, Value, Value)>
                 json!({"_helper": {"words": words, "path": path, "request": request}})
             }
             None => {
+                let (mut say, done) = split(&text);
+                let mut kept = text.as_str();
+                // A promise that nothing follows would be shown, and then made again.
+                if asked.acts && done.is_empty() && only_promises(&say) {
+                    say = NOT_DONE.into();
+                    kept = NOT_DONE;
+                }
                 // Site words must never be remembered as the owner's instructions.
                 if !asked.scoped {
-                    talk.past.push((asked.said, cut(&text).to_owned()));
+                    talk.past.push((asked.said, cut(kept).to_owned()));
                     forget(&mut talk.past);
                 }
-                let (say, done) = split(&text);
                 json!({"say": say, "do": done})
             }
         },
