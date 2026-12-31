@@ -200,6 +200,14 @@ private final class ModernAccessibilityNode: NSObject {
         return object.perform(selector)?.takeUnretainedValue()
     }
 
+    private func legacyAccessibilityValue(_ object: NSObject, _ attribute: NSAccessibility.Attribute) -> Any? {
+        // AppKit declares this informal API on NSObject, but does not install
+        // its implementation on every subclass. Modern-only nodes (including
+        // our regression fixture) must never receive an unsupported message.
+        guard object.responds(to: NSSelectorFromString("accessibilityAttributeValue:")) else { return nil }
+        return object.accessibilityAttributeValue(attribute)
+    }
+
     private func accessibilityValue(_ object: NSObject, _ attribute: NSAccessibility.Attribute) -> Any? {
         let name: String
         switch attribute {
