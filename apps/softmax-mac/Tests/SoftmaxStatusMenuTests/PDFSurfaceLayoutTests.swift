@@ -7,10 +7,11 @@ import XCTest
 @testable import Softmax
 
 @MainActor final class PDFSurfaceLayoutTests: XCTestCase {
-    private func fixture(text content: String = "Hello PDF world", fontSize: CGFloat = 18) throws -> URL {
+    private func fixture(text content: String = "Hello PDF world", fontSize: CGFloat = 18,
+                         pageSize: CGSize = CGSize(width: 400, height: 500)) throws -> URL {
         let data = NSMutableData()
         let consumer = try XCTUnwrap(CGDataConsumer(data: data))
-        var box = CGRect(x: 0, y: 0, width: 400, height: 500)
+        var box = CGRect(origin: .zero, size: pageSize)
         let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
         for _ in 0..<2 {
             context.beginPDFPage(nil)
@@ -279,9 +280,9 @@ import XCTest
         session.dispose()
     }
 
-    private func assertSearchingContrast(_ host: NSView, dark: Bool) throws {
+    private func assertSearchingContrast(_ host: NSView, dark: Bool, identifier: String = "pdf-searching") throws {
         // Render precisely 1 pixel per point. Sample only the searching label's region.
-        let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == "pdf-searching" })
+        let label = try XCTUnwrap(descendants(host).first { $0.accessibilityIdentifier() == identifier })
         let rect = label.convert(label.bounds, to: host)
         XCTAssertTrue(host.bounds.contains(rect)); XCTAssertGreaterThan(rect.height, 8)
         let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 320, pixelsHigh: 480,
@@ -308,6 +309,92 @@ import XCTest
             }
         }
         XCTAssertGreaterThanOrEqual(best, 4.5, "Searching text at 1x")
+    }
+
+    func testThumbnailPlaceholderAndImageGeometryAndContrast() async throws {
+        try await assertThumbnailGeometry(pageSize: CGSize(width: 400, height: 500))
+    }
+    func testLandscapeThumbnailPlaceholderAndImageGeometryAndContrast() async throws {
+        try await assertThumbnailGeometry(pageSize: CGSize(width: 800, height: 400))
+    }
+    private func assertThumbnailGeometry(pageSize: CGSize) async throws {
+        let url = try fixture(pageSize: pageSize)
+        for scale in [1.0, 1.3, 1.6] {
+            for dark in [false, true] {
+                let entered = expectation(description: "thumbnail held")
+                let gate = DispatchSemaphore(value: 0)
+                let once = PDFSearchWorker.Cancellation()
+                let worker = PDFThumbnailWorker(beforeRender: {
+                    if !once.isCancelled {
+                        once.cancel(); entered.fulfill(); _ = gate.wait(timeout: .now() + 10)
+                    }
+                })
+                defer { gate.signal() }
+                let snapshot = try await PDFPreparationWorker().prepare(url: url, policy: .init(allowedFolders: [url]))
+                let session = PDFSurfaceSession(snapshot: snapshot, thumbnailWorker: worker)
+                defer { session.dispose() }
+                _ = session.apply(.init(sidebar: .thumbnails))
+                let host = NSHostingView(rootView: PDFSurfaceView(session: session).modifier(SoftmaxTheme())
+                    .environment(\.softmaxTextScale, scale).environment(\.colorScheme, dark ? .dark : .light))
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 480),
+                    styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.contentView = host; window.orderBack(nil)
+                defer { window.contentView = nil; window.close() }
+                host.sizingOptions = []; host.frame = NSRect(x: 0, y: 0, width: 320, height: 480)
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                host.layoutSubtreeIfNeeded()
+                await fulfillment(of: [entered], timeout: 2)
+                XCTAssertNil(session.thumbnails.images[1], "Placeholder while rasterization is held")
+                var before: NSRect?
+                for completed in [false, true] {
+                    if completed {
+                        gate.signal()
+                        for _ in 0..<200 where session.thumbnails.images[1] == nil {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        XCTAssertNotNil(session.thumbnails.images[1])
+                    }
+                    host.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(50))
+                    host.layoutSubtreeIfNeeded()
+                    let label = try XCTUnwrap(descendants(host).first {
+                        $0.accessibilityIdentifier() == "pdf-thumbnail-label-1"
+                    })
+                    let rect = label.convert(label.bounds, to: host)
+                    XCTAssertTrue(host.bounds.contains(rect))
+                    XCTAssertGreaterThan(rect.width, 40)
+                    if let before { XCTAssertEqual(rect, before, "No layout shift on completion") }
+                    else { before = rect }
+                    let pdf = session.view.convert(session.view.bounds, to: host)
+                    XCTAssertGreaterThan(pdf.height, 40); XCTAssertGreaterThan(pdf.width, 100)
+                    XCTAssertFalse(pdf.intersects(rect))
+                    try assertSearchingContrast(host, dark: dark, identifier: "pdf-thumbnail-label-1")
+                    let imageID = "pdf-thumbnail-\(completed ? "image" : "placeholder")-1"
+                    let imageView = try XCTUnwrap(descendants(host).first {
+                        $0.accessibilityIdentifier() == imageID
+                    } as? NSImageView)
+                    // AppKit's alignment rect must equal its frame, for both
+                    // the SF Symbol placeholder and the completed PDF raster.
+                    XCTAssertEqual(imageView.alignmentRectInsets.top, 0)
+                    XCTAssertEqual(imageView.alignmentRectInsets.bottom, 0)
+                    XCTAssertEqual(imageView.alignmentRectInsets.left, 0)
+                    XCTAssertEqual(imageView.alignmentRectInsets.right, 0)
+                    XCTAssertEqual(imageView.intrinsicContentSize, NSSize(width: 48, height: 60))
+                    let imageRect = imageView.convert(imageView.bounds, to: host)
+                    XCTAssertEqual(imageRect.size, NSSize(width: 48, height: 60))
+                    XCTAssertTrue(host.bounds.contains(imageRect))
+                    XCTAssertFalse(imageRect.intersects(rect))
+                    let image = try XCTUnwrap(imageView.image)
+                    XCTAssertEqual(imageView.imageScaling, .scaleProportionallyUpOrDown)
+                    if completed {
+                        XCTAssertEqual(image.size.width / image.size.height,
+                                       pageSize.width / pageSize.height, accuracy: 0.05)
+                    }
+                    if !completed { try assertSearchingContrast(host, dark: dark, identifier: imageID) }
+                }
+            }
+        }
     }
 
     func testWindowCloseReleasesDocument() async throws {

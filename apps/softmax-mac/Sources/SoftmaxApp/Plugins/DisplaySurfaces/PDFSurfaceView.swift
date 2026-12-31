@@ -33,6 +33,7 @@ import SwiftUI
     @Published private(set) var searchOutcome: SearchOutcome = .idle
     var searching: Bool { searchOutcome == .pending }
     private var searchData: Data?
+    let thumbnails: PDFThumbnails
     private let worker: PDFSearchWorker
     private var cancellation: PDFSearchWorker.Cancellation?
     private var generation = UUID()
@@ -52,15 +53,18 @@ import SwiftUI
         return PDFSurfaceSession(snapshot: snapshot, worker: worker)
     }
 
-    init(snapshot: PDFPreparationWorker.Snapshot, worker: PDFSearchWorker = PDFSearchWorker()) {
+    init(snapshot: PDFPreparationWorker.Snapshot, worker: PDFSearchWorker = PDFSearchWorker(),
+         thumbnailWorker: PDFThumbnailWorker = PDFThumbnailWorker()) {
         self.worker = worker
+        let preparedDocument = snapshot.takeDocument()
+        thumbnails = PDFThumbnails(data: snapshot.data, pages: preparedDocument?.pageCount ?? 0, worker: thumbnailWorker)
         super.init()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.delegate = self
         view.setAccessibilityLabel("PDF document")
         searchData = snapshot.data
-        document = snapshot.takeDocument()
+        document = preparedDocument
         outline = snapshot.outline.enumerated().map { Entry(id: $0.offset, title: $0.element.title, page: $0.element.page) }
         view.document = document
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .PDFViewPageChanged, object: view)
@@ -155,7 +159,7 @@ import SwiftUI
     func dispose() {
         guard !released else { return }
         released = true
-        retireSearch(); searchData = nil
+        retireSearch(); searchData = nil; thumbnails.dispose()
         NotificationCenter.default.removeObserver(self)
         clearHighlights()
         view.clearSelection(); view.delegate = nil; view.document = nil
@@ -220,10 +224,7 @@ struct PDFSurfaceView: View {
                                 ForEach(1...max(1, session.document?.pageCount ?? 1), id: \.self) { page in
                                     Button { navigate(page) } label: {
                                         HStack {
-                                            if let image = session.document?.page(at: page - 1)?.thumbnail(of: NSSize(width: 48, height: 60), for: .cropBox) {
-                                                Image(nsImage: image).resizable().scaledToFit().frame(width: 48, height: 60)
-                                            }
-                                            Text("Page \(page)")
+                                            PDFThumbnailRow(thumbnails: session.thumbnails, page: page)
                                         }
                                     }.accessibilityLabel("Go to page \(page)")
                                 }
@@ -246,7 +247,7 @@ struct PDFSurfaceView: View {
 
 /// A wrapping native label exposes the actual status geometry and ink to
 /// accessibility and the 1x contrast checks, unlike a SwiftUI Text drawing.
-private struct PDFSearchStatusLabel: NSViewRepresentable {
+struct PDFSearchStatusLabel: NSViewRepresentable {
     let status: String
     let identifier: String
     @Environment(\.softmaxTextScale) private var scale
