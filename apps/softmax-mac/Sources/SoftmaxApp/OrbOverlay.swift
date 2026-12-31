@@ -351,14 +351,47 @@ final class BubbleState: ObservableObject {
     @Published var attachment: ConversationImagePaste?
     @Published var imageError: String?
 
+    typealias ImageDecoder = @Sendable (ConversationImagePaste.Input) async throws -> ConversationImagePaste.Decoded
+    private let imageDecoder: ImageDecoder
+    private(set) var imagePasteRequest: UUID?
+
+    init(imageDecoder: @escaping ImageDecoder = { input in
+        try await Task.detached(priority: .userInitiated) { try input.load() }.value
+    }) {
+        self.imageDecoder = imageDecoder
+    }
+
     func pasteImage(_ board: NSPasteboard) -> Bool {
+        // Even a failed/new text paste supersedes an older in-flight image paste.
+        imagePasteRequest = UUID()
+        let request = imagePasteRequest
         do {
-            guard let image = try ConversationImagePaste.read(board) else { return false }
-            attachment = image; imageError = nil
+            guard let input = try ConversationImagePaste.capture(board) else { imageError = nil; return false }
+            imageError = nil
+            let decode = imageDecoder
+            Task { @MainActor [weak self] in
+                do {
+                    let decoded = try await decode(input)
+                    guard let self, self.imagePasteRequest == request else { return }
+                    self.attachment = ConversationImagePaste(decoded: decoded)
+                    self.imageError = nil
+                } catch {
+                    guard let self, self.imagePasteRequest == request else { return }
+                    self.imageError = (error as? LocalizedError)?.errorDescription ?? "Image could not be read."
+                }
+            }
         } catch { imageError = (error as? LocalizedError)?.errorDescription ?? "Image could not be read." }
         return true
     }
-    func removeImage() { attachment = nil; imageError = nil }
+
+    func removeImage() { imagePasteRequest = nil; attachment = nil; imageError = nil }
+
+    func imageSendCompleted(request: UUID?, attachmentID: UUID?) {
+        // A successful send retires pending work that belonged to that draft, but
+        // must not remove a newer explicit paste made while submission was awaiting.
+        if imagePasteRequest == request { removeImage() }
+        else if attachmentID != nil, attachment?.id == attachmentID { attachment = nil }
+    }
 }
 
 /// Single persistent hosting view; its size is driven explicitly by `OrbOverlay.positionChat()`.
@@ -540,11 +573,12 @@ struct BabybearComposerView: View {
     private func sendDraft() {
         let submitted = state.draft
         let image = state.attachment
+        let imageRequest = state.imagePasteRequest
         guard !Self.isTooLong(submitted) else { return }
         Task { @MainActor in
             if await model.submitText(submitted, image: image?.image) {
                 if state.draft == submitted { state.draft = "" }
-                if state.attachment?.id == image?.id { state.removeImage() }
+                state.imageSendCompleted(request: imageRequest, attachmentID: image?.id)
             }
         }
     }

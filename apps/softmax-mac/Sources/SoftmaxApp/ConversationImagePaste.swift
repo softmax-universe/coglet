@@ -11,6 +11,43 @@ struct ConversationImagePaste {
     let thumbnail: NSImage
     static let maximumInputBytes = 20 * 1024 * 1024
 
+    /// Immutable worker result; AppKit presentation is created only on the main actor.
+    struct Decoded: Sendable {
+        let image: ConversationImage
+        let thumbnail: CGImage
+    }
+
+    enum Input: Sendable {
+        case file(URL), bytes(Data)
+
+        func load() throws -> Decoded {
+            switch self {
+            case .bytes(let bytes): return try ConversationImagePaste.decodeImage(bytes)
+            case .file(let url):
+                // Keep scoped access alive through the entire read and decode, including errors.
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let fd = url.withUnsafeFileSystemRepresentation { path in
+                    path.map { Darwin.open($0, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW) } ?? -1
+                }
+                guard fd >= 0 else { throw Failure.unreadable }
+                let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                defer { try? handle.close() }
+                var info = stat()
+                guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Failure.unsupported }
+                guard info.st_size > 0, info.st_size <= maximumInputBytes else { throw Failure.tooLarge }
+                let bytes = try handle.read(upToCount: maximumInputBytes + 1) ?? Data()
+                return try ConversationImagePaste.decodeImage(bytes)
+            }
+        }
+    }
+
+    @MainActor
+    init(decoded: Decoded) {
+        image = decoded.image
+        thumbnail = NSImage(cgImage: decoded.thumbnail, size: .zero)
+    }
+
     enum Failure: LocalizedError {
         case unsupported, tooLarge, unreadable
         var errorDescription: String? {
@@ -23,30 +60,18 @@ struct ConversationImagePaste {
     }
 
     /// nil is ordinary text: the editor keeps its existing plain-text paste.
-    static func read(_ pasteboard: NSPasteboard) throws -> Self? {
+    @MainActor
+    static func capture(_ pasteboard: NSPasteboard) throws -> Input? {
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
            let url = urls.first {
             guard urls.count == 1 else { throw Failure.unsupported }
             let type = UTType(filenameExtension: url.pathExtension)
             guard let type, type.conforms(to: .image) else { throw Failure.unsupported }
             guard [UTType.png, .jpeg, .webP, .gif].contains(type) else { throw Failure.unsupported }
-            // Open the user-selected file, not an arbitrary URL, bounded before allocating.
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let fd = url.withUnsafeFileSystemRepresentation { path in
-                path.map { Darwin.open($0, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW) } ?? -1
-            }
-            guard fd >= 0 else { throw Failure.unreadable }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            defer { try? handle.close() }
-            var info = stat()
-            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw Failure.unsupported }
-            guard info.st_size > 0, info.st_size <= maximumInputBytes else { throw Failure.tooLarge }
-            let bytes = try handle.read(upToCount: maximumInputBytes + 1) ?? Data()
-            return try decode(bytes)
+            return .file(url)
         }
         for type in [NSPasteboard.PasteboardType.png, .init("public.jpeg"), .init("org.webmproject.webp"), .init("com.compuserve.gif"), .tiff] {
-            if let bytes = pasteboard.data(forType: type) { return try decode(bytes) }
+            if let bytes = pasteboard.data(forType: type) { return .bytes(bytes) }
         }
         if pasteboard.types?.contains(where: { UTType($0.rawValue)?.conforms(to: .image) == true }) == true {
             throw Failure.unsupported
@@ -54,7 +79,12 @@ struct ConversationImagePaste {
         return nil
     }
 
+    @MainActor
     static func decode(_ bytes: Data) throws -> Self {
+        Self(decoded: try decodeImage(bytes))
+    }
+
+    static func decodeImage(_ bytes: Data) throws -> Decoded {
         guard bytes.count <= maximumInputBytes else { throw Failure.tooLarge }
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               let sourceType = CGImageSourceGetType(source) as String?,
@@ -73,12 +103,15 @@ struct ConversationImagePaste {
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) else { throw Failure.unreadable }
-            let bitmap = NSBitmapImageRep(cgImage: cg)
-            guard let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
+            let output = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
                 throw Failure.unreadable
             }
+            CGImageDestinationAddImage(destination, cg, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { throw Failure.unreadable }
+            let jpeg = output as Data
             if let image = try? ConversationImage(type: "image/jpeg", bytes: jpeg) {
-                return Self(image: image, thumbnail: NSImage(cgImage: cg, size: .zero))
+                return Decoded(image: image, thumbnail: cg)
             }
         }
         throw Failure.tooLarge
