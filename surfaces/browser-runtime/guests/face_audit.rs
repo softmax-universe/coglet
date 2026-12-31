@@ -125,6 +125,13 @@ pub fn heard<H: Host>(
             .checked_add(1)
             .ok_or(HostError::InvalidArgument)?;
         let number = talk.asked;
+        // The check and reservation run in the stored coglet's serialized step,
+        // not in the tab. Held/replayed controls cannot reserve a fresh number.
+        if (cfg!(feature = "audit_observer") && control.expected_number != Some(number))
+            || (!cfg!(feature = "audit_observer") && control.expected_number.is_some())
+        {
+            return Ok(true);
+        }
         let body = json!({"number":number,"audit_report":control.audit_report});
         let action = act(
             ctx,
