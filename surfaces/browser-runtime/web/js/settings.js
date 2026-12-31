@@ -22,6 +22,7 @@ const errors = { 401: "Sign in again to edit settings.", 403: "These settings ar
 
 export function settings({ navigate, renamed = () => {} }) {
   const $ = id => document.getElementById(id), panel = $("settings"), tab = $("tab-settings");
+  const invalid = new Set();
   let owner, epoch = 0, loaded, draft = blank(), current, busy = false, uncertain = false, message = "";
   const available = () => !!owner && !panel.hidden && !document.hidden;
   const changed = () => loaded && fields.filter(key => draft[key] !== loaded[key]);
@@ -32,7 +33,7 @@ export function settings({ navigate, renamed = () => {} }) {
       if (key === "memory_paused") input.checked = draft[key]; else input.value = draft[key];
       input.disabled = busy || !loaded || uncertain;
     }
-    $("settings-save").disabled = busy || !loaded || !changed().length || !!current || uncertain;
+    $("settings-save").disabled = busy || !loaded || !changed().length || !!current || uncertain || invalid.size > 0;
     $("settings-reconcile").hidden = !current || uncertain;
     $("settings-reconcile").disabled = busy;
     $("settings-refresh").disabled = busy;
@@ -40,7 +41,7 @@ export function settings({ navigate, renamed = () => {} }) {
   function session(who) {
     const next = who?.state === "account" ? who.cogent : undefined;
     if (next === owner) return;
-    owner = next; epoch++; loaded = current = undefined; draft = blank(); busy = uncertain = false;
+    owner = next; epoch++; invalid.clear(); loaded = current = undefined; draft = blank(); busy = uncertain = false;
     tab.hidden = !owner;
     if (!owner && !panel.hidden) navigate("talk");
     say(""); paint();
@@ -86,9 +87,12 @@ export function settings({ navigate, renamed = () => {} }) {
     if (!available() || busy || !loaded || uncertain || !fields.includes(key)) return false;
     if (key === "memory_paused") { if (typeof value !== "boolean") return false; }
     else if (typeof value !== "string" || [...value].length > TEXT_LIMITS[key] || (key === "name" && value !== "" && !NAME.test(value))) {
+      invalid.add(key); $(`setting-${key}`).setAttribute("aria-invalid", "true");
+      $("settings-save").disabled = true;
       say(`Check ${key.replaceAll("_", " ")}: maximum ${TEXT_LIMITS[key]} characters${key === "name" ? ", using letters, digits, spaces, hyphens and apostrophes" : ""}.`);
       return false;
     }
+    invalid.delete(key); $(`setting-${key}`).removeAttribute("aria-invalid");
     draft[key] = value; say("Unsaved changes."); paint(); return true;
   }
   function reconcile() {
@@ -99,7 +103,7 @@ export function settings({ navigate, renamed = () => {} }) {
     say("Draft reconciled with current settings. Review it, then Save to retry."); paint(); return true;
   }
   async function save() {
-    if (!available() || busy || !loaded || current || uncertain || !changed().length) return false;
+    if (!available() || busy || !loaded || current || uncertain || !changed().length || invalid.size) return false;
     const patch = Object.fromEntries(changed().map(key => [key, draft[key]]));
     const body = { ...patch, if_revision: loaded.revision };
     if (bytes(JSON.stringify({ ...loaded, ...patch })) > 8192 || bytes(JSON.stringify(body)) > 16384) {
