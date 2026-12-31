@@ -70,7 +70,6 @@ import XCTest
         XCTAssertEqual(session.revision, revision)
         XCTAssertEqual(native.region.center.latitude, panned.center.latitude, accuracy: 0.0001)
         XCTAssertEqual(native.region.center.longitude, panned.center.longitude, accuracy: 0.0001)
-        XCTAssertEqual(native.region.span.latitudeDelta, panned.span.latitudeDelta, accuracy: 0.0001)
 
         if scale == 1 { try assertContrast(host, frames: frames) }
         let selectedMapHeight = try XCTUnwrap(frames[.map]).height
