@@ -300,8 +300,19 @@ try {
     await three.route('**/models/02-mochi.js', async route => { requested(); await held; await route.continue(); });
     await three.evaluate(async () => {
       const { BearRenderer } = await import('/runtime/js/babybear/bear-renderer.js'), draw = BearRenderer.prototype.draw;
+      const { Stage3D } = await import('/runtime/js/babybear/bear-stage.js'), stageDraw = Stage3D.prototype.draw;
+      let previewDrawing = false;
+      Stage3D.prototype.draw = function(...args) {
+        previewDrawing = this.canvas.id === 'look-preview';
+        try { return stageDraw.apply(this, args); } finally { previewDrawing = false; }
+      };
       window.portraits = 0;
-      BearRenderer.prototype.draw = function(size, ...args) { if (size === 160) window.portraits++; else window.previewGL = this.canvas.getContext('webgl2'); return draw.call(this, size, ...args); };
+      BearRenderer.prototype.draw = function(size, ...args) {
+        if (size === 160) window.portraits++;
+        // The corner now draws in 3D too: lose the preview's context, never its neighbor's.
+        if (previewDrawing) window.previewGL = this.canvas.getContext('webgl2');
+        return draw.call(this, size, ...args);
+      };
     });
     await three.getByRole('tab', { name: 'Customize', exact: true }).click(); await started;
     const hide = value => three.evaluate(value => {
