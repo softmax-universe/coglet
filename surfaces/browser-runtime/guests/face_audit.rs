@@ -140,6 +140,9 @@ fn heard_mode<H: Host>(
             return Ok(true);
         };
         // Use the same durable counter, without replacing any open conversation.
+        if stored && state(ctx)?.is_some() && ctx.read_file("/data/talk.json")?.is_none() {
+            return Err(HostError::InvalidArgument);
+        }
         let mut talk: Talk = read(ctx)?;
         if let Some(open) = &mut talk.open {
             open.number.get_or_insert(talk.asked);
