@@ -16,7 +16,7 @@ import XCTest
         return condition()
     }
 
-    private func make(status: Int = 200) throws -> (SpotifyAccount, OneItemKeychain) {
+    private func make(status: Int = 200, expectedRedirect: String? = nil) throws -> (SpotifyAccount, OneItemKeychain) {
         let suite = "SpotifySignInTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
