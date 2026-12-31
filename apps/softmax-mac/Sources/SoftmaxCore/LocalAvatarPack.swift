@@ -48,8 +48,17 @@ public final class LocalAvatarPack: @unchecked Sendable {
         }
         do {
             // Bound the second read too: the original folder may have changed since admission.
-            let handle = try FileHandle(forReadingFrom: directory.appendingPathComponent("pack.json"))
+            let descriptor = directory.appendingPathComponent("pack.json").withUnsafeFileSystemRepresentation {
+                $0.map { open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) } ?? -1
+            }
+            guard descriptor >= 0 else { throw ImportError(reason: "plain manifest required") }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
             defer { try? handle.close() }
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+                  info.st_mode & 0o111 == 0, info.st_size <= 1 << 20 else {
+                throw ImportError(reason: "plain bounded manifest required")
+            }
             let manifest = try handle.read(upToCount: (1 << 20) + 1) ?? Data()
             guard manifest.count <= 1 << 20 else { throw ImportError(reason: "manifest too large") }
             try manifest.write(to: target.appendingPathComponent("pack.json"))
