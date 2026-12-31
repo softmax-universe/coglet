@@ -89,7 +89,7 @@ const NO_PICTURED_DETAILS: &str =
 const PLACE: &str = "/data/place";
 const MAX_PLACE: usize = 16 * 1024;
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct Talk {
     past: Past,
     waiting: Vec<Waiting>,
@@ -101,7 +101,7 @@ struct Talk {
     told: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Task {
     id: String,
     said: String,
@@ -110,7 +110,7 @@ struct Task {
     form: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Waiting {
     /// Of the action that asked the model.
     id: String,
@@ -634,10 +634,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
 /// The stored Talk shape is unchanged, so preceding guests can read it.
 fn keep<H: Host>(ctx: &mut Context<'_, H>, talk: &Talk) -> Result<(), HostError> {
     if crate::settings::read(ctx)?.memory_paused {
-        let mut saved: Talk = serde_json::from_value(
-            serde_json::to_value(talk).map_err(|e| HostError::Encoding(e.to_string()))?,
-        )
-        .map_err(|e| HostError::Encoding(e.to_string()))?;
+        let mut saved = talk.clone();
         let old: Talk = read(ctx)?;
         saved.past = old.past;
         saved.told = old.told;
