@@ -62,3 +62,25 @@ test('actual Worker reserves the control, rechecks account, and ignores ordinary
   context.fromPage.command({request:{op:'deliver',kind:'page.submit',payload:{target:'babybear-audit'}},reply:3});
   assert.match(replies.at(-1).error,/reserved/); assert.equal(events.length,1);
 });
+test('actual Worker rejects audit admission when the face queue refuses delivery', async () => {
+  const start = worker.indexOf('function pageEvent('), end = worker.indexOf('/** One connection,', start);
+  const replies = [], statuses = [];
+  let deliveries = 0, runs = 0;
+  const context = { crypto:{ randomUUID:()=> 'a-b' }, now:()=>1, TextEncoder, URL, Error, JSON,
+    ELSEWHERE:false, runtime:'r1', send:()=>{}, COGORA:new URL('https://account.test'),
+    core:{ command:m=>{ assert.equal(m.op,'deliver'); deliveries++; throw new Error('event queue full'); } },
+    coglets:new Map([['face',{ subscriptions:['page.submit'], audit:true }]]),
+    run:()=>{ runs++; }, status:(event, detail)=>statuses.push({event, ...detail}), post:m=>replies.push(m),
+    fetch:async()=>({ ok:true, json:async()=>({ state:'account' }) }),
+  };
+  runInNewContext(`${worker.slice(start,end)}\nglobalThis.fromPage = fromPage;`, context);
+  await context.fromPage['audit-report']({text:'{}',reply:4});
+  assert.equal(deliveries,1); assert.equal(runs,0);
+  assert.equal(replies.length,1); assert.equal(replies[0].reply,4);
+  assert.match(replies[0].error,/not admitted/); assert.equal(replies[0].ok,undefined);
+  assert.equal(statuses.length,1); assert.equal(statuses[0].event,'refused');
+  assert.equal(statuses[0].coglet,'face'); assert.equal(statuses[0].error,'event queue full');
+  // Ordinary events retain best-effort refusal reporting, not an uncaught error.
+  assert.doesNotThrow(()=>context.fromPage.event({kind:'page.submit',payload:{target:'chat',text:'hello'}}));
+  assert.equal(deliveries,2); assert.equal(runs,0); assert.equal(replies.length,1);
+});
