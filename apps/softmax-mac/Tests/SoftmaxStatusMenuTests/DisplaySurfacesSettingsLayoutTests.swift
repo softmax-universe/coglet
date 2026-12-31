@@ -233,7 +233,7 @@ private final class ModernAccessibilityNode: NSObject {
         var visited = Set<ObjectIdentifier>()
         func visit(_ object: NSObject) -> [NSObject] {
             guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
-            let legacy = object.accessibilityAttributeValue(.children) as? [NSObject] ?? []
+            let legacy = legacyAccessibilityValue(object, .children) as? [NSObject] ?? []
             let modern = accessibilityObject(object, "accessibilityChildren") as? [NSObject] ?? []
             return [object] + (legacy + modern).flatMap { visit($0) }
         }
