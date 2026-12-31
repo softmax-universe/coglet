@@ -312,7 +312,13 @@ import XCTest
     }
 
     func testThumbnailPlaceholderAndImageGeometryAndContrast() async throws {
-        let url = try fixture()
+        try await assertThumbnailGeometry(pageSize: CGSize(width: 400, height: 500))
+    }
+    func testLandscapeThumbnailPlaceholderAndImageGeometryAndContrast() async throws {
+        try await assertThumbnailGeometry(pageSize: CGSize(width: 800, height: 400))
+    }
+    private func assertThumbnailGeometry(pageSize: CGSize) async throws {
+        let url = try fixture(pageSize: pageSize)
         for scale in [1.0, 1.3, 1.6] {
             for dark in [false, true] {
                 let entered = expectation(description: "thumbnail held")
