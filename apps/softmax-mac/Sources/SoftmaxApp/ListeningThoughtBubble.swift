@@ -16,7 +16,7 @@ import SoftmaxCore
         // @Published sends before it stores: a view built on the same pass would read the old words.
         subscription = model.$liveTranscript.receive(on: DispatchQueue.main).sink { [weak self] transcript in
             guard let self else { return }
-            guard transcript.isVisible, anchor() != nil else { hide(); return }
+            guard !model.faceHost.elsewhere.value, transcript.isVisible, anchor() != nil else { hide(); return }
             let panel = panel ?? makePanel()
             position(); panel.orderFrontRegardless()
         }

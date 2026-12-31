@@ -105,7 +105,6 @@ impl Drop for CancelOnDrop {
         self.0.store(true, Ordering::Release);
     }
 }
-
 pub struct Runtime {
     /// Domain-scoped reference discovery for host planners; never merged into root policy.
     pub bridge: Arc<Bridge>,
@@ -113,6 +112,7 @@ pub struct Runtime {
     stop: Option<oneshot::Sender<()>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     logs: Logs,
+    arbitration: Option<super::arbitration::Participation>,
 }
 impl Runtime {
     pub async fn start(
@@ -173,6 +173,10 @@ impl Runtime {
         let handle = face.handle();
         let cogent = settings.cogent.clone().map(|s| Arc::new(Cogent::new(s)));
         let logs = Logs::start(root.to_path_buf())?;
+        let arbitration = settings
+            .web_presence
+            .clone()
+            .map(super::arbitration::Participation::start);
         let pages = settings
             .web_presence
             .map(|s| tokio::spawn(super::web::watch(backend.clone(), s)));
@@ -469,6 +473,7 @@ impl Runtime {
             bridge: runtime_bridge,
             tasks: [domain_task, host].into_iter().chain(pages).collect(),
             logs: turn_logs,
+            arbitration,
         })
     }
     /// Keeps what is known of the requests that this stop cuts short. Call it first:
@@ -477,6 +482,9 @@ impl Runtime {
         self.logs.finish(std::time::Duration::from_secs(1));
     }
     pub async fn shutdown(mut self) {
+        if let Some(arbitration) = self.arbitration.take() {
+            arbitration.shutdown().await;
+        }
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -526,7 +534,6 @@ fn format_consumed_updates(label: &str, items: &[String]) -> String {
     }
     raw[..end].trim_end().to_owned()
 }
-
 struct TurnRequest<'a> {
     target: &'a str,
     turn: &'a str,
@@ -550,10 +557,8 @@ struct TurnRequest<'a> {
     /// supplies them yet, so their search is off.
     public_search_queries: super::chrome::PublicSearchQueries,
 }
-
 /// Facts that took longer describe a later moment than the one the person asked at.
 const LATE: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// What the person is looking at. Asked of the app as the request arrives, because
 /// it may then wait for an earlier one while the person moves on. Any failure only
 /// means a turn without it.
@@ -892,7 +897,6 @@ async fn run_turn(
 #[cfg(test)]
 mod browser_wait_tests {
     use super::*;
-
     #[test]
     fn a_wait_always_leaves_time_to_answer() {
         let seconds =
@@ -906,7 +910,6 @@ mod browser_wait_tests {
         assert_eq!(seconds(false, 50), None);
         assert_eq!(seconds(false, 0), None);
     }
-
     #[tokio::test(start_paused = true)]
     async fn nothing_is_sent_after_an_unanswered_call() {
         let mut app = AppCalls::default();
@@ -916,7 +919,6 @@ mod browser_wait_tests {
         assert!(!app.unanswered);
         let gone = app.browser(wait, || async { Err("gone".to_owned()) }).await;
         assert!(gone.is_err(), "a lost app still ends the turn");
-
         let start = tokio::time::Instant::now();
         let card = app.browser(wait, std::future::pending).await.unwrap();
         assert_eq!(card["result"]["error"], "deadline_exceeded");
@@ -931,7 +933,6 @@ mod browser_wait_tests {
         assert_eq!(next.unwrap(), not_sent());
         assert!(!sent);
     }
-
     #[tokio::test]
     async fn a_call_without_enough_time_is_not_sent() {
         let mut app = AppCalls::default();
@@ -945,7 +946,6 @@ mod browser_wait_tests {
 #[cfg(test)]
 mod cleaner_cancellation_tests {
     use super::*;
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn abort_during_secret_refresh_never_sends_transcript() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
