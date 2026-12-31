@@ -639,6 +639,14 @@ fn fit(mut shown: Value) -> String {
     }
 }
 
+/// Request numbers must never reset on damaged face conversation state.
+pub(crate) fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Talk, HostError> {
+    match ctx.read_file("/data/talk.json")? {
+        None => Ok(Talk::default()),
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -664,10 +672,3 @@ mod tests {
     }
 }
 
-/// Request numbers must never reset on damaged face conversation state.
-pub(crate) fn read<H: Host>(ctx: &mut Context<'_, H>) -> Result<Talk, HostError> {
-    match ctx.read_file("/data/talk.json")? {
-        None => Ok(Talk::default()),
-        Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument),
-    }
-}

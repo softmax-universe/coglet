@@ -384,6 +384,7 @@ impl Host {
         });
     }
 
+    #[allow(dead_code)] // Used by the face audit fixture, not group tests.
     pub fn page_submit(&mut self, id: &str, target: &str, text: String) {
         self.slots
             .get_mut(id)
