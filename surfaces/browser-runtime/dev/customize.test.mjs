@@ -290,7 +290,11 @@ try {
     const loaded = []; three.on('request', r => { if (r.url().includes('/models/')) loaded.push(r.url()); });
     await three.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
     await three.goto(url); await three.waitForFunction(() => globalThis.world); await three.evaluate(() => initialWear);
-    assert.deepEqual(loaded, []);
+    await three.waitForFunction(() => document.querySelector('coglet-babybear').shadowRoot.querySelector('canvas[data-renderer="3d"]'));
+    assert.deepEqual(loaded.map(url => url.split('/').pop()).sort(), ['07-bramble.js', 'library.js'],
+      'Talk loads only the saved corner bear and shared library, not the preview or other tiles');
+    assert.equal(await three.locator('#look-avatar canvas').count(), 0, 'hidden Customize has no portraits');
+    assert.equal(await three.locator('#look-preview').getAttribute('data-renderer'), null, 'hidden preview has not drawn');
     let release, requested;
     const held = new Promise(r => { release = r; }), started = new Promise(r => { requested = r; });
     await three.route('**/models/02-mochi.js', async route => { requested(); await held; await route.continue(); });
