@@ -10,8 +10,8 @@ import FoundationXML
     public typealias Backoff = @Sendable (Duration) async throws -> Void
     private let load: Load
     private let backoff: Backoff
-    public init(load: @escaping Load = { try await WebHTTP.get($0) },
-                backoff: @escaping Backoff = { try await Task.sleep(for: $0) }) {
+    public init(backoff: @escaping Backoff = { try await Task.sleep(for: $0) },
+                load: @escaping Load = { try await WebHTTP.get($0) }) {
         self.load = load
         self.backoff = backoff
     }
