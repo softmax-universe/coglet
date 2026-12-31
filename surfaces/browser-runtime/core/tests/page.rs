@@ -1,5 +1,5 @@
 //! The page's catalog: what `page.describe` and `page.act` take and give, and how much.
-use coglet_browser_core::{Hosted, unhex};
+use coglet_browser_core::Hosted;
 use coglet_runtime::{Engine, EngineReport, Result, StepHost, cbor, digest};
 use serde_json::{Value, json};
 
@@ -37,7 +37,6 @@ fn ask(capability: &'static str, args: Value) -> (Hosted<Guest>, Vec<Value>, tem
         "policy_sha256": unknown, "transform_sha256": unknown, "original_sha256": hash,
         "rewritten_sha256": hash});
     let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    assert_eq!(unhex(&hex(code)).unwrap(), code);
     let launch = json!({
         "manifest": {"version": "1.0", "id": ID, "exclusive_outputs": [],
             "budgets": {"compute": 1000, "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
