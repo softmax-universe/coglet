@@ -544,6 +544,19 @@ mod tests {
     }
 
     #[test]
+    fn optional_observers_do_not_hold_a_finished_log_open() {
+        let written = logged(|logs| {
+            let log = logs.begin("synthetic");
+            let observe = log.observer();
+            drop(log);
+            observe("catch_up", Instant::now());
+        });
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0]["timing_version"], 1);
+        assert_eq!(written[0]["steps"], json!([]));
+    }
+
+    #[test]
     fn phase_observations_are_fixed_numeric_fields() {
         let written = logged(|logs| {
             let log = logs.begin("synthetic");
