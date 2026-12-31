@@ -36,6 +36,8 @@ re-create it under an old path with empty data. No browser launch/place operatio
 Use `audit-observer.manifest.json` as the observer manifest and install
 `audit-observer.page.catalog.json` at `/code/catalogs/page.json`. This is an
 event-only catalog for existing `page.submit`; it adds no adapter or action.
+The manifest template omits the host-assigned `id`; the installer must retain
+the stored coglet's existing id and normal required manifest defaults.
 Set its `/code/settings.json` to `{"cogent":"/user/example/cogent/main"}`.
 Only `router.send` is an action. Existing routing must already admit this exact
 observer to the parent and the parent's answer back. Keep the parent/child
