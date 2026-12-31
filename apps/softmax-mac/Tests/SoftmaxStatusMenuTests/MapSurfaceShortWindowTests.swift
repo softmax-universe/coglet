@@ -48,7 +48,6 @@ import XCTest
         // Simulate the person's pan before resizing and selecting; layout must not reset it.
         native.setRegion(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 12, longitude: 22),
             span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)), animated: false)
-        let panned = native.region
         let revision = session.revision
         window.setContentSize(minimum)
         try await settle(host)
