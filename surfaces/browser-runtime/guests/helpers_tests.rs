@@ -737,17 +737,32 @@ fn expired_ordinary_request_cannot_become_unsolicited_after_an_intervening_prune
             assert!(state.pending.is_empty());
         }
         let other = "/user/example/faces/other";
-        f.hears(other, "cogent.ask", json!({"number":1,"ask":{"text":"Hello","news":true}}));
+        f.hears(
+            other,
+            "cogent.ask",
+            json!({"number":1,"ask":{"text":"Hello","news":true}}),
+        );
         f.model();
-        f.hears(HELPER, ANSWER, json!({"id":id,"text":"Expired synthetic amber marker"}));
+        f.hears(
+            HELPER,
+            ANSWER,
+            json!({"id":id,"text":"Expired synthetic amber marker"}),
+        );
         assert!(f.actions.is_empty());
         let saved: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
         assert!(!saved["past"].to_string().contains("amber marker"));
         // Retiring a binding must not disable independent ordinary helper updates.
-        f.hears(HELPER, ANSWER, json!({"id":"ordinary-update","text":"Fresh synthetic note"}));
+        f.hears(
+            HELPER,
+            ANSWER,
+            json!({"id":"ordinary-update","text":"Fresh synthetic note"}),
+        );
         let sent = f.sent();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].1, other);
-        assert_eq!(sent[0].3["news"], "From my helper cards: Fresh synthetic note");
+        assert_eq!(
+            sent[0].3["news"],
+            "From my helper cards: Fresh synthetic note"
+        );
     }
 }

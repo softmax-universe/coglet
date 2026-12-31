@@ -343,7 +343,10 @@ pub fn heard<H: Host>(
 /// ordinary unsolicited updates use other IDs (or omit the ID). No tombstone ledger.
 fn request_id(body: &Value) -> bool {
     body["id"].as_str().is_some_and(|id| {
-        id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        id.len() == 32
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
 

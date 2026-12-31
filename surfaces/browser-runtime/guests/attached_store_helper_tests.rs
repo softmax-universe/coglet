@@ -434,10 +434,18 @@ fn private_store_history_is_face_bound_not_shared_or_exported_and_pause_preserve
     assert_eq!(f.sent()[0].3["say"], "Private synthetic violet marker");
     let derived: Value = serde_json::from_slice(&f.files["/data/talk.json"]).unwrap();
     assert!(!derived["past"].to_string().contains("violet marker"));
-    f.hears(OTHER, "cogent.ask", json!({"number":2,"ask":{"text":"Repeat the note"}}));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":2,"ask":{"text":"Repeat the note"}}),
+    );
     let (_, request) = f.model();
     assert!(!request.contains("violet marker"));
-    f.hears(OTHER, "cogent.ask", json!({"number":3,"catch_up":{"told":[]}}));
+    f.hears(
+        OTHER,
+        "cogent.ask",
+        json!({"number":3,"catch_up":{"told":[]}}),
+    );
     assert!(!f.sent()[0].3.to_string().contains("violet marker"));
     f.put("/data/settings.json", &json!({"memory_paused":true}));
     let id = search(&mut f);
