@@ -259,6 +259,8 @@ mod graph {
         graph.iter().map(member).collect()
     }
 
+    type ModelReceipt = (Instant, Value);
+
     struct Outside<'a> {
         task: &'a Task<'a>,
         client: reqwest::blocking::Client,
@@ -268,7 +270,7 @@ mod graph {
         lost: &'a RefCell<Option<String>>,
         /// From the threads that wait for the model. They may outlive the turn, so they
         /// do not get its log.
-        replies: (Sender<(Instant, Value)>, Receiver<(Instant, Value)>),
+        replies: (Sender<ModelReceipt>, Receiver<ModelReceipt>),
         /// An edit to look at, and the coglet that made it.
         check: look::Check,
         editor: String,
