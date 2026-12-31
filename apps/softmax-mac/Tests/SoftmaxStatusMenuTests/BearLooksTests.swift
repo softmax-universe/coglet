@@ -237,6 +237,21 @@ final class BearLooksTests: XCTestCase {
         XCTAssertTrue(provider.drawn.isEmpty, "tiles never ask for a live provider view")
     }
 
+    func testMissingGridRasterDoesNotRestartLoadingOnAppearance() throws {
+        defer { forget() }
+        let provider = FakeBears()
+        provider.thumbnailsAvailable = false
+        let looks = BearLooks(preferences: try preferences(), provider: provider)
+        let pictures = AvatarPictures()
+        pictures.load(looks: looks)
+        XCTAssertNil(pictures.images["bramble"])
+        pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original"], "missing rasters must settle as placeholders")
+        looks.scheme = "panda"
+        pictures.load(looks: looks)
+        XCTAssertEqual(provider.thumbnailSchemes, ["original", "panda"])
+    }
+
     func testBearAndColorsAreSavedSeparatelyAndAFailedLoadDrawsTodaysBear() throws {
         defer { forget() }
         let provider = FakeBears()
