@@ -119,6 +119,8 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             generation TEXT NOT NULL
         );",
     )?;
+    #[cfg(unix)]
+    super::operator::paired::initialize(db)?;
     Ok(())
 }
 
