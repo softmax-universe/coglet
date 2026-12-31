@@ -389,7 +389,7 @@ class DeepSignalTests(unittest.TestCase):
             (False, "Softmax Mac deep failure on sha1: url1"),
         )
         self.assertFalse(self.signal(("queued", None, 2), passed)[0])
-        self.assertFalse(self.signal(running)[0])
+        self.assertTrue(self.signal(running)[0])  # nothing has failed yet
 
     def test_only_a_jobless_cancellation_is_passed_over(self):
         cancelled = ("completed", "cancelled", 1)

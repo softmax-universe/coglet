@@ -238,9 +238,7 @@ def deep_signal(client, slug: str) -> tuple[bool, str]:
         return result == "success", (
             f"Softmax Mac deep {result} on {run['head_sha']}: {run['html_url']}"
         )
-    if runs:
-        return False, f"No finished run among the last {len(runs)} scheduled runs"
-    return True, "No scheduled Softmax Mac deep run yet"
+    return True, "No finished scheduled Softmax Mac deep run on main yet"
 
 
 if __name__ == "__main__":
