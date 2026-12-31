@@ -514,7 +514,16 @@ impl<P: Policy> Group<P> {
                 if let Some(binding) = &binding {
                     raised.binding = Some(binding.clone());
                 } else {
-                    cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
+                    let due = raised.binding_probe.as_ref().is_none_or(|(route, at)| {
+                        route != to || cx.now.saturating_sub(*at) >= REPEAT
+                    });
+                    if due {
+                        // Health-send failures are surfaced immediately, without
+                        // step's ordinary-message backoff. Persist before sending
+                        // so Undelivered (and restart) cannot spin another probe.
+                        raised.binding_probe = Some((to.clone(), cx.now));
+                        cx.send(to, crate::step::PING, json!({"id": "group.raise_binding"}));
+                    }
                     continue;
                 }
             }
