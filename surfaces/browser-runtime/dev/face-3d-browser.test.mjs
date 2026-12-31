@@ -173,5 +173,22 @@ try {
     await page.evaluate(() => bear.scrollIntoView()); await solid(page);
     assert.deepEqual(requests.sort(), ['01-biscuit.js','library.js']);
   });
+  for (const motion of ['reduce', 'no-preference']) await check(`visible face reconnects offscreen (${motion})`, async (page, requests) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await add(page, {bear:1,scheme:'original'}); await solid(page);
+    await page.evaluate(() => {
+      bear.remove(); bear.appearance = {bear:2,scheme:'mint'};
+      bear.style.marginTop = '2000px'; window.frames = 0;
+      window.previousContexts = contexts.length;
+      document.body.append(bear);
+    });
+    await page.waitForTimeout(300);
+    assert.deepEqual(requests.sort(), ['01-biscuit.js','library.js'], 'reconnect waits for fresh visible observation before loading');
+    assert.equal(await page.evaluate(() => contexts.length), await page.evaluate(() => previousContexts), 'no offscreen GPU recreation');
+    assert.equal(await page.evaluate(() => window.frames), 0, 'offscreen face stays paused');
+    await page.evaluate(() => bear.scrollIntoView()); await solid(page);
+    await page.waitForFunction(() => window.frames > 0);
+    assert.deepEqual(requests.sort(), ['01-biscuit.js','02-mochi.js','library.js']);
+  });
   assert.deepEqual(cases, [], 'failed element cases');
 } finally { await browser.close(); server.closeAllConnections(); server.close(); rmSync(models,{recursive:true,force:true}); }
