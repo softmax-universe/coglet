@@ -295,6 +295,7 @@ await page.keyboard.down("Alt"); await page.waitForTimeout(500); await page.keyb
     assert.equal(await state(), "account");
     await own.clearCookies();
     assert.deepEqual(await go(undefined, "button"), [null, "#welcome-back"]);
+    assert.equal(await state(), "account");
     const wrong = await page.evaluate(() => import("/runtime/js/adopt.js").then(({ adopt }) => adopt({ name: "<b>" })).catch((e) => e.message));
     assert.match(wrong, /only letters/);
     await own.close();
