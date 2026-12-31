@@ -266,7 +266,7 @@ private struct HubPairingSheet: View {
                 CogletAsyncButton("Connect router", id: "\(idPrefix).pairing.connect", registry: model.appControls, window: window,
                     route: route, sensitive: true, failure: model.appControlFailure,
                     action: connect)
-                    .disabled(configuration == nil || (!model.testing && model.hubConnection?.deviceID == nil))
+                    .disabled(configuration == nil || qrImport.phase == .reading || (!model.testing && model.hubConnection?.deviceID == nil))
                     .keyboardShortcut(.defaultAction)
             }
         }.padding(SoftmaxDesignTokens.spacing[4]).frame(width: 500, height: 440)
@@ -337,8 +337,6 @@ private struct HubPairingSheet: View {
         guard !model.testing, let connection = model.hubConnection else {
             throw HubError.unavailable
         }
-        // A late QR result must not replace the input being enrolled.
-        qrImport.cancel()
         do {
             try await connection.enrollOnce(configuration, lifetime: enrollmentLifetime,
                                             authorized: { if let context { try context.perform {} } })
