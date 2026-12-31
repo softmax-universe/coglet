@@ -215,7 +215,9 @@ import SwiftUI
         return true
     }
 
-    var sceneParts: [String]? { sceneSession.flatMap { $0.failure == nil ? $0.parts : nil } }
+    func finishScenePreparation() async { await sceneSession?.finishPreparation() }
+
+    var sceneParts: [String]? { sceneSession.flatMap { $0.description != nil || $0.loading ? $0.parts : nil } }
 
     func updateScene(_ scene: DisplayScene3D) -> Bool {
         guard !closing, let sceneSession else { return false }
