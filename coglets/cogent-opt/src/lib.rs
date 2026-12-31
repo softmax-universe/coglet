@@ -75,13 +75,7 @@ impl Coglet for CogentOpt {
                 let _ = patcher::on_outcome(state, cx, &tag, result);
             }
             Input::Timer(_) => {
-<<<<<<< 2db4659c39d1b96f408b8fb5dbb1e7e73d6549a7
-                native::coverage(state, cx);
-                let digest = AuditDigest::fresh(&state.observations, cx.now);
-                let point = digest.metric_point(cx.now / 1_000, state.simplifications_applied);
-                state.push_metric(point);
-                patcher::verify_patches(&self.settings, state, cx, point);
-=======
+                native::coverage(state, cx, self.settings.audit_interval_us);
                 let digest = AuditDigest::recent(
                     &state.observations,
                     cx.now,
@@ -92,7 +86,6 @@ impl Coglet for CogentOpt {
                     state.push_metric(point);
                     patcher::verify_patches(&self.settings, state, cx, point);
                 }
->>>>>>> 5bbccc0a801aa98734e1340c2294d0c5a3f65259
                 let findings = optimizer::diagnose(&digest);
                 let _ = optimizer::schedule_findings(&self.settings, state, cx, &findings);
                 let summary = if point.is_none() {
@@ -191,12 +184,6 @@ impl Coglet for CogentOpt {
                         return Ok(());
                     }
                     if let Ok(req) = serde_json::from_value::<PatchRequest>(msg.body) {
-<<<<<<< 2db4659c39d1b96f408b8fb5dbb1e7e73d6549a7
-                        let digest = AuditDigest::fresh(&state.observations, cx.now);
-                        let baseline = (digest.turns > 0).then(|| {
-                            digest.metric_point(cx.now / 1_000, state.simplifications_applied)
-                        });
-=======
                         let digest = AuditDigest::recent(
                             &state.observations,
                             cx.now,
@@ -204,7 +191,6 @@ impl Coglet for CogentOpt {
                         );
                         let baseline =
                             digest.available_point(cx.now / 1_000, state.simplifications_applied);
->>>>>>> 5bbccc0a801aa98734e1340c2294d0c5a3f65259
                         let _ = patcher::request_patch(
                             &self.settings,
                             state,
