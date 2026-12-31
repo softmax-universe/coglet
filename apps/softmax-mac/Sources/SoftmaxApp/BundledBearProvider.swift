@@ -168,7 +168,8 @@ private struct BundledBearFace: View {
         }
         .onDisappear { session.stop() }
         .onChange(of: input) { _, value in
-            if pack == nil || session.controller != nil { session.update(value, provider: provider) }
+            if pack != nil { session.updateLocal(value, provider: provider) }
+            else { session.update(value, provider: provider) }
         }
         .task(id: input.behaviour) {
             guard input.behaviour == "thinking" else { return }
