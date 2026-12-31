@@ -125,8 +125,9 @@ import FaceMac
         // Set visibility and stillness first, so a state change draws the right pose.
         controller.isVisible = input.visible
         controller.isStill = input.still
-        // Never restart a thinking sequence for each voice-level or view update.
-        if stateName != name || intensity != input.intensity {
+        // One-shots start only on entry, not on intensity updates during or after playback.
+        // Looping/base behaviors still respond to intensity changes.
+        if stateName != name || (custom?.loops != false && intensity != input.intensity) {
             if stateName?.hasPrefix("pack:") == true { controller.renderer.player.stop() }
             if let custom, !custom.loops {
                 controller.setState("idle")
