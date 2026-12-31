@@ -55,6 +55,7 @@ struct AvatarSettings: View {
             .accessibilityLabel("Bear preview")
             .accessibilityAddTraits(.isImage)
         }
+        .task(id: looks.scheme) { await pictures.load(looks: looks) }
         Section("Bear") {
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(looks.bearChoices) { choice in
@@ -91,7 +92,6 @@ struct AvatarSettings: View {
         } header: { Text("Colors") } footer: {
             if !looks.schemeApplies { SettingsSectionFooter("Babybear keeps its own colors.") }
         }
-        .task(id: looks.scheme) { await pictures.load(looks: looks) }
     }
 
     private func tile<Picture: View>(_ choice: BearChoice, kind: String, selection: Binding<String>,
