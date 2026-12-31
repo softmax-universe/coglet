@@ -2,8 +2,9 @@ name: browser-runtime
 # The part of surfaces/browser-runtime's web files that a test covers without Cogora
 # and without a browser: Babybear's face after a failed answer, the Worker's start
 # when it or core.wasm cannot be loaded, and socket/stream transport recovery.
-# It is not a required context. The remaining dev/*.test.mjs need a cogorad
-# or a browser and run locally.
+# It is not a required context. Offline Chromium fixtures also run on main;
+# their cold browser install and software rendering exceed the fast PR budget.
+# Other dev/*.test.mjs that need a cogorad still run locally.
 on:
   push:
     branches: [main]
