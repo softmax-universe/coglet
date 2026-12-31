@@ -2,6 +2,7 @@ use super::*;
 use coglet_kinds::step::{Coglet, Cx, Effect, Input, Message};
 use serde_json::json;
 
+const INTERVAL: u64 = 300_000_000;
 fn settings() -> Settings {
     serde_json::from_value(
         json!({"parent":"/user/test/cogent/main", "athena_helper":"/user/test/helper"}),
@@ -22,7 +23,7 @@ fn native_schema_mapping_replay_and_persisted_cursor() {
     assert_eq!(st.observations[0].ms, 90);
     assert_eq!(st.observations[0].prep_ms, 10);
     assert_eq!(
-        crate::observer::AuditDigest::fresh(&st.observations, 100).success_pct,
+        crate::observer::AuditDigest::recent(&st.observations, 100, INTERVAL).success_pct,
         100
     );
     let mut st: State = serde_json::from_slice(&serde_json::to_vec(&st).unwrap()).unwrap();
@@ -55,10 +56,10 @@ fn absent_stale_and_invalid_streams_do_not_seed_metrics() {
     assert!(st.observations.is_empty());
     ingest(&mut st, Some(&bytes(native(1))), 100);
     assert_eq!(
-        crate::observer::AuditDigest::fresh(&st.observations, FRESH_US + 101).turns,
+        crate::observer::AuditDigest::recent(&st.observations, 2 * INTERVAL + 101, INTERVAL).turns,
         0
     );
-    ingest(&mut st, None, FRESH_US + 101);
+    ingest(&mut st, None, 2 * INTERVAL + 101);
     assert!(!st.native.stream_present);
     assert_eq!(st.native.cursor, 1);
 }
@@ -160,7 +161,7 @@ fn open_reads_host_mount_and_stale_patch_baseline_is_absent() {
     .unwrap();
     assert_eq!(st.observations.len(), 1);
     assert_eq!(st.native.cursor, 1);
-    let mut cx = Cx::at(FRESH_US + 101);
+    let mut cx = Cx::at(2 * INTERVAL + 101);
     let mut settings = settings();
     settings.allowed_targets = vec!["coglet:child".into()];
     let opt = crate::CogentOpt {
@@ -180,4 +181,24 @@ fn open_reads_host_mount_and_stale_patch_baseline_is_absent() {
     .unwrap();
     assert_eq!(st.pending_reads.len(), 1);
     assert!(st.pending_reads.values().next().unwrap().baseline.is_none());
+}
+
+#[test]
+fn native_coverage_coalesces_and_reports_staleness() {
+    let mut st = State::default();
+    let mut cx = Cx::at(100);
+    coverage(&mut st, &mut cx, INTERVAL);
+    assert!(st.recent_journal.is_empty());
+    ingest(&mut st, Some(&bytes(native(1))), 100);
+    coverage(&mut st, &mut cx, INTERVAL);
+    coverage(&mut st, &mut cx, INTERVAL);
+    assert_eq!(st.recent_journal.len(), 1);
+    assert!(st.recent_journal[0].summary.contains("ingest_fresh=true"));
+    let mut cx = Cx::at(2 * INTERVAL + 101);
+    coverage(&mut st, &mut cx, INTERVAL);
+    assert_eq!(st.recent_journal.len(), 2);
+    assert!(st.recent_journal[1].summary.contains("ingest_fresh=false"));
+    let mut cx = Cx::at(14 * INTERVAL + 101);
+    coverage(&mut st, &mut cx, INTERVAL);
+    assert_eq!(st.recent_journal.len(), 3);
 }

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 pub const PATH: &str = "/logs/turn_log.jsonl";
 pub const MAX_BYTES: usize = 256 * 1024;
-pub const FRESH_US: u64 = 900_000_000;
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Coverage {
@@ -206,11 +205,36 @@ pub fn summary(settings: &Settings, state: &mut State, cx: &mut Cx, body: serde_
 #[path = "native_tests.rs"]
 mod tests;
 
-pub fn coverage(state: &mut State, cx: &mut Cx) {
+/// Journals source coverage once a stream has been seen. Unchanged coverage is
+/// repeated only every twelve audit intervals, like the audit digest. A source
+/// that never appeared is already reported by the digest as missing.
+pub fn coverage(state: &mut State, cx: &mut Cx, interval: u64) {
     let c = state.native;
+    if !c.stream_present && c.cursor == 0 && c.rejected == 0 {
+        return;
+    }
+    // Same window as `AuditDigest::recent`.
     let fresh = c.stream_present
         && c.ingested_at_us
-            .is_some_and(|at| at <= cx.now && cx.now - at <= FRESH_US);
+            .is_some_and(|at| at <= cx.now && cx.now - at <= interval.saturating_mul(2));
+    let summary = format!(
+        "Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync",
+        c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected
+    );
+    // Compare in the stored form: the journal scrubs and bounds summaries.
+    let stored = journal::scrub_summary(&summary);
+    let unchanged = state
+        .recent_journal
+        .iter()
+        .rev()
+        .find(|e| e.kind == "native_coverage")
+        .is_some_and(|e| {
+            e.summary == stored
+                && (cx.now / 1000).saturating_sub(e.ts_ms) < interval.saturating_mul(12) / 1000
+        });
+    if unchanged {
+        return;
+    }
     journal::record(
         state,
         cx,
@@ -218,10 +242,7 @@ pub fn coverage(state: &mut State, cx: &mut Cx) {
             ts_ms: cx.now / 1000,
             kind: "native_coverage".into(),
             axis: "meta".into(),
-            summary: format!(
-                "Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync",
-                c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected
-            ),
+            summary,
             target: None,
             lane: None,
             dedup_key: None,
