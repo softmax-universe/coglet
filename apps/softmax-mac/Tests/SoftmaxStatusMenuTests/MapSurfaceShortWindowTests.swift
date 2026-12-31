@@ -54,6 +54,9 @@ import XCTest
         try assertViewport(frames, details: hasRoute)
         if hasRoute { try await assertDetails(host, frames: { frames }, text: routeLabel + " — supplied ETA: 2 min", scale: scale) }
 
+        // Hold the map's visible area fixed across selection: MapKit may naturally adjust its
+        // span as its viewport changes, so identity/revision and center are the stable contract.
+        let panned = native.region
         session.select(session.annotations[0]) // Introduces a callout *after* the window was shrunk.
         try await settle(host)
         try assertViewport(frames, details: true)
