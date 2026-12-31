@@ -198,7 +198,7 @@ test("standalone news never joins a checked answer or bypasses its completion ga
 });
 
 for (const replacement of [undefined, "Placement could not be verified."]) {
-  test(`news received during checked actions survives their ${replacement ? "failure" : "success"}`, async () => {
+  test(`news received during checked actions stays separate from their ${replacement ? "failure" : "success"}`, async () => {
     const it = await bear();
     let finish, checks = 0;
     it.element.beforeAnswer = () => {
