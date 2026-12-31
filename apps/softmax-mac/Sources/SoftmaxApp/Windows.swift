@@ -74,6 +74,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @ObservedObject var model: ShellModel
+    var avatarPictures: AvatarPictures? = nil
     @AppStorage("appearance") private var appearance = "System"
     @AppStorage("textScale") private var textScale = 1.0
     @State private var query = ""
