@@ -370,7 +370,9 @@ final class BubbleState: ObservableObject {
             let decode = imageDecoder
             imagePasteTask = Task { @MainActor [weak self] in
                 do {
-                    let decoded = try await decode(input)
+                    let decoded = try await Task.detached(priority: .userInitiated) {
+                        try await decode(input)
+                    }.value
                     guard let self, self.imagePasteRequest == request else { return }
                     self.attachment = ConversationImagePaste(decoded: decoded)
                     self.imageError = nil
