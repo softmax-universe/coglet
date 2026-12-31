@@ -671,4 +671,3 @@ mod tests {
         assert!(fit(task).contains("trouble"));
     }
 }
-
