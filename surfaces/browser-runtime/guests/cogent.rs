@@ -746,7 +746,12 @@ fn only_promises(say: &str) -> bool {
                 let rest = s.strip_prefix(agrees).and_then(|s| s.strip_prefix(", "));
                 s = rest.unwrap_or(s);
             }
-            OPENS.iter().any(|it| s.starts_with(it))
+            // "I can" also tells what is possible, so it has to speak of this moment.
+            let can = s.starts_with("i can ")
+                && [" now", " from here", " cleanly"]
+                    .iter()
+                    .any(|it| s.ends_with(it));
+            (can || OPENS.iter().any(|it| s.starts_with(it)))
                 && DOES.iter().any(|it| s.contains(it))
                 && ![" not ", "n't", "let me know"]
                     .iter()
