@@ -1,11 +1,12 @@
 """Exercise the workflow's actual prebuild shell with disposable helper fakes."""
 import os
+import re
+import textwrap
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / '.github/workflows/softmax-mac-deep.yml'
@@ -13,9 +14,30 @@ WORKFLOW = ROOT / '.github/workflows/softmax-mac-deep.yml'
 
 class AppHelperReuseTests(unittest.TestCase):
     def setUp(self):
-        workflow = yaml.safe_load(WORKFLOW.read_text())
-        self.steps = workflow['jobs']['macos-app-release']['steps']
-        self.named = {s['name']: s for s in self.steps if 'name' in s}
+        job = WORKFLOW.read_text().split('  macos-app-release:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
+        self.named = {}
+        for block in job.split('      - name: ')[1:]:
+            name, body = block.split('\n', 1)
+            step = {}
+            for key in ('if', 'run'):
+                match = re.search(r'^        ' + key + r': (.*)$', body, re.M)
+                if match:
+                    step[key] = match[1]
+                    if match[1] in ('|', '>-'):
+                        lines = body[match.end() + 1:].splitlines()
+                        value = []
+                        for line in lines:
+                            if line and not line.startswith('          '):
+                                break
+                            value.append(line)
+                        step[key] = textwrap.dedent('\n'.join(value))
+            for key in ('env', 'with'):
+                match = re.search(r'^        ' + key + r':\n((?:          .*\n)+)', body, re.M)
+                if match:
+                    step[key] = dict(re.findall(r'^          ([\w-]+): (.*)$', match[1], re.M))
+                    step[key] = {k: v[1:-1] if v.startswith("'") and v.endswith("'") else v
+                                 for k, v in step[key].items()}
+            self.named[name] = step
         self.prebuild = self.named['Prebuild app release helpers once']
 
     def test_cold_warm_and_partial_cache_build_only_missing_helpers(self):
