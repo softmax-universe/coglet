@@ -7,6 +7,14 @@ some other shell surfaces remain placeholders pending design/polish integration.
 
 ## Next permitted release
 
+- Press and release **⌘⌥** (either side, either order) from any app to open and
+  focus the Babybear typing composer, including when Babybear is hidden. Use a
+  bare chord: another key, click, Shift, Control, Fn or Caps Lock cancels it.
+  Existing Command–Option shortcuts pass through unchanged. This uses the existing
+  Input Monitoring grant and is ignored while recording a shortcut in Settings.
+  If Option goes down first, its provisional voice capture is cancelled when
+  Command joins; no speech is sent and the chord never hides Babybear.
+
 - Double-tap either Option key to hide Babybear (not a show toggle). Use two clean
   taps of the same key, each under 250 ms, with at most 350 ms between taps.
   Typing, clicking, other modifiers and long holds cancel the gesture. It uses
