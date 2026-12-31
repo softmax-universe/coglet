@@ -12,6 +12,7 @@ pub const MAX_JOURNAL_ENTRIES: usize = 64;
 pub const MAX_FIELD_BYTES: usize = 256;
 pub const DEFAULT_ROLLBACK_COOLDOWN_US: u64 = 3_600_000_000;
 pub const DEFAULT_VERIFY_WINDOW_US: u64 = 300_000_000;
+pub const DEFAULT_AUDIT_INTERVAL_US: u64 = 300_000_000;
 
 fn default_max_open_per_lane() -> usize {
     2
@@ -21,6 +22,9 @@ fn default_rollback_cooldown_us() -> u64 {
 }
 fn default_verify_window_us() -> u64 {
     DEFAULT_VERIFY_WINDOW_US
+}
+fn default_audit_interval_us() -> u64 {
+    DEFAULT_AUDIT_INTERVAL_US
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +55,8 @@ pub struct Settings {
     pub rollback_cooldown_us: u64,
     #[serde(default = "default_verify_window_us")]
     pub verify_window_us: u64,
+    #[serde(default = "default_audit_interval_us")]
+    pub audit_interval_us: u64,
 }
 
 impl Settings {
@@ -207,6 +213,8 @@ pub struct State {
     pub recent_journal: VecDeque<GrowthEntry>,
     #[serde(default)]
     pub simplifications_applied: u32,
+    #[serde(default)]
+    pub audit_timer_armed: bool,
 }
 
 impl State {

@@ -28,6 +28,14 @@ pub fn request_patch(
     {
         return Err("cooldown_active");
     }
+    if state.pending_reads.values().any(|p| p.target == target)
+        || state
+            .active_patches
+            .get(target)
+            .is_some_and(|p| p.status == PatchStatus::Applied)
+    {
+        return Err("patch_in_flight");
+    }
     let tag = state.alloc_tag("read");
     state.insert_pending_read(
         tag.clone(),
@@ -63,7 +71,10 @@ pub fn on_outcome(
                     ts_ms: cx.now / 1_000,
                     kind: "patch_failed".into(),
                     axis: "meta".into(),
-                    summary: format!("Could not read current revision before patching: {}", pending.summary),
+                    summary: format!(
+                        "Could not read current revision before patching: {}",
+                        pending.summary
+                    ),
                     target: Some(pending.target),
                     lane: None,
                     dedup_key: None,
@@ -155,9 +166,10 @@ pub fn on_outcome(
 }
 
 pub fn on_fault(settings: &Settings, state: &mut State, cx: &mut Cx, fault: &Fault) -> bool {
-    let should_rollback = state.active_patches.get(&fault.coglet).is_some_and(|p| {
-        p.status == PatchStatus::Applied && p.new_revision == fault.revision
-    });
+    let should_rollback = state
+        .active_patches
+        .get(&fault.coglet)
+        .is_some_and(|p| p.status == PatchStatus::Applied && p.new_revision == fault.revision);
     if !should_rollback {
         return false;
     }

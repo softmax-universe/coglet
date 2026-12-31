@@ -94,6 +94,9 @@ impl Coglet for CogentOpt {
                         metrics: Some(point),
                     },
                 );
+                cx.timer("audit", self.settings.audit_interval_us);
+                state.audit_timer_armed = true;
+                return Ok(());
             }
             Input::Message(msg) => match msg.kind.as_str() {
                 "cogent_opt.observe" => {
@@ -171,6 +174,10 @@ impl Coglet for CogentOpt {
             },
             Input::Undelivered { .. } | Input::Event { .. } => {}
         }
+        if !state.audit_timer_armed {
+            cx.timer("audit", self.settings.audit_interval_us);
+            state.audit_timer_armed = true;
+        }
         Ok(())
     }
 }
@@ -201,6 +208,7 @@ mod tests {
             max_open_per_lane: 2,
             rollback_cooldown_us: 3_600_000_000,
             verify_window_us: 60_000_000,
+            audit_interval_us: 300_000_000,
         }
     }
 
@@ -291,7 +299,10 @@ mod tests {
             &mut cx,
         )
         .unwrap();
-        assert_eq!(st.active_patches["coglet:child-a"].status, PatchStatus::Applied);
+        assert_eq!(
+            st.active_patches["coglet:child-a"].status,
+            PatchStatus::Applied
+        );
         assert!(matches!(
             &cx.effects[0],
             Effect::Call { capability, args, .. }
@@ -324,7 +335,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(caps, vec!["coglet.set_code", "coglet.redeliver", "coglet.start"]);
+        assert_eq!(
+            caps,
+            vec!["coglet.set_code", "coglet.redeliver", "coglet.start"]
+        );
 
         // 4. Cooldown blocks immediate re-patch.
         let mut cx = Cx::at(4_000_000);
@@ -389,12 +403,19 @@ mod tests {
             &mut cx,
         )
         .unwrap();
-        assert_eq!(st.active_patches["coglet:child-a"].status, PatchStatus::Failed);
+        assert_eq!(
+            st.active_patches["coglet:child-a"].status,
+            PatchStatus::Failed
+        );
 
         // Even after verify_window_us elapses, Failed is never promoted to Verified.
         let mut cx = Cx::at(500_000_000);
-        opt.handle(&mut st, Input::Timer("audit".into()), &mut cx).unwrap();
-        assert_eq!(st.active_patches["coglet:child-a"].status, PatchStatus::Failed);
+        opt.handle(&mut st, Input::Timer("audit".into()), &mut cx)
+            .unwrap();
+        assert_eq!(
+            st.active_patches["coglet:child-a"].status,
+            PatchStatus::Failed
+        );
     }
 
     #[test]
@@ -418,7 +439,11 @@ mod tests {
                     error: "permission_denied".into(),
                 }],
                 reply_class: "blocked_action".into(),
-                heard_shape: if i == 0 { "punct_only".into() } else { "normal".into() },
+                heard_shape: if i == 0 {
+                    "punct_only".into()
+                } else {
+                    "normal".into()
+                },
                 prompt_bytes: 14_000,
                 model_rounds: 4,
             };
@@ -469,5 +494,132 @@ mod tests {
         assert!(!scrubbed.contains("private.example.com"));
         assert!(!scrubbed.contains("alice@example.com"));
         assert!(!scrubbed.contains("sk-secret123"));
+    }
+
+    #[test]
+    fn audit_timer_arms_on_first_activity_and_rearms_on_fire() {
+        let opt = CogentOpt {
+            settings: test_settings(),
+        };
+        let mut st = State::default();
+        let mut cx = Cx::at(1_000_000);
+        opt.handle(
+            &mut st,
+            msg(
+                "/user/alice/cogent/babybear/observer",
+                "cogent_opt.observe",
+                json!({"at_us": 1_000_000, "route": "chat", "outcome": "ok", "ms": 200}),
+            ),
+            &mut cx,
+        )
+        .unwrap();
+        assert!(st.audit_timer_armed);
+        assert!(cx.effects.iter().any(|e| matches!(
+            e,
+            Effect::Timer { name, at } if name == "audit" && *at == 301_000_000
+        )));
+
+        // Firing the timer must re-arm it for the next interval.
+        let mut cx = Cx::at(301_000_000);
+        opt.handle(&mut st, Input::Timer("audit".into()), &mut cx)
+            .unwrap();
+        assert!(cx.effects.iter().any(|e| matches!(
+            e,
+            Effect::Timer { name, at } if name == "audit" && *at == 601_000_000
+        )));
+    }
+
+    #[test]
+    fn overlapping_patch_to_same_target_is_rejected_while_in_flight() {
+        let opt = CogentOpt {
+            settings: test_settings(),
+        };
+        let mut st = State::default();
+        let mut cx = Cx::at(1_000_000);
+
+        // First proposal starts a pending Manage::Read.
+        opt.handle(
+            &mut st,
+            msg(
+                "/user/alice/cogent/babybear",
+                "cogent_opt.patch",
+                json!({"target": "coglet:child-a", "revision": "rev-2", "summary": "first"}),
+            ),
+            &mut cx,
+        )
+        .unwrap();
+        assert_eq!(st.pending_reads.len(), 1);
+
+        // Second proposal while pending_read is in flight must be rejected.
+        let mut cx2 = Cx::at(1_500_000);
+        opt.handle(
+            &mut st,
+            msg(
+                "/user/alice/cogent/babybear",
+                "cogent_opt.patch",
+                json!({"target": "coglet:child-a", "revision": "rev-3", "summary": "overlap"}),
+            ),
+            &mut cx2,
+        )
+        .unwrap();
+        assert_eq!(st.pending_reads.len(), 1);
+        assert!(
+            cx2.effects
+                .iter()
+                .all(|e| !matches!(e, Effect::Call { .. }))
+        );
+
+        // Complete Read + SetCode so patch is in PatchStatus::Applied (unverified).
+        let read_tag = st.pending_reads.keys().next().unwrap().clone();
+        let info = serde_json::to_value(Info {
+            coglet: "coglet:child-a".into(),
+            path: "/user/alice/cogent/babybear/child-a".into(),
+            revision: "rev-1".into(),
+            state: "running".into(),
+        })
+        .unwrap();
+        let mut cx3 = Cx::at(2_000_000);
+        opt.handle(
+            &mut st,
+            Input::Outcome {
+                tag: read_tag,
+                result: Ok(info),
+            },
+            &mut cx3,
+        )
+        .unwrap();
+        let set_tag = st.active_patches["coglet:child-a"].set_tag.clone().unwrap();
+        opt.handle(
+            &mut st,
+            Input::Outcome {
+                tag: set_tag,
+                result: Ok(json!({"ok": true})),
+            },
+            &mut cx3,
+        )
+        .unwrap();
+        assert_eq!(
+            st.active_patches["coglet:child-a"].status,
+            PatchStatus::Applied
+        );
+
+        // Proposal while unverified Applied patch is soaking must also be rejected.
+        let mut cx4 = Cx::at(3_000_000);
+        opt.handle(
+            &mut st,
+            msg(
+                "/user/alice/cogent/babybear",
+                "cogent_opt.patch",
+                json!({"target": "coglet:child-a", "revision": "rev-3", "summary": "overlap2"}),
+            ),
+            &mut cx4,
+        )
+        .unwrap();
+        assert_eq!(st.active_patches["coglet:child-a"].new_revision, "rev-2");
+        assert!(
+            cx4.effects
+                .iter()
+                .all(|e| !matches!(e, Effect::Call { .. }))
+        );
     }
 }
