@@ -75,6 +75,7 @@ fn unavailable_answers_never_claim_healthy() {
 fn empty_periodic_audits_coalesce_but_retain_heartbeat_and_recover() {
     let opt = CogentOpt {
         settings: tests::test_settings(),
+        native_snapshot: None,
     };
     let mut st = State::default();
     let interval = opt.settings.audit_interval_us;
