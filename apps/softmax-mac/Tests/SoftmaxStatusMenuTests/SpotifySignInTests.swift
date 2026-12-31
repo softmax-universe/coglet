@@ -21,8 +21,13 @@ import XCTest
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let keychain = OneItemKeychain()
-        let account = SpotifyAccount(keychain: keychain, defaults: defaults, send: { _ in
-            (Data(#"{"access_token":"A","expires_in":3600,"refresh_token":"R"}"#.utf8), status)
+        let account = SpotifyAccount(keychain: keychain, defaults: defaults, send: { request in
+            if let expectedRedirect {
+                let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+                let fields = URLComponents(string: "http://localhost/?" + body)?.queryItems
+                XCTAssertEqual(fields?.first { $0.name == "redirect_uri" }?.value, expectedRedirect)
+            }
+            return (Data(#"{"access_token":"A","expires_in":3600,"refresh_token":"R"}"#.utf8), status)
         })
         account.clientID = String(repeating: "0a", count: 16)
         return (account, keychain)
