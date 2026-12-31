@@ -139,7 +139,27 @@ fn verification_requires_independent_post_ack_sample_window() {
     patcher::verify_patches(&settings, &mut st, &mut cx, point);
     assert_eq!(st.active_patches["child"].status, PatchStatus::Applied);
     st.push_observation(sample(cx.now));
+    let fresh_now = cx.now;
+    cx.now += settings.audit_interval_us * 3;
+    patcher::verify_patches(&settings, &mut st, &mut cx, point);
+    assert_eq!(st.active_patches["child"].status, PatchStatus::Applied);
+    cx.now = fresh_now;
     patcher::verify_patches(&settings, &mut st, &mut cx, point);
     assert_eq!(st.active_patches["child"].status, PatchStatus::Verified);
     assert_eq!(st.recent_journal.back().unwrap().metrics.unwrap().turns, 2);
+}
+
+#[test]
+fn populated_queries_report_measured_metrics() {
+    let settings = tests::test_settings();
+    let mut st = State::default();
+    st.push_observation(sample(1_000_000));
+    let mut cx = Cx::at(2_000_000);
+    optimizer::answer_question(&settings, &mut st, &mut cx, &settings.parent, "q", "latency");
+    let text = cx.effects.iter().find_map(|e| match e {
+        Effect::Send(s) if s.kind == "helper.answer" => s.body["text"].as_str(),
+        _ => None,
+    }).unwrap();
+    assert!(text.contains("p50 123ms"));
+    assert_eq!(st.recent_journal.back().unwrap().metrics.unwrap().turns, 1);
 }
