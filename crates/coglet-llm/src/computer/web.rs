@@ -60,7 +60,9 @@ impl Read {
             return;
         }
         self.public_web = true;
-        if result.get("error").is_some() { return; }
+        if result.get("error").is_some() {
+            return;
+        }
         if capability != "web.fetch" {
             for item in result["untrusted_results"]
                 .as_array()
@@ -109,15 +111,39 @@ mod tests {
         for first in ["web_page.describe", "web_page.act"] {
             let mut read = Read::default();
             read.record(first, &json!({"error":"unknown_outcome"}));
-            for allowed in ["web_page.describe", "web_page.act"] { assert!(read.allows(allowed, &json!({}))); }
-            for blocked in ["web.search", "web.fetch", "display.show", "clipboard.write", "gmail.search", "browser.task"] { assert!(!read.allows(blocked, &json!({}))); }
-            assert_eq!(read.refusal(), "After reading or acting on the active web page, only web_page_describe and web_page_act are available in this turn.");
+            for allowed in ["web_page.describe", "web_page.act"] {
+                assert!(read.allows(allowed, &json!({})));
+            }
+            for blocked in [
+                "web.search",
+                "web.fetch",
+                "display.show",
+                "clipboard.write",
+                "gmail.search",
+                "browser.task",
+            ] {
+                assert!(!read.allows(blocked, &json!({})));
+            }
+            assert_eq!(
+                read.refusal(),
+                "After reading or acting on the active web page, only web_page_describe and web_page_act are available in this turn."
+            );
         }
-        for first in ["web.search", "web.search_images", "web.search_videos", "web.fetch"] {
-            let mut read = Read::default(); read.record(first, &json!({"untrusted_text":"data"}));
-            for page in ["web_page.describe", "web_page.act"] { assert!(!read.allows(page, &json!({}))); }
+        for first in [
+            "web.search",
+            "web.search_images",
+            "web.search_videos",
+            "web.fetch",
+        ] {
+            let mut read = Read::default();
+            read.record(first, &json!({"untrusted_text":"data"}));
+            for page in ["web_page.describe", "web_page.act"] {
+                assert!(!read.allows(page, &json!({})));
+            }
         }
-        for page in ["web_page.describe", "web_page.act"] { assert!(!super::super::private::allowed_after(page)); }
+        for page in ["web_page.describe", "web_page.act"] {
+            assert!(!super::super::private::allowed_after(page));
+        }
     }
     #[test]
     fn media_pairing_never_grants_mac_effects_or_substituted_urls() {
