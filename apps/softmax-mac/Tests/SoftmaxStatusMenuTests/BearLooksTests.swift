@@ -197,6 +197,7 @@ final class BearLooksTests: XCTestCase {
         XCTAssertEqual(model.bears.scheme, "panda")
         try press("settings.avatar.bear.classic")
         XCTAssertFalse(model.bears.schemeApplies)
+        try await waitForEnabled("settings.avatar.colors.original", false)
         XCTAssertThrowsError(try press("settings.avatar.colors.original"))
         XCTAssertEqual(model.bears.scheme, "panda")
         model.selectedTab = .general
