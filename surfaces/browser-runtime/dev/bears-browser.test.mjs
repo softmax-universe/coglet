@@ -60,6 +60,7 @@ try {
   await page.evaluate(() => localStorage.setItem('babybear-appearance-v1', JSON.stringify({bear:1,scheme:'original',outfit:'future-outfit'})));
   await page.reload();
   assert.equal(await bear.locator('select[aria-label="Outfit"]').inputValue(), 'future-outfit');
+  await bear.locator('summary').click();
   await bear.locator('select[aria-label="Palette"]').selectOption('mint');
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('babybear-appearance-v1')).outfit), 'future-outfit');
   await bear.locator('select[aria-label="Outfit"]').selectOption('');
