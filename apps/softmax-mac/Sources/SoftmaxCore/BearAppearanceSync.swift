@@ -16,6 +16,8 @@ public struct BearAppearanceSync {
         var generation: UInt64 = 0
         var chosenBear: String?
         var chosenColors: String?
+        var cached: BearAppearance?
+        var localChoice = false
     }
     private var state: State {
         get { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State() }
@@ -63,19 +65,24 @@ public struct BearAppearanceSync {
             s.chosenBear = preferences.bear
             s.chosenColors = preferences.scheme
         } else {
-            // Retain offline choices for their account, never upload them as
-            // the next account. Returning to an account still re-reads first.
+            // Retain offline choices and cache provenance for their account, never
+            // carry them into or block the next account. Returning re-reads first.
             let archiveKey = key + ".accounts"
             var accounts = defaults.data(forKey: archiveKey).flatMap {
                 try? JSONDecoder().decode([String: State].self, from: $0)
             } ?? [:]
+            s.cached = cache.saved
+            s.localChoice = cache.hasRecordedLocalChoice
+            if s.dirtyBear || s.localChoice { s.chosenBear = preferences.bear }
+            if s.dirtyColors || s.localChoice { s.chosenColors = preferences.scheme }
             accounts[s.owner!] = s
             let nextGeneration = s.generation &+ 1
             s = accounts[owner] ?? State()
             s.generation = nextGeneration
             defaults.set(try? JSONEncoder().encode(accounts), forKey: archiveKey)
-            if s.dirtyBear { preferences.bear = s.chosenBear }
-            if s.dirtyColors { preferences.scheme = s.chosenColors }
+            cache.restore(saved: s.cached, localChoice: s.localChoice)
+            preferences.bear = (s.dirtyBear || s.localChoice) ? s.chosenBear : s.cached?.catalogBear
+            preferences.scheme = (s.dirtyColors || s.localChoice) ? s.chosenColors : s.cached?.colors
         }
         s.owner = owner
         s.revision = nil

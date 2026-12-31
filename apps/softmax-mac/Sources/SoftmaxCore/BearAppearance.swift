@@ -37,8 +37,10 @@ public struct BearAppearanceCache {
         defaults.data(forKey: Self.cachedKey).flatMap { try? JSONDecoder().decode(BearAppearance.self, from: $0) }
     }
 
+    public var hasRecordedLocalChoice: Bool { defaults.bool(forKey: Self.localKey) }
+
     public var hasLocalChoice: Bool {
-        if defaults.bool(forKey: Self.localKey) { return true }
+        if hasRecordedLocalChoice { return true }
         // Migrate existing app choices, including explicitly picked defaults.
         return saved == nil && (preferences.bear != nil || preferences.scheme != nil)
     }
@@ -48,6 +50,15 @@ public struct BearAppearanceCache {
     public func acknowledgeLocalChoice(_ appearance: BearAppearance) {
         defaults.set(try? JSONEncoder().encode(appearance), forKey: Self.cachedKey)
         defaults.set(false, forKey: Self.localKey)
+    }
+
+    public func restore(saved: BearAppearance?, localChoice: Bool) {
+        if let saved, let data = try? JSONEncoder().encode(saved) {
+            defaults.set(data, forKey: Self.cachedKey)
+        } else {
+            defaults.removeObject(forKey: Self.cachedKey)
+        }
+        defaults.set(localChoice, forKey: Self.localKey)
     }
 
     /// Nil/failed reads never call this. A late reply cannot overwrite a local edit.

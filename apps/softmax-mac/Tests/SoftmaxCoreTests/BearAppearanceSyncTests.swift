@@ -125,4 +125,33 @@ final class BearAppearanceSyncTests: XCTestCase {
         XCTAssertNotEqual(a, BearAppearanceSync.account(token: token(#"{"iss":"issuer","sub":"b"}"#)))
         XCTAssertNil(BearAppearanceSync.account(token: token(#"{"iss":"issuer"}"#)))
     }
+    func testDirtyAccountSwitchToCleanAccountReceivesOlderServerLook() {
+        let d = storage()
+        let p = BearPreferences(defaults: d), s = BearAppearanceSync(defaults: d)
+        s.bind(owner: "a")
+        let aRemote = BearAppearance(avatar: "mochi", colors: "mint")
+        XCTAssertNil(s.read(aRemote, owner: "a", generation: s.generation))
+        XCTAssertEqual(p.appearanceCache.saved, aRemote)
+        p.bear = "nimbus"
+        p.appearanceCache.choseLocally()
+        s.choose(bear: true)
+        XCTAssertTrue(p.appearanceCache.hasLocalChoice)
+
+        s.bind(owner: "b")
+        XCTAssertFalse(s.hasPendingChoice)
+        XCTAssertFalse(p.appearanceCache.hasLocalChoice)
+        XCTAssertNil(p.appearanceCache.saved)
+        let bRemote = BearAppearance(avatar: "luna", colors: "midnight")
+        XCTAssertNil(s.read(bRemote, owner: "b", generation: s.generation))
+        XCTAssertEqual(p.appearanceCache.saved, bRemote)
+        XCTAssertEqual(p.bear, "luna")
+        XCTAssertEqual(p.scheme, "midnight")
+
+        s.bind(owner: "a")
+        XCTAssertTrue(s.hasPendingChoice)
+        XCTAssertTrue(p.appearanceCache.hasLocalChoice)
+        XCTAssertEqual(p.appearanceCache.saved, aRemote)
+        XCTAssertEqual(p.bear, "nimbus")
+        XCTAssertEqual(p.scheme, "mint")
+    }
 }
