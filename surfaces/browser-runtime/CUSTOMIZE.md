@@ -27,6 +27,16 @@ A saved choice overrides `babybear-appearance-v1` local storage and hides the
 origin picker, including the existing `classic`/`original` defaults. A failed
 GET changes nothing. The stored value is kept until an explicit selection.
 
+## Changes from other surfaces
+
+Open pages follow a saved change without a reload (`follow` in `looks.js`): a
+`BroadcastChannel` named `cogent-appearance-v1` between tabs of one browser,
+`{"type":"appearance", …}` frames that Cogora sends a connected runtime
+(`watchAppearance` in `coglet-runtime.js`), and a GET each time the runtime
+connects. A face keeps the highest `revision` it has seen and ignores older
+ones. A loaded, unchanged draft follows; a changed one stays, and its next Save
+is refused with 409.
+
 ## Renderer seam
 
 `babybear/stage.js` exports `Stage(canvas)` with `select({bear, scheme})`,

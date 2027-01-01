@@ -5,10 +5,10 @@ import { activityLog } from "./activity-log.js";
 import { diary } from "./diary.js";
 import { settings } from "./settings.js";
 import { customize } from "./customize.js";
-import { wear } from "./babybear/looks.js";
+import { follow, wear } from "./babybear/looks.js";
 import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
-import { reconnect, registerPageAdapter, watch } from "./coglet-runtime.js";
+import { reconnect, registerPageAdapter, watch, watchAppearance } from "./coglet-runtime.js";
 import { pageAdapter, serveSite } from "./playground/site.js";
 import { Pointer } from "./playground/pointer.js";
 import { growth } from "./playground/growth.js";
@@ -369,6 +369,7 @@ async function begin() {
   knows();
   wear(bear);
   looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : where === "diary" ? ownerDiary.refresh() : where === "log" ? ownerLog.refresh() : undefined });
+  follow(bear, { watch, watchAppearance }, choice => looks.syncRemote(choice));
   if (world.home) { $("tab-talk").textContent = "Home"; $("tab-customize").textContent = "Avatar"; }
   looks.route(); // A reload stays on its page.
   document.body.classList.add("ready");

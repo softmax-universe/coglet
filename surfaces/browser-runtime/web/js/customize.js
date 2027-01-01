@@ -3,7 +3,7 @@ import { bears, schemes } from "./babybear/catalog.js";
 import { appearance } from "./babybear/selection.js";
 import { Stage } from "./babybear/stage.js";
 import { Stage3D, pictures } from "./babybear/bear-stage.js";
-import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
+import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply, broadcast } from "./babybear/looks.js";
 // Each tab is a page with its own address: its path, and the name in its title.
 const PAGES = { talk: ["/"], customize: ["/avatar", "Avatar"], settings: ["/settings", "Settings"],
   diary: ["/diary", "Diary"], log: ["/activity", "Activity"] };
@@ -15,7 +15,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const title = document.title;
   const fresh = location.pathname === "/" && new URLSearchParams(location.search).get("new") === "1" ? "?new=1" : "";
-  let current = "talk", saved, draft, busy = false, frame, loading, painted, wanted;
+  let current = "talk", saved, draft, elsewhere, busy = false, frame, loading, painted, wanted;
   stage ??= new Stage3D($("look-preview"), () => paint());
   const portraits = new Map(); // 3D tiles already drawn, by scheme and bear
   const curtains = new Map(); // 2D drawing data URLs used as sliding stage curtains
@@ -153,7 +153,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     busy = true; enabled(); say("Loading your Cogent's looks…");
     try {
       const answer = await fetch(ROUTE); if (!answer.ok) throw new Error();
-      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved };
+      saved = newest({ ...DEFAULT, ...await answer.json() }); draft = { ...saved };
       apply(bear, saved); show(); say("");
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
@@ -196,7 +196,17 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
     $(tabs[index]).focus(); tab(tabs[index].slice("tab-".length));
   });
-  $("look-undo").addEventListener("click", () => { draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
+  /** `choice`, or what another surface saved after it. */
+  const newest = choice => elsewhere?.revision > choice.revision ? { ...DEFAULT, ...elsewhere } : choice;
+  /** The account's looks changed on another surface. An unsaved draft keeps its old
+   *  revision, so that saving it is refused once instead of overwriting them. */
+  function syncRemote(choice) {
+    elsewhere = choice;
+    if (!draft || busy) return; // Opening Customize reads them. A load or Save takes the newest.
+    if (changed()) return say("Your Cogent's looks changed elsewhere. Your draft is still here.");
+    saved = { ...DEFAULT, ...choice }; draft = { ...saved }; show(); say("");
+  }
+  $("look-undo").addEventListener("click", () => { saved = newest(saved); draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
     busy = true; enabled(); say("Saving…");
     try {
@@ -211,7 +221,8 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
         return;
       }
       if (!answer.ok) throw new Error();
-      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
+      const kept = { ...DEFAULT, ...await answer.json() }; broadcast(kept);
+      saved = newest(kept); draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
     } catch { say("Not saved. Your changes are still here; try Save again."); }
     finally { busy = false; enabled(); }
   });
@@ -234,5 +245,5 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   }
   addEventListener("popstate", route);
   enabled();
-  return { navigate, route };
+  return { syncRemote, navigate, route };
 }

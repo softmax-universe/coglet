@@ -21,6 +21,7 @@ stand("core.js", `export const loadCore = async () => ({ command: (request) => {
 } });`);
 // Cogora takes every `register`.
 stand("link.js", `export const openSocket = (cogora, register, { frame }) => {
+    globalThis.frame = frame;
     queueMicrotask(() => frame({ type: "registered", runtime_id: "r1", path: "/user/someone/runtimes/tab" }));
     return () => {};
   }, openStream = openSocket, signedOut = (response) => response.status === 401;`);
@@ -220,4 +221,12 @@ test("an extension's own core is not fetched again", async () => {
 test("nobody signed in ends the tries", async () => {
   const it = await worker([gone], { signedIn: () => new Response(null, { status: 401 }) });
   await it.ends("signed-out");
+});
+
+test("the runtime hands the page a change of the account's looks", async () => {
+  const runtime = await worker([answer()]);
+  await until("connection", () => runtime.said("connected"));
+  globalThis.frame({ type: "appearance", avatar: "mochi", colors: "mint", explicit: true, revision: 3, other: 1 });
+  assert.deepEqual(runtime.posted.at(-1), { type: "appearance",
+    appearance: { avatar: "mochi", colors: "mint", outfit: null, explicit: true, revision: 3 } });
 });
