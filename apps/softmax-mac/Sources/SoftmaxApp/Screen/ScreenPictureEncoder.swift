@@ -20,7 +20,8 @@ public enum ScreenPictureEncoder {
             throw ScreenPerceptionError.internalError
         }
         var edge = max(image.width, image.height)
-        while edge >= 64 {
+        // Every picture is tried at its own size; the floor only limits how far it is shrunk.
+        repeat {
             let scaled = try scale(image, longestEdge: edge)
             for quality in [0.8, 0.6, 0.45] {
                 let encoded = try LiveScreenCaptureKitProvider.encode(cgImage: scaled, mime: .jpeg, jpegQuality: quality)
@@ -29,7 +30,7 @@ public enum ScreenPictureEncoder {
                 }
             }
             edge = edge * 3 / 4
-        }
+        } while edge >= 64
         throw ScreenPerceptionError.resourceExhausted
     }
 

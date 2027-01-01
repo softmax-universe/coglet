@@ -1510,6 +1510,12 @@ final class ComputerScreenshotTests: XCTestCase {
         XCTAssertEqual(left, 0)
     }
 
+    func testASmallPictureKeepsItsSize() throws {
+        let picture = try ScreenPictureEncoder.jpeg(from: try noise(width: 48, height: 48))
+        XCTAssertEqual([picture.width, picture.height], [48, 48])
+        XCTAssertEqual(Data(base64Encoded: picture.base64)?.prefix(2), Data([0xff, 0xd8]))
+    }
+
     func testAPictureTooLargeAtAnyQualityIsMadeSmaller() throws {
         let picture = try ScreenPictureEncoder.jpeg(from: try noise(width: 1536, height: 960), maxBase64Bytes: 40_000)
         XCTAssertLessThan(picture.width, 1536)
