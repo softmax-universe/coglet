@@ -184,7 +184,7 @@ final class ConsoleCohortReader {
     /// Opens Cogora's sign-in in the person's browser. Uses native OAuth when wired,
     /// falling back to `cloudflared` only when a legacy tool override is injected.
     func signIn() {
-        if let session = signInSession, toolPath == nil {
+        if let session = signInSession, (toolPath ?? "").isEmpty {
             guard nativeLogin == nil, !session.signedIn else { return }
             loginToCheck = false
             cohort.signInUnfinished = false
@@ -401,7 +401,10 @@ final class ConsoleCohortReader {
         return text
     }
 
-    private func cloudflaredPath() -> String? { toolPath ?? Self.cloudflared() }
+    private func cloudflaredPath() -> String? {
+        if let toolPath { return toolPath.isEmpty ? nil : toolPath }
+        return Self.cloudflared()
+    }
 
     private nonisolated static func cloudflared() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/cloudflared").path

@@ -98,6 +98,9 @@ final class CogoraTokenServer: @unchecked Sendable {
                 break
             }
             _ = fcntl(clientFD, F_SETFD, FD_CLOEXEC)
+            // macOS accept() inherits O_NONBLOCK from listenFD; clear it so SO_RCVTIMEO/SO_SNDTIMEO apply.
+            let flags = fcntl(clientFD, F_GETFL, 0)
+            if flags >= 0 { _ = fcntl(clientFD, F_SETFL, flags & ~O_NONBLOCK) }
             var noSigPipe: Int32 = 1
             _ = setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
             queue.async { [provider] in
@@ -122,6 +125,7 @@ final class CogoraTokenServer: @unchecked Sendable {
         var buf = [UInt8](repeating: 0, count: 4096)
         while received.count < 16 * 1024 {
             let n = Darwin.read(clientFD, &buf, min(buf.count, 16 * 1024 - received.count))
+            if n < 0 && errno == EINTR { continue }
             if n <= 0 { break }
             received.append(contentsOf: buf.prefix(n))
             if buf.prefix(n).contains(0x0A) { break }
@@ -153,6 +157,7 @@ final class CogoraTokenServer: @unchecked Sendable {
                 var offset = 0
                 while offset < bytes.count {
                     let written = Darwin.write(clientFD, base.advanced(by: offset), bytes.count - offset)
+                    if written < 0 && errno == EINTR { continue }
                     if written <= 0 { break }
                     offset += written
                 }

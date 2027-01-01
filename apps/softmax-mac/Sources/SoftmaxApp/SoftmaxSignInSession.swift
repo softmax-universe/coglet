@@ -371,15 +371,18 @@ final class SoftmaxSignInSession: ObservableObject {
     /// Stable owner key for `BearAppearanceReader`, handling opaque OAuth access tokens.
     func ownerKey() async -> String? {
         if let cached = grant?.owner, !cached.isEmpty { return cached }
+        let attempt = attemptID
         guard let currentToken = try? await token() else { return nil }
+        guard attemptID == attempt else { return nil }
         if let fromToken = BearAppearanceSync.account(token: currentToken) {
-            cacheOwner(fromToken)
+            cacheOwner(fromToken, attempt: attempt)
             return fromToken
         }
         guard let url = URL(string: Self.origin + "/v1/connect/cogent") else { return nil }
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("Bearer " + currentToken, forHTTPHeaderField: "Authorization")
         guard let reply = try? await send(request) else { return nil }
+        guard attemptID == attempt else { return nil }
         if reply.0 == 401 || (300..<400).contains(reply.0) {
             reject(currentToken)
             return nil
@@ -393,12 +396,12 @@ final class SoftmaxSignInSession: ObservableObject {
             ?? (json["path"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         guard let path else { return nil }
         let key = "cogora|\(path)"
-        cacheOwner(key)
+        cacheOwner(key, attempt: attempt)
         return key
     }
 
-    private func cacheOwner(_ owner: String) {
-        guard var current = grant, current.owner != owner else { return }
+    private func cacheOwner(_ owner: String, attempt: UUID) {
+        guard attemptID == attempt, var current = grant, current.owner != owner else { return }
         current.owner = owner
         grant = current
         try? save(current)

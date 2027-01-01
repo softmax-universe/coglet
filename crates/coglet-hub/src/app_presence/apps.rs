@@ -203,7 +203,8 @@ async fn follow(
     }
     let signing = cogent.clone();
     let reject_now = rejected.take();
-    let token = tokio::task::spawn_blocking(move || signing.auth_header(reject_now.as_deref())).await;
+    let token =
+        tokio::task::spawn_blocking(move || signing.auth_header(reject_now.as_deref())).await;
     let auth = token.map_err(|_| false)?.map_err(|_| false)?;
     let request = client.get(format!("{}/v1/runtimes/apps", cogent.url()));
     let request = request.header(auth.name, &auth.value).send();

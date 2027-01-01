@@ -175,28 +175,28 @@ final class SoftmaxSignInTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = SoftmaxSignInSession(keychain: MemoryKeychain(), defaults: defaults)
-        let reader = ConsoleCohortReader(toolPath: "/nonexistent/cloudflared", signInSession: session)
-        let connection = CogentConnection(reader: reader, session: session)
-
-        connection.configure(enabled: true, sharesConversation: false)
-        // Wait for initial fetchCloud to settle into .signedOut (not .noTool).
-        for _ in 0..<100 where connection.state == .loading {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        // When toolPath is injected explicitly in unit tests, cloudflared fails; verify signedOut when tool is absent.
-        let nativeOnlyReader = ConsoleCohortReader(signInSession: session, signInIsMissing: { true })
+        // toolPath: "" explicitly simulates a Mac with no cloudflared installed, offline and deterministic.
+        let nativeOnlyReader = ConsoleCohortReader(
+            toolPath: "",
+            signInSession: session,
+            signInIsMissing: { true },
+            listCoglets: { _ in ([], false) }
+        )
         let nativeConn = CogentConnection(reader: nativeOnlyReader, session: session)
+        defer { nativeConn.configure(enabled: false) }
+
         nativeConn.configure(enabled: true, sharesConversation: false)
         for _ in 0..<100 where nativeConn.state == .loading {
             try await Task.sleep(for: .milliseconds(20))
         }
-        if nativeConn.state == .signedOut {
-            XCTAssertEqual(nativeConn.notice, "Your cogent is signed out.")
-            XCTAssertTrue(nativeConn.offersSignIn)
-            nativeConn.configure(enabled: true, sharesConversation: true)
-            XCTAssertTrue(nativeConn.notice?.contains("Conversations from Chrome") == true)
-        }
-        connection.configure(enabled: false)
-        nativeConn.configure(enabled: false)
+        XCTAssertEqual(nativeConn.state, .signedOut)
+        XCTAssertEqual(nativeConn.notice, "Your cogent is signed out.")
+        XCTAssertTrue(nativeConn.offersSignIn)
+
+        nativeConn.configure(enabled: true, sharesConversation: true)
+        XCTAssertEqual(
+            nativeConn.notice,
+            "Your cogent is signed out. Conversations from Chrome and the web are not being shared."
+        )
     }
 }
