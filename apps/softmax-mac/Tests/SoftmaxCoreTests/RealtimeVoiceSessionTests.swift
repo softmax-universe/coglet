@@ -699,4 +699,25 @@ import FoundationNetworking
         XCTAssertEqual(closed, 1)
         XCTAssertFalse(voice.isReady)
     }
+    func testMisalignedLivePrefixClearsAndReuploadsAuthoritativeCaptureOnOpenAI() async {
+        let h = SessionSocketHarness()
+        let voice = await readyTranscriptionSession(h)
+        var fallbacks = 0
+        voice.onFallback = { _ in fallbacks += 1 }
+        var transcripts: [String] = []
+        voice.onTranscript = { text, _ in transcripts.append(text) }
+        // Live forwarding starts late (e.g. skipped early frames while allowsLiveFrames was false).
+        let early = PCMFrame(samples: [Float](repeating: 0.1, count: 480), sampleRate: 24_000, timestamp: 1.0)
+        let later = PCMFrame(samples: [Float](repeating: 0.2, count: 480), sampleRate: 24_000, timestamp: 1.02)
+        voice.liveFrame(later, operation: 1)
+        let clearsBefore = h.socket.types.filter { $0 == "input_audio_buffer.clear" }.count
+        voice.submit(Utterance(operationID: 1, frames: [early, later], startedAt: 1.0, endedAt: 1.04))
+        XCTAssertEqual(fallbacks, 0, "OpenAI should clear and re-upload instead of falling back locally")
+        XCTAssertFalse(h.socket.closed)
+        XCTAssertEqual(h.socket.types.filter { $0 == "input_audio_buffer.clear" }.count, clearsBefore + 1)
+        XCTAssertEqual(h.socket.types.filter { $0 == "input_audio_buffer.commit" }.count, 1)
+        h.receive?("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"transcript\":\"full sentence\"}")
+        XCTAssertEqual(transcripts, ["full sentence"])
+        voice.close()
+    }
 }

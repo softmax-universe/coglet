@@ -295,10 +295,17 @@ import FoundationNetworking
     private func sendPending() {
         guard let pending, ready, !requiresSessionAdmission || admittedSession != nil else { return }
         // Live frames and the authoritative capture must share one origin, or the
-        // already-uploaded prefix is misaligned. Fail closed to the local path.
+        // already-uploaded prefix is misaligned. On OpenAI (which supports clearing
+        // its input buffer), clear and re-upload the full authoritative capture
+        // instead of tearing down the socket and falling back to local speech.
         if let origin = liveOrigin, uploadedSamples > 0,
            pending.frames.first.map({ abs($0.timestamp - origin) > 1.5 / max($0.sampleRate, 1) }) ?? true {
-            failed(reason: "live_audio_misaligned"); return
+            if transcriptionOnly, let openai, nativeMedia == nil, !discardingResponse {
+                openai.clearInput()
+                encoder = nil; uploadedSamples = 0; liveOrigin = nil; liveBuffer = []
+            } else {
+                failed(reason: "live_audio_misaligned"); return
+            }
         }
         if discardingResponse {
             // Release may beat the interruption acknowledgement. Upload the

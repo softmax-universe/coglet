@@ -117,7 +117,7 @@ runs or another page shows it.
 | `web/index.html` | Demo page |
 | `web/try.html` | Babybear in front of any cogent, to try it |
 | `pages/home.html` | A copy of Softmax's home page. `dev/pages.mjs` makes `test.html` and `home.html` from it, each with a bear in the corner |
-| `pages/playground.html`, `web/js/playground.js`, `web/js/playground/` | The playground, where a visitor plays with a Cogent and adopts it. `dev/pages.mjs` makes `cogent.html` from it |
+| `pages/playground.html`, `web/js/playground.js`, `web/js/playground/` | The playground, where a visitor plays with a Cogent and adopts it. `dev/pages.mjs` makes `cogent.html` from it. Its tabs are at `/`, `/avatar`, `/settings`, `/diary` and `/activity`, so the server has to answer each of these with it |
 | `web/js/adopt.js` | Adopting: the way through softmax.com |
 | `web/js/babybear.js`, `web/js/babybear/` | Babybear's face, voice and text field, as the element `<coglet-babybear>` |
 | `web/js/connect.js`, `web/connect.html` | Softmax Connect: a Cogent on any site |

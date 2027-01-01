@@ -4,11 +4,18 @@ import { appearance } from "./babybear/selection.js";
 import { Stage } from "./babybear/stage.js";
 import { Stage3D, pictures } from "./babybear/bear-stage.js";
 import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply, broadcast } from "./babybear/looks.js";
+// Each tab is a page with its own address: its path, and the name in its title.
+const PAGES = { talk: ["/"], customize: ["/avatar", "Avatar"], settings: ["/settings", "Settings"],
+  diary: ["/diary", "Diary"], log: ["/activity", "Activity"] };
+const OLD_PATHS = { "/customize": "customize", "/log": "log" };
+const pageAt = path => OLD_PATHS[path] ?? Object.keys(PAGES).find(where => PAGES[where][0] === path);
 
 export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   const $ = id => document.getElementById(id), panel = $("customize");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  let saved, draft, elsewhere, busy = false, frame, loading, painted, wanted;
+  const title = document.title;
+  const fresh = location.pathname === "/" && new URLSearchParams(location.search).get("new") === "1" ? "?new=1" : "";
+  let current = "talk", saved, draft, elsewhere, busy = false, frame, loading, painted, wanted;
   stage ??= new Stage3D($("look-preview"), () => paint());
   const portraits = new Map(); // 3D tiles already drawn, by scheme and bear
   const curtains = new Map(); // 2D drawing data URLs used as sliding stage curtains
@@ -151,7 +158,15 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
   }
-  async function tab(custom, settings = false, diary = false, log = false) {
+  function address(where, method) {
+    const [path] = PAGES[where];
+    if (location.pathname !== path) history[method]({ tab: where }, "", path + (where === "talk" ? fresh : ""));
+  }
+  async function tab(where, { push = true } = {}) {
+    const custom = where === "customize", settings = where === "settings", diary = where === "diary", log = where === "log";
+    current = where;
+    if (push) address(where, "pushState");
+    document.title = where === "talk" ? title : `${PAGES[where][1]} | Softmax`;
     panel.hidden = !custom; $("talk-content").hidden = custom || settings || diary || log;
     const ownerPanel = $("settings");
     if (ownerPanel) ownerPanel.hidden = !settings;
@@ -162,7 +177,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     for (const [id, selected] of [["tab-talk", !custom && !settings && !diary && !log], ["tab-customize", custom], ["tab-settings", settings], ["tab-diary", diary], ["tab-log", log]].filter(([id]) => $(id))) {
       $(id).setAttribute("aria-selected", String(selected)); $(id).tabIndex = selected ? 0 : -1;
     }
-    const fetched = await onNavigate(log ? "log" : diary ? "diary" : settings ? "settings" : custom ? "customize" : "talk");
+    const fetched = await onNavigate(where);
     cancelAnimationFrame(frame);
     if (!custom) { wanted = undefined; return log ? fetched : undefined; }
     if (!draft) {
@@ -171,19 +186,15 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     }
     paint(); if (draft) portray();
   }
-  $("tab-talk").addEventListener("click", () => tab(false));
-  bear.addEventListener("click", () => { if (!panel.hidden) tab(false); });
-  $("tab-customize").addEventListener("click", () => tab(true));
-  $("tab-settings")?.addEventListener("click", () => tab(false, true));
-  $("tab-diary")?.addEventListener("click", () => tab(false, false, true));
-  $("tab-log")?.addEventListener("click", () => tab(false, false, false, true));
+  bear.addEventListener("click", () => { if (!panel.hidden) tab("talk"); });
+  for (const where of Object.keys(PAGES)) $(`tab-${where}`)?.addEventListener("click", () => tab(where));
   for (const id of ["tab-talk", "tab-customize", "tab-settings", "tab-diary", "tab-log"].filter(id => $(id))) $(id).addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const tabs = ["tab-talk", "tab-customize", "tab-settings", "tab-diary", "tab-log"].filter(id => $(id) && !$(id).hidden);
     const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
-    $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary", tabs[index] === "tab-log");
+    $(tabs[index]).focus(); tab(tabs[index].slice("tab-".length));
   });
   /** `choice`, or what another surface saved after it. */
   const newest = choice => elsewhere?.revision > choice.revision ? { ...DEFAULT, ...elsewhere } : choice;
@@ -218,10 +229,21 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   calm.addEventListener("change", paint);
   document.addEventListener("visibilitychange", () => { if (draft) portray(); });
   document.addEventListener("visibilitychange", paint);
-  enabled();
-  return { syncRemote, async navigate(where) {
-    if (!["talk", "customize", "settings", "diary", "log"].includes(where) || (["settings", "diary", "log"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
-    const fetched = await tab(where === "customize", where === "settings", where === "diary", where === "log");
+  const allowed = where => Object.hasOwn(PAGES, where) && // Owner pages need their tab, unhidden.
+    !(["settings", "diary", "log"].includes(where) && $(`tab-${where}`)?.hidden !== false);
+  async function navigate(where, options) {
+    if (!allowed(where)) return false;
+    const fetched = await tab(where, options);
     return where === "log" ? fetched === true : true;
-  } };
+  }
+  /** Shows the page of the address, after a load or Back and Forward. Adds no history. */
+  function route() {
+    let where = pageAt(location.pathname) ?? "talk";
+    if (!allowed(where)) { where = "talk"; address(where, "replaceState"); }
+    else if (Object.hasOwn(OLD_PATHS, location.pathname)) address(where, "replaceState");
+    if (where !== current) navigate(where, { push: false });
+  }
+  addEventListener("popstate", route);
+  enabled();
+  return { syncRemote, navigate, route };
 }

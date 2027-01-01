@@ -43,7 +43,8 @@ const server = createServer(async (req, res) => {
     text = solid ? await readFile(`${models}/${model[1]}`) : undefined;
     return res.writeHead(text ? 200 : 404, { "content-type": type }).end(text);
   }
-  if (req.url === "/") {
+  // Cogora serves the page at each tab's address.
+  if (["/", "/avatar", "/customize", "/settings", "/diary", "/activity", "/log"].includes(req.url.split("?")[0])) {
     type = "text/html";
     text = (await readFile(new URL("pages/playground.html", root), "utf8")).replace('src="LOGO"', 'src="data:,"');
   } else if (req.url === "/runtime/js/playground.js") {
@@ -58,8 +59,14 @@ const server = createServer(async (req, res) => {
       globalThis.world = new World({ head: () => ({ left:0, right:0, top:0, bottom:0 }), feel() {} });
       world.home = true; world.load({ place: 'den' }); world.guest(true, true);
       globalThis.initialWear = wear(bear);
+      // The owner tabs, which playground.js gets from their own modules before this.
+      if (sessionStorage.owner) for (const name of ['settings', 'diary', 'log']) {
+        document.getElementById('cogent-tabs').append(Object.assign(document.createElement('button'),
+          { id: 'tab-' + name, type: 'button', role: 'tab', textContent: name }));
+      }
       const looks = customize({ bear, meet: async () => true });
-      follow(bear, { watch, watchAppearance }, choice => looks.syncRemote(choice));`;
+      follow(bear, { watch, watchAppearance }, choice => looks.syncRemote(choice));
+      looks.route();`;
   } else if (req.url === "/runtime/js/softmax-app.js") text = 'export const watchSoftmaxApp=()=>{};';
   else if (req.url === "/runtime/js/babybear/expressions.js") {
     text = `export default ${await readFile(new URL("../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", root), "utf8")};`;
@@ -260,6 +267,43 @@ try {
     assert.deepEqual(await page.evaluate(() => world.state.placements), kept);
     assert.deepEqual(errors, []); await page.close();
   }
+  // Every tab is a page with its own address, which Back, Forward and a reload keep.
+  const routes = await browser.newPage();
+  await routes.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+  const at = async (path, tab, title) => {
+    await routes.waitForFunction(([path, tab]) => location.pathname + location.search === path &&
+      document.getElementById(tab)?.getAttribute('aria-selected') === 'true', [path, tab]);
+    assert.equal(await routes.title(), title);
+  };
+  const home = 'Adopt a Cogent | Softmax', length = () => routes.evaluate(() => history.length);
+  const open = async path => { await routes.goto(url + path); await routes.waitForFunction(() => globalThis.world); };
+  await open('/?new=1');
+  await at('/?new=1', 'tab-talk', home);
+  await routes.evaluate(() => { sessionStorage.owner = '1'; });
+  await routes.reload(); await routes.waitForFunction(() => globalThis.world);
+  const pages = [['tab-customize', '/avatar', 'Avatar | Softmax'], ['tab-settings', '/settings', 'Settings | Softmax'],
+    ['tab-diary', '/diary', 'Diary | Softmax'], ['tab-log', '/activity', 'Activity | Softmax']];
+  for (const [tab, path, title] of pages) { await routes.locator(`#${tab}`).click(); await at(path, tab, title); }
+  const entries = await length();
+  await routes.locator('#tab-log').click();
+  assert.equal(await length(), entries, 'the same page adds no history');
+  await routes.locator('#tab-talk').click(); await at('/?new=1', 'tab-talk', home);
+  await routes.goBack(); await at('/activity', 'tab-log', 'Activity | Softmax');
+  await routes.goBack(); await at('/diary', 'tab-diary', 'Diary | Softmax');
+  await routes.goForward(); await at('/activity', 'tab-log', 'Activity | Softmax');
+  assert.equal(await length(), entries + 1, 'Back and Forward add no history');
+  await routes.locator('#tab-log').focus(); await routes.keyboard.press('Home'); await at('/?new=1', 'tab-talk', home);
+  await routes.keyboard.press('ArrowRight'); await at('/avatar', 'tab-customize', 'Avatar | Softmax');
+  await routes.reload(); await routes.waitForFunction(() => globalThis.world);
+  await at('/avatar', 'tab-customize', 'Avatar | Softmax');
+  await routes.locator('#look-avatar [aria-checked=true]').waitFor();
+  assert.equal(await routes.locator('#talk-content').isVisible(), false);
+  for (const [tab, path, title] of pages) { await open(path); await at(path, tab, title); }
+  await open('/customize'); await at('/avatar', 'tab-customize', 'Avatar | Softmax');
+  await open('/log'); await at('/activity', 'tab-log', 'Activity | Softmax');
+  await routes.evaluate(() => sessionStorage.clear());
+  for (const path of ['/settings', '/diary', '/activity', '/log']) { await open(path); await at('/', 'tab-talk', home); }
+  await routes.close();
   saved = { avatar: "classic", colors: "original", outfit: null, explicit: false, revision: 0 };
   const fresh = await browser.newPage();
   await fresh.addInitScript(() => {
@@ -434,5 +478,5 @@ try {
     assert.notEqual(await preview(), stationary, 'context loss repaints fallback without an interaction or draw call');
     await three.close();
   }
-  console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
+  console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone, page addresses');
 } finally { await browser.close(); server.closeAllConnections(); server.close(); rmSync(models, { recursive: true, force: true }); }
