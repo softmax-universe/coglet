@@ -14,6 +14,7 @@ pub(super) struct TurnRequest<'a> {
     pub(super) language: Option<String>,
     pub(super) history: Vec<(String, String)>,
     pub(super) stopped: Arc<AtomicBool>,
+    pub(super) stop_notify: Arc<tokio::sync::Notify>,
     pub(super) log: TurnLog,
     /// The app's answer to `context.now`, or null.
     pub(super) context: &'a Value,

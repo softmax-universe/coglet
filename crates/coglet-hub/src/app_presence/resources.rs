@@ -36,30 +36,60 @@ fn capability_name(s: &str) -> bool {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         })
 }
-pub(super) fn validate_catalog(domain: &str, catalog: &[Value]) -> Result<(), String> {
+/// Maximum pre-filter catalog entries accepted from a newer `computer` peer before
+/// unknown capabilities are stripped for mixed-version compatibility.
+const MAX_COMPUTER_PREFILTER: usize = 256;
+
+pub(super) fn validate_and_filter_catalog(
+    domain: &str,
+    catalog: &mut Vec<Value>,
+) -> Result<(), String> {
     let computer = domain == "computer";
-    let max = if computer {
-        coglet_llm::computer::CAPABILITIES.len() + 1
-    } else {
-        64
-    };
-    if catalog.len() > max
-        || (!computer
-            && serde_json::to_vec(catalog)
-                .map_err(|_| "invalid catalog")?
-                .len()
-                > 65_536)
+    if computer {
+        if catalog.len() > MAX_COMPUTER_PREFILTER {
+            return Err("catalog too large".into());
+        }
+        let mut filtered = Vec::with_capacity(catalog.len());
+        let mut dropped = Vec::new();
+        let mut names = BTreeSet::new();
+        for cap in catalog.drain(..) {
+            let name = cap["name"].as_str().ok_or("invalid capability")?;
+            let known =
+                coglet_llm::computer::CAPABILITIES.contains(&name) || name == super::chrome::PRESS;
+            if !known {
+                dropped.push(name.to_owned());
+                continue;
+            }
+            if !names.insert(name.to_owned()) || cap["parameters"]["type"] != "object" {
+                return Err("unsupported capability".into());
+            }
+            filtered.push(cap);
+        }
+        if !dropped.is_empty() {
+            eprintln!(
+                "app_presence: filtered {} unknown computer capabilities: {}",
+                dropped.len(),
+                dropped.join(", ")
+            );
+        }
+        if filtered.len() > coglet_llm::computer::CAPABILITIES.len() + 1 {
+            return Err("catalog too large".into());
+        }
+        *catalog = filtered;
+        return Ok(());
+    }
+    if catalog.len() > 64
+        || serde_json::to_vec(catalog)
+            .map_err(|_| "invalid catalog")?
+            .len()
+            > 65_536
     {
         return Err("catalog too large".into());
     }
     let mut names = BTreeSet::new();
-    for cap in catalog {
+    for cap in catalog.iter() {
         let name = cap["name"].as_str().ok_or("invalid capability")?;
-        let allowed = if computer {
-            coglet_llm::computer::CAPABILITIES.contains(&name) || name == super::chrome::PRESS
-        } else {
-            capability_name(name) && !matches!(name, "docs.read" | "skills.read")
-        };
+        let allowed = capability_name(name) && !matches!(name, "docs.read" | "skills.read");
         if !allowed || !names.insert(name) || cap["parameters"]["type"] != "object" {
             return Err("unsupported capability".into());
         }

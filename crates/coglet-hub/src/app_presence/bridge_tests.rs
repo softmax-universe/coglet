@@ -106,11 +106,12 @@ fn registration() -> Value {
         "catalog":[{"name":"world.inspect","parameters":{"type":"object"}}],
         "docs":[resource()],"skills":[resource()]})
 }
-fn check(raw: Value) -> Result<(), String> {
-    let r: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
-    validate_catalog(&r.domain, &r.catalog)?;
+fn check(raw: Value) -> Result<Vec<Value>, String> {
+    let mut r: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
+    validate_and_filter_catalog(&r.domain, &mut r.catalog)?;
     validate_resources(&r.docs)?;
-    validate_resources(&r.skills)
+    validate_resources(&r.skills)?;
+    Ok(r.catalog)
 }
 #[test]
 fn manifests_are_bounded_and_computer_stays_allowlisted() {
@@ -175,15 +176,33 @@ fn manifests_are_bounded_and_computer_stays_allowlisted() {
     assert!(check(r).is_err());
     let mut r = registration();
     r["domain"] = json!("computer");
-    assert!(check(r.clone()).is_err());
-    r["catalog"] = json!(
-        coglet_llm::computer::CAPABILITIES
-            .iter()
-            .chain([super::super::chrome::PRESS].iter())
-            .map(|name| json!({"name":name,"parameters":{"type":"object"}}))
+    // Unknown capabilities on `computer` are filtered out for mixed-version rollout safety.
+    assert!(check(r.clone()).unwrap().is_empty());
+    let mut full: Vec<Value> = coglet_llm::computer::CAPABILITIES
+        .iter()
+        .chain([super::super::chrome::PRESS].iter())
+        .map(|name| json!({"name":name,"parameters":{"type":"object"}}))
+        .collect();
+    r["catalog"] = json!(full.clone());
+    assert_eq!(check(r.clone()).unwrap().len(), full.len());
+    // Pre-filter catalog exceeding CAPABILITIES.len() + 1 with unknown future tools still succeeds.
+    for i in 0..20 {
+        full.push(json!({"name":format!("future.tool_{i}"),"parameters":{"type":"object"}}));
+    }
+    let mut mixed = r.clone();
+    mixed["catalog"] = json!(full);
+    assert_eq!(
+        check(mixed).unwrap().len(),
+        coglet_llm::computer::CAPABILITIES.len() + 1
+    );
+    // Pre-filter sanity cap (> 256) still rejects oversized catalogs.
+    let mut huge = r.clone();
+    huge["catalog"] = json!(
+        (0..257)
+            .map(|i| json!({"name":format!("future.tool_{i}"),"parameters":{"type":"object"}}))
             .collect::<Vec<_>>()
     );
-    assert!(check(r.clone()).is_ok());
+    assert!(check(huge).is_err());
     let mut duplicate = r.clone();
     duplicate["catalog"] = json!([r["catalog"][0], r["catalog"][0]]);
     assert!(check(duplicate).is_err());
@@ -191,6 +210,48 @@ fn manifests_are_bounded_and_computer_stays_allowlisted() {
     r.as_object_mut().unwrap().remove("docs");
     r.as_object_mut().unwrap().remove("skills");
     assert!(check(r).is_ok()); // Legacy registration has no new required fields.
+}
+
+#[tokio::test]
+async fn bridge_send_cancel_emits_cancel_frame() {
+    let root = tempfile::tempdir().unwrap();
+    let device = SecretKey::generate().public();
+    let clock = super::super::clock::resume(root.path()).unwrap();
+    let kernel = crate::Kernel::open_with_presence_clock(
+        root.path(),
+        device,
+        Arc::new(|| Some(1)),
+        clock.clone(),
+    )
+    .unwrap();
+    let face = format!("coglet:{}", SecretKey::generate().public());
+    let backend = AppPresenceBackend::new(kernel, &face, clock).unwrap();
+    use crate::face_presence::PresenceBackend;
+    backend.init_or_upsert_face(device).await.unwrap();
+    let (accounts, _) = signed_in(json!({"status":200,"data":[]}));
+    let bridge = Bridge::new(Arc::new(backend), Arc::new(accounts));
+    let (mut adapter, hub) = UnixStream::pair().unwrap();
+    let serving = bridge.clone();
+    let task = tokio::spawn(async move { serving.connection(hub).await });
+    let reg = json!({
+        "kind": "register",
+        "domain": "computer",
+        "device": device.to_string(),
+        "match_rules": [],
+        "catalog": [
+            {"name": "shell.exec", "parameters": {"type": "object"}},
+            {"name": "future.unknown_cap", "parameters": {"type": "object"}}
+        ]
+    });
+    assert_eq!(say(&mut adapter, reg).await["kind"], "registered");
+    assert_eq!(bridge.catalog().unwrap().len(), 1);
+    assert_eq!(bridge.catalog().unwrap()[0]["name"], "shell.exec");
+    bridge.send_cancel("computer", "turn-cancel-42").await;
+    let frame = socket::read(&mut adapter).await.unwrap();
+    assert_eq!(frame["kind"], "cancel");
+    assert_eq!(frame["turn_id"], "turn-cancel-42");
+    drop(adapter);
+    let _ = task.await;
 }
 
 #[tokio::test]
