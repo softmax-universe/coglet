@@ -179,6 +179,19 @@ final class BearLooksTests: XCTestCase {
             throw ControlRegistryFailure.unavailable
         }
         try await waitForEnabled("settings.avatar.bear.bramble")
+        try await waitForEnabled("settings.avatar.local_pack.choose")
+        let choosePack = try XCTUnwrap(model.appControls.registrationInventory().first {
+            $0.id == "settings.avatar.local_pack.choose"
+        })
+        XCTAssertTrue(choosePack.sensitive, "local folder selection must not become guest authority")
+        let chooseArgs = CBORValue.map([.init("window", .text("settings")),
+            .init("control", .text(choosePack.id)), .init("verb", .text("press"))])
+        XCTAssertThrowsError(try model.appControls.prepare(chooseArgs, sensitive: false))
+        let chooseRequest = try model.appControls.prepare(chooseArgs, sensitive: true)
+        XCTAssertThrowsError(try model.appControls.perform(chooseRequest, authorized: { true })) {
+            XCTAssertEqual($0 as? ControlRegistryFailure, .unsupported)
+        }
+        XCTAssertNil(model.bears.localPack, "even an authorized adapter press cannot select a folder")
         XCTAssertFalse(model.appControlRegistrationFailed)
         let entries = model.appControls.registrationInventory()
         XCTAssertTrue(entries.contains { $0.id == "settings.avatar.bear.classic" })

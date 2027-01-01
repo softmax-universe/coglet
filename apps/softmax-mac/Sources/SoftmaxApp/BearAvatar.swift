@@ -2,6 +2,8 @@ import SwiftUI
 import SoftmaxCore
 import SoftmaxAppSurface
 import BabybearFace
+import BearKit
+import FaceMac
 
 /// Everything a bundled bear needs to draw one face.
 struct BearAvatarInput: Equatable {
@@ -49,7 +51,49 @@ extension BearAvatarProvider {
         preferences.scheme = scheme
         preferences.appearanceSync.choose(bear: false)
     } }
+    @Published private(set) var localPack: LocalAvatarPack?
+    @Published var packMessage: String?
+    @Published private(set) var importingPack = false
+    private var packGeneration = UUID()
+    private let packPreferences = LocalAvatarPackPreferences()
     private var receiving = false
+
+    /// The file picker is the explicit local selection; never infer one from maker output.
+    func selectLocalPack(_ directory: URL) {
+        let generation = UUID()
+        packGeneration = generation
+        importingPack = true
+        packMessage = nil
+        Task { @MainActor in
+            let worker = Task.detached(priority: .userInitiated) {
+                let access = directory.startAccessingSecurityScopedResource()
+                defer { if access { directory.stopAccessingSecurityScopedResource() } }
+                return try LocalAvatarPack.importing(directory: directory, bundled: BearKitResources.folder,
+                                                     parent: LocalAvatarPackPreferences.directory)
+            }
+            do {
+                let pack = try await worker.value
+                guard packGeneration == generation else { pack.retire(); return }
+                localPack?.retire()
+                packPreferences.selection = pack.selection
+                localPack = pack
+                packMessage = "Local avatar, colors and idle behavior selected. Style and outfit are not drawn."
+            } catch {
+                guard packGeneration == generation else { return }
+                packMessage = "This local pack could not be used. Your current face is unchanged."
+            }
+            importingPack = false
+        }
+    }
+
+    func useBundledAppearance() {
+        packGeneration = UUID()
+        importingPack = false
+        localPack?.retire()
+        localPack = nil
+        packPreferences.selection = nil
+        packMessage = nil
+    }
     private let appearanceCache: BearAppearanceCache
     let provider: (any BearAvatarProvider)?
     private let preferences: BearPreferences
@@ -62,6 +106,9 @@ extension BearAvatarProvider {
         let bears = Self.bears(provider), schemes = Self.schemes(provider)
         bear = BearPreferences.resolve(preferences.bear, offered: bears, fallback: BearCatalog.classic.id)
         scheme = BearPreferences.resolve(preferences.scheme, offered: schemes, fallback: BearCatalog.defaultScheme)
+        if let selection = packPreferences.selection {
+            localPack = LocalAvatarPack(selection: selection, parent: LocalAvatarPackPreferences.directory)
+        }
     }
 
     /// Bind and display restored pending choices before any network read, including
@@ -112,6 +159,11 @@ extension BearAvatarProvider {
     /// The chosen bear's face, or nil to draw today's Babybear.
     func avatar(behaviour: String, intensity: Double, mouth: Double, still: Bool, visible: Bool,
                 fallback: @escaping () -> AnyView = { AnyView(Color.clear) }) -> AnyView? {
+        if let localPack, let bundled = provider as? BundledBearProvider {
+            return bundled.localView(localPack, input: BearAvatarInput(bear: bear, scheme: scheme,
+                behaviour: BearBehaviour.resolve(behaviour, available: bundled.behaviours),
+                intensity: intensity, mouth: mouth, still: still, visible: visible), fallback: fallback)
+        }
         guard let provider, schemeApplies, bearChoices.contains(where: { $0.id == bear }) else { return nil }
         return provider.view(BearAvatarInput(bear: bear, scheme: scheme,
             behaviour: BearBehaviour.resolve(behaviour, available: provider.behaviours),

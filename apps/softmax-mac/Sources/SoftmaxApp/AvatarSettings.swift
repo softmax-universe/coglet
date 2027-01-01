@@ -141,6 +141,31 @@ struct AvatarSettings: View {
         } header: { Text("Colors") } footer: {
             if !looks.schemeApplies { SettingsSectionFooter("Babybear keeps its own colors.") }
         }
+        Section {
+            Button("Choose Local Pack…") {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.allowsMultipleSelection = false
+                panel.prompt = "Use Pack"
+                panel.begin { result in
+                    if result == .OK, let url = panel.url { looks.selectLocalPack(url) }
+                }
+            }
+            .localOnlySetting(id: "settings.avatar.local_pack.choose", registry: model.appControls,
+                route: "avatar", label: "Choose Local Pack", failure: model.appControlFailure)
+            .disabled(looks.importingPack)
+            if looks.localPack != nil || looks.importingPack {
+                Button("Use Bundled Appearance") { looks.useBundledAppearance() }
+                    .localOnlySetting(id: "settings.avatar.local_pack.bundled", registry: model.appControls,
+                        route: "avatar", label: "Use Bundled Appearance", failure: model.appControlFailure)
+            }
+            if let message = looks.packMessage {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+            }
+        } header: { Text("Local avatar pack") } footer: {
+            SettingsSectionFooter("Choose an exported local pack folder. Avatar, colors and idle behavior are supported; style and outfit are not drawn. Bundled choices stay saved.")
+        }
     }
 
     private func tile<Picture: View>(_ choice: BearChoice, kind: String, selection: Binding<String>,

@@ -2,6 +2,7 @@ import SwiftUI
 import MetalKit
 import BearKit
 import SoftmaxCore
+import FaceMac
 
 /// Shares immutable assets, never a controller/player: each visible face owns its pose.
 @MainActor final class BundledBearProvider: BearAvatarProvider {
@@ -32,6 +33,10 @@ import SoftmaxCore
         }
         return try BearController(assets: assets.get(), bear: number, scheme: scheme)
     }
+    func localView(_ pack: LocalAvatarPack, input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView {
+        AnyView(BundledBearFace(provider: self, input: input, fallback: fallback, pack: pack)
+            .id("\(pack.selection.id):\(input.bear)"))
+    }
     func view(_ input: BearAvatarInput, fallback: @escaping () -> AnyView) -> AnyView? {
         guard bears.contains(input.bear), schemes.contains(input.scheme) else { return nil }
         return AnyView(BundledBearFace(provider: self, input: input, fallback: fallback).id(input.bear))
@@ -46,12 +51,60 @@ import SoftmaxCore
     private var input: BearAvatarInput?
     private var intensity: Double?
     private var waitedLong = false
+    private(set) var resources: LocalAvatarPack.Resources?
+    private var preparing = false
+    private var generation = UUID()
+
+    func prepare(_ pack: LocalAvatarPack, input: BearAvatarInput, provider: BundledBearProvider) async {
+        guard controller == nil, !preparing else { update(input, provider: provider); return }
+        preparing = true
+        let token = generation
+        self.input = input
+        let worker = Task.detached(priority: .userInitiated) { try pack.resources(bundled: BearKitResources.folder) }
+        do {
+            let loaded = try await worker.value
+            guard !Task.isCancelled, generation == token else { return }
+            if let loaded {
+                let binding = loaded.binding
+                let assets = try BearAssets(folder: binding.folder)
+                controller = try BearController(assets: assets, bear: binding.bear, scheme: binding.scheme)
+                resources = loaded
+                apply()
+            } else { preparing = false; update(self.input ?? input, provider: provider) }
+        } catch {
+            guard !Task.isCancelled, generation == token else { return }
+            // A refused/missing snapshot must preserve the bundled selection.
+            preparing = false
+            update(self.input ?? input, provider: provider)
+        }
+        preparing = false
+    }
+
+    func stop() {
+        generation = UUID()
+        controller?.voiceLevel = nil
+        controller?.isVisible = false
+        controller = nil
+        resources = nil
+        input = nil
+        stateName = nil
+        intensity = nil
+        waitedLong = false
+        preparing = false
+        failed = false
+    }
+
+    func updateLocal(_ input: BearAvatarInput, provider: BundledBearProvider) {
+        if controller == nil { self.input = input }
+        else { update(input, provider: provider) }
+    }
 
     func update(_ input: BearAvatarInput, provider: BundledBearProvider) {
         guard !failed else { return }
+        if preparing { self.input = input; return }
         do {
             if controller == nil { controller = try provider.controller(input.bear, scheme: input.scheme) }
-            else if self.input?.scheme != input.scheme { try controller?.setScheme(input.scheme) }
+            else if resources == nil && self.input?.scheme != input.scheme { try controller?.setScheme(input.scheme) }
             self.input = input
             if input.behaviour != "thinking" { waitedLong = false }
             apply()
@@ -65,13 +118,21 @@ import SoftmaxCore
     }
     private func apply() {
         guard let controller, let input else { return }
-        let name = waitedLong ? "long-wait" : input.behaviour == "concerned" ? "sad" : input.behaviour
+        let ordinary = waitedLong ? "long-wait" : input.behaviour == "concerned" ? "sad" : input.behaviour
+        let selected = resources?.binding
+        let custom = ordinary == "idle" && !input.still ? selected : nil
+        let name = custom?.behavior ?? ordinary
         // Set visibility and stillness first, so a state change draws the right pose.
         controller.isVisible = input.visible
         controller.isStill = input.still
-        // Never restart a thinking sequence for each voice-level or view update.
-        if stateName != name || intensity != input.intensity {
-            controller.setState(name, intensity: input.intensity)
+        // One-shots start only on entry, not on intensity updates during or after playback.
+        // Looping/base behaviors still respond to intensity changes.
+        if stateName != name || (custom?.loops != false && intensity != input.intensity) {
+            if stateName?.hasPrefix("pack:") == true { controller.renderer.player.stop() }
+            if let custom, !custom.loops {
+                controller.setState("idle")
+                controller.play(name, intensity: input.intensity)
+            } else { controller.setState(name, intensity: input.intensity) }
             stateName = name; intensity = input.intensity
         }
         // A level, even zero, takes over the mouth, so give one only while speaking.
@@ -79,7 +140,7 @@ import SoftmaxCore
         let mouth = input.mouth.isFinite ? min(1, max(0, input.mouth)) : 0
         controller.voiceLevel = input.behaviour == "speaking" ? { mouth } : nil
     }
-    func fail() { controller = nil; failed = true }
+    func fail() { stop(); failed = true }
 }
 
 /// True when a bundled bear, not the fallback, is on screen.
@@ -92,17 +153,26 @@ private struct BundledBearFace: View {
     let provider: BundledBearProvider
     let input: BearAvatarInput
     let fallback: () -> AnyView
+    var pack: LocalAvatarPack? = nil
     @StateObject private var session = BundledBearSession()
     var body: some View {
         // A ZStack, not a Group: the lifecycle modifiers below belong to one view, whichever face it holds.
         ZStack {
             if let controller = session.controller, !session.failed {
                 BundledBearHost(controller: controller, input: input, session: session)
+                    .id(ObjectIdentifier(controller))
                     .preference(key: BearDrawnKey.self, value: true)
             } else { fallback() }
         }
-        .onAppear { session.update(input, provider: provider) }
-        .onChange(of: input) { _, value in session.update(value, provider: provider) }
+        .onAppear { if pack == nil { session.update(input, provider: provider) } }
+        .task {
+            if let pack { await session.prepare(pack, input: input, provider: provider) }
+        }
+        .onDisappear { session.stop() }
+        .onChange(of: input) { _, value in
+            if pack != nil { session.updateLocal(value, provider: provider) }
+            else { session.update(value, provider: provider) }
+        }
         .task(id: input.behaviour) {
             guard input.behaviour == "thinking" else { return }
             do { try await Task.sleep(for: BundledBearSession.longWaitAfter) } catch { return }

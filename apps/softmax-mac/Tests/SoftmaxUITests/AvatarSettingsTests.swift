@@ -45,6 +45,15 @@ final class AvatarSettingsTests: XCTestCase {
             XCTAssertTrue(panda.exists)
             XCTAssertTrue(scroll.frame.contains(panda.frame), "Colors must remain reachable")
             capture("colors-scrolled")
+            let localPack = window.buttons["settings.avatar.local_pack.choose"]
+            for _ in 0..<20 {
+                if localPack.exists && scroll.frame.contains(localPack.frame) { break }
+                scroll.scroll(byDeltaX: 0, deltaY: -160)
+            }
+            XCTAssertTrue(localPack.exists)
+            XCTAssertTrue(scroll.frame.contains(localPack.frame), "Local import must remain reachable below bundled choices")
+            XCTAssertTrue(localPack.isEnabled)
+            capture("local-pack-scrolled")
             app.terminate()
         }
     }
