@@ -1,5 +1,5 @@
+import AppKit
 import Darwin
-import Foundation
 import SoftmaxCore
 import XCTest
 @testable import Softmax
@@ -125,6 +125,30 @@ final class BearAppearanceReaderProcessTests: XCTestCase {
         XCTAssertTrue(data == nil)
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 1)
         assertStopped(witness)
+    }
+
+    func testRetryBacksOffOnlyForAPushableChoice() {
+        XCTAssertEqual((0...5).map { BearAppearanceReader.delay(pushable: true, failures: $0) },
+                       [2, 4, 8, 15, 15, 15].map { Duration.seconds($0) })
+        XCTAssertEqual(BearAppearanceReader.delay(pushable: false, failures: 3), .seconds(30))
+    }
+
+    /// The helper fails, so each read ends before any request and then waits 30 seconds.
+    @MainActor func testLocalPickAndActivationReadAtOnce() async throws {
+        let (directory, path, witness) = try fixture("exit 1")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "BearAppearanceReaderProcessTests.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let looks = BearLooks(preferences: BearPreferences(defaults: defaults), provider: nil)
+        let reader = BearAppearanceReader(looks: looks, tokenConfiguration: configuration(path))
+        defer { reader.configure(enabled: false) }
+        reader.configure(enabled: true)
+        try await awaitLaunches(witness, count: 1)
+        looks.scheme = "panda"
+        try await awaitLaunches(witness, count: 2)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        try await awaitLaunches(witness, count: 3)
     }
 
     @MainActor func testDisableReenableJoinsOldWorkerBeforeLaunching() async throws {

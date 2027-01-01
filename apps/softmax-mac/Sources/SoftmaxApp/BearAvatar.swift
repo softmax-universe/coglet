@@ -44,12 +44,14 @@ extension BearAvatarProvider {
         appearanceCache.choseLocally()
         preferences.bear = bear
         preferences.appearanceSync.choose(bear: true)
+        onLocalChoice?()
     } }
     @Published var scheme: String { didSet {
         guard !receiving else { return }
         appearanceCache.choseLocally()
         preferences.scheme = scheme
         preferences.appearanceSync.choose(bear: false)
+        onLocalChoice?()
     } }
     @Published private(set) var localPack: LocalAvatarPack?
     @Published var packMessage: String?
@@ -57,6 +59,8 @@ extension BearAvatarProvider {
     private var packGeneration = UUID()
     private let packPreferences = LocalAvatarPackPreferences()
     private var receiving = false
+    /// Called after each pick made here, never for a downloaded look.
+    var onLocalChoice: (() -> Void)?
 
     /// The file picker is the explicit local selection; never infer one from maker output.
     func selectLocalPack(_ directory: URL) {
