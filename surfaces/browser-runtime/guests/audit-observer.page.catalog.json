@@ -1,0 +1,1 @@
+{"namespace":"page","events":{"page.submit":{"target":{"type":"tstr","max_bytes":256},"text":{"type":"tstr","max_bytes":4096}}}}

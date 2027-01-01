@@ -13,6 +13,10 @@ const FILE: &str = "/data/face-audit.json";
 #[serde(deny_unknown_fields)]
 struct Control {
     audit_report: Report,
+    // Stored observers use an optimistic, durable reservation. Browser controls
+    // keep their original closed body; they are connection-local, not durable.
+    #[serde(default)]
+    expected_number: Option<u64>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +45,15 @@ fn show<H: Host>(
     status: Value,
     event: &Event,
 ) -> Result<(), HostError> {
+    // A stored observer has no page adapter. Its existing durable Pending is
+    // the readback surface; do not introduce a status-forwarding capability.
+    if cfg!(feature = "audit_observer")
+        && !manifest["required_capabilities"]
+            .as_array()
+            .is_some_and(|caps| caps.iter().any(|c| c == "page.render"))
+    {
+        return Ok(());
+    }
     act(
         ctx,
         manifest,
@@ -63,9 +76,33 @@ pub fn heard<H: Host>(
     manifest: &Value,
     event: &Event,
 ) -> Result<bool, HostError> {
+    heard_mode(ctx, manifest, event, false)
+}
+#[cfg(feature = "audit_observer")]
+pub fn heard_stored<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    event: &Event,
+) -> Result<bool, HostError> {
+    heard_mode(ctx, manifest, event, true)
+}
+fn heard_mode<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    event: &Event,
+    stored: bool,
+) -> Result<bool, HostError> {
     let payload = serde_json::to_value(&event.payload).unwrap_or_default();
     if event.kind == "page.submit" && payload["target"] == "babybear-audit" {
         let raw = payload["text"].as_str().unwrap_or_default();
+        if !stored
+            && serde_json::from_str::<Value>(raw)
+                .ok()
+                .is_some_and(|v| v.get("expected_number").is_some())
+        {
+            show(ctx, manifest, json!({"error":"invalid_report"}), event)?;
+            return Ok(true);
+        }
         let control = serde_json::from_str::<Control>(raw)
             .ok()
             .filter(|c| raw.len() <= MAX_BYTES && c.audit_report.valid());
@@ -104,6 +141,9 @@ pub fn heard<H: Host>(
             return Ok(true);
         };
         // Use the same durable counter, without replacing any open conversation.
+        if stored && state(ctx)?.is_some() && ctx.read_file("/data/talk.json")?.is_none() {
+            return Err(HostError::InvalidArgument);
+        }
         let mut talk: Talk = read(ctx)?;
         if let Some(open) = &mut talk.open {
             open.number.get_or_insert(talk.asked);
@@ -113,6 +153,13 @@ pub fn heard<H: Host>(
             .checked_add(1)
             .ok_or(HostError::InvalidArgument)?;
         let number = talk.asked;
+        // The check and reservation run in the stored coglet's serialized step,
+        // not in the tab. Held/replayed controls cannot reserve a fresh number.
+        if (stored && control.expected_number != Some(number))
+            || (!stored && control.expected_number.is_some())
+        {
+            return Ok(true);
+        }
         let body = json!({"number":number,"audit_report":control.audit_report});
         let action = act(
             ctx,

@@ -219,6 +219,12 @@ impl Host {
                 .unwrap()
                 .push(json!("page.submit"));
         }
+        if code.files["audit_only"] == true {
+            manifest["required_capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|c| c != "page.render");
+        }
         let unknown = "0".repeat(64);
         let provenance = json!({"version": "2.0", "source_tree": unknown, "recipe_sha256": unknown,
             "policy_sha256": unknown, "transform_sha256": unknown,

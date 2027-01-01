@@ -178,3 +178,77 @@ fn genuine_face_control_routes_without_a_conversation_and_survives_restarts() {
     assert_eq!(h.state(CHILD)["native"]["summary_cursor"], 2);
     assert!(h.faults.is_empty());
 }
+
+const STORED: &str = "/user/example/audit-observer";
+#[test]
+fn stored_observer_routes_without_a_conversation_and_survives_restarts() {
+    let parent = Code {
+        wasm: parent_wasm(),
+        files: json!({"manifest.json":{"id":format!("coglet:{}", coglet_runtime::digest(PARENT.as_bytes()))}, "settings.json":{"helpers":{CHILD:"Optimizer"},"audit_summary":{"owner":PARENT,"target":CHILD,"observers":[STORED]}}}),
+    };
+    let face = Code {
+        wasm: {
+            static WASM: OnceLock<Vec<u8>> = OnceLock::new();
+            WASM.get_or_init(|| guest_wasm("audit_observer"))
+        },
+        files: json!({"audit_only":true,"manifest.json":{"id":format!("coglet:{}", coglet_runtime::digest(STORED.as_bytes()))}, "settings.json":{"cogent":PARENT}}),
+    };
+    let child = Code {
+        wasm: child_wasm(),
+        files: json!({"settings.json":{"parent":PARENT,"athena_helper":"/user/example/helper"}}),
+    };
+    let mut h = Host::new([("parent", parent), ("face", face), ("child", child)]);
+    let p = h.create(PARENT, "parent", None);
+    let f = h.create(STORED, "face", None);
+    let c = h.create(CHILD, "child", Some(&p));
+    h.start(&p);
+    h.start(&f);
+    h.start(&c);
+    h.restarts = true;
+    h.check_wal = true;
+    let control =
+        |n| json!({"audit_report":request(1)["audit_report"],"expected_number":n}).to_string();
+    for n in 1..=2 {
+        h.page_submit(&f, "babybear-audit", control(n));
+        h.page_submit(&f, "babybear-audit", control(n)); // two concurrent clients
+        h.until(|h| {
+            let files = h.files(&f);
+            files.get("/data/face-audit.json").is_some_and(|s| {
+                let s: Value = serde_json::from_slice(&hex::decode(s).unwrap()).unwrap();
+                s["number"] == n && s["summary"]["status"] == "sent"
+            })
+        });
+        // Reconnected/stale clients cannot turn the old control into a new report.
+        h.page_submit(&f, "babybear-audit", control(n));
+        h.until(|h| {
+            h.files(&c).contains_key("/data/state.json")
+                && h.state(CHILD)["native"]["summary_cursor"] == n
+        });
+        h.replay_wal(&f);
+        h.replay_wal(&p);
+        h.replay_wal(&c);
+        assert!(!h.files(&f).contains_key("/data/turn-telemetry.json"));
+    }
+    let entries = h.state(CHILD)["recent_journal"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "audit_summary")
+        .count();
+    assert_eq!(entries, 2);
+    assert!(
+        h.outside
+            .iter()
+            .all(|(from, kind, _)| from != STORED || kind != "page.render")
+    );
+    h.denied_sends.insert(PARENT.into());
+    h.page_submit(&f, "babybear-audit", control(3));
+    h.until(|h| {
+        h.files(&f).get("/data/face-audit.json").is_some_and(|s| {
+            let s: Value = serde_json::from_slice(&hex::decode(s).unwrap()).unwrap();
+            s["number"] == 3 && s["routing"] == "failed"
+        })
+    });
+    assert_eq!(h.state(CHILD)["native"]["summary_cursor"], 2);
+    assert!(h.faults.is_empty());
+}

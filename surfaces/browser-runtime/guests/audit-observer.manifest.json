@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "subscriptions": ["page.submit", "router.message", "runtime.inbox"],
+  "required_capabilities": ["page.submit", "router.message", "router.send"],
+  "exclusive_outputs": [],
+  "budgets": {
+    "compute": 5000000,
+    "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+    "memory_pages": 256,
+    "wall_time_us": 5000000,
+    "max_events": 8,
+    "host_bytes": 1048576
+  }
+}

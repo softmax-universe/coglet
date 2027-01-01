@@ -60,6 +60,13 @@ the face's high-water mark and malformed/unauthorized controls are ignored.
 There is no automatic retry. A lost/unsettled outcome stays pending rather than
 risk a duplicate send. Corrupt saved state fails closed, never resets sequences.
 
+## Durable authenticated invocation
+
+For reconnect/restart-safe reporting use the existing stored observer identity
+and state via [stored-audit.md](stored-audit.md). The browser client below is
+connection-local: its runtime path and data do not survive disconnect. It is
+not a durable observer, even if a runtime is given a stable name.
+
 ## First-party browser face client
 
 Build inputs are this repository's `surfaces/browser-runtime/build.sh` (builds
