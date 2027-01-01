@@ -35,8 +35,7 @@
 //! that can show what it did not ask for puts `"news": true` into `ask`, and may then get
 //! `{"news": TEXT, "number": 0}`.
 //!
-//! A face that can run page tools puts `"tools": true` into `ask`. The model then plans with
-//! them over several steps: see `planner`. A new question ends the plan before it.
+//! A face that can run page tools puts `"tools": true` into `ask`: see `planner`.
 //!
 //! Optional `/data/settings.json` adds owner preferences to conversation rules: `name`
 //! uses the look-name grammar (24 characters); `about`, `pronouns`, `voice`, `personality`
@@ -54,7 +53,7 @@ use crate::talk::{
     NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url, detail_answer,
     read, split,
 };
-use crate::{act, apps, form_details, helpers, inbox, manifest, planner, primer};
+use crate::{act, apps, form_details, helpers, inbox, manifest, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -406,17 +405,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     continue;
                 }
                 if let Some(results) = asked.tool_result {
-                    // Only the face that was asked, for its latest question.
-                    let open = talk
-                        .waiting
-                        .iter_mut()
-                        .find(|w| OWNERS.contains(&kind) && w.from == from && w.number == number);
-                    if let Some(open) = open
-                        && let Some(plan) = &mut open.plan
-                        && let Some(id) = planner::ran(ctx, &manifest, plan, &results, event)?
-                    {
-                        open.id = id;
-                        keep(ctx, &talk)?;
+                    if OWNERS.contains(&kind) {
+                        let face = (from, number.into());
+                        planner::ran(ctx, &manifest, &mut talk, face, &results, event)?;
                     }
                     continue;
                 }
@@ -615,26 +606,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     let empty = Past::default();
                     // What they ask now replaces what this face's plan was doing.
                     if !turn.seen {
-                        interrupt(&mut talk, from, ctx.logical_time);
+                        planner::interrupt(&mut talk, from, ctx.logical_time);
                     }
                     let past = if scoped { &empty } else { &talk.past };
-                    let plans = turn.tools
-                        && OWNERS.contains(&kind)
-                        && !turn.seen
-                        && !turn.page.is_empty()
-                        && !picture
-                        && !tasks
-                        && form.is_none()
-                        && turn.avatar.is_none()
-                        && can(&manifest, "chat.step");
-                    let id = if plans {
-                        let (id, made) =
-                            planner::begin(ctx, &manifest, &rules, past, &turn, event)?;
-                        plan = Some(made);
-                        id
-                    } else {
-                        ask_model(ctx, &manifest, &rules, past, &turn, event)?
-                    };
+                    let may_plan = OWNERS.contains(&kind) && !picture && !tasks && form.is_none();
+                    let id;
+                    (id, plan) =
+                        planner::ask(ctx, &manifest, may_plan, &rules, past, &turn, event)?;
                     let said = match picture {
                         true => format!("{SHOWN}{}", turn.text),
                         false => turn.text,
@@ -685,7 +663,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let mut answers = Vec::new();
                 let mut consumed = false;
-                for mut outcome in inbox::news(ctx, &wanted)? {
+                for outcome in inbox::news(ctx, &wanted)? {
                     if audit_waiting.iter().any(|id| outcome["id"] == *id) {
                         crate::audit::settled(ctx, &manifest, &outcome, event)?;
                     }
@@ -693,33 +671,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         reply(ctx, &manifest, &open.from, open.number, body, event)?;
                         continue;
                     }
-                    let planning = talk
-                        .waiting
-                        .iter_mut()
-                        .find(|w| w.plan.is_some() && outcome["id"] == *w.id);
-                    if let Some(open) = planning
-                        && let Some(plan) = &mut open.plan
-                    {
-                        consumed = true;
-                        match planner::heard(ctx, &manifest, plan, &outcome, event)? {
-                            planner::Next::Asked(id) => {
-                                open.id = id;
-                                continue;
-                            }
-                            planner::Next::Run(calls) => {
-                                let (to, number) = (open.from.clone(), open.number.clone());
-                                let body = json!({"tools": calls});
-                                reply(ctx, &manifest, &to, number, body, event)?;
-                                continue;
-                            }
-                            planner::Next::Answer(mut last) => {
-                                last["id"] = outcome["id"].clone();
-                                outcome = last;
-                                // A plan that looked or acted has not only promised.
-                                open.acts &= !plan.used;
-                            }
-                        }
-                    }
+                    let Some(outcome) =
+                        planner::heard(ctx, &manifest, &mut talk, outcome, &mut consumed, event)?
+                    else {
+                        continue;
+                    };
                     form_details::came_back(ctx, &manifest, &outcome, event)?;
                     if !helpers.is_empty() {
                         helpers::came_back(ctx, &manifest, &outcome, event)?;
@@ -789,28 +745,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
 #[path = "cogent_history.rs"]
 mod history;
 use history::keep;
-#[path = "cogent_words.rs"]
-mod words;
-use words::{ended, in_front, only_promises};
-
-/// Ends the plan that this face had, and plans that were left behind long ago. What one
-/// had begun to do is remembered as unfinished.
-fn interrupt(talk: &mut Talk, face: &str, now: u64) {
-    let mut unfinished = Vec::new();
-    talk.waiting.retain(|w| {
-        let Some(plan) = &w.plan else { return true };
-        let drop = w.from == face || now.saturating_sub(plan.since) > planner::FORGET;
-        if drop && plan.acted && !w.store_scoped {
-            unfinished.push(w.said.clone());
-        }
-        !drop
-    });
-    for said in unfinished {
-        let answer = "(I was interrupted before I finished this. Some of it may be done.)";
-        talk.past.push((said, answer.to_owned()));
-        forget(&mut talk.past);
-    }
-}
+#[path = "cogent_chrome.rs"]
+mod chrome;
+use chrome::{ended, in_front};
+#[path = "planner.rs"]
+pub(crate) mod planner;
 
 fn came_back(talk: &mut Talk, outcome: &Value, now: u64) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;
@@ -903,6 +842,81 @@ fn came_back(talk: &mut Talk, outcome: &Value, now: u64) -> Option<(String, Valu
         body["saw"] = true.into();
     }
     Some((asked.from, asked.number, body))
+}
+
+/// Whether all that `say` does is announce something to do. It is narrow on purpose: a reply
+/// that also tells, asks, refuses or offers something stays as it is.
+fn only_promises(say: &str) -> bool {
+    const AGREES: [&str; 5] = ["okay", "ok", "sure", "got it", "on it"];
+    const OPENS: [&str; 6] = [
+        "i'll ",
+        "i will ",
+        "i'm going to ",
+        "i am going to ",
+        "i need to ",
+        "let me ",
+    ];
+    const DOES: [&str; 7] = [
+        "open", "switch", "change", "navigate", "go to", "observe", "do",
+    ];
+    if say.contains('?') {
+        return false;
+    }
+    let say = say.to_lowercase().replace('’', "'");
+    let mut sentences = say
+        .split(['.', '!', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !AGREES.contains(s))
+        .peekable();
+    sentences.peek().is_some()
+        && sentences.all(|mut s| {
+            for agrees in AGREES {
+                let rest = s.strip_prefix(agrees).and_then(|s| s.strip_prefix(", "));
+                s = rest.unwrap_or(s);
+            }
+            // "I can" also tells what is possible, so it has to speak of this moment.
+            let can = s.starts_with("i can ")
+                && [" now", " from here", " cleanly"]
+                    .iter()
+                    .any(|it| s.ends_with(it));
+            let action = if can {
+                s.strip_prefix("i can ")
+            } else {
+                OPENS.iter().find_map(|opening| s.strip_prefix(opening))
+            };
+            let action = action.map(|s| {
+                let s = s.strip_prefix("now ").unwrap_or(s);
+                s.strip_prefix("go ahead and ").unwrap_or(s)
+            });
+            // Recognize complete, small phrase shapes, not arbitrary text following
+            // an action verb. A trailing clause may be an offer or the answer itself.
+            let action = action.map(|s| s.strip_prefix("observe first, then i can ").unwrap_or(s));
+            action.is_some_and(|s| {
+                DOES.iter().any(|verb| {
+                    s.strip_prefix(verb)
+                        .and_then(|rest| rest.strip_prefix(' '))
+                        .is_some_and(promise_target)
+                })
+            })
+        })
+}
+
+// Deliberately recognize only a single name/pronoun with a few UI noun suffixes.
+// Anything more complex is left intact: inferring English clauses by excluding
+// words kept erasing conditional offers and answers. Missing a promise is safer.
+fn promise_target(mut target: &str) -> bool {
+    for suffix in [" now", " from here", " cleanly"] {
+        target = target.strip_suffix(suffix).unwrap_or(target);
+    }
+    target = target.strip_prefix("to ").unwrap_or(target);
+    target = target.strip_prefix("the ").unwrap_or(target);
+    for suffix in [" lane and its chat", " lane", " forge"] {
+        if let Some(name) = target.strip_suffix(suffix) {
+            target = name;
+            break;
+        }
+    }
+    !target.is_empty() && target.chars().all(char::is_alphanumeric)
 }
 
 fn can(manifest: &Value, capability: &str) -> bool {

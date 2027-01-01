@@ -3,8 +3,9 @@
 //! sends `{"tools": [{"id", "name", "args"}], "number": N}` with its `cogent.answer`, and the
 //! face sends `{"tool_result": {"results": [{"id", "result"}]}, "number": N}` back. Other
 //! faces, visitors and pictures keep the single call. Page content and results are information.
+use super::{Talk, forget, reply};
 use crate::act;
-use crate::talk::{ACTING, Past, Turn, messages, start};
+use crate::talk::{ACTING, Past, Turn, ask_model, messages, start};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -44,7 +45,7 @@ pub struct Plan {
     single: Option<String>,
 }
 
-pub enum Next {
+enum Next {
     /// The model was asked again, as the action with this id.
     Asked(String),
     /// The face is to run these calls.
@@ -53,22 +54,32 @@ pub enum Next {
     Answer(Value),
 }
 
-/// Asks the model for the first step. Returns the action's id.
-pub fn begin<H: Host>(
+/// Asks the model about a turn: with page tools if the face has them and `may_plan`, else in
+/// one call. Returns the action's id, and the plan that it starts.
+pub(super) fn ask<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
+    may_plan: bool,
     rules: &str,
     past: &Past,
     turn: &Turn,
     cause: &Event,
-) -> Result<(String, Plan), HostError> {
+) -> Result<(String, Option<Plan>), HostError> {
+    let plans = may_plan
+        && turn.tools
+        && !turn.seen
+        && !turn.page.is_empty()
+        && turn.avatar.is_none()
+        && super::can(manifest, "chat.step");
+    if !plans {
+        let id = ask_model(ctx, manifest, rules, past, turn, cause)?;
+        return Ok((id, None));
+    }
     let single = json!({"messages": messages(rules, past, turn)}).to_string();
     let mut all = messages(&format!("{rules}\n\n{}", RULES.trim()), past, turn);
     // The single call acts by writing lines. Here there are tools for that.
     if let Some(system) = all[0]["content"].as_str() {
-        let system = system
-            .replace(ACTING, "")
-            .replace(crate::cogent::APP_ACTS, "");
+        let system = system.replace(ACTING, "").replace(super::APP_ACTS, "");
         all[0]["content"] = system.into();
     }
     let mut plan = Plan {
@@ -78,7 +89,61 @@ pub fn begin<H: Host>(
         ..Plan::default()
     };
     let id = step(ctx, manifest, &mut plan, cause)?;
-    Ok((id, plan))
+    Ok((id, Some(plan)))
+}
+
+/// Ends the plan that this face had, and plans that were left behind long ago. What one
+/// had begun to do is remembered as unfinished.
+pub(super) fn interrupt(talk: &mut Talk, face: &str, now: u64) {
+    let mut unfinished = Vec::new();
+    talk.waiting.retain(|w| {
+        let Some(plan) = &w.plan else { return true };
+        let drop = w.from == face || now.saturating_sub(plan.since) > FORGET;
+        if drop && plan.acted && !w.store_scoped {
+            unfinished.push(w.said.clone());
+        }
+        !drop
+    });
+    for said in unfinished {
+        let answer = "(I was interrupted before I finished this. Some of it may be done.)";
+        talk.past.push((said, answer.to_owned()));
+        forget(&mut talk.past);
+    }
+}
+
+/// What became of an action, if it was a step of a plan: the plan goes on, or this returns
+/// the outcome to answer from. Any other outcome comes back as it is.
+pub(super) fn heard<H: Host>(
+    ctx: &mut Context<'_, H>,
+    manifest: &Value,
+    talk: &mut Talk,
+    outcome: Value,
+    consumed: &mut bool,
+    cause: &Event,
+) -> Result<Option<Value>, HostError> {
+    let open = talk.waiting.iter_mut().find(|w| outcome["id"] == *w.id);
+    let Some(open) = open else {
+        return Ok(Some(outcome));
+    };
+    let Some(plan) = &mut open.plan else {
+        return Ok(Some(outcome));
+    };
+    *consumed = true;
+    match next(ctx, manifest, plan, &outcome, cause)? {
+        Next::Asked(id) => open.id = id,
+        Next::Run(calls) => {
+            let body = json!({"tools": calls});
+            let number = open.number.clone();
+            reply(ctx, manifest, &open.from, number, body, cause)?;
+        }
+        Next::Answer(mut last) => {
+            // A plan that looked or acted has not only promised.
+            open.acts &= !plan.used;
+            last["id"] = outcome["id"].clone();
+            return Ok(Some(last));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the time or the tokens for tools are used up. It is asked before a request and
@@ -165,8 +230,8 @@ fn honest(plan: &Plan) -> Value {
     json!({"result": {"payload_json": json!({"text": text}).to_string()}})
 }
 
-/// What became of a step.
-pub fn heard<H: Host>(
+/// What follows from the outcome of a step.
+fn next<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
     plan: &mut Plan,
@@ -302,17 +367,26 @@ fn resume(plan: &mut Plan, results: &Value) {
     }
 }
 
-/// The face ran what it was asked. Returns the id of the next step, unless none was owed.
-pub fn ran<H: Host>(
+/// The face ran what it was asked, for its latest question.
+pub(super) fn ran<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
-    plan: &mut Plan,
+    talk: &mut Talk,
+    (from, number): (&str, Value),
     results: &Value,
     cause: &Event,
-) -> Result<Option<String>, HostError> {
-    if plan.calls.is_empty() {
-        return Ok(None);
+) -> Result<(), HostError> {
+    let open = talk
+        .waiting
+        .iter_mut()
+        .find(|w| w.from == from && w.number == number);
+    if let Some(open) = open
+        && let Some(plan) = &mut open.plan
+        && !plan.calls.is_empty()
+    {
+        resume(plan, results);
+        open.id = step(ctx, manifest, plan, cause)?;
+        super::keep(ctx, talk)?;
     }
-    resume(plan, results);
-    step(ctx, manifest, plan, cause).map(Some)
+    Ok(())
 }

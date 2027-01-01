@@ -158,7 +158,7 @@ fn it_queries_acts_checks_again_and_fixes_what_was_left() {
 fn it_stops_at_the_step_limit_and_says_so() {
     let mut f = fake();
     let mut asked = asks(&mut f, 1, "Keep looking.", true);
-    for n in 1..crate::planner::MAX_STEPS {
+    for n in 1..crate::cogent::planner::MAX_STEPS {
         assert_eq!(request(&asked)["tools"].as_array().unwrap().len(), 5);
         let id = format!("c{n}");
         let call = model(&mut f, &asked, calls(&[(&id, "page_describe", json!({}))]));
