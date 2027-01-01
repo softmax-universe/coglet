@@ -1,0 +1,109 @@
+//! Cancellation and deadline-bounded dispatch for desktop computer-use calls.
+use super::bridge::Bridge;
+use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
+use tokio::sync::Notify;
+
+/// Kept free after a desktop computer-use call so the planner still has room to answer.
+const AFTER_DESKTOP: Duration = Duration::from_secs(15);
+/// Maximum wait for a single long-running shell/AppleScript call.
+const DESKTOP_LONG_REPLY: Duration = Duration::from_secs(125);
+/// Maximum wait for standard desktop computer-use calls (fs/screen/ax/gui).
+const DESKTOP_REPLY: Duration = Duration::from_secs(60);
+
+pub(super) fn desktop_wait(cap: &str, left: Duration) -> Option<Duration> {
+    let usable = left.saturating_sub(AFTER_DESKTOP);
+    let longest = if cap.starts_with("shell.") || cap == "applescript.run" {
+        DESKTOP_LONG_REPLY
+    } else {
+        DESKTOP_REPLY
+    };
+    (usable >= Duration::from_secs(1)).then(|| usable.min(longest))
+}
+
+fn bind_turn_call(call: &mut Value, turn: &str, wait: Duration) {
+    call["turn_id"] = json!(turn);
+    call["expires_at"] = json!(
+        (std::time::SystemTime::now() + wait)
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64()
+    );
+}
+
+pub(super) struct CancelOnDrop {
+    stopped: Arc<AtomicBool>,
+    notify: Option<Arc<Notify>>,
+}
+impl CancelOnDrop {
+    pub(super) fn new(stopped: Arc<AtomicBool>) -> Self {
+        Self {
+            stopped,
+            notify: None,
+        }
+    }
+    pub(super) fn with_notify(stopped: Arc<AtomicBool>, notify: Arc<Notify>) -> Self {
+        Self {
+            stopped,
+            notify: Some(notify),
+        }
+    }
+}
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+        if let Some(notify) = &self.notify {
+            notify.notify_waiters();
+        }
+    }
+}
+
+pub(super) async fn dispatch(
+    bridge: &Bridge,
+    cap: &str,
+    mut call: Value,
+    app_turn: &str,
+    deadline: Instant,
+    stopped: &AtomicBool,
+    stop_notify: &Notify,
+    concurrent: bool,
+    unanswered: &mut bool,
+) -> Result<Value, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let Some(wait) = desktop_wait(cap, left) else {
+        return Ok(json!({"kind": "tool_result", "result": {"error": "deadline_exceeded"}}));
+    };
+    if !concurrent && *unanswered {
+        return Ok(json!({"kind": "tool_result", "result": {"error": "not_sent"}}));
+    }
+    bind_turn_call(&mut call, app_turn, wait);
+    let mut reply = bridge.request("computer", call).await?;
+    let notified = stop_notify.notified();
+    tokio::pin!(notified);
+    notified.as_mut().enable();
+    if stopped.load(Ordering::Acquire) {
+        bridge.send_cancel("computer", app_turn).await;
+        return Err("turn cancelled".to_owned());
+    }
+    tokio::select! {
+        biased;
+        _ = &mut notified => {
+            bridge.send_cancel("computer", app_turn).await;
+            Err("turn cancelled".to_owned())
+        }
+        answer = reply.next_within(wait) => match answer {
+            Ok(value) => Ok(value),
+            Err(err) if err == "domain reply timeout" => {
+                if !concurrent {
+                    *unanswered = true;
+                }
+                Ok(json!({"kind": "tool_result", "result": {"error": "deadline_exceeded"}}))
+            }
+            Err(err) => Err(err),
+        }
+    }
+}

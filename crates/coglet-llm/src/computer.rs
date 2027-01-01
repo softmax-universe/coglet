@@ -3,221 +3,25 @@ use crate::Result;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
+mod capabilities;
 pub mod context;
+pub mod desktop;
 pub mod private;
 pub mod progress;
 pub mod skills;
 pub mod web;
+pub use capabilities::CAPABILITIES;
+pub use desktop::{is_concurrent_tool, is_desktop_computer_use};
 /// Puts text on the Mac's clipboard. Like every tool that changes something on the Mac, it is
 /// refused once a turn has read a page or private things.
-const CLIPBOARD: &str = "clipboard.write";
+pub(crate) const CLIPBOARD: &str = "clipboard.write";
 /// Its name for the model.
 const CLIPBOARD_TOOL: &str = "clipboard_write";
-pub const CAPABILITIES: &[&str] = &[
-    context::CAPABILITY,
-    "screen.active_window",
-    "overlay.image",
-    "overlay.card",
-    "overlay.clear",
-    "macos.open_file",
-    "web.search",
-    "web.search_images",
-    "web.search_videos",
-    "web.fetch",
-    "web_page.describe",
-    "web_page.act",
-    "display.show",
-    "display.show_code",
-    "display.show_diff",
-    "display.append_log",
-    "display.diff_decisions",
-    "display.show_map",
-    "display.update_map",
-    "display.stage_files",
-    "display.pin_widget",
-    "display.update_widget",
-    "display.draw",
-    "display.read_whiteboard",
-    "display.open_live_stream",
-    "display.kinds",
-    "display.present",
-    "display.update_presentation",
-    "display.show_ui",
-    "display.update_ui",
-    "display.edit_image",
-    "display.annotate_image",
-    "media.generate_image",
-    "media.edit_image",
-    "display.close",
-    "display.list",
-    "display.show_3d",
-    "display.update_3d",
-    "display.show_audio",
-    "display.seek_audio",
-    "display.show_pdf",
-    "display.update_pdf",
-    "display.annotate_screen",
-    "display.clear_annotations",
-    "apps.launch",
-    "apps.quit",
-    "screen_share.connect",
-    "music.now_playing",
-    "music.control",
-    "music.play",
-    "system.volume",
-    "window.arrange",
-    "system.battery_disk",
-    "applescript.search_notes",
-    "applescript.create_note",
-    "applescript.finder_selection",
-    "applescript.unread_mail",
-    "reminders.set",
-    "reminders.list",
-    "reminders.cancel",
-    private::EVENTS,
-    private::SLACK,
-    private::GITHUB,
-    private::GMAIL,
-    CLIPBOARD,
-    private::FILES,
-    "media.generate_video",
-    "media.generate_audio",
-    "browser.open",
-    "browser.use_open_tab",
-    "browser.continue_tab",
-    "browser.list_tabs",
-    "browser.arrange_tabs",
-    "browser.media",
-    "browser.picture",
-    "browser.save_text",
-    "browser.watch",
-    "browser.watches",
-    "browser.print",
-    "browser.load_more",
-    "browser.aloud",
-    "browser.snapshot",
-    "browser.extract",
-    "browser.query",
-    "browser.edit",
-    "browser.kept",
-    "browser.batch",
-    "browser.keep",
-    "browser.close",
-    "browser.downloads",
-    "browser.bookmarks",
-    "browser.history",
-    "browser.cookies",
-    "browser.start_download",
-    "browser.add_bookmark",
-    "browser.delete_cookies",
-    "browser.add_script",
-    "browser.attach_file",
-    browser::TASK,
-    "shell.exec",
-    "shell.start",
-    "shell.read",
-    "shell.write",
-    "shell.kill",
-    "applescript.run",
-    "fs.read",
-    "fs.write",
-    "fs.edit",
-    "fs.list",
-    "fs.search",
-    "fs.stat",
-    "fs.move",
-    "screen.capture",
-    "screen.watch_start",
-    "screen.watch_stop",
-    "screen.watch_status",
-    "screen.diff",
-    "macos.ax_tree",
-    "macos.ax_query",
-    "macos.ax_action",
-    "macos.step",
-    "macos.menus",
-    "macos.shortcuts",
-    "macos.notify",
-    "macos.spotlight",
-    "apps.list",
-    "window.list",
-    "window.control",
-    "clipboard.read",
-];
-/// Capabilities that activate the extended desktop computer-use budget.
-pub fn is_desktop_computer_use(cap: &str) -> bool {
-    matches!(
-        cap,
-        "shell.exec"
-            | "shell.start"
-            | "shell.read"
-            | "shell.write"
-            | "shell.kill"
-            | "applescript.run"
-            | "fs.read"
-            | "fs.write"
-            | "fs.edit"
-            | "fs.list"
-            | "fs.search"
-            | "fs.stat"
-            | "fs.move"
-            | "screen.capture"
-            | "screen.watch_start"
-            | "screen.watch_stop"
-            | "screen.watch_status"
-            | "screen.diff"
-            | "macos.ax_tree"
-            | "macos.ax_query"
-            | "macos.ax_action"
-            | "macos.step"
-            | "macos.menus"
-            | "macos.shortcuts"
-            | "macos.notify"
-            | "macos.spotlight"
-            | "apps.list"
-            | "window.list"
-            | "window.control"
-            | "clipboard.read"
-    )
-}
-/// Computer-use tools that run on the app's concurrent lane and do not head-of-line block
-/// browser calls when they time out.
-pub fn is_concurrent_tool(cap: &str) -> bool {
-    matches!(
-        cap,
-        "shell.exec"
-            | "shell.start"
-            | "shell.read"
-            | "shell.write"
-            | "shell.kill"
-            | "applescript.run"
-            | "fs.read"
-            | "fs.write"
-            | "fs.edit"
-            | "fs.list"
-            | "fs.search"
-            | "fs.stat"
-            | "fs.move"
-            | "screen.capture"
-            | "screen.watch_start"
-            | "screen.watch_stop"
-            | "screen.watch_status"
-            | "screen.diff"
-            | "macos.ax_tree"
-            | "macos.ax_query"
-            | "apps.list"
-            | "window.list"
-            | "clipboard.read"
-            | "macos.spotlight"
-    )
-}
 /// Model rounds and tool calls for a turn. Chrome and desktop computer-use turns get more.
 const ROUNDS: usize = 5;
 const CALLS: usize = 8;
 const BROWSER_ROUNDS: usize = 24;
 const BROWSER_CALLS: usize = 32;
-const DESKTOP_ROUNDS: usize = 32;
-const DESKTOP_CALLS: usize = 48;
 /// Rounds or calls left at which a Chrome turn is told to hurry.
 const FEW_LEFT: usize = 8;
 /// Time left at which a Chrome turn must answer instead of taking another step.
@@ -742,10 +546,10 @@ impl Planner {
             self.deadline
                 .is_some_and(|d| d.saturating_duration_since(Instant::now()) < wrap_up_at)
         };
-        let max_rounds = DESKTOP_ROUNDS.max(BROWSER_ROUNDS);
+        let max_rounds = desktop::ROUNDS.max(BROWSER_ROUNDS);
         for round in 1..=max_rounds {
             let round_limit = if desktop_used {
-                DESKTOP_ROUNDS
+                desktop::ROUNDS
             } else if session.used() {
                 BROWSER_ROUNDS
             } else {
@@ -755,7 +559,7 @@ impl Planner {
                 break;
             }
             let call_limit = if desktop_used {
-                DESKTOP_CALLS
+                desktop::CALLS
             } else if session.used() {
                 BROWSER_CALLS
             } else {
@@ -929,7 +733,7 @@ impl Planner {
                 let is_browser = browser::is_browser(cap);
                 let is_desktop = is_desktop_computer_use(cap);
                 let max_calls = if desktop_used || is_desktop {
-                    DESKTOP_CALLS
+                    desktop::CALLS
                 } else {
                     BROWSER_CALLS
                 };
@@ -946,10 +750,7 @@ impl Planner {
                 let raw = call["function"]["arguments"]
                     .as_str()
                     .ok_or_else(|| refused("invalid tool arguments"))?;
-                let desktop_long = matches!(
-                    cap,
-                    "fs.write" | "fs.edit" | "shell.exec" | "applescript.run"
-                );
+                let desktop_long = desktop::is_long_arg_tool(cap);
                 let long = matches!(cap, "browser.edit" | "browser.save_text") || desktop_long;
                 let display = matches!(
                     cap,
@@ -990,7 +791,7 @@ impl Planner {
                         } else if copies {
                             "The copy call was cut off; the clipboard was not changed. Send the complete call again with more room now (text at most 8192 UTF-8 bytes). If still too long, shorten it."
                         } else if desktop_long {
-                            "That desktop call was cut off, so nothing was run or written. Send a smaller call or split it into steps; there is more room now."
+                            desktop::CUTOFF_NOTE
                         } else if cap == "browser.edit" {
                             "That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."
                         } else {
