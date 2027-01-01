@@ -14,6 +14,7 @@ mod chrome;
 mod cleaner;
 pub mod clock;
 pub mod cogent;
+mod desktop_call;
 mod dispatcher;
 mod media_call;
 mod page;

@@ -38,7 +38,7 @@ class DisplayToolCatalogTests(unittest.TestCase):
             registered.update(re.findall(r'PluginTool\s*\(\s*name:\s*"(display\.[^"]+)"',
                                          path.read_text()))
         self.assertTrue(registered, "no display registrations found")
-        computer = (ROOT / "crates/coglet-llm/src/computer.rs").read_text()
+        computer = (ROOT / "crates/coglet-llm/src/computer/capabilities.rs").read_text()
         capabilities = re.search(r"pub const CAPABILITIES: [^=]*= &\[(.*?)\n\];", computer, re.S)
         self.assertIsNotNone(capabilities, "CAPABILITIES not found")
         admitted = set(re.findall(r'"(display\.[^"]+)"', capabilities[1]))

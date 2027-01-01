@@ -3,118 +3,21 @@ use crate::Result;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
+mod capabilities;
 pub mod context;
+pub mod desktop;
 pub mod private;
 pub mod progress;
 pub mod skills;
 pub mod web;
+pub use capabilities::CAPABILITIES;
+pub use desktop::{is_concurrent_tool, is_desktop_computer_use};
 /// Puts text on the Mac's clipboard. Like every tool that changes something on the Mac, it is
 /// refused once a turn has read a page or private things.
-const CLIPBOARD: &str = "clipboard.write";
+pub(crate) const CLIPBOARD: &str = "clipboard.write";
 /// Its name for the model.
 const CLIPBOARD_TOOL: &str = "clipboard_write";
-pub const CAPABILITIES: &[&str] = &[
-    context::CAPABILITY,
-    "screen.active_window",
-    "overlay.image",
-    "overlay.card",
-    "overlay.clear",
-    "macos.open_file",
-    "web.search",
-    "web.search_images",
-    "web.search_videos",
-    "web.fetch",
-    "web_page.describe",
-    "web_page.act",
-    "display.show",
-    "display.show_code",
-    "display.show_diff",
-    "display.append_log",
-    "display.diff_decisions",
-    "display.show_map",
-    "display.update_map",
-    "display.stage_files",
-    "display.pin_widget",
-    "display.update_widget",
-    "display.draw",
-    "display.read_whiteboard",
-    "display.open_live_stream",
-    "display.kinds",
-    "display.present",
-    "display.update_presentation",
-    "display.show_ui",
-    "display.update_ui",
-    "display.edit_image",
-    "display.annotate_image",
-    "media.generate_image",
-    "media.edit_image",
-    "display.close",
-    "display.list",
-    "display.show_3d",
-    "display.update_3d",
-    "display.show_audio",
-    "display.seek_audio",
-    "display.show_pdf",
-    "display.update_pdf",
-    "display.annotate_screen",
-    "display.clear_annotations",
-    "apps.launch",
-    "apps.quit",
-    "screen_share.connect",
-    "music.now_playing",
-    "music.control",
-    "music.play",
-    "system.volume",
-    "window.arrange",
-    "system.battery_disk",
-    "applescript.search_notes",
-    "applescript.create_note",
-    "applescript.finder_selection",
-    "applescript.unread_mail",
-    "reminders.set",
-    "reminders.list",
-    "reminders.cancel",
-    private::EVENTS,
-    private::SLACK,
-    private::GITHUB,
-    private::GMAIL,
-    CLIPBOARD,
-    private::FILES,
-    "media.generate_video",
-    "media.generate_audio",
-    "browser.open",
-    "browser.use_open_tab",
-    "browser.continue_tab",
-    "browser.list_tabs",
-    "browser.arrange_tabs",
-    "browser.media",
-    "browser.picture",
-    "browser.save_text",
-    "browser.watch",
-    "browser.watches",
-    "browser.print",
-    "browser.load_more",
-    "browser.aloud",
-    "browser.snapshot",
-    "browser.extract",
-    "browser.query",
-    "browser.edit",
-    "browser.kept",
-    "browser.batch",
-    "browser.keep",
-    "browser.close",
-    "browser.downloads",
-    "browser.bookmarks",
-    "browser.history",
-    "browser.cookies",
-    "browser.start_download",
-    "browser.add_bookmark",
-    "browser.delete_cookies",
-    "browser.add_script",
-    "browser.attach_file",
-    browser::TASK,
-];
-/// Model rounds and tool calls for a turn. A turn that uses Chrome gets more.
+/// Model rounds and tool calls for a turn. Chrome and desktop computer-use turns get more.
 const ROUNDS: usize = 5;
 const CALLS: usize = 8;
 const BROWSER_ROUNDS: usize = 24;
@@ -617,6 +520,8 @@ impl Planner {
         });
         let mut calls = 0;
         let mut read_private = false;
+        let mut read_external_private = false;
+        let mut desktop_used = false;
         let mut web = web::Read::default();
         let mut warned = false;
         let mut session = browser::Session::new(now);
@@ -631,32 +536,52 @@ impl Planner {
         // Set by a call that was cut off, which then gets room.
         let mut writing: u32 = 0;
         // The last long reply must leave time for the answer after it.
-        let wrap_up_at = if edits { LONG_WAIT + REPLY } else { WRAP_UP };
         let mut code_calls = browser::code::CALLS;
-        let near_end = || {
+        let near_end = |desktop: bool| {
+            let wrap_up_at = if edits || desktop {
+                LONG_WAIT + REPLY
+            } else {
+                WRAP_UP
+            };
             self.deadline
                 .is_some_and(|d| d.saturating_duration_since(Instant::now()) < wrap_up_at)
         };
-        for round in 1..=BROWSER_ROUNDS {
-            if round > ROUNDS + skill_rounds && !session.used() {
+        let max_rounds = desktop::ROUNDS.max(BROWSER_ROUNDS);
+        for round in 1..=max_rounds {
+            let round_limit = if desktop_used {
+                desktop::ROUNDS
+            } else if session.used() {
+                BROWSER_ROUNDS
+            } else {
+                ROUNDS + skill_rounds
+            };
+            if round > round_limit {
                 break;
             }
-            // A long Chrome task ends with an honest answer, not a dropped turn.
+            let call_limit = if desktop_used {
+                desktop::CALLS
+            } else if session.used() {
+                BROWSER_CALLS
+            } else {
+                CALLS
+            };
+            let extended = session.used() || desktop_used;
+            // A long Chrome or desktop task ends with an honest answer, not a dropped turn.
             let wrap_up =
-                session.used() && (round == BROWSER_ROUNDS || calls >= BROWSER_CALLS || near_end());
+                extended && (round == round_limit || calls >= call_limit || near_end(desktop_used));
             if wrap_up {
                 messages.push(json!({"role":"system","content":browser::prompt::LAST_ROUND}));
-            } else if session.used()
+            } else if extended
                 && !warned
-                && (BROWSER_ROUNDS - round).min(BROWSER_CALLS.saturating_sub(calls)) <= FEW_LEFT
+                && (round_limit - round).min(call_limit.saturating_sub(calls)) <= FEW_LEFT
             {
                 warned = true;
                 messages.push(json!({"role":"system","content":browser::prompt::FEW_LEFT}));
             }
-            // A browser task needs room for long steps and a written-out answer.
-            let long = session.used() || skills.used() || writing > 0;
-            // Edits hold the text or the parts of a page, written out.
-            let most = writing.max(match (long, edits) {
+            // A browser or desktop task needs room for long steps and a written-out answer.
+            let long = extended || skills.used() || writing > 0;
+            // Edits and desktop file/shell calls hold larger payloads.
+            let most = writing.max(match (long, edits || desktop_used) {
                 (true, true) => LONG_REPLY,
                 (true, false) => 2048,
                 _ => 512,
@@ -695,11 +620,13 @@ impl Planner {
                 .client
                 .post(&self.endpoint)
                 .bearer_auth(key)
-                .timeout(if (long && edits || writing > 0) && !wrap_up {
-                    LONG_WAIT
-                } else {
-                    REPLY
-                })
+                .timeout(
+                    if (long && (edits || desktop_used) || writing > 0) && !wrap_up {
+                        LONG_WAIT
+                    } else {
+                        REPLY
+                    },
+                )
                 .json(&request)
                 .send()
                 .map_err(|_| "planner transport failed")?;
@@ -780,6 +707,7 @@ impl Planner {
             if skills.can_read() && pending.iter().all(is_skill) {
                 skill_rounds += 1;
             }
+            let mut screen_pictures = Vec::new();
             for call in pending {
                 let refused = |reason: &str| {
                     self.trace(
@@ -803,14 +731,27 @@ impl Planner {
                     None => return Err(refused("unknown tool call")),
                 };
                 let is_browser = browser::is_browser(cap);
-                let over = calls > BROWSER_CALLS;
-                if calls > CALLS && !is_browser && !code && !session.used() {
+                let is_desktop = is_desktop_computer_use(cap);
+                let max_calls = if desktop_used || is_desktop {
+                    desktop::CALLS
+                } else {
+                    BROWSER_CALLS
+                };
+                let over = calls > max_calls;
+                if calls > CALLS
+                    && !is_browser
+                    && !is_desktop
+                    && !code
+                    && !session.used()
+                    && !desktop_used
+                {
                     return Err(refused("planner tool budget exceeded"));
                 }
                 let raw = call["function"]["arguments"]
                     .as_str()
                     .ok_or_else(|| refused("invalid tool arguments"))?;
-                let long = matches!(cap, "browser.edit" | "browser.save_text");
+                let desktop_long = desktop::is_long_arg_tool(cap);
+                let long = matches!(cap, "browser.edit" | "browser.save_text") || desktop_long;
                 let display = matches!(
                     cap,
                     "display.show"
@@ -849,6 +790,8 @@ impl Planner {
                             "The display call was cut off; no window was opened or replaced. Send the complete call again with more room now (text at most 8192 UTF-8 bytes; table as TSV). If still too long, shorten it."
                         } else if copies {
                             "The copy call was cut off; the clipboard was not changed. Send the complete call again with more room now (text at most 8192 UTF-8 bytes). If still too long, shorten it."
+                        } else if desktop_long {
+                            desktop::CUTOFF_NOTE
                         } else if cap == "browser.edit" {
                             "That edit was too long to write in one reply, so nothing was changed. Send a smaller part, then go on with the next."
                         } else {
@@ -876,12 +819,19 @@ impl Planner {
                 });
                 let called = Instant::now();
                 let mut dispatched = false;
+                let private_refused = if read_external_private {
+                    !private::allowed_after(cap)
+                } else if read_private {
+                    !private::allowed_after_local(cap)
+                } else {
+                    false
+                };
                 let result = if over {
                     json!({"error":"tool_budget_exceeded","note":"Answer now."})
                 } else if skill && web.allows(cap, &args) {
                     // Our own text, so it is fine after a page has been read.
                     skills.answer(name, &args)
-                } else if read_private && !private::allowed_after(cap) {
+                } else if private_refused {
                     json!({"error":"refused","note":private::REFUSED})
                 } else if !web.allows(cap, &args) {
                     json!({"error":"refused","note":web.refusal()})
@@ -891,7 +841,7 @@ impl Planner {
                         if !active() {
                             return Some(browser::code::Stop::Cancelled);
                         }
-                        near_end().then_some(browser::code::Stop::Time)
+                        near_end(desktop_used).then_some(browser::code::Stop::Time)
                     };
                     browser::code::run_traced(
                         &args,
@@ -929,10 +879,22 @@ impl Planner {
                     }
                 } else {
                     dispatched = true;
-                    let result = execute(cap, args)?;
-                    read_private |= private::read(cap, &result);
-                    web.record(cap, &result);
-                    result
+                    if is_desktop {
+                        desktop_used = true;
+                    }
+                    let raw_result = execute(cap, args)?;
+                    read_private |= private::read(cap, &raw_result);
+                    read_external_private |= private::read_external(cap, &raw_result);
+                    web.record(cap, &raw_result);
+                    if cap == "screen.capture" {
+                        let (stripped, picture) = browser::media::screen_picture(&raw_result);
+                        if let Some(picture) = picture {
+                            screen_pictures.push(picture);
+                        }
+                        stripped
+                    } else {
+                        raw_result
+                    }
                 };
                 if browser::PAGE_KEYS
                     .iter()
@@ -965,6 +927,11 @@ impl Planner {
                 messages.push(json!({"role":"tool","tool_call_id":call["id"],"content":encoded}));
             }
             browser::media::show(&mut messages, std::mem::take(&mut session.pictures));
+            browser::media::show_with_header(
+                &mut messages,
+                screen_pictures,
+                browser::media::SCREEN_HEADER,
+            );
             browser::trim(&mut messages, &mut pages);
         }
         Err("planner step budget exceeded".into())

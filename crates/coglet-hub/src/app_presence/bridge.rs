@@ -1,5 +1,7 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
-use super::resources::{AdapterResource, MAX_RESOURCE_REPLY, validate_catalog, validate_resources};
+use super::resources::{
+    AdapterResource, MAX_RESOURCE_REPLY, validate_and_filter_catalog, validate_resources,
+};
 use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
 use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
@@ -159,6 +161,15 @@ impl Bridge {
             })
         })
     }
+    /// Best-effort turn cancellation frame over `domains.sock` so the app can abort
+    /// in-flight tasks and tear down child process groups for `turn_id`.
+    pub async fn send_cancel(&self, domain: &str, turn_id: &str) {
+        if let Ok(peer) = self.peer(domain) {
+            let _ = peer
+                .sender
+                .try_send(json!({"kind": "cancel", "turn_id": turn_id}));
+        }
+    }
     pub async fn request(&self, domain: &str, mut request: Value) -> Result<Reply, String> {
         if !request.is_object() {
             return Err("invalid domain request".into());
@@ -270,11 +281,11 @@ impl Bridge {
                 .map_err(|_| "account write failed")?;
             return Ok(());
         }
-        let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
+        let mut reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
         if reg.kind != "register" {
             return Err("invalid registration".into());
         }
-        validate_catalog(&reg.domain, &reg.catalog)?;
+        validate_and_filter_catalog(&reg.domain, &mut reg.catalog)?;
         validate_resources(&reg.docs)?;
         validate_resources(&reg.skills)?;
         // Start the nonblocking credential probe without delaying registration.
