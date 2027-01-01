@@ -150,9 +150,18 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   $("look-save").addEventListener("click", async () => {
     busy = true; enabled(); say("Saving…");
     try {
-      const answer = await fetch(ROUTE, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) });
+      const payload = {
+        avatar: draft.avatar, colors: draft.colors, outfit: draft.outfit,
+        ...(typeof saved.revision === "number" ? { if_revision: saved.revision } : {}),
+      };
+      const answer = await fetch(ROUTE, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      if (answer.status === 409) {
+        saved = { ...DEFAULT, ...await answer.json() }; show();
+        say("Your Cogent's looks changed elsewhere. Your draft is still here; try Save again.");
+        return;
+      }
       if (!answer.ok) throw new Error();
-      saved = await answer.json(); draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
+      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
     } catch { say("Not saved. Your changes are still here; try Save again."); }
     finally { busy = false; enabled(); }
   });

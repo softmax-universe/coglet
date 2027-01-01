@@ -13,13 +13,27 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const root = new URL("../", import.meta.url), models = mkdtempSync(`${tmpdir()}/bears-`);
 execFileSync(process.execPath, [fileURLToPath(new URL("bear-models.mjs", import.meta.url)), models]);
 let solid = false; // Without the models the page shows the compact bears, the fallback.
-let saved = { avatar: "classic", colors: "original", outfit: null }, refuse = false;
+let saved = { avatar: "classic", colors: "original", outfit: null, explicit: false, revision: 0 }, refuse = false;
+const ALLOWED_PUT_KEYS = new Set(["if_revision", "avatar", "colors", "outfit"]);
 const server = createServer(async (req, res) => {
   if (req.url === "/v1/connect/appearance") {
     if (req.method === "PUT") {
       if (refuse) return res.writeHead(503).end();
       let body = ""; for await (const part of req) body += part;
-      saved = JSON.parse(body);
+      const change = JSON.parse(body);
+      for (const key of Object.keys(change)) {
+        if (!ALLOWED_PUT_KEYS.has(key)) return res.writeHead(422, { "content-type": "application/json" }).end(JSON.stringify({ error: `unknown field ${key}` }));
+      }
+      if (change.if_revision !== undefined && change.if_revision !== saved.revision) {
+        return res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify(saved));
+      }
+      saved = {
+        avatar: change.avatar ?? saved.avatar,
+        colors: change.colors ?? saved.colors,
+        outfit: change.outfit !== undefined ? change.outfit : saved.outfit,
+        explicit: true,
+        revision: saved.revision + 1,
+      };
     }
     return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(saved));
   }
@@ -110,7 +124,7 @@ try {
     assert.equal(await page.locator('#look-avatar [aria-checked=true]').getAttribute('data-value'), 'purl');
     refuse = false; await page.locator('#look-save').click();
     await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
-    assert.deepEqual(saved, { avatar: 'purl', colors: 'sunshine', outfit: null });
+    assert.deepEqual(saved, { avatar: 'purl', colors: 'sunshine', outfit: null, explicit: true, revision: 1 });
     // The corner bear is smaller in Customize: compare it at its Talk size.
     await page.getByRole('tab', { name: 'Talk', exact: true }).click(); await page.waitForTimeout(600);
     assert.notEqual(await corner(), firstCorner, 'saved bear AND scheme reach the real corner');
