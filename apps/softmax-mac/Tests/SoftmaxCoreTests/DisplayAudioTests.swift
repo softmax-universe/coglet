@@ -111,7 +111,7 @@ import XCTest
     func testRouterKnowsEveryDisplayTool() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let planner = try String(contentsOf: root.appendingPathComponent("crates/coglet-llm/src/computer.rs"),
+        let planner = try String(contentsOf: root.appendingPathComponent("crates/coglet-llm/src/computer/capabilities.rs"),
                                  encoding: .utf8)
         for name in DisplayTools.toolNames { XCTAssertTrue(planner.contains("\"\(name)\","), name) }
     }

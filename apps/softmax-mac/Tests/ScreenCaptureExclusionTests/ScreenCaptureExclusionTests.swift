@@ -1479,10 +1479,11 @@ final class ComputerScreenshotTests: XCTestCase {
         return try LiveScreenCaptureKitProvider.encode(cgImage: image, mime: .jpeg, jpegQuality: 0.95)
     }
 
-    private func adapter(enabled: Bool, app: String = "com.apple.Terminal", limit: Int = 30) throws
+    private func makeAdapter(enabled: Bool, app: String = "com.apple.Terminal", limit: Int = 30,
+                             width: Int = 1536, height: Int = 960) throws
         -> ScreenCaptureAdapter {
         let bounds = try RectPx(displayID: 5, x: 0, y: 0, width: 1440, height: 900, scaleMilli: 2000)
-        let data = try noise(width: 1536, height: 960)
+        let data = try noise(width: width, height: height)
         return ScreenCaptureAdapter(isCaptureEnabled: enabled,
             permissionProvider: MockPermissionProvider(granted: true),
             windowProvider: MockWindowMetadataProvider(metadata: ActiveWindowMetadata(displayID: 5,
@@ -1499,7 +1500,7 @@ final class ComputerScreenshotTests: XCTestCase {
     }
 
     func testAPictureFitsTheLimitAndNothingStaysCached() async throws {
-        let adapter = try adapter(enabled: true)
+        let adapter = try makeAdapter(enabled: true)
         let shot = try await take(adapter)
         XCTAssertLessThanOrEqual(shot.picture.base64.utf8.count, ScreenPictureEncoder.maxBase64Bytes)
         let decoded = try XCTUnwrap(Data(base64Encoded: shot.picture.base64))
@@ -1523,7 +1524,7 @@ final class ComputerScreenshotTests: XCTestCase {
     }
 
     func testOffOrPrivateTakesNoPicture() async throws {
-        for adapter in [try adapter(enabled: false), try adapter(enabled: true, app: "com.bitwarden.desktop")] {
+        for adapter in [try makeAdapter(enabled: false), try makeAdapter(enabled: true, app: "com.bitwarden.desktop")] {
             do {
                 _ = try await take(adapter)
                 XCTFail("expected permissionDenied")
@@ -1532,7 +1533,7 @@ final class ComputerScreenshotTests: XCTestCase {
     }
 
     func testTheRaisedRateLimitIsStillALimit() async throws {
-        let adapter = try adapter(enabled: true, limit: 5)
+        let adapter = try makeAdapter(enabled: true, limit: 5, width: 64, height: 64)
         for _ in 0..<5 { _ = try await take(adapter) }
         do {
             _ = try await take(adapter)

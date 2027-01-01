@@ -141,7 +141,7 @@ extension ShellModel {
                 let file = try SafeWorkspaceFileOpener.validate(path: path, image: true)
                 let decoded = try await Task.detached { try OverlayImageDecoder.decode(file) }.value
                 guard hubConnection?.isLocalManaged == true, hubConnection?.state == .connected,
-                      runtime.state == .stopped else { throw HubError.unavailable }
+                      runtime.state == .stopped, !Task.isCancelled else { throw HubError.unavailable }
                 let card: CBORValue = .map([
                     .init("id", .text(id)), .init("display_id", .unsigned(display)),
                     .init("x_milli", .unsigned(UInt64(x))), .init("y_milli", .unsigned(UInt64(y))),
