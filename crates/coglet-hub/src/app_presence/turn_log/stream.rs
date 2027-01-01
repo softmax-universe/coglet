@@ -80,6 +80,7 @@ const ERRORS: &[&str] = &[
     "deadline_exceeded",
     "declined",
     "invalid_argument",
+    "invalid_plan",
     "not_found",
     "not_sent",
     "refused",
@@ -235,6 +236,44 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    #[test]
+    fn a_domains_steps_are_kept_and_leave_only_as_fixed_codes() {
+        let root = tempfile::tempdir().unwrap();
+        let logs = Logs::start(root.path().to_owned(), None).unwrap();
+        let log = logs.begin("synthetic");
+        log.set("route", json!("minecraft"));
+        for frame in [
+            json!({"tool": "web.search", "error": "invalid_plan", "took_ms": 30}),
+            json!({"tool": "mine_block2", "error": "no_path", "args": {"at": "home"}}),
+            json!({"tool": "apps.launch", "error": null, "step": "preparation_wait", "at_ms": 7}),
+            // Dropped: not short codes and a number.
+            json!({}),
+            json!({"tool": ""}),
+            json!({"tool": "a".repeat(65)}),
+            json!({"tool": "/Users/secret"}),
+            json!({"tool": 1}),
+            json!({"tool": "plan", "error": "could not find it"}),
+            json!({"tool": "plan", "error": {"message": "secret"}}),
+            json!({"tool": "plan", "took_ms": -1}),
+            json!({"tool": "plan", "took_ms": "30"}),
+        ] {
+            log.domain_step(&frame);
+        }
+        let body = log.0.body.lock().unwrap();
+        // Nothing else of a frame is kept, and it can't pass for another kind of step.
+        assert_eq!(body.steps.len(), 3);
+        assert!(body.steps.iter().all(|s| s["step"] == "tool"));
+        assert!(body.steps.iter().all(|s| s.get("args").is_none()));
+        assert_eq!(body.steps[1]["tool"], "mine_block2");
+        assert_eq!(body.steps[1]["result"], json!({"error": "no_path"}));
+        assert_eq!(
+            summary(&body)["steps"],
+            json!([{"tool": "web.search", "error": "invalid_plan", "ms": 30},
+                {"tool": "other", "error": "tool_error", "ms": 0},
+                {"tool": "apps.launch", "error": null, "ms": 0}])
+        );
     }
 
     #[test]
