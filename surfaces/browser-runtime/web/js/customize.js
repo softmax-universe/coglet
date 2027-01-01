@@ -104,7 +104,13 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
         const curtain = frame.querySelector(".look-curtain");
         const bearId = bears[index].id;
         delete canvas.dataset.renderer;
-        if (!portraits.has(`${chosen.scheme} ${bearId}`)) {
+        const cached = portraits.get(`${chosen.scheme} ${bearId}`);
+        if (cached) {
+          const g = canvas.getContext("2d");
+          g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 160, 160); g.drawImage(cached, 0, 0);
+          canvas.dataset.renderer = "3d";
+          delete button.dataset.loading;
+        } else {
           canvas.getContext("2d").clearRect(0, 0, 160, 160);
           curtain.style.setProperty("--curtain", curtainOf(bearId, chosen.scheme));
           button.dataset.loading = "true";
