@@ -550,6 +550,8 @@ actions, with totals), `page_look`, `page_act` (returns what failed and what cha
 To try it with a real model, and to compare it with the single call:
 `dev/character.mjs ... --tasks KEY_FILE MODEL loop|single` (see that file).
 `node dev/page-tools.test.mjs` goes through the tools on the real room without a model.
+`node --test dev/budget.test.mjs` checks the spending cap of that comparison against a made-up
+provider.
 
 To deliver it: build with `build.sh`, serve `build/web`, and store `cogent.wasm` and
 `babybear.wasm` again (`dev/store.mjs`, and `connect PATH` for the templates). Existing

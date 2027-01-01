@@ -15,23 +15,24 @@
 //   node dev/character.mjs COGORAD COGORA_ADAPTER RESULT --tasks KEY_FILE MODEL loop|single
 //
 // `single` is the page without tools, one call that writes all actions; `loop` is the planner.
-// KEY_FILE is an OpenRouter key meant for tests, never that of a live adapter. A run stops
-// before it could pass DOLLARS. Run each MODEL with both; RESULT gets successes, seconds
+// KEY_FILE is an OpenRouter key meant for tests, never that of a live adapter. A run does not
+// send what could pass DOLLARS (budget.mjs). Run each MODEL with both; RESULT gets successes, seconds
 // and dollars of each task.
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { budget } from "./budget.mjs";
 import { serve } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const args = process.argv.slice(2), tasked = args[3] === "--tasks";
 const [cogorad, adapter, out, given, pictures] = tasked ? args.slice(0, 3) : args;
 const [, , , , keyFile, modelName, mode] = tasked ? args : [];
-const DOLLARS = 2.5, DEAREST = 0.15; // A quarter of the comparison's 10 dollars, for four runs.
+const DOLLARS = 2.5; // A quarter of the comparison's 10 dollars, for four runs.
 if (tasked && !(keyFile && modelName && ["loop", "single"].includes(mode))) throw new Error("--tasks KEY_FILE MODEL loop|single");
-const apiKey = tasked ? readFileSync(keyFile, "utf8").trim() : "";
+const provider = tasked && budget({ dollars: DOLLARS, model: modelName, key: readFileSync(keyFile, "utf8").trim() });
 const answers = given ? JSON.parse(readFileSync(given)) : {};
 
 const drag = (id, x, y) => async ({ page }) => {
@@ -109,17 +110,10 @@ async function site(handler) {
 }
 const requests = {};
 let visit, as;
-let spent = 0;
-/** The real model, in place of the one that the adapter asked for. */
+/** The real model, in place of the one that the adapter asked for, within DOLLARS (budget.mjs). */
 async function real(request, response) {
-  if (spent + DEAREST > DOLLARS) return response.writeHead(429).end();
-  const answer = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", redirect: "error",
-    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...request, model: modelName, stream: false, usage: { include: true } }),
-    signal: AbortSignal.timeout(28_000) }).catch(() => undefined);
-  const reply = await answer?.json().catch(() => undefined);
-  spent += reply?.usage?.cost ?? DEAREST;
-  response.writeHead(answer?.status ?? 502, { "content-type": "application/json" }).end(JSON.stringify(reply ?? {}));
+  const { status, reply } = await provider.ask(request);
+  response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(reply));
 }
 const model = await site((url, request, response) => {
   if (tasked) return void real(request, response);
@@ -163,7 +157,7 @@ async function tasks() {
     if (mode === "single") await page.evaluate(() => { document.querySelector("coglet-babybear").tools = undefined; });
     const where = () => page.locator("[data-thing]").evaluateAll((all) =>
       Object.fromEntries(all.map((e) => [e.dataset.thing, [parseFloat(e.style.left), parseFloat(e.style.top)]])));
-    const was = await where(), before = spent, began = Date.now(), answers = done.length;
+    const was = await where(), before = provider.spent(), began = Date.now(), answers = done.length;
     const field = page.locator("coglet-babybear input");
     await field.fill(say);
     await field.press("Enter");
@@ -171,11 +165,11 @@ async function tasks() {
     const seconds = (Date.now() - began) / 1000;
     await pause(mode === "single" ? 10 : 1); // A single answer is carried out after it came.
     const success = answered && fine(was, await where());
-    results.push({ say, success, answered, seconds: +seconds.toFixed(1), dollars: +(spent - before).toFixed(4) });
+    results.push({ say, success, answered, seconds: +seconds.toFixed(1), dollars: +(provider.spent() - before).toFixed(4) });
     console.log(results.at(-1));
     await context.close();
   }
-  writeFileSync(out, JSON.stringify({ model: modelName, mode, dollars: +spent.toFixed(4), results }, null, 1));
+  writeFileSync(out, JSON.stringify({ model: modelName, mode, dollars: +provider.spent().toFixed(4), results }, null, 1));
 }
 try {
   if (tasked) await tasks();
