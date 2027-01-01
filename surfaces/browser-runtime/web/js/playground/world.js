@@ -647,10 +647,26 @@ export class World extends EventTarget {
     return this.#offers[word].step(rest.toLowerCase().split(/\s+/).filter(Boolean), rest.trim()) || undefined;
   }
 
+  // For the page tools (tools.js).
+  get actions() { return this.#actions; }
+  signs() { return new Map([...this.#shown].map(([name, sign]) => [name, this.state.words[sign.dataset.words] ?? this.#signs.get(sign)])); }
+  textOf(id) {
+    if (id !== "own" && !Object.hasOwn(TEXTS, id ?? "")) return undefined;
+    return { title: id === "own" ? "the person's own" : this.#title(id), text: this.#paragraphs(id).join("\n\n") };
+  }
+  /** Where each fixed landmark is, by its middle at the foot, in world X Y. */
+  spots() {
+    const all = { tree: $("tree"), player: $("player"), lamp: $("lamp"), string: $("line") };
+    return Object.fromEntries(Object.entries(all).filter(([, e]) => e.checkVisibility()).map(([name, element]) => {
+      const { left, right, bottom, top } = element.getBoundingClientRect();
+      return [name, this.#point({ clientX: (left + right) / 2, clientY: name === "string" ? top : bottom })];
+    }));
+  }
+
   /** Carries out what the Cogent wrote, one step after the other, with its paw. Each line
    *  is read when its turn comes, as it may be about what the one before it changed.
    *  Resolves to the lines that made no sense or were refused when the page hid. */
-  act(lines) {
+  act(lines, live = () => true) {
     const pace = lines.length > 5 ? 0.5 : lines.length > 2 ? 0.75 : 1;
     // Watch from submission, including time queued behind another batch. Once hidden,
     // this batch must not resume its remaining steps even if the page becomes visible.
@@ -660,7 +676,7 @@ export class World extends EventTarget {
     const all = this.#turn.then(async () => {
       const missed = [];
       for (const [index, line] of lines.entries()) {
-        if (stopped || document.hidden) { missed.push(...lines.slice(index)); break; }
+        if (stopped || document.hidden || !live()) { missed.push(...lines.slice(index)); break; }
         const step = this.#parse(line);
         if (!step) { missed.push(line); continue; }
         try { await this.#perform(step, pace); }

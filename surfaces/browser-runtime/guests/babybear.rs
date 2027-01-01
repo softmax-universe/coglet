@@ -7,6 +7,9 @@
 //! - `{"say": TEXT, "do": [ACTION, ...]}` is the answer, and what to do on the page.
 //!   `{"trouble": TEXT}` says why there is none. `news_tail` says how long the news at
 //!   the end of `say` is, which the page tells later if somebody has the word.
+//! - `{"tools": [{"id", "name", "args"}]}` are page tools that the cogent wants run before it
+//!   answers, for a page that submits `"tools": true` with its questions. The page submits
+//!   `{"tool_result": {"results": [{"id", "result"}]}}`, which asks nothing new.
 //! - `{"chrome_task": {"id": ID, "task": TEXT}}` is what the cogent wants done in Chrome,
 //!   if the question held `chrome`. The page submits `chrome_task_result` when it is over,
 //!   to this Babybear or one launched later. That is a question too, and only the newest
@@ -117,6 +120,8 @@ struct Submitted {
     /// For the cogent, see `cogent.rs`: with the question, or in place of one.
     chrome: Option<Value>,
     chrome_task_result: Option<Value>,
+    /// What the page tools returned, for the question that is open.
+    tool_result: Option<Value>,
     /// What the page answers to `app_ask`: `{"id": N, "say": TEXT}`. Asks nothing.
     app_answer: Option<Value>,
     /// Also for the cogent. Such a submit asks nothing.
@@ -167,7 +172,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     image_part,
                     app_answer,
                     news,
+                    tool_result,
                 } = submitted;
+                if let Some(results) = tool_result {
+                    let talk: Talk = read(ctx)?;
+                    if let Some(open) = &talk.open
+                        && let Some(path) = &open.cogent
+                        && cogent.as_ref() == Some(path)
+                    {
+                        let number = open.number.unwrap_or(talk.asked);
+                        let body = json!({"tool_result": results, "number": number});
+                        let args = json!({"target_path": path, "kind": "cogent.ask",
+                            "correlation_id": "", "payload_json": body.to_string()});
+                        act(ctx, &manifest, "router.send", args, event)?;
+                    }
+                    continue;
+                }
                 if let Some(said) = app_answer {
                     let mut talk: Talk = read(ctx)?;
                     let id = said["id"].as_u64();
@@ -299,6 +319,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     time: turn.time.clone(),
                     page: turn.page.clone(),
                     seen: turn.seen,
+                    tools: false,
                     image: None,
                     avatar: None,
                 });
@@ -477,6 +498,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     {
                         let shown = json!({"news": news});
                         if shown.to_string().len() <= MAX_SHOWN {
+                            render(ctx, &manifest, shown, event)?;
+                        }
+                        continue;
+                    }
+                    // Not an answer yet: the question stays open.
+                    if said["tools"].is_array() {
+                        if talk.open.as_mut().is_some_and(answers) {
+                            let shown = json!({"tools": said["tools"]});
                             render(ctx, &manifest, shown, event)?;
                         }
                         continue;

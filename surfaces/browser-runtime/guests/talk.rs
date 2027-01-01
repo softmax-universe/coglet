@@ -21,7 +21,7 @@ const MAX_PAGE: usize = 12 * 1024;
 const MAX_DO: usize = 16;
 const MAX_DO_TEXT: usize = 4096;
 /// How to act on a page that says what can be done on it.
-const ACTING: &str = "The page you are on tells you what it shows and what you can do there. To do something, write each action on a line of its own that starts with > and then exactly one of the listed actions, for example: > sky 18. Those lines are carried out in order and not shown or spoken. Say one or two short sentences first, then the actions. What belongs on the page, such as a translation of a text there, goes into actions and not into what you say. The page also tells you what their pointer is on and what they did: that is how you see them point, so when they say this, that, it or here, take what the pointer is on, or was on while they spoke, and answer about it without asking which they mean. Do what you are asked, and never claim to have done something without its line.";
+pub(crate) const ACTING: &str = "The page you are on tells you what it shows and what you can do there. To do something, write each action on a line of its own that starts with > and then exactly one of the listed actions, for example: > sky 18. Those lines are carried out in order and not shown or spoken. Say one or two short sentences first, then the actions. What belongs on the page, such as a translation of a text there, goes into actions and not into what you say. The page also tells you what their pointer is on and what they did: that is how you see them point, so when they say this, that, it or here, take what the pointer is on, or was on while they spoke, and answer about it without asking which they mean. Do what you are asked, and never claim to have done something without its line.";
 
 /// What was said and answered, oldest first.
 pub type Past = Vec<(String, String)>;
@@ -92,6 +92,9 @@ pub struct Turn {
     /// The person said nothing. `text` is what they did on the page.
     #[serde(default)]
     pub seen: bool,
+    /// The face can run the page tools of `planner.rs`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tools: bool,
     /// A picture that they showed with it: `{"type": MIME, "data": BASE64}`, see
     /// `cogent.rs`. Nothing keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -271,7 +274,7 @@ pub fn answer(outcome: &Value) -> Result<String, &'static str> {
     }
 }
 
-fn messages(instructions: &str, past: &[(String, String)], turn: &Turn) -> Vec<Value> {
+pub(crate) fn messages(instructions: &str, past: &[(String, String)], turn: &Turn) -> Vec<Value> {
     let time = match cut(&turn.time) {
         "" => "unavailable; do not guess the current time",
         time => time,
