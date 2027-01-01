@@ -17,25 +17,36 @@ final class ConsoleCohortReader {
     private var cloud: Task<Void, Never>?
     /// The running `cloudflared access login`, if a sign-in is under way.
     private var login: Process?
+    /// The running native OAuth sign-in task, if one is under way.
+    private var nativeLogin: Task<Void, Never>?
     /// Counts the sign-ins, to tell the end of an old one from the end of the running one.
     private var attempt = 0
     /// A sign-in ended, and no read has said since whether there is one now.
     private var loginToCheck = false
+    /// Cached `cloudflared` token only; native OAuth tokens stay cached inside `SoftmaxSignInSession`.
     private var token: String?
     private var isWatched: @MainActor () -> Bool = { false }
     private let toolPath: String?
+    private let signInSession: SoftmaxSignInSession?
     private let askHub: @Sendable (URL) -> ConsoleCohort.Hub?
     private let signInIsMissing: @Sendable () async -> Bool
-    private let listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
+    private let listCoglets: @Sendable (CogoraCredential) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
 
     /// Tests pass a stand-in for `cloudflared` and answer for Cogora and the hub.
-    init(toolPath: String? = nil, signInIsMissing: (@Sendable () async -> Bool)? = nil,
+    init(toolPath: String? = nil,
+         signInSession: SoftmaxSignInSession? = nil,
+         signInIsMissing: (@Sendable () async -> Bool)? = nil,
          listCoglets: (@Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool))? = nil,
          askHub: (@Sendable (URL) -> ConsoleCohort.Hub?)? = nil) {
         self.toolPath = toolPath
+        self.signInSession = signInSession
         self.askHub = askHub ?? { ConsoleCohortReader.readHub(root: $0) }
         self.signInIsMissing = signInIsMissing ?? { await ConsoleCohortReader.asksForSignIn() }
-        self.listCoglets = listCoglets ?? { try await ConsoleCohortReader.coglets($0) }
+        if let listCoglets {
+            self.listCoglets = { try await listCoglets($0.rawToken) }
+        } else {
+            self.listCoglets = { try await ConsoleCohortReader.coglets($0) }
+        }
     }
 
     /// `hubPID`: the process of the hub that the app runs on this Mac, if it runs one.
@@ -94,10 +105,17 @@ final class ConsoleCohortReader {
         local?.cancel(); local = nil
         cloud?.cancel(); cloud = nil
         login?.terminate(); login = nil
+        nativeLogin?.cancel(); nativeLogin = nil
         loginToCheck = false
         token = nil
         changed = nil
         cohort = ConsoleCohort()
+    }
+
+    /// Triggers an immediate cloud reload (for example after native sign-in or sign-out).
+    func refreshCloudNow() {
+        token = nil
+        if cloud != nil { watchCloud() }
     }
 
     private func watchCloud() {
@@ -105,8 +123,8 @@ final class ConsoleCohortReader {
         cloud = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.login != nil { self.cohort.cloud = .signingIn }
-                if self.isWatched(), self.login == nil { await self.readCloud() }
+                if self.login != nil || self.nativeLogin != nil { self.cohort.cloud = .signingIn }
+                if self.isWatched(), self.login == nil, self.nativeLogin == nil { await self.readCloud() }
                 let pause = self.cohort.cloud == .loaded ? 10 : 30
                 try? await Task.sleep(for: .seconds(pause))
             }
@@ -114,24 +132,78 @@ final class ConsoleCohortReader {
     }
 
     private func readCloud() async {
-        let outcome = await Self.fetchCloud(token: token, tool: cloudflaredPath(),
+        let outcome: Outcome
+        if let session = signInSession, session.signedIn {
+            outcome = await fetchCloudWithNativeSession(session)
+        } else {
+            outcome = await Self.fetchCloud(token: token, tool: cloudflaredPath(),
+                                            hasNativeSignIn: signInSession != nil,
                                             signInIsMissing: signInIsMissing, listCoglets: listCoglets)
+        }
         guard !Task.isCancelled else { return }
         token = outcome.token
         // A sign-in that began meanwhile stays on show; the list is read again when it ends.
-        guard login == nil || outcome.state == .loaded else { return }
+        guard (login == nil && nativeLogin == nil) || outcome.state == .loaded else { return }
         var next = cohort
         next.readCloud(outcome.state, coglets: outcome.coglets, hasMore: outcome.hasMore,
                        at: Date().timeIntervalSince1970 * 1000)
         if loginToCheck, outcome.state == .signedOut { next.signInUnfinished = true }
         // A read that failed without a token doesn't say whether there is a sign-in.
-        if outcome.state != .failed || outcome.token != nil { loginToCheck = false }
+        if outcome.state != .failed || outcome.token != nil || signInSession?.signedIn == true { loginToCheck = false }
         // An older list gets its date at midnight, though nothing that was read changed.
         if next == cohort { changed?() } else { cohort = next }
     }
 
-    /// Opens Cogora's sign-in in the person's browser. Only a click in the Console asks for it.
+    private func fetchCloudWithNativeSession(_ session: SoftmaxSignInSession) async -> Outcome {
+        for attempt in 0..<2 {
+            let accessToken: String
+            do {
+                accessToken = try await session.token()
+            } catch SoftmaxSignInFailure.signedOut {
+                return Outcome(state: .signedOut)
+            } catch {
+                return Outcome(state: .failed)
+            }
+            do {
+                let list = try await listCoglets(.bearer(accessToken))
+                // Never cache native OAuth tokens in `ConsoleCohortReader.token`.
+                return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: nil)
+            } catch CloudError.signedOut {
+                session.reject(accessToken)
+                if attempt == 0 { continue }
+                return Outcome(state: .signedOut)
+            } catch CloudError.refused {
+                return Outcome(state: .refused)
+            } catch {
+                return Outcome(state: .failed)
+            }
+        }
+        return Outcome(state: .signedOut)
+    }
+
+    /// Opens Cogora's sign-in in the person's browser. Uses native OAuth when wired,
+    /// falling back to `cloudflared` only when a legacy tool override is injected.
     func signIn() {
+        if let session = signInSession, toolPath == nil {
+            guard nativeLogin == nil, !session.signedIn else { return }
+            loginToCheck = false
+            cohort.signInUnfinished = false
+            cohort.cloud = .signingIn
+            attempt += 1
+            let number = attempt
+            nativeLogin = Task { [weak self] in
+                do {
+                    try await session.signIn()
+                } catch {
+                    // Handled below via state check.
+                }
+                guard let self, self.attempt == number else { return }
+                self.nativeLogin = nil
+                self.loginToCheck = !session.signedIn
+                if self.cloud != nil { self.watchCloud() }
+            }
+            return
+        }
         guard login == nil, cloud != nil, cohort.cloud == .signedOut else { return }
         loginToCheck = false
         cohort.signInUnfinished = false
@@ -236,11 +308,12 @@ final class ConsoleCohortReader {
     }
 
     private nonisolated static func fetchCloud(token known: String?, tool: String?,
+                                               hasNativeSignIn: Bool,
                                                signInIsMissing: @Sendable () async -> Bool,
-                                               listCoglets: @Sendable (String) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
+                                               listCoglets: @Sendable (CogoraCredential) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool)
     ) async -> Outcome {
         func loaded(_ token: String) async throws -> Outcome {
-            let list = try await listCoglets(token)
+            let list = try await listCoglets(.cloudflared(token))
             return Outcome(state: .loaded, coglets: list.coglets, hasMore: list.hasMore, token: token)
         }
         if let known {
@@ -250,7 +323,9 @@ final class ConsoleCohortReader {
             catch CloudError.refused { return Outcome(state: .refused) }
             catch { return Outcome(state: .failed, token: known) }
         }
-        guard let tool else { return Outcome(state: .noTool) }
+        guard let tool else {
+            return Outcome(state: hasNativeSignIn ? .signedOut : .noTool)
+        }
         // Prints the token of an earlier sign-in, or fails. It never opens a browser.
         let printed = await offMain { run(tool, ["access", "token", "--app=\(cogora)"], seconds: 10) }
         guard let token = printed.flatMap(token(printed:)) else {
@@ -268,7 +343,7 @@ final class ConsoleCohortReader {
         return false
     }
 
-    private nonisolated static func coglets(_ token: String?) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
+    private nonisolated static func coglets(_ credential: CogoraCredential?) async throws -> (coglets: [ConsoleCohort.CloudCoglet], hasMore: Bool) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.httpShouldSetCookies = false
@@ -276,7 +351,9 @@ final class ConsoleCohortReader {
         defer { session.finishTasksAndInvalidate() }
         return try await list { cursor in
             var request = URLRequest(url: page(after: cursor))
-            request.setValue(token, forHTTPHeaderField: "cf-access-token")
+            if let credential {
+                request.setValue(credential.headerValue, forHTTPHeaderField: credential.headerName)
+            }
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             return try answer(status: status, data: data)

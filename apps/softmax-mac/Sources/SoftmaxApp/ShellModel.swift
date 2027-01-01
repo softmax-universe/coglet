@@ -86,8 +86,15 @@ final class ShellModel: ObservableObject {
         return RuntimeHost()
     }
     /// Set before `faceHost` is first used.
+    lazy var softmaxSignIn: SoftmaxSignInSession = {
+        let session = SoftmaxSignInSession.makeProduction(testing: testing)
+        session.onChange = { [weak self] in
+            self?.bearAppearanceReader.wakeNow()
+        }
+        return session
+    }()
     lazy var bears = BearLooks()
-    lazy var bearAppearanceReader = BearAppearanceReader(looks: bears)
+    lazy var bearAppearanceReader = BearAppearanceReader(looks: bears, signInSession: softmaxSignIn)
     lazy var faceHost = FaceHost(shell: self)
     lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools: BrowserTurnTools = BrowserTurnTools(
@@ -127,7 +134,10 @@ final class ShellModel: ObservableObject {
     }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
-    let cogentConnection = CogentConnection()
+    lazy var cogentConnection = CogentConnection(
+        reader: ConsoleCohortReader(signInSession: softmaxSignIn),
+        session: softmaxSignIn
+    )
     var localHubSupervisor: CogentHubSupervisor?
     var computerBridge: ComputerDomainBridge? {
         didSet {
@@ -216,7 +226,11 @@ final class ShellModel: ObservableObject {
             if manageLocal {
                 let root = environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"].map { URL(fileURLWithPath: $0) }
                     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Softmax/hub")
-                let supervisor = CogentHubSupervisor(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub"), root: root)
+                let supervisor = CogentHubSupervisor(
+                    executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub"),
+                    root: root,
+                    signInSession: softmaxSignIn
+                )
                 supervisor.paired = { [weak self, weak connection] pairing in
                     connection?.setLocalManagedPairing(pairing)
                     if pairing == nil { self?.computerBridge?.stop(); self?.setComputerBridgeRegistered(false) }

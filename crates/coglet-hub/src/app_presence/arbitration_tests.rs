@@ -168,11 +168,15 @@ async fn stream_negotiates_polls_and_flushes_leave() {
         let (stop, mut stopping) = oneshot::channel();
         let (say, mut said) = mpsc::unbounded_channel();
         let mut face = Face::new(move |quiet| say.send(quiet).unwrap());
+        let fixture_auth = AuthHeader {
+            name: "cf-access-token",
+            value: "fixture".into(),
+        };
         let task = tokio::spawn(async move {
             session(
                 &client,
                 &base,
-                "fixture",
+                &fixture_auth,
                 &mut events,
                 &mut face,
                 &mut stopping,
@@ -300,10 +304,14 @@ async fn a_lost_connection_gives_the_face_back() {
     let (_stop, mut stopping) = oneshot::channel();
     let (say, mut said) = mpsc::unbounded_channel();
     let mut face = Face::new(move |quiet| say.send(quiet).unwrap());
+    let fixture_auth = AuthHeader {
+        name: "cf-access-token",
+        value: "fixture".into(),
+    };
     let ended = session(
         &client,
         &base,
-        "fixture",
+        &fixture_auth,
         &mut events,
         &mut face,
         &mut stopping,

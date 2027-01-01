@@ -1,6 +1,6 @@
 //! App-lifetime Cogora participation, separate from conversation sharing and page reports.
 //! Only the legacy runtime stream and frame POST transport are used.
-use super::cogent::{Cogent, Settings};
+use super::cogent::{AuthHeader, Cogent, Settings};
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -87,18 +87,20 @@ async fn watch(settings: Settings, mut face: Face, mut stop: oneshot::Receiver<(
         return;
     };
     let cogent = Arc::new(Cogent::new(settings.clone()));
+    let mut rejected: Option<String> = None;
     loop {
-        // Refresh through the existing cloudflared token reader. Missing sign-in is not
+        // Refresh through the configured token reader. Missing sign-in is not
         // a startup error, and no browser or anonymous enrollment is started here.
         let reader = cogent.clone();
+        let reject_now = rejected.take();
         let token = tokio::select! {
             _ = &mut stop => return,
-            token = tokio::task::spawn_blocking(move || reader.token()) => token,
+            token = tokio::task::spawn_blocking(move || reader.auth_header(reject_now.as_deref())) => token,
         };
-        if let Ok(Ok(token)) = token {
+        if let Ok(Ok(auth)) = token {
             let open = client
                 .post(format!("{}/v1/runtimes/stream", settings.url))
-                .header("cf-access-token", &token)
+                .header(auth.name, &auth.value)
                 .header("content-type", "application/json")
                 .body(REGISTER)
                 .send();
@@ -106,23 +108,26 @@ async fn watch(settings: Settings, mut face: Face, mut stop: oneshot::Receiver<(
                 _ = &mut stop => return,
                 response = tokio::time::timeout(REPLY, open) => response,
             };
-            if let Ok(Ok(response)) = response
-                && response.status().is_success()
-            {
-                let mut stream = Events {
-                    response,
-                    buffer: Vec::new(),
-                };
-                let ended = session(
-                    &client,
-                    &settings.url,
-                    &token,
-                    &mut stream,
-                    &mut face,
-                    &mut stop,
-                );
-                if ended.await.is_ok() {
-                    return;
+            if let Ok(Ok(response)) = response {
+                let status = response.status().as_u16();
+                if response.status().is_success() {
+                    let mut stream = Events {
+                        response,
+                        buffer: Vec::new(),
+                    };
+                    let ended = session(
+                        &client,
+                        &settings.url,
+                        &auth,
+                        &mut stream,
+                        &mut face,
+                        &mut stop,
+                    );
+                    if ended.await.is_ok() {
+                        return;
+                    }
+                } else if status == 401 || (300..400).contains(&status) {
+                    rejected = Some(auth.value);
                 }
             }
         }
@@ -165,14 +170,14 @@ impl Events {
 struct Post<'a> {
     client: &'a reqwest::Client,
     url: String,
-    token: &'a str,
+    auth: &'a AuthHeader,
 }
 impl Post<'_> {
     async fn send(&self, frames: Value) -> Result<(), ()> {
         let response = self
             .client
             .post(&self.url)
-            .header("cf-access-token", self.token)
+            .header(self.auth.name, &self.auth.value)
             .json(&frames)
             .timeout(Duration::from_secs(1))
             .send()
@@ -266,7 +271,7 @@ impl Lease {
 async fn session(
     client: &reqwest::Client,
     base: &str,
-    token: &str,
+    auth: &AuthHeader,
     events: &mut Events,
     face: &mut Face,
     stop: &mut oneshot::Receiver<()>,
@@ -282,7 +287,7 @@ async fn session(
     let post = Post {
         client,
         url: format!("{base}/v1/runtimes/{id}/frames"),
-        token,
+        auth,
     };
     let mut joining = supported(&registered);
     if joining {

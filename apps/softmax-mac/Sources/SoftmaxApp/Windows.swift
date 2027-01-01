@@ -405,18 +405,17 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var connectionSections: some View {
-        Section("Hub pairing") {
-            HubSettings(model: model)
-        }
         Section("Your cogent") {
             // Tests and design captures must not depend on what is installed.
             CogentSharingRow(connection: model.cogentConnection, availability: model.testing ? .ready
-                : model.hubConnection?.isLocalManaged == false ? .anotherRouter
-                : CogentHubSupervisor.cloudflared(home: FileManager.default.homeDirectoryForCurrentUser) == nil ? .noCloudflared : .ready,
+                : model.hubConnection?.isLocalManaged == false ? .anotherRouter : .ready,
                 registry: model.appControls, failure: model.appControlFailure) {
                     model.localHubSupervisor?.restart()
                     model.configureCogentConnection()
                 }
+        }
+        Section("Hub pairing") {
+            HubSettings(model: model)
         }
         Section("Connected Apps") {
             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)

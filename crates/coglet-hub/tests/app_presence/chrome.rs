@@ -157,7 +157,8 @@ async fn cogora(folder: &Path) -> (cogent::Settings, Arc<Mutex<Vec<(String, Stri
     (
         cogent::Settings {
             stream_turn_logs: false,
-            cloudflared: tool,
+            cloudflared: Some(tool),
+            token_socket: None,
             url,
         },
         past,

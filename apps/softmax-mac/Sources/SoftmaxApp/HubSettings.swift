@@ -36,7 +36,7 @@ struct HubSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             SettingsRow(title: "Router", subtitle: model.hubConnection?.pairing == nil
-                ? "Pair this device using a code or QR image from your router. You can finish setup without pairing." : nil) {
+                ? "This Mac runs its own router. Pair only to use a separate external router." : nil) {
                 HStack(spacing: 10) {
                     StatusPill(title: model.hubStatus, tone: model.hubConnection?.state == .connected ? .good : .neutral)
                         .accessibilityIdentifier("hub.status")
