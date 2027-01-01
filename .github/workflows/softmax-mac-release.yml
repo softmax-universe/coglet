@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths: ['apps/softmax-mac/**', 'spec/catalogs/**', '.github/workflows/softmax-mac-release.yml']
     tags: ['softmax-mac-v*']
+  workflow_run:
+    workflows: ['Softmax Mac deep']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       adhoc:
@@ -26,13 +30,16 @@ env:
   MACOSX_DEPLOYMENT_TARGET: '14.0'
   SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
 concurrency:
-  group: softmax-mac-release-${{ startsWith(github.ref, 'refs/tags/softmax-mac-v') && 'publish' || inputs.cut_rc && 'cut' || github.ref }}
+  group: softmax-mac-release-${{ startsWith(github.ref, 'refs/tags/softmax-mac-v') && 'publish' || (inputs.cut_rc || github.event_name == 'workflow_run') && 'cut' || github.ref }}
   # Cancel superseded PR proofs, never interrupt signing/feed publication.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   select:
     # A cut ships only a commit that main contains and the full Mac run passed.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.adhoc && inputs.cut_rc
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.adhoc && inputs.cut_rc)
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -40,6 +47,7 @@ jobs:
       actions: read
     outputs:
       commit: ${{ steps.check.outputs.commit }}
+      should_cut: ${{ steps.check.outputs.should_cut }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,13 +57,20 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ inputs.commit || github.sha }}
+          COMMIT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.commit || github.sha }}
           ACTOR: ${{ github.triggering_actor }}
-        run: bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          AUTO_PREVIEW: ${{ github.event_name == 'workflow_run' && '1' || '' }}
+        run: |
+          if [[ -n "$AUTO_PREVIEW" ]]; then
+            bash apps/softmax-mac/scripts/check-cut-commit.sh --auto-preview "$COMMIT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
   proof:
     needs: select
     if: >-
-      !cancelled() && (needs.select.result == 'success' || (needs.select.result == 'skipped' && !inputs.commit
+      !cancelled() && ((needs.select.result == 'success' && needs.select.outputs.should_cut != 'false')
+      || (needs.select.result == 'skipped' && !inputs.commit
       && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.adhoc))))
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 75
@@ -86,7 +101,7 @@ jobs:
   cut:
     # GITHUB_TOKEN tag pushes start no workflow, so dispatch the release on the
     # new tag. This job never receives signing material.
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.proof.result == 'success' }}
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.should_cut != 'false' && needs.proof.result == 'success' }}
     needs: [select, proof]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -103,10 +118,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.select.outputs.commit }}
           ACTOR: ${{ github.triggering_actor }}
+          AUTO_PREVIEW: ${{ github.event_name == 'workflow_run' && '1' || '' }}
         run: |
           set -euo pipefail
           # Again, because a re-run of this job alone keeps the old answer of `select`.
-          bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA"
+          if [[ -n "$AUTO_PREVIEW" ]]; then
+            check_out=$(bash apps/softmax-mac/scripts/check-cut-commit.sh --auto-preview "$COMMIT" "$GITHUB_SHA")
+            if grep -qx 'should_cut=false' <<<"$check_out"; then
+              echo "Skipped auto-preview cut after recheck." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          else
+            bash apps/softmax-mac/scripts/check-cut-commit.sh "$COMMIT" "$GITHUB_SHA"
+          fi
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/softmax-mac-v" --jq '.[].ref')
           tag=$(python3 apps/softmax-mac/scripts/release_policy.py next-rc <<<"$refs")
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$COMMIT"

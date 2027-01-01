@@ -400,19 +400,33 @@ class ReleasePolicyTests(unittest.TestCase):
             gh.write_text('#!/bin/bash\n[[ -z "$GH_FAILS" ]] || exit 1\ncase "$2" in */softmax-mac-release.yml/runs*) echo "$RECENT";; */jobs*) echo "$JOBS";; *) echo "$RUNS";; esac\n')
             gh.chmod(0o755)
 
-            def check(sha=tested, runs='7', passed=jobs, actor='someone', recent='', gh_fails=''):
+            def check(sha=tested, runs='7', passed=jobs, actor='someone', recent='', gh_fails='', auto=False):
                 env = {**os.environ, 'PATH': f'{d}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'o/r',
                        'RUNS': runs, 'JOBS': passed, 'ACTOR': actor, 'RECENT': recent,
                        'GH_FAILS': gh_fails}
-                done = subprocess.run(['bash', SCRIPTS/'check-cut-commit.sh', sha, main],
-                                      cwd=repo, env=env, capture_output=True, text=True)
+                args = ['bash', SCRIPTS/'check-cut-commit.sh']
+                if auto:
+                    args.append('--auto-preview')
+                args.extend([sha, main])
+                done = subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True)
                 return done.returncode, done.stdout, done.stderr
 
             self.assertEqual(check()[:2], (0, f'commit={tested}\n'))
+            self.assertEqual(check(auto=True)[:2], (0, f'commit={tested}\nshould_cut=true\n'))
             self.assertEqual(check(sha=main)[0], 0)
             self.assertEqual(check(recent='softmax-mac-v0.0.1-rc2')[0], 0)  # people have no daily limit
             self.assertEqual(check(actor='app[bot]')[0], 0)
             self.assertNotEqual(check(actor='app[bot]', gh_fails='1')[0], 0)
+            self.assertNotEqual(check(auto=True, gh_fails='1')[0], 0)
+            # --auto-preview enforces 24h cooldown regardless of actor and skips cleanly (exit 0)
+            for skipped, reason in (({'sha': released}, 'already released'),
+                                    ({'sha': before_workflow}, 'workflow files changed'),
+                                    ({'actor': 'someone', 'recent': 'softmax-mac-v0.0.1-rc2'}, 'one release in 24 hours'),
+                                    ({'runs': ''}, 'no passing full Mac run')):
+                with self.subTest(auto_skip=skipped):
+                    code, out, err = check(auto=True, **skipped)
+                    self.assertEqual((code, out), (0, 'should_cut=false\n'))
+                    self.assertIn(reason, err)
             for refused, reason in (({'sha': tested[:8]}, 'full commit SHA'), ({'sha': side}, 'not on main'),
                                     ({'sha': released}, 'already released'), ({'sha': older}, 'already released'),
                                     ({'sha': before_workflow}, 'workflow files changed'),
