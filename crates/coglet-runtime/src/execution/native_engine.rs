@@ -80,6 +80,21 @@ impl NativeEngine {
         self.rehearsal_reads = Some(paths);
         self
     }
+    /// Upload-time preflight: fails if the module does not load and instantiate
+    /// in the WAMR pool under `budgets`, which [`Self::new`] does not try.
+    /// Runs no guest code and keeps no instance.
+    pub fn check_instantiate(&self, budgets: &Value) -> Result<()> {
+        let limits = Self::limits_for(
+            budgets,
+            self.runtime_bytes,
+            self.stack_bytes,
+            Instant::now(),
+        )?;
+        Self::interpreter(self.read_profile)
+            .instantiate(&self.module, limits)
+            .and_then(|instance| instance.preflight())
+            .map_err(|e| e.to_string())
+    }
     fn interpreter(read_profile: bool) -> Wamr {
         let engine = Wamr::interpreter();
         if read_profile {
@@ -257,6 +272,30 @@ mod tests {
         );
         let engine = NativeEngine::new(code, &budgets, 8_388_608, 65_536).unwrap();
         (engine, inputs, host)
+    }
+
+    #[test]
+    fn check_instantiate_rejects_pool_exhaustion_that_admission_accepts() {
+        let (engine, mut inputs, _) = pin_fixture();
+        inputs["budgets"]["memory_pages"] = json!(256);
+        engine.check_instantiate(&inputs["budgets"]).unwrap();
+
+        // Many tiny functions: small in bytes, large in loader metadata.
+        let code = wat::parse_str(format!(
+            "(module (memory (export \"memory\") 1 2)
+                (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0)
+                (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0)
+                {})",
+            "(func)".repeat(100_000)
+        ))
+        .unwrap();
+        let runtime_bytes = 8_388_608;
+        assert!(code.len() <= runtime_bytes as usize / 4);
+        let engine = NativeEngine::new(code, &inputs["budgets"], runtime_bytes, 65_536).unwrap();
+        assert_eq!(
+            engine.check_instantiate(&inputs["budgets"]).unwrap_err(),
+            coglet_engine::Error::MemoryExhausted.to_string()
+        );
     }
 
     #[test]

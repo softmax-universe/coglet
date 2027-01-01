@@ -1,7 +1,8 @@
 # WAMR engine
 
 `Wamr::interpreter()` implements `coglet_engine::Engine`. `load` validates bytes
-and limits without executing guests. `instantiate` creates a one-shot descriptor;
+and limits without executing guests. `instantiate` creates a one-shot descriptor
+(`WamrInstance::preflight` tries its native load and instance, then drops them);
 `Instance::handle` instantiates a **fresh native instance**, runs initialization,
 allocation and handle under ONE allowance/deadline, then discards instance state.
 There is no persistent guest instance to accidentally reuse after a failed call.
