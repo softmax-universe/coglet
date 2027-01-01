@@ -762,3 +762,38 @@ fn avatar_chat_browser_driver() {
         std::io::stdout().flush().unwrap();
     }
 }
+
+#[cfg(feature = "babybear")]
+#[test]
+fn page_tools_go_to_the_page_and_back_while_the_question_stays_open() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    let mut fake = Fake::new(&["chat.complete", "page.render", "router.send"]);
+    let submit = |fake: &mut Fake, text: Value| {
+        let payload = json!({"target": "babybear", "text": text.to_string()});
+        fake.step(wake, "page.submit", payload)
+    };
+    let cogent = "/user/a/cogent";
+    let asked = submit(
+        &mut fake,
+        json!({"text": "Tidy up.", "tools": true, "cogent": cogent}),
+    );
+    let sent = inner(&asked[0].2, "payload_json");
+    assert_eq!(sent["ask"]["tools"], true);
+    let hears = |fake: &mut Fake, body: Value| {
+        let payload = json!({"sender_path": cogent, "kind": "cogent.answer",
+            "payload_json": body.to_string()});
+        fake.step(wake, "router.message", payload)
+    };
+    let calls = json!([{"id": "q", "name": "page_query", "args": {}}]);
+    let shown = hears(&mut fake, json!({"tools": calls, "number": 1}));
+    assert_eq!(inner(&shown[0].2, "text")["tools"], calls);
+    let results = json!({"results": [{"id": "q", "result": {"total": 0}}]});
+    let back = submit(&mut fake, json!({"tool_result": results, "cogent": cogent}));
+    assert_eq!(
+        inner(&back[0].2, "payload_json"),
+        json!({"tool_result": results, "number": 1})
+    );
+    let done = hears(&mut fake, json!({"say": "Done.", "do": [], "number": 1}));
+    assert_eq!(inner(&done[0].2, "text")["say"], "Done.");
+    assert!(hears(&mut fake, json!({"tools": calls, "number": 1})).is_empty());
+}

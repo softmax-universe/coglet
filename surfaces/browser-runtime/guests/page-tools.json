@@ -1,0 +1,17 @@
+[
+  {"type": "function", "function": {"name": "page_describe", "description": "Overview of the page now: where you are, sky, weather, lamp, record player, how many things of each kind, signs, texts, and the actions that exist.",
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": false}}},
+  {"type": "function", "function": {"name": "page_query", "description": "List what is on the page. Returns total (all matches) and things with id, kind, position x y, size, what it is on or near, state and possible actions. No filter lists everything. If shown is less than total, narrow the filter or pass offset.",
+    "parameters": {"type": "object", "properties": {
+      "kind": {"type": "string", "description": "toy, photo, control, landmark or sign"},
+      "name": {"type": "string", "description": "part of its id or of what it is"},
+      "area": {"type": "string", "description": "sky, ground, left, center, right or head"},
+      "state": {"type": "string", "description": "for example small, big, worn, resting, on, off"},
+      "offset": {"type": "integer"}}, "additionalProperties": false}}},
+  {"type": "function", "function": {"name": "page_look", "description": "One thing in detail.",
+    "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}}},
+  {"type": "function", "function": {"name": "page_act", "description": "Do one or several actions, each a line as the page lists them, such as 'move ball 50 78'. Carried out in order. Returns which lines failed, what actually changed and the new state.",
+    "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "maxItems": 16}}, "required": ["lines"], "additionalProperties": false}}},
+  {"type": "function", "function": {"name": "page_read", "description": "Read words of the page: a text by its id (bees, octopus, voyager, own), notes, or signs. To change words use page_act with write lines.",
+    "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"], "additionalProperties": false}}}
+]

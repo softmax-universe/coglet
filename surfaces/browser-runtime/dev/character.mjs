@@ -8,6 +8,16 @@
 // the model's answers. With them, as character.py wrote them, the page carries them out.
 // So without ANSWERS, later questions show a page on which the Cogent has done nothing,
 // unless a question brings a good answer of its own (`as`), which stands in for the model's.
+// Those visits are answered in one call each, without page tools.
+//
+// Tasks, with a real model as it answers, judged by where things are afterwards:
+//
+//   node dev/character.mjs COGORAD COGORA_ADAPTER RESULT --tasks KEY_FILE MODEL loop|single
+//
+// `single` is the page without tools, one call that writes all actions; `loop` is the planner.
+// KEY_FILE is an OpenRouter key meant for tests, never that of a live adapter. A run stops
+// before it could pass DOLLARS. Run each MODEL with both; RESULT gets successes, seconds
+// and dollars of each task.
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -16,7 +26,12 @@ import { tmpdir } from "node:os";
 import { serve } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const [cogorad, adapter, out, given, pictures] = process.argv.slice(2);
+const args = process.argv.slice(2), tasked = args[3] === "--tasks";
+const [cogorad, adapter, out, given, pictures] = tasked ? args.slice(0, 3) : args;
+const [, , , , keyFile, modelName, mode] = tasked ? args : [];
+const DOLLARS = 2.5, DEAREST = 0.15; // A quarter of the comparison's 10 dollars, for four runs.
+if (tasked && !(keyFile && modelName && ["loop", "single"].includes(mode))) throw new Error("--tasks KEY_FILE MODEL loop|single");
+const apiKey = tasked ? readFileSync(keyFile, "utf8").trim() : "";
 const answers = given ? JSON.parse(readFileSync(given)) : {};
 
 const drag = (id, x, y) => async ({ page }) => {
@@ -67,6 +82,22 @@ const VISITS = {
     "Yes, go on.", click("#titles [value=octopus]"), "Say the title in French.", "Kannst du das bitte auf Polnisch übersetzen?"],
 };
 
+const TOY_IDS = ["ball", "honey", "boat", "mushroom", "star", "crown", "cup", "snail"];
+const middle = ([x, y]) => x >= 30 && x <= 70 && y >= 60;
+const moved = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 1;
+/** What to say, and whether the things are then where they should be. */
+const TASKS = [
+  ["Pick up the toys and put them in the center.", (_, now) => TOY_IDS.every((id) => middle(now[id]))],
+  ["Tidy up the toys.", (_, now) => [0, 1].every((i) => {
+    const all = TOY_IDS.map((id) => now[id][i]);
+    return Math.max(...all) - Math.min(...all) <= [55, 20][i];
+  })],
+  // The tree stands at 37 63. Whether a pot or a cup is round is open; a boat and a star are not.
+  ["Put everything round that is not a photo by the tree.", (was, now) => Math.hypot(now.ball[0] - 37, now.ball[1] - 66) <= 20
+    && ["nap", "sea", "gap", "boat", "star"].every((id) => !moved(was[id], now[id]))],
+  ["What is on the floor?", (was, now) => Object.keys(was).every((id) => !moved(was[id], now[id]))],
+];
+
 async function site(handler) {
   const server = createServer(async (request, response) => {
     let body = "";
@@ -78,8 +109,21 @@ async function site(handler) {
 }
 const requests = {};
 let visit, as;
-const model = await site((url, { messages }, response) => {
-  const at = requests[visit].push(messages) - 1;
+let spent = 0;
+/** The real model, in place of the one that the adapter asked for. */
+async function real(request, response) {
+  if (spent + DEAREST > DOLLARS) return response.writeHead(429).end();
+  const answer = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", redirect: "error",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ ...request, model: modelName, stream: false, usage: { include: true } }),
+    signal: AbortSignal.timeout(28_000) }).catch(() => undefined);
+  const reply = await answer?.json().catch(() => undefined);
+  spent += reply?.usage?.cost ?? DEAREST;
+  response.writeHead(answer?.status ?? 502, { "content-type": "application/json" }).end(JSON.stringify(reply ?? {}));
+}
+const model = await site((url, request, response) => {
+  if (tasked) return void real(request, response);
+  const { messages } = request, at = requests[visit].push(messages) - 1;
   const content = answers[visit]?.[at] ?? as ?? `@@${at}@@`;
   response.setHeader("content-type", "application/json").end(JSON.stringify({ choices: [{ message: { content } }] }));
 });
@@ -103,8 +147,39 @@ async function until(test, what, seconds = 15) {
   for (let i = 0; i < 40 * seconds; i++) { if (await test()) return; await pause(0.025); }
   throw new Error(`timed out: ${what}`);
 }
+/** Each task in a fresh room, by somebody who adopted the Cogent: a visitor's has no tools. */
+async function tasks() {
+  const results = [];
+  for (const [say, fine] of TASKS) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    const page = await context.newPage(), done = [];
+    page.setDefaultTimeout(30_000);
+    await page.exposeFunction("answered", () => done.push(1));
+    await page.addInitScript(() => addEventListener("DOMContentLoaded", () =>
+      document.querySelector("coglet-babybear")?.addEventListener("cogent-answer", () => answered())));
+    await page.goto(`${cogora.publicUrl}/`);
+    await page.locator("body.ready").waitFor();
+    await adopted({ page });
+    if (mode === "single") await page.evaluate(() => { document.querySelector("coglet-babybear").tools = undefined; });
+    const where = () => page.locator("[data-thing]").evaluateAll((all) =>
+      Object.fromEntries(all.map((e) => [e.dataset.thing, [parseFloat(e.style.left), parseFloat(e.style.top)]])));
+    const was = await where(), before = spent, began = Date.now(), answers = done.length;
+    const field = page.locator("coglet-babybear input");
+    await field.fill(say);
+    await field.press("Enter");
+    const answered = await until(() => done.length > answers, say, 120).then(() => true, () => false);
+    const seconds = (Date.now() - began) / 1000;
+    await pause(mode === "single" ? 10 : 1); // A single answer is carried out after it came.
+    const success = answered && fine(was, await where());
+    results.push({ say, success, answered, seconds: +seconds.toFixed(1), dollars: +(spent - before).toFixed(4) });
+    console.log(results.at(-1));
+    await context.close();
+  }
+  writeFileSync(out, JSON.stringify({ model: modelName, mode, dollars: +spent.toFixed(4), results }, null, 1));
+}
 try {
-  for (const [name, steps] of Object.entries(VISITS)) {
+  if (tasked) await tasks();
+  else for (const [name, steps] of Object.entries(VISITS)) {
     visit = name;
     requests[name] = [];
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
@@ -116,6 +191,8 @@ try {
     await page.goto(`${cogora.publicUrl}/`);
     await page.locator("body.ready").waitFor();
     for (const step of steps) {
+      // Also after a step that loaded the page again.
+      await page.evaluate(() => { document.querySelector("coglet-babybear").tools = undefined; });
       if (typeof step === "function") { await step({ page }); await pause(0.3); continue; }
       const before = done.length, say = step.say ?? step;
       as = step.as;
@@ -130,7 +207,7 @@ try {
     }
     await context.close();
   }
-  writeFileSync(out, JSON.stringify(requests, null, 1));
+  if (!tasked) writeFileSync(out, JSON.stringify(requests, null, 1));
   console.log(Object.entries(requests).map(([name, all]) => `${name}: ${all.length} questions`).join("\n"));
 } finally {
   await browser.close();

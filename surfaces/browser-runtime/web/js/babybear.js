@@ -44,6 +44,9 @@
 //   whether they spoke, or `{from, to}`, when they did, in milliseconds as of `Date.now()`.
 //   The answer's actions come with the event `cogent-answer`, `{say, do: [TEXT, ...]}`. They
 //   come from a model that has read whatever is on the page, so the page checks each.
+// - `tools`, an async function `(name, args, live)`, runs one page tool for a cogent that
+//   plans (guests/planner.rs). `live()` turns false once the person asks something else or
+//   stops it. Without it the cogent answers in one go and writes actions.
 // - `feel(NAME)` shows an expression, `say(TEXT)` puts words into the bubble, `ask(TEXT)`
 //   asks, `notice(TEXT)` tells what the person did, unless it is `engaged`, and `look(x, y)`, from -1 to 1, turns
 //   the eyes. `head()` is where the bear is in the window, and `posed`, a function, gets
@@ -141,7 +144,8 @@ class Babybear extends HTMLElement {
   #checking = false; // whether one waits
   #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
   #chosen; // account appearance overrides per-origin defaults
-  page; posed; // set by the page
+  #planning; // the question whose page tools run now
+  page; posed; tools; // set by the page
 
   connectedCallback() {
     if (this.#button) { document.addEventListener("visibilitychange", this.#visible); this.#intersection.observe(this.#button); this.#joinFace(); this.#settle(); return; }
@@ -326,7 +330,7 @@ class Babybear extends HTMLElement {
     this.#button.addEventListener("click", () => {
       if (this.#form.hidden) return this.talk();
       this.#form.hidden = true;
-      this.#drop();
+      this.#halt();
       this.#quiet();
     });
     // The rest of the page takes a click in here for one on the bear.
@@ -336,7 +340,7 @@ class Babybear extends HTMLElement {
       this.#send();
     });
     this.shadowRoot.addEventListener("keydown", (event) => { if (event.key !== "Escape") return;
-      this.#drop();
+      this.#halt();
       this.#quiet();
     });
     this.#mic.addEventListener("click", () => {
@@ -545,7 +549,7 @@ class Babybear extends HTMLElement {
         emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
       }
       if (!seen && asked) asked.sent = true;
-      this.#submit({ text, voice, time, seen, page, news: true, ...(image && { image: { type: image.type } }) });
+      this.#submit({ text, voice, time, seen, page, news: true, ...(this.tools && !seen && { tools: true }), ...(image && { image: { type: image.type } }) });
       if (seen) return;
       check(); // Else nobody would know that it went nowhere.
       // An answer about a picture is not read early: an older cogent's is not to be heard.
@@ -558,6 +562,34 @@ class Babybear extends HTMLElement {
     const { id } = this.#coglet;
     const ready = (there) => { if (this.#coglet?.id === id && (seen || asked === this.#asked)) send(there); };
     Promise.resolve(page).then(ready, () => ready(undefined));
+  }
+
+  /** Runs the page tools that the cogent asked for, and sends back what they returned. */
+  async #use(calls) {
+    const asked = this.#asked, answer = this.#answer;
+    if (!this.tools || !asked?.sent || this.#planning === asked) return;
+    const live = () => this.#asked === asked && this.#answer === answer && this.isConnected && !this.#onlyWords;
+    this.#planning = asked;
+    asked.planned = true;
+    clearTimeout(asked.timer); // Working is no silence.
+    this.#awaits = performance.now() + PATIENCE;
+    this.#show("thinking");
+    const results = [];
+    let room = MOST_SUBMITTED - 4000;
+    for (const { id, name, args } of calls) {
+      let result;
+      try { result = live() ? await this.tools(name, args, live) : { error: "the person stopped this" }; }
+      catch (error) { console.warn("a page tool failed:", error); result = { error: "the page could not do that" }; }
+      const size = new TextEncoder().encode(JSON.stringify(result) ?? "").length;
+      if (size > room) result = { error: "too long to pass on; ask for less at once" };
+      else room -= size;
+      results.push({ id, result });
+    }
+    if (!live()) return; // Then `#drop` or the next question sees to `#planning`.
+    this.#planning = undefined;
+    asked.timer = setTimeout(() => this.#sorry("I got no answer. Please ask me again."), PATIENCE);
+    this.#awaits = performance.now() + PATIENCE;
+    this.#submit({ tool_result: { results } });
   }
 
   /** With the attribute `look`, a page that has no words of its own is read when somebody
@@ -600,8 +632,19 @@ class Babybear extends HTMLElement {
    *  for it goes on. */
   #drop() {
     this.#answer += 1;
+    if (this.#planning) { // Nothing more is run or sent for it.
+      this.#planning = undefined;
+      this.#show("idle");
+    }
     if (!this.#checking) return;
     this.#checking = false;
+    this.#show("idle");
+  }
+  /** The person stops it: a plan gets nothing more to run. */
+  #halt() {
+    this.#drop();
+    if (!this.#asked?.planned) return;
+    this.#settled();
     this.#show("idle");
   }
   /** Says why there is no answer. */
@@ -640,6 +683,7 @@ class Babybear extends HTMLElement {
     let told;
     try { told = JSON.parse(json); } catch { return; }
     if (typeof told?.show === "string") return this.#show(told.show);
+    if (Array.isArray(told?.tools)) return this.#use(told.tools);
     if (typeof told?.place === "string") return this.#recalled?.(told.place);
     if (typeof told?.news === "string") return this.#news(told.news);
     let text = told?.say ?? told?.trouble;

@@ -525,6 +525,37 @@ That test has a stand-in for the model. To try the Cogent's character with the r
 `dev/character.py` has the model answer that with a key for tests, and `character.mjs` then
 shows the answers on the page.
 
+### Page tools and the planner
+
+A Cogent that is asked on the playground does not write all its actions blind. The page says
+that it has tools (`element.tools`), and `guests/planner.rs` then has the model call them over
+`chat.step`, as `guests/cogent_planner.md` and `guests/page-tools.json` tell it: `page_describe`,
+`page_query` (things with id, kind, position, size, what they are on or near, state and
+actions, with totals), `page_look`, `page_act` (returns what failed and what changed) and
+`page_read`. Words are written with `page_act`. `web/js/playground/tools.js` runs them.
+
+- **The way there**: the cogent sends `tools` to the face that asked, which renders them, the
+  page runs them and submits `tool_result`. Nothing new is needed of Cogora.
+- **Limits** for one question: 8 model calls, 4 tool calls in each, 100,000 tokens, and after
+  90 seconds no more tools. The last call gets no tools and says what is done and what is left.
+  A new question ends the plan, and so does Escape on the page.
+- **Who gets one call as before**: visitors (no `chat.step`), faces without tools, remarks,
+  pictures, forms, Chrome tasks and site questions. A Cogent whose `chat.step` is refused or
+  used up also answers in one call, unless the page may have changed by then.
+- **The other caller**: the site coglet's `page.act` takes the same calls as
+  `{"tool": NAME, "args": {...}}`, beside `{"lines": [...]}`.
+- **What is stored**: while it works, the cogent's files hold the page's description and the
+  results. They go with the answer, or with the next question.
+
+To try it with a real model, and to compare it with the single call:
+`dev/character.mjs ... --tasks KEY_FILE MODEL loop|single` (see that file).
+`node dev/page-tools.test.mjs` goes through the tools on the real room without a model.
+
+To deliver it: build with `build.sh`, serve `build/web`, and store `cogent.wasm` and
+`babybear.wasm` again (`dev/store.mjs`, and `connect PATH` for the templates). Existing
+Cogents follow the new revision. Each part works without the others. Plans use more of the
+`chat.step` limit, which a Cogent's Primer also uses.
+
 ### Live room geometry
 
 `World.describe()` has a bounded live DOM snapshot: `name role left top right bottom
@@ -548,15 +579,14 @@ Older saved worlds still load; a bare resting flag without a relation is not tru
 The den window is described using its visible sky frame, but is not a placement target
 (it has no usable shelf above it). The field sky is not described as a window. `inspect` remeasures the fixed room
 snapshot; the next page request contains fresh boxes. It does not execute code or
-return arbitrary DOM content. This is not a general-purpose model tool-call loop:
-verification/correction happens locally inside the offered placement action.
+return arbitrary DOM content. Placement is verified and corrected inside the action.
 
 For the page's own bear, completion words wait for actions and their checks; streamed
 speech is held on this page. Other pages keep their existing streaming behavior.
 A new question, Escape, a lost connection or another face drops an answer that still waits
 for its actions: they finish, but its words are neither shown nor said.
 External bears still receive `did` and `missed` through the existing exchange and
-can request the page again. A new host/extension tool protocol is not required.
+can request the page again.
 
 Offline deterministic acceptance (real markup, no router or model):
 

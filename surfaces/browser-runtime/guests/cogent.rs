@@ -35,6 +35,9 @@
 //! that can show what it did not ask for puts `"news": true` into `ask`, and may then get
 //! `{"news": TEXT, "number": 0}`.
 //!
+//! A face that can run page tools puts `"tools": true` into `ask`. The model then plans with
+//! them over several steps: see `planner`. A new question ends the plan before it.
+//!
 //! Optional `/data/settings.json` adds owner preferences to conversation rules: `name`
 //! uses the look-name grammar (24 characters); `about`, `pronouns`, `voice`, `personality`
 //! and `standing_instructions` are strings capped at 512/64/128/512/2048 characters.
@@ -51,7 +54,7 @@ use crate::talk::{
     NOT_A_PICTURE, Past, SHOWN, Turn, WHAT_IS_IT, answer, ask_model, cut, data_url, detail_answer,
     read, split,
 };
-use crate::{act, apps, form_details, helpers, inbox, manifest, primer};
+use crate::{act, apps, form_details, helpers, inbox, manifest, planner, primer};
 use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -153,6 +156,9 @@ struct Waiting {
     /// The question came from its owner with a page to act on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     acts: bool,
+    /// The model is working with page tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan: Option<planner::Plan>,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +166,8 @@ struct Asked {
     ask: Option<Ask>,
     chrome_task_result: Option<Done>,
     catch_up: Option<CatchUp>,
+    /// What the page tools of a plan returned.
+    tool_result: Option<Value>,
     number: u64,
 }
 
@@ -397,6 +405,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     reply(ctx, &manifest, from, number, json!({"past": past}), event)?;
                     continue;
                 }
+                if let Some(results) = asked.tool_result {
+                    // Only the face that was asked, for its latest question.
+                    let open = talk
+                        .waiting
+                        .iter_mut()
+                        .find(|w| OWNERS.contains(&kind) && w.from == from && w.number == number);
+                    if let Some(open) = open
+                        && let Some(plan) = &mut open.plan
+                        && let Some(id) = planner::ran(ctx, &manifest, plan, &results, event)?
+                    {
+                        open.id = id;
+                        keep(ctx, &talk)?;
+                    }
+                    continue;
+                }
                 let elsewhere = talk.past.iter().any(|(_, a)| a.starts_with(FROM_APP));
                 let mut form = None;
                 let mut picture = false;
@@ -404,6 +427,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 let mut avatar = None;
                 let mut acts = false;
                 let mut store_scoped = false;
+                let mut plan = None;
                 let (said, chrome, id) = if let Some(done) = asked.chrome_task_result {
                     let task = talk.tasks.iter().position(|task| task.id == done.id);
                     let task = task.map(|at| talk.tasks.remove(at));
@@ -589,8 +613,28 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     }
                     // A site sees only its current turn, not the owner's conversation.
                     let empty = Past::default();
+                    // What they ask now replaces what this face's plan was doing.
+                    if !turn.seen {
+                        interrupt(&mut talk, from, ctx.logical_time);
+                    }
                     let past = if scoped { &empty } else { &talk.past };
-                    let id = ask_model(ctx, &manifest, &rules, past, &turn, event)?;
+                    let plans = turn.tools
+                        && OWNERS.contains(&kind)
+                        && !turn.seen
+                        && !turn.page.is_empty()
+                        && !picture
+                        && !tasks
+                        && form.is_none()
+                        && turn.avatar.is_none()
+                        && can(&manifest, "chat.step");
+                    let id = if plans {
+                        let (id, made) =
+                            planner::begin(ctx, &manifest, &rules, past, &turn, event)?;
+                        plan = Some(made);
+                        id
+                    } else {
+                        ask_model(ctx, &manifest, &rules, past, &turn, event)?
+                    };
                     let said = match picture {
                         true => format!("{SHOWN}{}", turn.text),
                         false => turn.text,
@@ -614,6 +658,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     older: false,
                     avatar,
                     acts,
+                    plan,
                 });
                 let old = talk.waiting.len().saturating_sub(MAX_WAITING);
                 talk.waiting.drain(..old);
@@ -640,13 +685,40 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
                 let mut answers = Vec::new();
                 let mut consumed = false;
-                for outcome in inbox::news(ctx, &wanted)? {
+                for mut outcome in inbox::news(ctx, &wanted)? {
                     if audit_waiting.iter().any(|id| outcome["id"] == *id) {
                         crate::audit::settled(ctx, &manifest, &outcome, event)?;
                     }
                     if let Some((open, body)) = apps::refused(ctx, &outcome)? {
                         reply(ctx, &manifest, &open.from, open.number, body, event)?;
                         continue;
+                    }
+                    let planning = talk
+                        .waiting
+                        .iter_mut()
+                        .find(|w| w.plan.is_some() && outcome["id"] == *w.id);
+                    if let Some(open) = planning
+                        && let Some(plan) = &mut open.plan
+                    {
+                        consumed = true;
+                        match planner::heard(ctx, &manifest, plan, &outcome, event)? {
+                            planner::Next::Asked(id) => {
+                                open.id = id;
+                                continue;
+                            }
+                            planner::Next::Run(calls) => {
+                                let (to, number) = (open.from.clone(), open.number.clone());
+                                let body = json!({"tools": calls});
+                                reply(ctx, &manifest, &to, number, body, event)?;
+                                continue;
+                            }
+                            planner::Next::Answer(mut last) => {
+                                last["id"] = outcome["id"].clone();
+                                outcome = last;
+                                // A plan that looked or acted has not only promised.
+                                open.acts &= !plan.used;
+                            }
+                        }
                     }
                     form_details::came_back(ctx, &manifest, &outcome, event)?;
                     if !helpers.is_empty() {
@@ -717,6 +789,25 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
 #[path = "cogent_history.rs"]
 mod history;
 use history::keep;
+
+/// Ends the plan that this face had, and plans that were left behind long ago. What one
+/// had begun to do is remembered as unfinished.
+fn interrupt(talk: &mut Talk, face: &str, now: u64) {
+    let mut unfinished = Vec::new();
+    talk.waiting.retain(|w| {
+        let Some(plan) = &w.plan else { return true };
+        let drop = w.from == face || now.saturating_sub(plan.since) > planner::FORGET;
+        if drop && plan.acted && !w.store_scoped {
+            unfinished.push(w.said.clone());
+        }
+        !drop
+    });
+    for said in unfinished {
+        let answer = "(I was interrupted before I finished this. Some of it may be done.)";
+        talk.past.push((said, answer.to_owned()));
+        forget(&mut talk.past);
+    }
+}
 
 fn came_back(talk: &mut Talk, outcome: &Value, now: u64) -> Option<(String, Value, Value)> {
     let at = talk.waiting.iter().position(|w| outcome["id"] == *w.id)?;

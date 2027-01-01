@@ -967,3 +967,58 @@ test("avatar requests use a private callback and are absent from public answer e
   await settle();
   assert.equal(delivered.length, 1);
 });
+
+async function planning() {
+  const it = await bear(), ran = [];
+  it.sent = globalThis.emitted = [];
+  let release;
+  it.element.tools = async (name, args, live) => {
+    ran.push(name);
+    if (name === "page_act") await new Promise((resolve) => { release = resolve; });
+    return { ok: name, live: live() };
+  };
+  it.element.ask("Put the toys in the middle.");
+  return Object.assign(it, { ran, finish: () => release() });
+}
+const call = (id, name) => ({ id, name, args: {} });
+
+test("page tools run for the open question, and their results go back", async () => {
+  const it = await planning();
+  assert.equal(it.sent.at(-1).tools, true);
+  it.told({ tools: [call("1", "page_query")] });
+  await settle();
+  assert.deepEqual(it.sent.at(-1).tool_result, { results: [{ id: "1", result: { ok: "page_query", live: true } }] });
+  // Working is no silence: the minute starts again with every step.
+  pass(50_000);
+  it.told({ tools: [call("2", "page_look")] });
+  await settle();
+  pass(50_000);
+  assert.ok(!it.part("#bubble").textContent.includes("no answer"));
+  it.told({ say: "Done." });
+  await settle();
+  it.says("Done.");
+});
+
+for (const [name, stop] of [
+  ["Escape", (it) => it.element.shadowRoot.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }))],
+  ["a new question", (it) => it.element.ask("Stop.")],
+]) {
+  test(`${name} stops the page tools of the question before`, async () => {
+    const it = await planning();
+    it.told({ tools: [call("1", "page_act"), call("2", "page_query")] });
+    await settle();
+    stop(it);
+    const sent = it.sent.length;
+    it.finish();
+    await settle();
+    assert.deepEqual(it.ran, ["page_act"]);
+    assert.equal(it.sent.length, sent, "nothing goes back");
+  });
+}
+
+test("a page without tools says so by saying nothing", async () => {
+  const it = await bear();
+  const sent = globalThis.emitted = [];
+  it.element.ask("Hi");
+  assert.equal("tools" in sent.at(-1), false);
+});
