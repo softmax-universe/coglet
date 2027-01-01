@@ -229,10 +229,25 @@ import SpeechCallbackFixture
         try await waitFor { SpeechFixtureAuthorizationCount() == 1 }
         await authorize(0, .authorized)
         try await waitFor { SpeechFixtureRecognitionCount() == 1 }
-        await recognize(0, "not final", final: false)
+        await recognize(0, "partial", final: false)
         await recognize(0, "complete")
         let text = try await task.value
         XCTAssertEqual(text, "complete")
+        XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
+    }
+
+    func testTranscribePreservesEarlierSegmentAcrossPauseReset() async throws {
+        SpeechFixtureInstall()
+        let input = LocalSpeechInput(); defer { input.cancel() }
+        let task = Task { try await input.transcribe(utterance) }
+        try await waitFor { SpeechFixtureAuthorizationCount() == 1 }
+        await authorize(0, .authorized)
+        try await waitFor { SpeechFixtureRecognitionCount() == 1 }
+        await recognize(0, "Hey Pebble", final: false)
+        await recognize(0, "I don't know", final: false)
+        await recognize(0, "I don't know why it took you long", final: true)
+        let text = try await task.value
+        XCTAssertEqual(text, "Hey Pebble I don't know why it took you long")
         XCTAssertEqual(SpeechFixtureCancellationCount(), 1)
     }
 

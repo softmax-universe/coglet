@@ -10,6 +10,7 @@ import FaceMac
     private var revision = UUID()
     private var pending: CheckedContinuation<String, any Error>?
     private var timeout: Task<Void, Never>?
+    private var transcribeAccumulator = SpeechSegmentAccumulator()
     private let names: @MainActor () -> [String]
     /// `names` is read at each utterance and only given to the recognizer on this Mac.
     init(names: @escaping @MainActor () -> [String] = { [] }) { self.names = names }
@@ -135,7 +136,8 @@ import FaceMac
         guard status == .authorized, let recognizer = Self.recognizer(), recognizer.supportsOnDeviceRecognition else { throw Failure.unavailable }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
+        // Observe partials so pause-boundary resets in SFSpeechRecognizer do not discard earlier segments.
+        request.shouldReportPartialResults = true
         let hints = SpeechHints.bounded(names())
         if !hints.isEmpty { request.contextualStrings = hints }
         for frame in utterance.frames {
@@ -143,6 +145,7 @@ import FaceMac
             request.append(buffer)
         }
         request.endAudio()
+        transcribeAccumulator.reset()
         return try await withCheckedThrowingContinuation { continuation in
             pending = continuation
             // Snapshot non-Sendable Speech objects here, then cross to MainActor.
@@ -152,9 +155,19 @@ import FaceMac
                 let text = result?.bestTranscription.formattedString
                 let failure = error.map { LocalSpeechInput.outcome(of: $0) }
                 Task { @MainActor in
-                    guard self?.revision == current else { return }
-                    if final, let text { self?.finish(.success(text)) }
-                    else if let failure { self?.finish(failure) }
+                    guard let self, self.revision == current else { return }
+                    if let text { self.transcribeAccumulator.update(text) }
+                    if final {
+                        let combined = self.transcribeAccumulator.text
+                        self.finish(.success(combined.isEmpty ? (text ?? "") : combined))
+                    } else if let failure {
+                        let combined = self.transcribeAccumulator.text
+                        if !combined.isEmpty, case .success("") = failure {
+                            self.finish(.success(combined))
+                        } else {
+                            self.finish(failure)
+                        }
+                    }
                 }
             }
             timeout = Task { [weak self] in
@@ -166,6 +179,7 @@ import FaceMac
     }
     public func cancel() { finishStreaming(); revision = UUID(); finish(.failure(Failure.unavailable)) }
     private func finish(_ result: Result<String, any Error>) {
+        transcribeAccumulator.reset()
         guard let pending else { return }; self.pending = nil
         timeout?.cancel(); timeout = nil; recognition?.cancel(); recognition = nil
         pending.resume(with: result)
