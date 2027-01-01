@@ -162,13 +162,17 @@ async fn perform_sends_hosted_ask_envelope_and_returns_untrusted_result() {
     });
     let settings = Settings {
         url: base.clone(),
-        cloudflared: "/unused".into(),
+        cloudflared: Some("/unused".into()),
+        token_socket: None,
         stream_turn_logs: false,
     };
     let mut page = Page {
         client: reqwest::Client::new(),
         auth: Arc::new(Cogent::new(settings)),
-        token: Some("aa.bb.cc".into()),
+        token: Some(AuthHeader {
+            name: "cf-access-token",
+            value: "aa.bb.cc".into(),
+        }),
         base,
         target: target("https://shop.example", true, true),
         expires: Instant::now(),
@@ -225,7 +229,8 @@ async fn discovery_refreshes_401_without_cogent_state_lock() {
     });
     let settings = Settings {
         url,
-        cloudflared: tool,
+        cloudflared: Some(tool),
+        token_socket: None,
         stream_turn_logs: false,
     };
     let page = Page::discover(
@@ -336,10 +341,14 @@ async fn stale_ambiguous_disconnected_or_switched_targets_never_receive_ask() {
             client: reqwest::Client::new(),
             auth: Arc::new(Cogent::new(Settings {
                 url: base.clone(),
-                cloudflared: "/unused".into(),
+                cloudflared: Some("/unused".into()),
+                token_socket: None,
                 stream_turn_logs: false,
             })),
-            token: Some("aa.bb.cc".into()),
+            token: Some(AuthHeader {
+                name: "cf-access-token",
+                value: "aa.bb.cc".into(),
+            }),
             base,
             target: target("", true, true),
             expires: Instant::now(),

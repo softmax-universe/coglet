@@ -116,7 +116,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         }
         add("Stop Hands-Free", id: "menu.stop_hands_free", action: model.stopHandsFree)
         add("Type to Babybear", id: "menu.type_to_babybear", action: typeToBabybear)
-        add("Cogent signed out — Sign In…", id: "menu.cogent_sign_in", sensitive: true,
+        add("Sign in with Softmax…", id: "menu.cogent_sign_in", sensitive: true,
             adapterSynchronous: false) { model.cogentConnection.signIn() }
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Console…", id: "menu.console", action: openConsole)

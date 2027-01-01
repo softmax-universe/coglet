@@ -11,7 +11,7 @@ final class CogentSharingTests: XCTestCase {
         for availability in CogentSharingRow.Availability.allCases {
             let text = CogentSharingRow.subtitle(availability)
             XCTAssertTrue(text.contains("Cogora keeps them and can\u{2019}t delete them yet."))
-            XCTAssertEqual(text.contains("cloudflared"), availability == .noCloudflared)
+            XCTAssertFalse(text.contains("cloudflared"))
         }
     }
 

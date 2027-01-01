@@ -11,10 +11,29 @@ struct CogentSharingRow: View {
     let failure: (ControlRegistryFailure) -> Void
     let changed: () -> Void
 
-    enum Availability: CaseIterable { case ready, noCloudflared, anotherRouter }
+    enum Availability: CaseIterable { case ready, anotherRouter }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if connection.canSignOut {
+                SettingsRow(title: "Softmax account", subtitle: "Signed in to your cogent on Cogora.") {
+                    HStack(spacing: 10) {
+                        StatusPill(title: "Signed in", tone: .good)
+                        Button("Sign out", action: connection.signOut)
+                            .localOnlySetting(id: "settings.connections.cogent_sign_out", registry: registry,
+                                route: "connectedapps", label: "Sign out of Softmax", failure: failure)
+                    }
+                }
+            } else if connection.isSignedIn {
+                SettingsRow(title: "Softmax account", subtitle: "Signed in via cloudflared.") {
+                    HStack(spacing: 10) {
+                        StatusPill(title: "Signed in", tone: .good)
+                        Button("Sign in with Softmax", action: connection.signIn)
+                            .localOnlySetting(id: "settings.connections.cogent_sign_in", registry: registry,
+                                route: "connectedapps", label: "Sign in with Softmax", failure: failure)
+                    }
+                }
+            }
             SettingsRow(title: "Share conversations with my cogent", subtitle: Self.subtitle(availability)) {
                 LocalSettingsSwitch("Share conversations with my cogent", isOn: Binding(
                     get: { shares }, set: { shares = $0; changed() }))
@@ -28,9 +47,10 @@ struct CogentSharingRow: View {
             if let notice = connection.notice {
                 Text(notice).fixedSize(horizontal: false, vertical: true)
                 if connection.offersSignIn {
-                    Button("Sign in to my cogent", action: connection.signIn)
+                    Button("Sign in with Softmax", action: connection.signIn)
+                        .buttonStyle(.borderedProminent)
                         .localOnlySetting(id: "settings.connections.cogent_sign_in", registry: registry,
-                            route: "connectedapps", label: "Sign in to my cogent", failure: failure)
+                            route: "connectedapps", label: "Sign in with Softmax", failure: failure)
                 }
             }
         }
@@ -38,8 +58,7 @@ struct CogentSharingRow: View {
 
     static func subtitle(_ availability: Availability) -> String {
         let needs = switch availability {
-        case .ready: "Sign in below if your cogent is signed out."
-        case .noCloudflared: "Needs the cloudflared tool, which isn\u{2019}t installed on this Mac."
+        case .ready: "Sign in with Softmax if your cogent is signed out."
         case .anotherRouter: "Works only with this Mac\u{2019}s own router, and this Mac is paired with another one."
         }
         return "What you say to Softmax and its answers go to your cogent on Cogora, so it remembers them in Chrome and on the web too. Cogora keeps them and can\u{2019}t delete them yet. " + needs

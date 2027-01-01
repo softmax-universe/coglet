@@ -7,6 +7,7 @@ import SoftmaxCore
 @MainActor final class BearAppearanceReader {
     private var task: Task<Void, Never>?
     private let tokenConfiguration: BearAppearanceTokenCommand.Configuration
+    private let signInSession: SoftmaxSignInSession?
     private let cache: BearAppearanceCache
     private weak var looks: BearLooks?
     private var activation: AnyCancellable?
@@ -16,8 +17,10 @@ import SoftmaxCore
     private var woken = false
 
     init(looks: BearLooks, cache: BearAppearanceCache = BearAppearanceCache(),
+         signInSession: SoftmaxSignInSession? = nil,
          tokenConfiguration: BearAppearanceTokenCommand.Configuration = .init()) {
         self.tokenConfiguration = tokenConfiguration
+        self.signInSession = signInSession
         self.looks = looks
         self.cache = cache
         looks.onLocalChoice = { [weak self] in self?.wakeSoon() }
@@ -25,6 +28,8 @@ import SoftmaxCore
         activation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.wake() }
     }
+
+    func wakeNow() { wake() }
 
     private func wakeSoon() {
         debounce?.cancel()
@@ -66,9 +71,9 @@ import SoftmaxCore
                 if self.woken { failures = 0 }
                 self.woken = false
                 var delay = Self.delay(pushable: false, failures: 0)
-                if let token = await self.existingToken(),
+                if let credential = await self.existingCredential(),
                    !Task.isCancelled {
-                    await self.synchronize(token: token)
+                    await self.synchronize(credential: credential)
                     let pushable = BearAppearanceSync().hasPushableChoice
                     delay = Self.delay(pushable: pushable, failures: failures)
                     failures = pushable ? failures + 1 : 0
@@ -78,22 +83,28 @@ import SoftmaxCore
         }
     }
 
-    private func synchronize(token: String) async {
-        guard let owner = BearAppearanceSync.account(token: token) else { return }
+    private func ownerKey(for credential: CogoraCredential) async -> String? {
+        if let fromToken = BearAppearanceSync.account(token: credential.rawToken) { return fromToken }
+        if case .bearer = credential { return await signInSession?.ownerKey() }
+        return nil
+    }
+
+    private func synchronize(credential: CogoraCredential) async {
+        guard let owner = await ownerKey(for: credential) else { return }
         let sync = BearAppearanceSync()
         guard let looks else { return }
         looks.bindAppearance(owner: owner)
         let generation = sync.generation
-        guard let appearance = try? await Self.read(token: token), !Task.isCancelled else { return }
+        guard let appearance = try? await Self.read(credential: credential), !Task.isCancelled else { return }
         // Refresh credentials after the read. Never send a queued choice with a
         // newly selected account's token, nor apply a reply to a new local edit.
-        guard let current = await existingToken(),
-              BearAppearanceSync.account(token: current) == owner,
+        guard let current = await existingCredential(),
+              await ownerKey(for: current) == owner,
               !Task.isCancelled else { return }
         if let change = sync.read(appearance, owner: owner, generation: generation) {
-            guard let result = try? await Self.request(token: current, change: change), !Task.isCancelled,
-                  let latest = await existingToken(),
-                  BearAppearanceSync.account(token: latest) == owner else { return }
+            guard let result = try? await Self.request(credential: current, change: change), !Task.isCancelled,
+                  let latest = await existingCredential(),
+                  await ownerKey(for: latest) == owner else { return }
             sync.finish(result.0, conflict: result.1 == 409, owner: owner, generation: generation)
         }
         if sync.generation == generation, !sync.hasPendingChoice, cache.saved != nil {
@@ -111,10 +122,18 @@ import SoftmaxCore
     }
 
     nonisolated static func read(token: String) async throws -> BearAppearance? {
-        try await request(token: token, change: nil)?.0
+        try await read(credential: .cloudflared(token))
+    }
+
+    nonisolated static func read(credential: CogoraCredential) async throws -> BearAppearance? {
+        try await request(credential: credential, change: nil)?.0
     }
 
     nonisolated static func request(token: String, change: BearAppearanceSync.Change?) async throws -> (BearAppearance, Int)? {
+        try await request(credential: .cloudflared(token), change: change)
+    }
+
+    nonisolated static func request(credential: CogoraCredential, change: BearAppearanceSync.Change?) async throws -> (BearAppearance, Int)? {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 10
@@ -122,7 +141,7 @@ import SoftmaxCore
         let session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: URL(string: "https://cogora.nexus.softmax.com/v1/connect/appearance")!)
-        request.setValue(token, forHTTPHeaderField: "cf-access-token")
+        request.setValue(credential.headerValue, forHTTPHeaderField: credential.headerName)
         if let change {
             request.httpMethod = "PUT"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -139,6 +158,17 @@ import SoftmaxCore
         }
         guard let appearance = try? JSONDecoder().decode(BearAppearance.self, from: data) else { return nil }
         return (appearance, status)
+    }
+
+    private func existingCredential() async -> CogoraCredential? {
+        if let session = signInSession, session.signedIn,
+           let token = try? await session.token(), !token.isEmpty {
+            return .bearer(token)
+        }
+        if let token = await existingToken() {
+            return .cloudflared(token)
+        }
+        return nil
     }
 
     private func existingToken() async -> String? {

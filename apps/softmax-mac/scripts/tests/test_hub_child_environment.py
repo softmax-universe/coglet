@@ -70,11 +70,23 @@ show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture
                                  sharesConversation: true, isExecutable: { $0 == "/Users/test/.local/bin/cloudflared" }, pathExists: { _ in false }))
 show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
                                  sharesConversation: true, isExecutable: { _ in false }, pathExists: { _ in false }))
+// 8 and 9: native Softmax OAuth tokenSocket works without cloudflared, and pairs with cloudflared fallback.
+show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
+                                 sharesConversation: true, tokenSocket: "/tmp/hub/auth.sock",
+                                 isExecutable: { _ in false }, pathExists: { _ in false }))
+show(Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: [:], home: home,
+                                 sharesConversation: false, tokenSocket: "/tmp/hub/auth.sock",
+                                 isExecutable: { $0 == "/opt/homebrew/bin/cloudflared" }, pathExists: { _ in false }))
 '''
         configs = self._run_configuration(body)
-        self.assertEqual(len(configs), 8)
+        self.assertEqual(len(configs), 10)
         self.assertEqual(configs[6]['app_presence']['cogent'], {'cloudflared': '/Users/test/.local/bin/cloudflared'})
-        for config in configs[:6] + configs[7:]:
+        self.assertEqual(configs[8]['app_presence']['cogent'], {'token_socket': '/tmp/hub/auth.sock'})
+        self.assertEqual(configs[8]['app_presence']['web_presence'], {'token_socket': '/tmp/hub/auth.sock'})
+        self.assertEqual(configs[9]['app_presence']['web_presence'],
+                         {'token_socket': '/tmp/hub/auth.sock', 'cloudflared': '/opt/homebrew/bin/cloudflared'})
+        self.assertNotIn('cogent', configs[9]['app_presence'])
+        for config in configs[:6] + [configs[7]]:
             self.assertNotIn('cogent', config['app_presence'])
         self.assertEqual(configs[5]['app_presence']['web_presence'],
                          {'cloudflared': '/opt/homebrew/bin/cloudflared'})

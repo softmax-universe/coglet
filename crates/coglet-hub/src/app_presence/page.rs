@@ -1,6 +1,6 @@
 //! Foreground site-coglet discovery and bounded asynchronous hosted asks.
 use super::{
-    cogent::{Cogent, Settings},
+    cogent::{AuthHeader, Cogent, Settings},
     web::browser_family,
 };
 use serde::Deserialize;
@@ -47,7 +47,7 @@ fn select(targets: Vec<Target>, _context: &Value, family: &str) -> Option<Target
 pub(super) struct Page {
     client: reqwest::Client,
     auth: Arc<Cogent>,
-    token: Option<String>,
+    token: Option<AuthHeader>,
     base: String,
     target: Target,
     expires: Instant,
@@ -155,11 +155,13 @@ impl Page {
         body: Option<&Value>,
         current: &impl Fn() -> bool,
     ) -> Result<reqwest::Response, &'static str> {
+        let mut rejected: Option<String> = None;
         for attempt in 0..2 {
             if self.token.is_none() {
                 let auth = self.auth.clone();
+                let reject_now = rejected.take();
                 self.token = Some(
-                    tokio::task::spawn_blocking(move || auth.token())
+                    tokio::task::spawn_blocking(move || auth.auth_header(reject_now.as_deref()))
                         .await
                         .map_err(|_| "authentication unavailable")??,
                 );
@@ -175,15 +177,16 @@ impl Page {
             if body.is_some() && (Instant::now() >= self.expires || !current()) {
                 return Err("page changed or expired");
             }
+            let auth = self.token.as_ref().ok_or("authentication unavailable")?;
             let response = request
-                .header("cf-access-token", self.token.as_deref().unwrap_or_default())
+                .header(auth.name, &auth.value)
                 .send()
                 .await
                 .map_err(|_| "page unavailable")?;
             if (response.status().as_u16() == 401 || response.status().is_redirection())
                 && attempt == 0
             {
-                self.token = None;
+                rejected = self.token.take().map(|auth| auth.value);
                 continue;
             }
             return response

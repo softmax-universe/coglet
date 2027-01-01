@@ -4,9 +4,11 @@
 //!
 //! The sign-in is the one that `cloudflared` keeps. Nothing here opens a browser to get one,
 //! and the token stays in memory.
+mod auth;
 mod path;
 mod upload;
 
+pub(super) use auth::AuthHeader;
 use path::{CogentPath, valid_cogent, valid_home};
 
 use super::turn_log::scrub;
@@ -15,7 +17,6 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -43,7 +44,11 @@ const MAX_REPLY: u64 = 512 * 1024;
 #[serde(deny_unknown_fields)]
 pub struct Settings {
     /// Prints the token of the person's sign-in.
-    pub cloudflared: PathBuf,
+    #[serde(default)]
+    pub cloudflared: Option<PathBuf>,
+    /// Local Unix domain socket serving fresh Cogora auth headers from Softmax.app.
+    #[serde(default)]
+    pub token_socket: Option<PathBuf>,
     #[serde(default = "default_url")]
     pub url: String,
     /// Upload bounded, content-free turn summaries. On by default when Cogent sharing is configured; set `false` to opt out.
@@ -58,7 +63,10 @@ fn default_stream_turn_logs() -> bool {
 }
 impl Settings {
     pub(super) fn valid(&self) -> bool {
-        self.cloudflared.is_absolute() && super::valid_endpoint(&self.url, COGORA)
+        let has_source = self.cloudflared.is_some() || self.token_socket.is_some();
+        let paths_valid = self.cloudflared.as_ref().is_none_or(|p| p.is_absolute())
+            && self.token_socket.as_ref().is_none_or(|p| p.is_absolute());
+        has_source && paths_valid && super::valid_endpoint(&self.url, COGORA)
     }
 }
 
@@ -83,7 +91,7 @@ struct Talk {
 #[derive(Default)]
 struct State {
     client: Option<reqwest::blocking::Client>,
-    token: Option<String>,
+    token: Option<AuthHeader>,
     /// The path of their cogent, and when Cogora said so.
     path: Option<(CogentPath, Instant)>,
     number: u64,
@@ -212,6 +220,7 @@ impl Cogent {
         current: impl Fn() -> bool,
     ) -> Result<Value, &'static str> {
         let mut retried = false;
+        let mut rejected: Option<String> = None;
         loop {
             if !current() {
                 return Err("stopped");
@@ -221,10 +230,14 @@ impl Cogent {
                 if !current() {
                     return Err("stopped");
                 }
-                let to = match self.signed_in(&mut state) {
-                    Err("signed_out") if !retried && state.token.take().is_some() => {
-                        retried = true;
-                        continue;
+                let to = match self.signed_in(&mut state, rejected.as_deref()) {
+                    Err("signed_out") if !retried => {
+                        if let Some(old) = state.token.take() {
+                            rejected = Some(old.value);
+                            retried = true;
+                            continue;
+                        }
+                        return Err("signed_out");
                     }
                     other => other?,
                 };
@@ -238,12 +251,10 @@ impl Cogent {
                 let body = json!({"kind": "cogent.ask", "timeout_ms": wait.as_millis() as u64,
                     "body": {"app_ask": app, "number": number}});
                 let client = state.client.as_ref().ok_or("unreachable")?;
+                let auth = state.token.as_ref().ok_or("signed_out")?;
                 let request = client
                     .post(format!("{}/v1/coglets{to}:ask", self.settings.url))
-                    .header(
-                        "cf-access-token",
-                        state.token.as_deref().unwrap_or_default(),
-                    )
+                    .header(auth.name, &auth.value)
                     .timeout(wait + Duration::from_secs(1))
                     .json(&body);
                 (request, number)
@@ -261,7 +272,7 @@ impl Cogent {
                     "signed_out" if !retried => {
                         retried = true;
                         let mut state = self.state.lock().unwrap();
-                        state.token = None;
+                        rejected = state.token.take().map(|auth| auth.value);
                         state.path = None;
                     }
                     why => return Err(why),
@@ -270,10 +281,10 @@ impl Cogent {
         }
     }
     /// The path of their cogent, with a token and a client ready for it.
-    fn signed_in(&self, state: &mut State) -> Result<String, &'static str> {
+    fn signed_in(&self, state: &mut State, rejected: Option<&str>) -> Result<String, &'static str> {
         self.client(state)?;
         if state.token.is_none() {
-            state.token = Some(self.token()?);
+            state.token = Some(self.auth_header(rejected)?);
         }
         match &state.path {
             Some((path, at)) if at.elapsed() < WHOSE => Ok(path.path.clone()),
@@ -303,11 +314,15 @@ impl Cogent {
             }
             talk.waiting.iter().cloned().collect()
         };
-        // A token that ran out is replaced once. cloudflared may hold a newer one.
-        let past = match self.ask(&mut state, &told) {
-            Err("signed_out") if state.token.take().is_some() => {
-                state.path = None;
-                self.ask(&mut state, &told)
+        // A token that ran out is replaced once. The token source may hold a newer one.
+        let past = match self.ask(&mut state, &told, None) {
+            Err("signed_out") => {
+                if let Some(old) = state.token.take() {
+                    state.path = None;
+                    self.ask(&mut state, &told, Some(&old.value))
+                } else {
+                    Err("signed_out")
+                }
             }
             other => other,
         };
@@ -334,9 +349,14 @@ impl Cogent {
             }
         }
     }
-    fn ask(&self, state: &mut State, told: &[Exchange]) -> Result<Past, &'static str> {
+    fn ask(
+        &self,
+        state: &mut State,
+        told: &[Exchange],
+        rejected: Option<&str>,
+    ) -> Result<Past, &'static str> {
         if state.token.is_none() {
-            state.token = Some(self.token()?);
+            state.token = Some(self.auth_header(rejected)?);
         }
         let counts = if told.is_empty() {
             WHOSE_TO_READ
@@ -440,11 +460,9 @@ impl Cogent {
             Some(body) => client.post(url).json(body),
             None => client.get(url),
         };
+        let auth = state.token.as_ref().ok_or("signed_out")?;
         request
-            .header(
-                "cf-access-token",
-                state.token.as_deref().unwrap_or_default(),
-            )
+            .header(auth.name, &auth.value)
             .send()
             .map_err(|_| "unreachable")
     }
@@ -460,46 +478,6 @@ impl Cogent {
             state.client = Some(client.map_err(|_| "unreachable")?);
         }
         Ok(())
-    }
-    pub(super) fn token(&self) -> Result<String, &'static str> {
-        let app = format!("--app={}", self.settings.url);
-        let mut child = Command::new(&self.settings.cloudflared)
-            .args(["access", "token", &app])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "no_tool")?;
-        let ends = Instant::now() + TOOL;
-        // A token is far smaller than a pipe, so the tool never waits for a reader.
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < ends => std::thread::sleep(Duration::from_millis(20)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("signed_out");
-                }
-            }
-        };
-        let mut printed = String::new();
-        if let Some(out) = child.stdout.take() {
-            let _ = out.take(16 * 1024).read_to_string(&mut printed);
-        }
-        let token = printed.trim();
-        let parts: Vec<_> = token.split('.').collect();
-        let letters = |part: &&str| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        };
-        if status.success() && parts.len() == 3 && parts.iter().all(letters) {
-            Ok(token.to_owned())
-        } else {
-            Err("signed_out")
-        }
     }
 }
 
@@ -540,9 +518,10 @@ mod tests {
     use std::io::Write;
     use std::net::TcpListener;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
     use std::sync::mpsc;
 
-    fn pair(said: &str, answer: &str) -> (String, String) {
+    pub(super) fn pair(said: &str, answer: &str) -> (String, String) {
         (said.into(), answer.into())
     }
 
@@ -590,7 +569,7 @@ mod tests {
         }
         path
     }
-    fn past(pairs: Value) -> (u16, String) {
+    pub(super) fn past(pairs: Value) -> (u16, String) {
         let old = json!({"kind": "cogent.answer", "body": {"past": [["old", "old"]], "number": 0}});
         (
             200,
@@ -613,7 +592,8 @@ mod tests {
         ]);
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            cloudflared: Some(tool(&dir, "echo aa.bb.cc")),
+            token_socket: None,
             url,
         });
         cogent.note("1".into(), "Open it", "Done.");
@@ -658,7 +638,8 @@ mod tests {
         ]);
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            cloudflared: Some(tool(&dir, "echo aa.bb.cc")),
+            token_socket: None,
             url,
         });
         cogent.catch_up().unwrap();
@@ -685,14 +666,16 @@ mod tests {
         ] {
             let cogent = Cogent::new(Settings {
                 stream_turn_logs: false,
-                cloudflared: tool(&dir, script),
+                cloudflared: Some(tool(&dir, script)),
+                token_socket: None,
                 url: "http://127.0.0.1:9".into(),
             });
             assert_eq!(cogent.catch_up(), Err("signed_out"));
         }
         let missing = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: "/nowhere/cloudflared".into(),
+            cloudflared: Some("/nowhere/cloudflared".into()),
+            token_socket: None,
             url: "http://127.0.0.1:9".into(),
         });
         assert_eq!(missing.catch_up(), Err("no_tool"));
@@ -709,7 +692,8 @@ mod tests {
         let script = format!("test -f '{}' && echo aa.bb.cc", ready.display());
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: tool(&dir, &script),
+            cloudflared: Some(tool(&dir, &script)),
+            token_socket: None,
             url,
         });
         assert_eq!(cogent.catch_up(), Err("signed_out"));
@@ -726,7 +710,8 @@ mod tests {
     fn cogent(known: Past, waiting: &[(&str, &str)]) -> Cogent {
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: "/nowhere".into(),
+            cloudflared: Some("/nowhere".into()),
+            token_socket: None,
             url: COGORA.into(),
         });
         cogent.talk.lock().unwrap().known = Some(known);
@@ -785,7 +770,8 @@ mod tests {
         let (url, _told) = cogora(vec![whose(), (200, "event: end\ndata: {}\n\n".into())]);
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            cloudflared: Some(tool(&dir, "echo aa.bb.cc")),
+            token_socket: None,
             url,
         });
         cogent.note("1".into(), "Hi", "Hello.");
@@ -797,7 +783,8 @@ mod tests {
         let (url, _told) = cogora(vec![whose(), past(json!([])), (409, String::new())]);
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            cloudflared: Some(tool(&dir, "echo aa.bb.cc")),
+            token_socket: None,
             url,
         });
         cogent.catch_up().unwrap();
@@ -814,7 +801,8 @@ mod tests {
             let cloudflared = tool(&dir, "echo aa.bb.cc");
             (
                 Cogent::new(Settings {
-                    cloudflared,
+                    cloudflared: Some(cloudflared),
+                    token_socket: None,
                     url,
                     stream_turn_logs: false,
                 }),
@@ -940,7 +928,8 @@ mod tests {
         let (url, told) = cogora(replies);
         let cloudflared = tool(&dir, "echo aa.bb.cc");
         let cogent = Cogent::new(Settings {
-            cloudflared,
+            cloudflared: Some(cloudflared),
+            token_socket: None,
             url,
             stream_turn_logs: false,
         });
@@ -969,7 +958,8 @@ mod tests {
             let cloudflared = tool(&dir, "echo aa.bb.cc");
             (
                 Cogent::new(Settings {
-                    cloudflared,
+                    cloudflared: Some(cloudflared),
+                    token_socket: None,
                     url,
                     stream_turn_logs: false,
                 }),

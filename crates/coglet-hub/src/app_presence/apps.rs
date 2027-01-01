@@ -169,12 +169,13 @@ pub(super) async fn watch(backend: Arc<AppPresenceBackend>, cogent: Arc<Cogent>,
     };
     let mut face = crate::face_presence::PresenceBackend::subscribe(&*backend);
     let mut pause = Duration::from_secs(1);
+    let mut rejected: Option<String> = None;
     loop {
         if face.wait_for(|s| s.face_present).await.is_err() {
             return;
         }
         let ended = tokio::select! {
-            ended = follow(&backend, &cogent, &client, &computer) => ended,
+            ended = follow(&backend, &cogent, &client, &computer, &mut rejected) => ended,
             _ = face.wait_for(|s| !s.face_present) => Ok(()),
         };
         let _ = backend.set_runtime_apps(vec![]).await;
@@ -194,20 +195,27 @@ async fn follow(
     cogent: &Arc<Cogent>,
     client: &reqwest::Client,
     computer: &str,
+    rejected: &mut Option<String>,
 ) -> Result<(), bool> {
     #[derive(Deserialize)]
     struct Listed {
         apps: Vec<RuntimeApp>,
     }
     let signing = cogent.clone();
-    let token = tokio::task::spawn_blocking(move || signing.token()).await;
-    let token = token.map_err(|_| false)?.map_err(|_| false)?;
+    let reject_now = rejected.take();
+    let token =
+        tokio::task::spawn_blocking(move || signing.auth_header(reject_now.as_deref())).await;
+    let auth = token.map_err(|_| false)?.map_err(|_| false)?;
     let request = client.get(format!("{}/v1/runtimes/apps", cogent.url()));
-    let request = request.header("cf-access-token", token).send();
+    let request = request.header(auth.name, &auth.value).send();
     let answer = tokio::time::timeout(web::SILENCE, request).await;
     let mut response = answer.map_err(|_| false)?.map_err(|_| false)?;
     match response.status().as_u16() {
         200 => {}
+        300..=399 | 401 => {
+            *rejected = Some(auth.value);
+            return Err(false);
+        }
         status => return Err(matches!(status, 403 | 404)),
     }
     let mut front = backend.subscribe_app_presence();
@@ -375,7 +383,8 @@ mod tests {
         front.await.unwrap();
         let (tell, probed) = std::sync::mpsc::channel();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: tool.clone(),
+            cloudflared: Some(tool.clone()),
+            token_socket: None,
             url: cogora(tell),
             stream_turn_logs: false,
         }));
@@ -407,8 +416,8 @@ mod tests {
             let entered = root.path().join("entered"); let release = root.path().join("release");
             let _ = std::fs::remove_file(&entered); let _ = std::fs::remove_file(&release);
             std::fs::write(&tool, format!("#!/bin/sh\ntouch '{}'\nwhile test ! -f '{}'; do sleep 0.01; done\necho aa.bb.cc\n", entered.display(), release.display())).unwrap();
-            let (tell, sent) = std::sync::mpsc::channel(); let c = Arc::new(Cogent::new(Settings { cloudflared: tool.clone(),
-                url: cogora(tell), stream_turn_logs: false })); let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
+            let (tell, sent) = std::sync::mpsc::channel(); let c = Arc::new(Cogent::new(Settings { cloudflared: Some(tool.clone()),
+                token_socket: None, url: cogora(tell), stream_turn_logs: false })); let (b, a, stop) = (backend.clone(), app.clone(), cancelled.clone());
             cancel.send(false).unwrap(); let asking =
                 tokio::spawn(async move { request(&b, c, a, "hello", false, || true, stop).await });
             let until = Instant::now() + Duration::from_secs(5); while !entered.exists() && Instant::now() < until {
@@ -427,7 +436,8 @@ mod tests {
         front.await.unwrap();
         let (tell, probed) = std::sync::mpsc::channel();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: tool.clone(),
+            cloudflared: Some(tool.clone()),
+            token_socket: None,
             url: cogora(tell),
             stream_turn_logs: false,
         }));

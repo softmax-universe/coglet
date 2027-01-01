@@ -302,7 +302,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&hung, fs::Permissions::from_mode(0o700)).unwrap();
         let cogent = Arc::new(Cogent::new(Settings {
-            cloudflared: hung,
+            cloudflared: Some(hung),
+            token_socket: None,
             url: "http://127.0.0.1:9".into(),
             stream_turn_logs: true,
         }));

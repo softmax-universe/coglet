@@ -66,38 +66,56 @@ impl Cogent {
     }
 
     fn send_log(&self, state: &mut State, summary: &Value) -> Result<(), &'static str> {
-        if state.token.is_none() {
-            state.token = Some(self.token()?);
-        }
-        let real_path = match &state.path {
-            Some((path, at)) if at.elapsed() < WHOSE => path.real_path.clone(),
-            _ => {
-                let path = self.whose(state).inspect_err(|why| {
-                    if *why == "signed_out" {
-                        state.token = None;
-                    }
-                })?;
-                let real = path.real_path.clone();
-                state.path = Some((path, Instant::now()));
-                real
+        let mut rejected: Option<String> = None;
+        for attempt in 0..2 {
+            if state.token.is_none() {
+                state.token = Some(self.auth_header(rejected.as_deref())?);
             }
-        };
-        let response = self.send(
-            state,
-            &format!("/v1/coglets{real_path}/cogent-opt:logs"),
-            Some(summary),
-        )?;
-        let status = response.status().as_u16();
-        if status == 204 {
-            return Ok(());
+            let real_path = match &state.path {
+                Some((path, at)) if at.elapsed() < WHOSE => path.real_path.clone(),
+                _ => match self.whose(state) {
+                    Ok(path) => {
+                        let real = path.real_path.clone();
+                        state.path = Some((path, Instant::now()));
+                        real
+                    }
+                    Err("signed_out") if attempt == 0 => {
+                        rejected = state.token.take().map(|auth| auth.value);
+                        state.path = None;
+                        continue;
+                    }
+                    Err(why) => {
+                        if why == "signed_out" {
+                            state.token = None;
+                        }
+                        return Err(why);
+                    }
+                },
+            };
+            let response = self.send(
+                state,
+                &format!("/v1/coglets{real_path}/cogent-opt:logs"),
+                Some(summary),
+            )?;
+            let status = response.status().as_u16();
+            if status == 204 {
+                return Ok(());
+            }
+            let why = refused(status);
+            match why {
+                "signed_out" => {
+                    rejected = state.token.take().map(|auth| auth.value);
+                    state.path = None;
+                    if attempt == 0 {
+                        continue;
+                    }
+                }
+                "nobody" => state.path = None,
+                _ => {}
+            }
+            return Err(why);
         }
-        let why = refused(status);
-        match why {
-            "signed_out" => (state.token, state.path) = (None, None),
-            "nobody" => state.path = None,
-            _ => {}
-        }
-        Err(why)
+        Err("signed_out")
     }
 }
 
@@ -111,7 +129,8 @@ mod tests {
 
     fn streaming(dir: &tempfile::TempDir, url: String) -> Arc<Cogent> {
         Arc::new(Cogent::new(Settings {
-            cloudflared: tool(dir, "echo aa.bb.cc"),
+            cloudflared: Some(tool(dir, "echo aa.bb.cc")),
+            token_socket: None,
             url,
             stream_turn_logs: true,
         }))
