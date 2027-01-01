@@ -30,11 +30,13 @@ finished request to your own cogent's optimizer (`cogent-opt`) on Cogora wheneve
 `app_presence.cogent` is configured. Set `"stream_turn_logs": false` beside
 `cloudflared` in `app_presence.cogent` to turn it off. It needs no log folder.
 
-A summary says where the request went (`computer`, `domain` or `none`), how it
-ended, how long it and its preparation took, the hub's version, and at most 64
-tool calls with their time. Tool names and error codes come from fixed lists;
-anything else is sent as `other` or `tool_error`. No text of yours, address, path,
-argument, result or error message is sent.
+A summary says where the request went, how it ended, how long it and its
+preparation took, the hub's version, and at most 64 tool calls with their time.
+Where it went is `computer`, a first-party domain (`minecraft`, `mindustry`,
+`chrome`, `browser`, `primer`, `mindister`, `athena` or `babybear`), `domain` for
+any other domain, or `none`. Domain names, tool names and error codes come from
+fixed lists; any other tool or error is sent as `other` or `tool_error`. No text
+of yours, address, path, argument, result or error message is sent.
 
 Sending uses the sign-in that `cloudflared` keeps and never delays a request or
 the local file. A summary that cannot be sent is dropped, and the hub says so on
