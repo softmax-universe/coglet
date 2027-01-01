@@ -342,6 +342,12 @@ try {
       };
     });
     await three.getByRole('tab', { name: 'Customize', exact: true }).click(); await started;
+    const mochiLoading = await three.locator('#look-avatar [data-value=mochi]').evaluate(b => ({
+      loading: b.dataset.loading,
+      curtain: b.querySelector('.look-curtain')?.style.getPropertyValue('--curtain') ?? '',
+    }));
+    assert.equal(mochiLoading.loading, 'true', 'unloaded 3D tile keeps its 2D-drawing curtain closed');
+    assert.ok(mochiLoading.curtain.startsWith('url(data:image/png;base64,'), 'curtain carries the 2D bear drawing');
     const hide = value => three.evaluate(value => {
       Object.defineProperty(document, 'hidden', { configurable: true, value }); document.dispatchEvent(new Event('visibilitychange'));
     }, value);
@@ -355,6 +361,7 @@ try {
     const drawn = () => three.waitForFunction(() => document.querySelectorAll('#look-avatar canvas[data-renderer="3d"]').length === 10
       && document.querySelector('#look-preview').dataset.renderer === '3d', null, { timeout: 120000 });
     await drawn();
+    assert.equal(await three.locator('#look-avatar button[data-loading]').count(), 0, 'all 2D-drawing curtains open once 3D tiles draw');
     if (process.argv[2]) await three.screenshot({ path: `${process.argv[2]}/customize-3d-${width}.png`, fullPage: true });
     const preview = () => three.locator('#look-preview').evaluate(c => c.toDataURL()), original = await preview();
     await three.locator('#look-colors [data-value=tuxedo]').click(); await drawn();
