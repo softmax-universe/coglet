@@ -12,6 +12,7 @@ import { reconnect, registerPageAdapter, watch, watchAppearance } from "./coglet
 import { pageAdapter, serveSite } from "./playground/site.js";
 import { Pointer } from "./playground/pointer.js";
 import { growth } from "./playground/growth.js";
+import { runTool } from "./playground/tools.js";
 import { World } from "./playground/world.js";
 
 // In a frame of another site there is only the small bear, and that site's rules hold.
@@ -154,7 +155,7 @@ bear.page = (unasked, voice) => {
   return owners() + "\n" + world.describe(`The person looks at ${seen} now.${picked ? ` They have selected the words “${picked}”.` : ""} ${pointer.describe({ voice, quotes: !unasked })}`, !unasked);
 };
 let pageTurn = Promise.resolve();
-bear.act = (lines) => {
+bear.act = (lines, live = () => true) => {
   since = [];
   let stopped = document.hidden;
   const visibility = () => { stopped ||= document.hidden; };
@@ -165,14 +166,14 @@ bear.act = (lines) => {
       const missed = [];
       let pending = [];
       const flush = async () => {
-        if (pending.length) missed.push(...(stopped ? pending : await world.act(pending)));
+        if (pending.length) missed.push(...(stopped ? pending : await world.act(pending, live)));
         pending = [];
       };
       for (const line of lines) {
         if (/^(setting(?: |s-)|diary-|log-|growth-|navigate )/.test(line)) {
           await flush();
           const controller = line.startsWith("growth-") || line === "navigate growth" ? ownerGrowth : line.startsWith("log-") || line === "navigate log" ? ownerLog : line.startsWith("diary-") || line === "navigate diary" ? ownerDiary : ownerSettings;
-          if (stopped || !await controller.act(line)) missed.push(line);
+          if (stopped || !live() || !await controller.act(line)) missed.push(line);
         } else pending.push(line);
       }
       await flush();
@@ -182,6 +183,8 @@ bear.act = (lines) => {
   pageTurn = turn.catch(() => {});
   return turn;
 };
+// A Cogent that plans looks, acts and checks with these, one call at a time.
+bear.tools = (name, args, live) => runTool(world, bear.act, name, args, live);
 // The bubble must not claim completion before the live geometry check finishes.
 bear.beforeAnswer = async (actions) => {
   const missed = await bear.act(actions);
@@ -341,7 +344,7 @@ let knows;
 const begun = new Promise((resolve) => { knows = resolve; });
 bear.prepared = begun;
 // Coglets use this page as Babybear does, through `bear.page` and `bear.act` above.
-registerPageAdapter(pageAdapter(bear));
+registerPageAdapter(pageAdapter(bear, bear.tools));
 serveSite({ watch, begun, signedIn: () => who.state === "account" });
 let came;
 async function begin() {

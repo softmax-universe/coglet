@@ -95,3 +95,6 @@ mod face_audit;
 mod audit_observer;
 #[cfg(all(test, feature = "audit_observer"))]
 mod stored_audit_tests;
+
+#[cfg(all(test, feature = "cogent"))]
+mod planner_tests;

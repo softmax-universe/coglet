@@ -1,11 +1,15 @@
 // The playground as a site that coglets can use: its page adapter, and the coglet that
 // serves it (guests/page_bridge.rs).
 
-/** `bear` is the page's `<coglet-babybear>`: both go by what it shows and does. */
-export const pageAdapter = (bear) => ({
-  describe: () => ({ text: bear.page(false, false) }),
+const CALLS = 'Beside {"lines": [...]}, payload_json may be {"tool": NAME, "args": {...}} to look before and after acting: page_describe {}, page_query {kind, name, area, state, offset}, page_look {id}, page_act {lines}, page_read {id}.';
+
+/** `bear` is the page's `<coglet-babybear>`: both go by what it shows and does. Beside
+ *  `{"lines"}`, `act` takes `{"tool", "args"}`, a call of the page tools (tools.js). */
+export const pageAdapter = (bear, tools) => ({
+  describe: () => ({ text: `${tools ? `${CALLS}\n\n` : ""}${bear.page(false, false)}` }),
   async act({ payload_json }) {
-    const { lines: wanted } = JSON.parse(payload_json);
+    const { lines: wanted, tool, args } = JSON.parse(payload_json);
+    if (typeof tool === "string" && tools) return { payload_json: JSON.stringify(await tools(tool, args)) };
     if (!Array.isArray(wanted)) throw new Error("payload_json needs a list of lines");
     const lines = wanted.filter((line) => typeof line === "string" && line.length <= 4096).slice(0, 40);
     const missed = await bear.act(lines);
