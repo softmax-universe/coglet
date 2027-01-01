@@ -1,7 +1,6 @@
 // Rendering-only Customize. The corner face alone owns interaction and presence.
 import { bears, schemes } from "./babybear/catalog.js";
 import { appearance } from "./babybear/selection.js";
-import { Stage } from "./babybear/stage.js";
 import { Stage3D, pictures } from "./babybear/bear-stage.js";
 import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
 
@@ -75,32 +74,36 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
       const palette = appearance({ ...chosen, scheme: button.dataset.value }).colors;
       button.style.background = `linear-gradient(135deg, ${palette.main} 50%, ${palette.muzzle} 50%)`;
     }
-    if (painted !== chosen.scheme) for (const [index, button] of [...$("look-avatar").children].entries()) {
+    if (painted !== chosen.scheme) {
       painted = chosen.scheme;
-      const canvas = button.querySelector("canvas") ?? document.createElement("canvas");
-      canvas.width = canvas.height = 160; canvas.setAttribute("aria-hidden", "true");
-      const tile = new Stage(canvas); tile.select({ ...chosen, bear: bears[index].id });
-      tile.draw(.5, true); delete canvas.dataset.renderer; button.prepend(canvas);
+      for (const button of $("look-avatar").children) {
+        const canvas = button.querySelector("canvas") ?? document.createElement("canvas");
+        canvas.width = canvas.height = 160; canvas.setAttribute("aria-hidden", "true");
+        delete canvas.dataset.renderer; button.dataset.loading = "true"; button.prepend(canvas);
+      }
     }
     enabled(); paint(); portray();
   }
-  // The tiles' 3D pictures replace the compact ones. They need every model, so only here, on screen.
+  // Show a loading curtain until each 3D tile is rendered (falling back to compact only if WebGL2 fails).
   function portray() {
     const scheme = painted;
     if (panel.hidden || document.hidden) { wanted = undefined; return; }
     if (wanted?.scheme === scheme) return;
     const run = wanted = { scheme };
     const active = () => wanted === run && !panel.hidden && !document.hidden;
-    const put = (id, picture) => {
-      const canvas = $("look-avatar").children[bears.findIndex(b => b.id === id)].querySelector("canvas");
+    const put = (id, picture, solid) => {
+      const button = $("look-avatar").children[bears.findIndex(b => b.id === id)];
+      const canvas = button.querySelector("canvas");
       const g = canvas.getContext("2d");
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 160, 160); g.drawImage(picture, 0, 0);
-      canvas.dataset.renderer = "3d";
+      canvas.dataset.renderer = solid ? "3d" : "compact";
+      delete button.dataset.loading;
     };
-    if (bears.every(b => portraits.has(`${scheme} ${b.id}`))) return bears.forEach(b => put(b.id, portraits.get(`${scheme} ${b.id}`)));
+    if (bears.every(b => portraits.has(`${scheme} ${b.id}`))) return bears.forEach(b => put(b.id, portraits.get(`${scheme} ${b.id}`), true));
     pictures(scheme, 160, (id, picture, solid) => {
       if (!active()) return false;
-      if (solid) { portraits.set(`${scheme} ${id}`, picture); put(id, picture); }
+      if (solid) portraits.set(`${scheme} ${id}`, picture);
+      put(id, picture, solid);
     }, active);
   }
   async function load() {
