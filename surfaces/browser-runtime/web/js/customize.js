@@ -3,12 +3,12 @@ import { bears, schemes } from "./babybear/catalog.js";
 import { appearance } from "./babybear/selection.js";
 import { Stage } from "./babybear/stage.js";
 import { Stage3D, pictures } from "./babybear/bear-stage.js";
-import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
+import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply, broadcast } from "./babybear/looks.js";
 
 export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   const $ = id => document.getElementById(id), panel = $("customize");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  let saved, draft, busy = false, frame, loading, painted, wanted;
+  let saved, draft, elsewhere, busy = false, frame, loading, painted, wanted;
   stage ??= new Stage3D($("look-preview"), () => paint());
   const portraits = new Map(); // 3D tiles already drawn, by scheme and bear
   const curtains = new Map(); // 2D drawing data URLs used as sliding stage curtains
@@ -185,7 +185,18 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
     $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary", tabs[index] === "tab-log");
   });
-  $("look-undo").addEventListener("click", () => { draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
+  /** The account's looks changed on another surface. An unsaved draft keeps its old
+   *  revision, so that saving it is refused once instead of overwriting them. */
+  function syncRemote(choice) {
+    if (!draft) return; // Opening Customize reads them.
+    if (busy || changed()) {
+      elsewhere = choice;
+      if (!busy) say("Your Cogent's looks changed elsewhere. Your draft is still here.");
+      return;
+    }
+    saved = { ...DEFAULT, ...choice }; draft = { ...saved }; show(); say("");
+  }
+  $("look-undo").addEventListener("click", () => { if (elsewhere?.revision > saved.revision) saved = { ...DEFAULT, ...elsewhere }; draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
     busy = true; enabled(); say("Saving…");
     try {
@@ -200,7 +211,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
         return;
       }
       if (!answer.ok) throw new Error();
-      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
+      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved }; apply(bear, saved); broadcast(saved); show(); say("Saved. Your Cogent keeps these looks.");
     } catch { say("Not saved. Your changes are still here; try Save again."); }
     finally { busy = false; enabled(); }
   });
@@ -208,7 +219,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   document.addEventListener("visibilitychange", () => { if (draft) portray(); });
   document.addEventListener("visibilitychange", paint);
   enabled();
-  return { async navigate(where) {
+  return { syncRemote, async navigate(where) {
     if (!["talk", "customize", "settings", "diary", "log"].includes(where) || (["settings", "diary", "log"].includes(where) && $(`tab-${where}`)?.hidden)) return false;
     const fetched = await tab(where === "customize", where === "settings", where === "diary", where === "log");
     return where === "log" ? fetched === true : true;

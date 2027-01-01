@@ -49,7 +49,7 @@ async function fixture({ realConversation = false } = {}) {
         const session = { closed: false, close() { this.closed = true; } };
         sessions.push(session); return session;
       } };
-      if (path.includes('looks')) return { wear() {} };
+      if (path.includes('looks')) return { wear() {}, follow() {} };
       if (path.includes('coglet-runtime')) return {
         watch: cb => { watch = cb; }, joinFace() {}, watchFace() {},
       };

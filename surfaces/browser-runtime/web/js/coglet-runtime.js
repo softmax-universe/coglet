@@ -34,6 +34,7 @@ const NO_FACE = { active: false, theirs: false, winner_kind: null };
 const UNKNOWN_FACE = { active: false, theirs: undefined, winner_kind: null };
 const FACE_PATIENCE = 5000; // Without an answer by then the page goes by what it knows itself.
 const faces = new Set();
+const appearances = new Set();
 let faceKind, face = NO_FACE, facePatience;
 let focusTimer;
 let adapter; // what `registerPageAdapter` was given
@@ -196,6 +197,7 @@ const handlers = {
     if (error) reject(new Error(error)); else resolve(ok);
   },
   face: ({ state }) => tellFace(state),
+  appearance({ appearance }) { for (const listener of [...appearances]) listener(appearance); },
   status(data) {
     if (["connected", "disconnected", "signed-out", "terminated", "failed"].includes(data.event)) {
       clearInterval(focusTimer);
@@ -296,6 +298,13 @@ export function watchFace(listener) {
 }
 // A page that is kept to be shown again stays: its lease runs out by itself.
 addEventListener("pagehide", ({ persisted }) => { if (!persisted) leaveFace(); });
+
+/** Watch the looks of the account's Cogent, as Cogora pushes their changes. Returns a
+ *  function that stops watching. */
+export function watchAppearance(listener) {
+  appearances.add(listener);
+  return () => appearances.delete(listener);
+}
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
