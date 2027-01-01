@@ -86,7 +86,7 @@ async fn request(
         return AppReply::Stopped;
     }
     let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let _guard = super::runtime::CancelOnDrop(stopped.clone());
+    let _guard = super::runtime::CancelOnDrop::new(stopped.clone());
     let valid = current.clone();
     let stop = cancelled.clone();
     let question = coglet_llm::transcript_cleaner::strip_asr_prefix(text).to_owned();

@@ -29,7 +29,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 
 /// The Computer planner can work through several web pages in one turn.
 const COMPUTER_TURN: Duration = Duration::from_secs(300);
@@ -101,12 +101,7 @@ fn not_sent() -> serde_json::Value {
     json!({"kind":"tool_result","result":{"error":"not_sent"}})
 }
 
-pub(super) struct CancelOnDrop(pub(super) Arc<AtomicBool>);
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
-    }
-}
+pub(super) use super::desktop_call::CancelOnDrop;
 pub struct Runtime {
     /// Domain-scoped reference discovery for host planners; never merged into root policy.
     pub bridge: Arc<Bridge>,
@@ -325,7 +320,8 @@ impl Runtime {
                                 };
                                 // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
-                                let guard = CancelOnDrop(stopped.clone());
+                                let stop_notify = Arc::new(Notify::new());
+                                let guard = CancelOnDrop::with_notify(stopped.clone(), stop_notify.clone());
                                 let original_words = text.clone();
                                 let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
                                 else if target == "computer" { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
@@ -376,7 +372,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings, page_foreground }))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, stop_notify, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings, page_foreground }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -578,6 +574,7 @@ async fn run_turn(
         language,
         history,
         stopped,
+        stop_notify,
         log,
         context,
         places,
@@ -691,6 +688,8 @@ async fn run_turn(
                         let mut call =
                             json!({"kind":"tool_call","capability":cap,"arguments":args});
                         let press = cap == super::chrome::PRESS;
+                        let desktop = coglet_llm::computer::is_desktop_computer_use(cap);
+                        let concurrent = coglet_llm::computer::is_concurrent_tool(cap);
                         let value = if press || cap == LOOK || browser::is_browser(cap) {
                             // The app ties the browser task to its own live turn.
                             call["turn_id"] = json!(app_turn);
@@ -701,6 +700,19 @@ async fn run_turn(
                                 let mut reply = bridge.request("computer", call).await?;
                                 reply.next_within(COMPUTER_TURN).await
                             })
+                            .await?
+                        } else if desktop {
+                            super::desktop_call::dispatch(
+                                &bridge,
+                                cap,
+                                call,
+                                &app_turn,
+                                deadline,
+                                &stopped,
+                                &stop_notify,
+                                concurrent,
+                                &mut app.unanswered,
+                            )
                             .await?
                         } else if app.unanswered {
                             not_sent()
@@ -947,7 +959,7 @@ mod cleaner_cancellation_tests {
         let (done, completion) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             let stopped = Arc::new(AtomicBool::new(false));
-            let _guard = CancelOnDrop(stopped.clone());
+            let _guard = CancelOnDrop::new(stopped.clone());
             tokio::task::spawn_blocking(move || {
                 let result = pool.clean_blocking("private transcript", &Default::default(), || {
                     !stopped.load(Ordering::Acquire)
