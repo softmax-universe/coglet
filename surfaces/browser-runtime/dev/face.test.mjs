@@ -1016,6 +1016,21 @@ for (const [name, stop] of [
   });
 }
 
+test("Escape before the first page tool request runs none of it", async () => {
+  const it = await planning();
+  it.element.shadowRoot.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+  const sent = it.sent.length;
+  it.told({ tools: [call("1", "page_act")] });
+  await settle();
+  assert.deepEqual(it.ran, []);
+  assert.equal(it.sent.length, sent, "nothing goes back");
+  it.told({ say: "Moved it.", do: ["move ball 1 1"] });
+  await settle();
+  assert.ok(!it.part("#bubble").textContent.includes("Moved it."));
+  pass(60_000);
+  assert.ok(!it.part("#bubble").textContent.includes("no answer"));
+});
+
 test("a page without tools says so by saying nothing", async () => {
   const it = await bear();
   const sent = globalThis.emitted = [];

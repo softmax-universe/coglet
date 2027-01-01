@@ -159,6 +159,7 @@ fn it_stops_at_the_step_limit_and_says_so() {
     let mut f = fake();
     let mut asked = asks(&mut f, 1, "Keep looking.", true);
     for n in 1..crate::planner::MAX_STEPS {
+        assert_eq!(request(&asked)["tools"].as_array().unwrap().len(), 5);
         let id = format!("c{n}");
         let call = model(&mut f, &asked, calls(&[(&id, "page_describe", json!({}))]));
         assert_eq!(sent(&call)["tools"][0]["id"], *id);
@@ -170,6 +171,16 @@ fn it_stops_at_the_step_limit_and_says_so() {
             .unwrap()
             .contains("No more tools")
     );
+    let last_request = request(&asked);
+    assert!(last_request.get("tools").is_none());
+    let messages = last_request["messages"].as_array().unwrap();
+    assert!(
+        messages
+            .iter()
+            .all(|m| m["role"] != "tool" && m["tool_calls"].is_null())
+    );
+    let results = messages[messages.len() - 2]["content"].as_str().unwrap();
+    assert!(results.contains("Call c1: page_describe") && results.contains("Result of c7:"));
     let end = model(&mut f, &asked, calls(&[("x", "page_describe", json!({}))]));
     assert!(
         sent(&end)["say"]
@@ -231,6 +242,17 @@ fn without_a_model_for_steps_it_answers_as_before() {
             .to_string()
             .contains("write each action on a line")
     );
+    // Also when it had looked before, its words are the answer.
+    let mut f = fake();
+    let first = asks(&mut f, 1, "What is here?", true);
+    model(&mut f, &first, calls(&[("q", "page_query", json!({}))]));
+    let second = ran(&mut f, 1, &[("q", json!({}))]);
+    let single = f.came_back(WAKE, failed("resource_exhausted"), &second[0].0);
+    assert_eq!(single[0].1, "chat.complete");
+    let made = json!({"text": "A ball and a cup."}).to_string();
+    let outcome = json!({"status": "succeeded", "result": {"payload_json": made}});
+    let end = f.came_back(WAKE, outcome, &single[0].0);
+    assert_eq!(sent(&end)["say"], "A ball and a cup.");
     // Not after the page may have changed: then it says that it did not finish.
     let mut f = fake();
     let first = asks(&mut f, 1, "Move it.", true);

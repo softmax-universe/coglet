@@ -145,6 +145,7 @@ class Babybear extends HTMLElement {
   #gaze = { x: 0, y: 0, toX: 0, toY: 0 };
   #chosen; // account appearance overrides per-origin defaults
   #planning; // the question whose page tools run now
+  #halted = false; // whether the person stopped the last question of a face with tools
   page; posed; tools; // set by the page
 
   connectedCallback() {
@@ -330,7 +331,9 @@ class Babybear extends HTMLElement {
     this.#button.addEventListener("click", () => {
       if (this.#form.hidden) return this.talk();
       this.#form.hidden = true;
-      this.#halt();
+      // Closing the field stops a plan that has begun, not an answer that is on its way.
+      if (this.#asked?.planned) this.#halt();
+      else this.#drop();
       this.#quiet();
     });
     // The rest of the page takes a click in here for one on the bear.
@@ -526,6 +529,7 @@ class Babybear extends HTMLElement {
     if (!text.trim()) return;
     if (!seen) this.dispatchEvent(new CustomEvent("cogent-asked"));
     this.#drop();
+    this.#halted = false;
     if (!this.#coglet?.id) {
       if (seen) return;
       this.#wait({ text, voice, since, image });
@@ -548,7 +552,7 @@ class Babybear extends HTMLElement {
         const image_part = { at, data: image.data.slice(at * PIECE, (at + 1) * PIECE) };
         emit("page.submit", { target: "babybear", text: JSON.stringify({ image_part }) });
       }
-      if (!seen && asked) asked.sent = true;
+      if (!seen && asked) Object.assign(asked, { sent: true, tooled: Boolean(this.tools) });
       this.#submit({ text, voice, time, seen, page, news: true, ...(this.tools && !seen && { tools: true }), ...(image && { image: { type: image.type } }) });
       if (seen) return;
       check(); // Else nobody would know that it went nowhere.
@@ -640,11 +644,16 @@ class Babybear extends HTMLElement {
     this.#checking = false;
     this.#show("idle");
   }
-  /** The person stops it: a plan gets nothing more to run. */
+  /** The person stops it. A question that may bring page tools is given up, also before
+   *  the first of them has come: no tool runs for it, and its answer is ignored. */
   #halt() {
     this.#drop();
-    if (!this.#asked?.planned) return;
-    this.#settled();
+    const asked = this.#asked, waits = this.tools && this.#waiting;
+    const stops = asked && (asked.tooled ?? Boolean(this.tools));
+    if (!stops && !waits) return;
+    if (waits) this.#wait(undefined);
+    if (stops) this.#settled();
+    this.#halted = true;
     this.#show("idle");
   }
   /** Says why there is no answer. */
@@ -691,6 +700,7 @@ class Babybear extends HTMLElement {
     // Until this question is sent, any answer belongs to an earlier submission.
     // It must not clear the pending look, its timeout, or its picture tracking.
     if (this.#asked && !this.#asked.sent) return;
+    if (this.#halted && !told.late) return;
     // A late form notification does not answer the current question or stop its tracking.
     const speech = told.late ? undefined : this.#reading?.speech;
     const pictured = !told.late && this.#pictured;
