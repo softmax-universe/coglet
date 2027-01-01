@@ -56,9 +56,13 @@ final class BearLooksTests: XCTestCase {
         var remote = BearAppearance(avatar: "bramble", colors: "original", outfit: "future-coat")
         remote.explicit = false; remote.revision = 0
         _ = sync.read(remote, owner: "fixture-account", generation: sync.generation)
+        var picks = 0
+        looks.onLocalChoice = { picks += 1 }
         looks.receive(remote)
+        XCTAssertEqual(picks, 0, "a download is not a local choice")
         XCTAssertFalse(sync.hasPendingChoice)
         looks.scheme = "panda"
+        XCTAssertEqual(picks, 1)
         let change = try XCTUnwrap(sync.read(remote, owner: "fixture-account", generation: sync.generation))
         XCTAssertEqual(change.colors, "panda")
         XCTAssertNil(change.avatar)

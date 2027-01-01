@@ -39,6 +39,8 @@ public struct BearAppearanceSync {
     }
     public var generation: UInt64 { state.generation }
     public var hasPendingChoice: Bool { state.dirtyBear || state.dirtyColors }
+    /// A pending choice that may be sent. A conflict holds it until the next local edit.
+    public var hasPushableChoice: Bool { hasPendingChoice && !state.blocked }
 
     /// Unverified claims only partition local state; never grant access.
     public static func account(token: String) -> String? {
