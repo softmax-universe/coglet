@@ -799,3 +799,19 @@ fn page_tools_go_to_the_page_and_back_while_the_question_stays_open() {
     assert_eq!(inner(&done[0].2, "text")["say"], "Done.");
     assert!(hears(&mut fake, json!({"tools": calls, "number": 1})).is_empty());
 }
+
+// A page may be newer than the guest between it and the cogent, which plans with page tools
+// only if `tools` reaches it. The guest hands on the fields of a `Turn` that it knows, so one
+// from before the tools drops the flag and the question is answered in one call.
+#[cfg(feature = "babybear")]
+#[test]
+fn a_field_of_a_newer_page_that_the_guest_does_not_know_is_not_handed_on() {
+    let wake: Wake = crate::babybear::wake::<Fake>;
+    let mut fake = Fake::new(&["chat.complete", "page.render", "router.send"]);
+    let text = json!({"text": "Tidy up.", "a_newer_flag": true, "cogent": "/user/a/cogent"});
+    let payload = json!({"target": "babybear", "text": text.to_string()});
+    let asked = fake.step(wake, "page.submit", payload);
+    let sent = inner(&asked[0].2, "payload_json");
+    assert_eq!(sent["ask"]["text"], "Tidy up.");
+    assert!(sent["ask"].get("a_newer_flag").is_none(), "{sent}");
+}
