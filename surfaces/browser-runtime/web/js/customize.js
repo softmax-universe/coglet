@@ -18,9 +18,10 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     const key = `${scheme} ${bearId}`;
     if (!curtains.has(key)) {
       const tile = new Stage(curtainCanvas); tile.select({ bear: bearId, scheme });
-      const g = curtainCanvas.getContext("2d");
-      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = tile.look.colors.bg; g.fillRect(0, 0, 160, 160);
       tile.draw(.5, true);
+      const g = curtainCanvas.getContext("2d");
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "destination-over";
+      g.fillStyle = tile.look.colors.bg; g.fillRect(0, 0, 160, 160); g.restore();
       curtains.set(key, `url(${curtainCanvas.toDataURL()})`);
     }
     return curtains.get(key);
