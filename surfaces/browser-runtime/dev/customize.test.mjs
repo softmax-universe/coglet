@@ -74,7 +74,7 @@ const avatars = ['biscuit','mochi','purl','pebble','pop','nimbus','bramble','coc
 const schemes = ['original','tuxedo','panda','cocoa','blossom','mint','midnight','sunshine'];
 try {
   for (const width of [1280, 390]) {
-    saved = { avatar: "classic", colors: "original", outfit: null };
+    saved = { avatar: "classic", colors: "original", outfit: null, explicit: false, revision: 0 };
     const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     const errors = []; page.on("pageerror", e => errors.push(e.message));
     await page.addInitScript(() => {
@@ -258,7 +258,7 @@ try {
     assert.deepEqual(await page.evaluate(() => world.state.placements), kept);
     assert.deepEqual(errors, []); await page.close();
   }
-  saved = { avatar: "classic", colors: "original", outfit: null };
+  saved = { avatar: "classic", colors: "original", outfit: null, explicit: false, revision: 0 };
   const fresh = await browser.newPage();
   await fresh.addInitScript(() => {
     localStorage.setItem('babybear-appearance-v1', JSON.stringify({ bear: 10, scheme: 'midnight' }));
@@ -275,7 +275,7 @@ try {
   assert.equal(await fresh.locator('#customize').isVisible(), false, 'the corner bear leads back to Talk');
   await fresh.close();
   // The real startup does not await wear(). A held old GET must not undo Save.
-  saved = { avatar: 'classic', colors: 'original', outfit: null };
+  saved = { avatar: 'classic', colors: 'original', outfit: null, explicit: false, revision: 0 };
   const race = await browser.newPage({ reducedMotion: 'reduce' });
   await race.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
   let release, captured;
@@ -299,9 +299,9 @@ try {
   const newCorner = await corner();
   release(); await race.evaluate(() => initialWear);
   assert.equal(await corner(), newCorner, 'late startup GET cannot replace the saved corner');
-  assert.deepEqual(saved, { avatar: 'mochi', colors: 'mint', outfit: null });
+  assert.deepEqual(saved, { avatar: 'mochi', colors: 'mint', outfit: null, explicit: true, revision: 1 });
   await race.close();
-  saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf' };
+  saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf', explicit: true, revision: 4 };
   const page = await browser.newPage();
   await page.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
   await page.goto(url); await page.waitForFunction(() => globalThis.world); await page.evaluate(() => initialWear);
@@ -309,9 +309,9 @@ try {
   await page.getByText('future-colors (unavailable)').waitFor();
   await page.locator('#look-colors [data-value="panda"]').click();
   await page.locator('#look-save').click(); await page.getByText('Saved. Your Cogent keeps these looks.').waitFor();
-  assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf' });
+  assert.deepEqual(saved, { avatar: 'future-bear', colors: 'panda', outfit: 'scarf', explicit: true, revision: 5 });
   // The corner loads its chosen 3D bear in Talk; the preview and ten tiles stay lazy.
-  solid = true; saved = { avatar: 'bramble', colors: 'original', outfit: null };
+  solid = true; saved = { avatar: 'bramble', colors: 'original', outfit: null, explicit: true, revision: 2 };
   for (const width of [1280, 390]) {
     const three = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     const loaded = []; three.on('request', r => { if (r.url().includes('/models/')) loaded.push(r.url()); });
