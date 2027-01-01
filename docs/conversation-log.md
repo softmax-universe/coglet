@@ -25,10 +25,10 @@ is logged as far as it got. One that is running when the hub crashes is lost.
 
 ## Send turn summaries to your cogent
 
-Separately from the files, the hub can send a summary of each finished request to
-your own cogent on Cogora. It is off unless `"stream_turn_logs": true` is set
-beside `cloudflared` in `app_presence.cogent` of the hub's configuration. The
-Softmax app does not set it. It needs no log folder.
+Separately from the files, the hub sends a bounded, content-free summary of each
+finished request to your own cogent's optimizer (`cogent-opt`) on Cogora whenever
+`app_presence.cogent` is configured. Set `"stream_turn_logs": false` beside
+`cloudflared` in `app_presence.cogent` to turn it off. It needs no log folder.
 
 A summary says where the request went (`computer`, `domain` or `none`), how it
 ended, how long it and its preparation took, the hub's version, and at most 64

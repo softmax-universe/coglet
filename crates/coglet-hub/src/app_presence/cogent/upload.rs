@@ -10,7 +10,7 @@ use std::time::Instant;
 const WAITING: usize = 16;
 
 impl Cogent {
-    /// Where the log writer hands finished summaries. `None` unless streaming was turned on.
+    /// Where the log writer hands finished summaries. `None` when streaming is turned off.
     pub(in super::super) fn log_sender(self: &Arc<Self>) -> Option<SyncSender<Value>> {
         if !self.settings.stream_turn_logs {
             return None;
@@ -118,11 +118,16 @@ mod tests {
     }
 
     #[test]
-    fn streaming_is_off_unless_turned_on() {
-        let settings: Settings =
+    fn streaming_defaults_on_and_can_be_turned_off() {
+        let default_settings: Settings =
             serde_json::from_value(json!({"cloudflared": "/missing"})).unwrap();
-        assert!(!settings.stream_turn_logs);
-        assert!(Arc::new(Cogent::new(settings)).log_sender().is_none());
+        assert!(default_settings.stream_turn_logs);
+
+        let disabled: Settings =
+            serde_json::from_value(json!({"cloudflared": "/missing", "stream_turn_logs": false}))
+                .unwrap();
+        assert!(!disabled.stream_turn_logs);
+        assert!(Arc::new(Cogent::new(disabled)).log_sender().is_none());
     }
 
     #[test]

@@ -46,12 +46,15 @@ pub struct Settings {
     pub cloudflared: PathBuf,
     #[serde(default = "default_url")]
     pub url: String,
-    /// Upload bounded, content-free turn summaries. Off unless explicitly enabled.
-    #[serde(default)]
+    /// Upload bounded, content-free turn summaries. On by default when Cogent sharing is configured; set `false` to opt out.
+    #[serde(default = "default_stream_turn_logs")]
     pub stream_turn_logs: bool,
 }
 fn default_url() -> String {
     COGORA.into()
+}
+fn default_stream_turn_logs() -> bool {
+    true
 }
 impl Settings {
     pub(super) fn valid(&self) -> bool {
