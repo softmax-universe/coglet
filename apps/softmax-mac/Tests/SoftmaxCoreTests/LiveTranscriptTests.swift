@@ -83,6 +83,45 @@ final class LiveTranscriptTests: XCTestCase {
         transcript.update("also add glass windows", operation: 1)
         XCTAssertEqual(transcript.text, "I want tall ceilings and a wraparound porch on the second floor also add glass windows")
     }
+    func testShortPrePauseSegmentPreservedWhenPostPauseSegmentIsLonger() {
+        var acc = SpeechSegmentAccumulator()
+        acc.update("Hey Pebble")
+        // Pause reset: new segment starts with a disjoint phrase that is longer than the first.
+        acc.update("I")
+        acc.update("I don't know why it took you long")
+        XCTAssertEqual(acc.text, "Hey Pebble I don't know why it took you long")
+
+        // Single-word, contraction, and first-word revisions stay in-place without false joins.
+        var rev = SpeechSegmentAccumulator()
+        rev.update("hey")
+        rev.update("hi")
+        XCTAssertEqual(rev.text, "hi")
+        rev.reset()
+        rev.update("it is fine")
+        rev.update("it's fine")
+        XCTAssertEqual(rev.text, "it's fine")
+        rev.reset()
+        rev.update("I am going to the store")
+        rev.update("I'm going to the store")
+        XCTAssertEqual(rev.text, "I'm going to the store")
+        rev.reset()
+        rev.update("Hey Pebble")
+        rev.update("Hi Pebble")
+        XCTAssertEqual(rev.text, "Hi Pebble")
+
+        // Transient empty partial while listening must not wipe committed segments.
+        var live = LiveTranscript(); live.begin(1)
+        live.update("Hey Pebble", operation: 1)
+        live.update("", operation: 1)
+        live.update("I don't know why it took you long", operation: 1)
+        XCTAssertEqual(live.text, "Hey Pebble I don't know why it took you long")
+
+        // Prepended word (recognizer recovers missed lead word) does not duplicate.
+        var prep = SpeechSegmentAccumulator()
+        prep.update("a house")
+        prep.update("build a house")
+        XCTAssertEqual(prep.text, "build a house")
+    }
     func testRealtimeCompletionPreservesLongerLocalWords() {
         var transcript = LiveTranscript(); transcript.begin(1)
         transcript.update("hello bear, check my calendar", operation: 1)

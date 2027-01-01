@@ -1,6 +1,7 @@
 // Rendering-only Customize. The corner face alone owns interaction and presence.
 import { bears, schemes } from "./babybear/catalog.js";
 import { appearance } from "./babybear/selection.js";
+import { Stage } from "./babybear/stage.js";
 import { Stage3D, pictures } from "./babybear/bear-stage.js";
 import { DEFAULT, ROUTE, avatarOf, bearOf, selectionOf, apply } from "./babybear/looks.js";
 
@@ -10,6 +11,21 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
   let saved, draft, busy = false, frame, loading, painted, wanted;
   stage ??= new Stage3D($("look-preview"), () => paint());
   const portraits = new Map(); // 3D tiles already drawn, by scheme and bear
+  const curtains = new Map(); // 2D drawing data URLs used as sliding stage curtains
+  const curtainCanvas = document.createElement("canvas");
+  curtainCanvas.width = curtainCanvas.height = 160;
+  function curtainOf(bearId, scheme) {
+    const key = `${scheme} ${bearId}`;
+    if (!curtains.has(key)) {
+      const tile = new Stage(curtainCanvas); tile.select({ bear: bearId, scheme });
+      tile.draw(.5, true);
+      const g = curtainCanvas.getContext("2d");
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "destination-over";
+      g.fillStyle = tile.look.colors.bg; g.fillRect(0, 0, 160, 160); g.restore();
+      curtains.set(key, `url(${curtainCanvas.toDataURL()})`);
+    }
+    return curtains.get(key);
+  }
   const say = text => { $("look-status").textContent = text; };
   const changed = () => JSON.stringify(draft) !== JSON.stringify(saved);
   function enabled() {
@@ -76,15 +92,35 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     }
     if (painted !== chosen.scheme) {
       painted = chosen.scheme;
-      for (const button of $("look-avatar").children) {
-        const canvas = button.querySelector("canvas") ?? document.createElement("canvas");
-        canvas.width = canvas.height = 160; canvas.setAttribute("aria-hidden", "true");
-        delete canvas.dataset.renderer; button.dataset.loading = "true"; button.prepend(canvas);
+      for (const [index, button] of [...$("look-avatar").children].entries()) {
+        let frame = button.querySelector(".look-frame");
+        if (!frame) {
+          frame = document.createElement("span"); frame.className = "look-frame"; frame.setAttribute("aria-hidden", "true");
+          const canvas = document.createElement("canvas"); canvas.width = canvas.height = 160;
+          const curtain = document.createElement("span"); curtain.className = "look-curtain";
+          curtain.innerHTML = '<i class="look-curtain-l"></i><i class="look-curtain-r"></i>';
+          frame.append(canvas, curtain); button.prepend(frame);
+        }
+        const canvas = frame.querySelector("canvas");
+        const curtain = frame.querySelector(".look-curtain");
+        const bearId = bears[index].id;
+        delete canvas.dataset.renderer;
+        const cached = portraits.get(`${chosen.scheme} ${bearId}`);
+        if (cached) {
+          const g = canvas.getContext("2d");
+          g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 160, 160); g.drawImage(cached, 0, 0);
+          canvas.dataset.renderer = "3d";
+          delete button.dataset.loading;
+        } else {
+          canvas.getContext("2d").clearRect(0, 0, 160, 160);
+          curtain.style.setProperty("--curtain", curtainOf(bearId, chosen.scheme));
+          button.dataset.loading = "true";
+        }
       }
     }
     enabled(); paint(); portray();
   }
-  // Show a loading curtain until each 3D tile is rendered (falling back to compact only if WebGL2 fails).
+  // Show split 2D-drawing curtains that slide apart once each 3D tile is rendered.
   function portray() {
     const scheme = painted;
     if (panel.hidden || document.hidden) { wanted = undefined; return; }
