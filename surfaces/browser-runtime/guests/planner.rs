@@ -36,7 +36,7 @@ pub struct Plan {
     calls: Vec<String>,
     /// Results that are there already, for calls that were refused here.
     ready: Vec<(String, String)>,
-    /// Whether the model used a tool, and whether one of them could change the page.
+    /// Whether a tool ran, and whether one of them could change the page.
     pub used: bool,
     pub acted: bool,
     /// The single-call request, for as long as the plan has changed nothing.
@@ -81,6 +81,12 @@ pub fn begin<H: Host>(
     Ok((id, plan))
 }
 
+/// Whether the time or the tokens for tools are used up. It is asked before a request and
+/// again before its calls run, which may be much later.
+fn spent(plan: &Plan, now: u64) -> bool {
+    plan.tokens >= MAX_TOKENS || now.saturating_sub(plan.since) >= MAX_TIME
+}
+
 fn step<H: Host>(
     ctx: &mut Context<'_, H>,
     manifest: &Value,
@@ -88,9 +94,7 @@ fn step<H: Host>(
     cause: &Event,
 ) -> Result<String, HostError> {
     plan.steps += 1;
-    let last = plan.steps >= MAX_STEPS
-        || plan.tokens >= MAX_TOKENS
-        || ctx.logical_time.saturating_sub(plan.since) >= MAX_TIME;
+    let last = plan.steps >= MAX_STEPS || spent(plan, ctx.logical_time);
     if last {
         plan.steps = MAX_STEPS;
     }
@@ -232,10 +236,11 @@ pub fn heard<H: Host>(
         });
     }
     plan.messages.push(message);
-    plan.used = true;
     let (mut run, mut size) = (Vec::new(), 0);
     plan.calls.clear();
     plan.ready.clear();
+    // Then nothing of this reply runs, and the next request is the last.
+    let over = spent(plan, ctx.logical_time);
     for call in &calls {
         let id = call["id"].as_str().unwrap_or_default().to_owned();
         let name = call["function"]["name"].as_str().unwrap_or_default();
@@ -246,7 +251,9 @@ pub fn heard<H: Host>(
             name,
             "page_describe" | "page_query" | "page_look" | "page_act" | "page_read"
         );
-        let refused = if !offered {
+        let refused = if over {
+            "not run: the time or the tokens for this question are used up"
+        } else if !offered {
             "there is no such tool"
         } else if !args.is_object() {
             "the arguments were not a JSON object"
@@ -254,6 +261,7 @@ pub fn heard<H: Host>(
             "not run: too much at once, send less"
         } else {
             size += raw.len();
+            plan.used = true;
             if name == "page_act" {
                 plan.acted = true;
                 plan.single = None;

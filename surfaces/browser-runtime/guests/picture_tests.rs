@@ -20,6 +20,8 @@ pub(crate) struct Fake {
     asked: Vec<Action>,
     rows: u64,
     steps: u64,
+    /// Logical microseconds that have passed.
+    pub(crate) now: u64,
 }
 
 impl Host for Fake {
@@ -68,11 +70,11 @@ impl Fake {
     ) -> Vec<(String, String, Value)> {
         let event: Event = serde_json::from_value(json!({
             "source": format!("coglet:{}", "1".repeat(64)), "kind": kind, "seq": 1,
-            "logical_time": 1, "payload": payload, "correlation_id": "2".repeat(32)}))
+            "logical_time": 1 + self.now, "payload": payload, "correlation_id": "2".repeat(32)}))
         .unwrap();
         self.steps += 1;
-        let step = self.steps;
-        wake(&mut Context::new(self, step, 1, 7), &[event]).unwrap();
+        let (step, now) = (self.steps, 1 + self.now);
+        wake(&mut Context::new(self, step, now, 7), &[event]).unwrap();
         let asked = |a: Action| {
             let args = serde_json::to_value(&a.args).unwrap();
             (a.id, a.capability, args)

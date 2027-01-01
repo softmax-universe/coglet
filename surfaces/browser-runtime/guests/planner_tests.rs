@@ -191,6 +191,33 @@ fn it_stops_at_the_step_limit_and_says_so() {
 }
 
 #[test]
+fn calls_that_come_after_the_time_or_the_tokens_are_used_up_do_not_run() {
+    let act = || calls(&[("a", "page_act", json!({"lines": ["move ball 1 1"]}))]);
+    for late in [true, false] {
+        let mut f = fake();
+        let first = asks(&mut f, 1, "Move it.", true);
+        // The request went out in time, with tools.
+        assert!(request(&first)["tools"].is_array());
+        let end = if late {
+            f.now = 100_000_000;
+            model(&mut f, &first, act())
+        } else {
+            let reply = json!({"choices": [{"message": act()}],
+                "usage": {"total_tokens": 100_000}});
+            let made = json!({"reply": reply.to_string()}).to_string();
+            let outcome = json!({"status": "succeeded", "result": {"payload_json": made}});
+            f.came_back(WAKE, outcome, &first[0].0)
+        };
+        // Nothing went to the face. The model is asked once more, for its answer.
+        assert_eq!(end[0].1, "chat.step", "{end:?}");
+        assert!(request(&end).get("tools").is_none());
+        assert!(request(&end).to_string().contains("not run: the time"));
+        let done = model(&mut f, &end, says("I did not move it."));
+        assert_eq!(sent(&done)["say"], "I did not move it.");
+    }
+}
+
+#[test]
 fn a_new_question_ends_the_plan_and_what_comes_late_for_it_is_ignored() {
     let mut f = fake();
     let first = asks(&mut f, 1, "Move everything.", true);
