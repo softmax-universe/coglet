@@ -146,7 +146,7 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
     busy = true; enabled(); say("Loading your Cogent's looks…");
     try {
       const answer = await fetch(ROUTE); if (!answer.ok) throw new Error();
-      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved };
+      saved = newest({ ...DEFAULT, ...await answer.json() }); draft = { ...saved };
       apply(bear, saved); show(); say("");
     } catch { say("Could not load your Cogent's looks. Go back to Talk, then try Customize again."); }
     finally { busy = false; enabled(); }
@@ -185,18 +185,17 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
       (tabs.indexOf(id) + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length;
     $(tabs[index]).focus(); tab(tabs[index] === "tab-customize", tabs[index] === "tab-settings", tabs[index] === "tab-diary", tabs[index] === "tab-log");
   });
+  /** `choice`, or what another surface saved after it. */
+  const newest = choice => elsewhere?.revision > choice.revision ? { ...DEFAULT, ...elsewhere } : choice;
   /** The account's looks changed on another surface. An unsaved draft keeps its old
    *  revision, so that saving it is refused once instead of overwriting them. */
   function syncRemote(choice) {
-    if (!draft) return; // Opening Customize reads them.
-    if (busy || changed()) {
-      elsewhere = choice;
-      if (!busy) say("Your Cogent's looks changed elsewhere. Your draft is still here.");
-      return;
-    }
+    elsewhere = choice;
+    if (!draft || busy) return; // Opening Customize reads them. A load or Save takes the newest.
+    if (changed()) return say("Your Cogent's looks changed elsewhere. Your draft is still here.");
     saved = { ...DEFAULT, ...choice }; draft = { ...saved }; show(); say("");
   }
-  $("look-undo").addEventListener("click", () => { if (elsewhere?.revision > saved.revision) saved = { ...DEFAULT, ...elsewhere }; draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
+  $("look-undo").addEventListener("click", () => { saved = newest(saved); draft = { ...saved }; stage.show("idle"); show(); say("Unsaved changes undone."); });
   $("look-save").addEventListener("click", async () => {
     busy = true; enabled(); say("Saving…");
     try {
@@ -211,7 +210,8 @@ export function customize({ bear, meet, stage, onNavigate = () => {} }) {
         return;
       }
       if (!answer.ok) throw new Error();
-      saved = { ...DEFAULT, ...await answer.json() }; draft = { ...saved }; apply(bear, saved); broadcast(saved); show(); say("Saved. Your Cogent keeps these looks.");
+      const kept = { ...DEFAULT, ...await answer.json() }; broadcast(kept);
+      saved = newest(kept); draft = { ...saved }; apply(bear, saved); show(); say("Saved. Your Cogent keeps these looks.");
     } catch { say("Not saved. Your changes are still here; try Save again."); }
     finally { busy = false; enabled(); }
   });
