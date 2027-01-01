@@ -41,7 +41,7 @@ export function avatarConversation(host, { conversation, call }) {
       for (const [i, candidate] of data.candidates.entries()) {
         base.add(new Option(`Revise alternative ${i + 1}`, candidate.candidate));
       }
-      status.textContent = 'Compact color previews only. Selection is unavailable here; nothing is installed.';
+      status.textContent = 'Previews show the bear and its colors only. Selection is unavailable here; nothing is installed.';
     } catch {
       if (!ended && started === epoch) {
         reset();

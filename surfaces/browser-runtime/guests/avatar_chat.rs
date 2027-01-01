@@ -4,7 +4,7 @@ use serde_json::Value;
 #[cfg(any(feature = "cogent", test))]
 use serde_json::json;
 
-pub const RULES: &str = "You can prepare private avatar options using the supplied tools. They never install or select an appearance. Use avatar_make for new alternatives and avatar_edit with a candidate from this conversation for a revision. Brief grammar includes make main #123456, change main #abcdef, use biscuit, wear neckerchief and nod gently. Unsupported briefs are refused. Never claim a native or full preview: these are compact color previews only. Selection and undo are unavailable. Do not put candidate tokens or tool arguments in your spoken answer.";
+pub const RULES: &str = "You can prepare private avatar options using the supplied tools. They never install or select an appearance. Use avatar_make for new alternatives and avatar_edit with a candidate from this conversation for a revision. Brief grammar includes make main #123456, change main #abcdef, use biscuit, wear neckerchief and nod gently. Unsupported briefs are refused. Never claim a native or full preview: previews show only the bear and its colors, in 3D where the browser can. Selection and undo are unavailable. Do not put candidate tokens or tool arguments in your spoken answer.";
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
