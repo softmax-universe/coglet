@@ -58,7 +58,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.url === "/v1/connect/growth") return json(200, []);
     if (req.url === "/v1/connect/appearance") return json(200, { avatar: "classic", colors: "original", outfit: null });
-    if (req.url === "/") return res.writeHead(200, { "Content-Type": "text/html" }).end((await readFile(new URL("pages/playground.html", root), "utf8")).replaceAll('"LOGO"', '"data:,"'));
+    if (["/", "/diary"].includes(req.url)) return res.writeHead(200, { "Content-Type": "text/html" }).end((await readFile(new URL("pages/playground.html", root), "utf8")).replaceAll('"LOGO"', '"data:,"'));
     if (req.url === "/runtime/js/babybear/expressions.js") return res.writeHead(200, { "Content-Type": "text/javascript" }).end(`export default ${await readFile(new URL("../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", root), "utf8")};`);
     if (req.url.startsWith("/runtime/js/") && !req.url.includes("..")) {
       const data = await readFile(new URL(`web/${req.url.slice(9)}`, root)).catch(() => undefined);

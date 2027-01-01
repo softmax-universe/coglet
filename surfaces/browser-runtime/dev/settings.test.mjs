@@ -58,7 +58,7 @@ const server = createServer(async (req, res) => {
     if (req.url === "/v1/connect/growth") return json(200, []);
     if (req.url === "/v1/connect/appearance") return json(200, { avatar: "classic", colors: "original", outfit: null });
     if (req.url === "/v1/connect/sign-out") return json(200, {});
-    if (req.url === "/") {
+    if (["/", "/settings"].includes(req.url)) {
       const html = (await readFile(new URL("pages/playground.html", root), "utf8")).replaceAll('"LOGO"', '"data:,"');
       return res.writeHead(200, { "Content-Type": "text/html" }).end(html);
     }

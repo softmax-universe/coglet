@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import Combine
 import SoftmaxCore
 
 /// Optional authenticated appearance sync; reads before conditional partial saves.
@@ -8,12 +9,47 @@ import SoftmaxCore
     private let tokenConfiguration: BearAppearanceTokenCommand.Configuration
     private let cache: BearAppearanceCache
     private weak var looks: BearLooks?
+    private var activation: AnyCancellable?
+    private var debounce: Task<Void, Never>?
+    private var nap: Task<Void, Never>?
+    /// Set by a wake; a sync already running is followed by another one at once.
+    private var woken = false
 
     init(looks: BearLooks, cache: BearAppearanceCache = BearAppearanceCache(),
          tokenConfiguration: BearAppearanceTokenCommand.Configuration = .init()) {
         self.tokenConfiguration = tokenConfiguration
         self.looks = looks
         self.cache = cache
+        looks.onLocalChoice = { [weak self] in self?.wakeSoon() }
+        // Returning to the app picks up a look changed elsewhere.
+        activation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in self?.wake() }
+    }
+
+    private func wakeSoon() {
+        debounce?.cancel()
+        debounce = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+            self?.wake()
+        }
+    }
+
+    private func wake() {
+        woken = true
+        nap?.cancel()
+    }
+
+    /// Sleep that a wake or the loop's cancellation ends early.
+    private func pause(for duration: Duration) async {
+        guard !woken else { return }
+        let nap = Task { _ = try? await Task.sleep(for: duration) }
+        self.nap = nap
+        await withTaskCancellationHandler { await nap.value } onCancel: { nap.cancel() }
+    }
+
+    /// A choice that did not reach the server is retried after 2, 4, 8, then every 15 seconds.
+    nonisolated static func delay(pushable: Bool, failures: Int) -> Duration {
+        .seconds(pushable ? min(2 << min(failures, 3), 15) : 30)
     }
 
     func configure(enabled: Bool) {
@@ -24,13 +60,20 @@ import SoftmaxCore
         let previous = task
         task = Task { [weak self] in
             await previous?.value
+            var failures = 0
             while !Task.isCancelled {
                 guard let self else { return }
+                if self.woken { failures = 0 }
+                self.woken = false
+                var delay = Self.delay(pushable: false, failures: 0)
                 if let token = await self.existingToken(),
                    !Task.isCancelled {
                     await self.synchronize(token: token)
+                    let pushable = BearAppearanceSync().hasPushableChoice
+                    delay = Self.delay(pushable: pushable, failures: failures)
+                    failures = pushable ? failures + 1 : 0
                 }
-                try? await Task.sleep(for: .seconds(30))
+                await self.pause(for: delay)
             }
         }
     }

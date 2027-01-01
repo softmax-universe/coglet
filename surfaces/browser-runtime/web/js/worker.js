@@ -226,6 +226,9 @@ const fromCogora = {
     showFace(left > 0, left > 0 ? false : winner_kind === null ? undefined : true, winner_kind);
     face.timer = setTimeout(pollFace, Math.max(0, POLL - since(polled)));
   },
+  appearance({ avatar, colors, outfit, explicit, revision }) {
+    post({ type: "appearance", appearance: { avatar, colors, outfit: outfit ?? null, explicit, revision } });
+  },
   page_reporting({ session }) {
     if (!runtime || !pageAnnounced) return;
     pageSession = typeof session === "string" && session.length > 0 && session.length <= 128 ? session : undefined;

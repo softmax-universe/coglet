@@ -5,9 +5,9 @@ This is a reusable adapter, **not installed conversational-host integration**.
 tool registration and capability-gated browser mount, with remaining activation
 requirements spelled out.
 `conversation.py` wraps the existing Maker; `avatar-options.js` renders its
-responses as private compact color portraits using the gallery's shared bear
-catalog and drawing code. No changes to Customize, Stage or active-face ownership
-are needed. This can merge independently of the WebGL2 stage replacement.
+responses as private 3D portraits, drawn by the browser runtime's 3D bear renderer
+(`babybear/bear-stage.js`, `stills()`). The cards have their own WebGL context and
+canvases, so neither the active face nor Customize is touched.
 
 ## Trusted host contract (integration still required)
 
@@ -51,13 +51,19 @@ No new server route or model permission is supplied by this slice.
 
 ## Visible limitations
 
-Portraits are explicitly labelled **compact color previews**, not BEA1/native
-renders. They display the gallery bear silhouette and resolved head palette.
-Outfits, styles and behavior keys remain validated data and are named in each
-caption but are not visually rendered. Unknown geometry is refused rather than
-silently drawn as another bear. No native fit, animation, clothing, rig parity,
-GPU performance or active appearance change is claimed. This does not remove
-the Customize deployment hold or qualify its 3D renderer.
+A card is a still, settled 3D portrait of a bear in the candidate's colors:
+
+- Only the ten BearKit bears can be drawn, and Maker makes three of them
+  (Biscuit, Pebble, Bramble). Any other type gets a card that says there is no
+  preview, with no picture and no selection button.
+- Outfits, styles and behaviors are validated data and are named in each caption,
+  but are not drawn. The pack's own outfit meshes have no browser renderer.
+- As with a color scheme, eyelid and lash colors are derived from the fur, so a
+  revision of only `lid` or `lash` does not show.
+- Without WebGL2, if a model does not arrive or if the context is lost while
+  drawing, the card keeps the flat color bear and says that 3D is unavailable.
+- A portrait is not a native (BEA1/Metal) render and proves nothing about native
+  fit, animation, clothing, GPU performance or an installed appearance.
 
 The host adapter is outside this library. Until it registers the dispatcher,
 delivers private responses and supplies segregated person controls, asking an
@@ -66,19 +72,31 @@ not a production identity/session adapter. No service is contacted or deployed.
 
 ## Runnable integration proof
 
-From the repository root, with Python 3.12, Node and Playwright installed:
+From the repository root, with Python 3.12, Node 22 and Playwright installed:
 
 ```sh
 python3 -B -m unittest discover -s skills/avatar-maker -v
 ruff check skills/avatar-maker
 # Install Playwright outside the source tree if it is not already available:
 npm install --prefix /tmp/avatar-test playwright@1.65.2
-NODE_PATH=/tmp/avatar-test/node_modules node surfaces/browser-runtime/dev/avatar-options.test.mjs
+/tmp/avatar-test/node_modules/.bin/playwright install --with-deps chromium
+NODE_PATH=/tmp/avatar-test/node_modules node surfaces/browser-runtime/dev/avatar-options.test.mjs [SCREENSHOT.png]
 ```
 
-The Chromium test drives actual Maker requests through the conversation adapter,
-checks three visible canvas portraits, nonempty pixels and changed pixels after
-a follow-up revision, rejects synthetic selection, selects via a browser click,
-checks exact retained selection, rejects stale revision, undoes and checks owner
-isolation. The fixture supplies the separate person channel; it is not proof of
-production authentication. There is no network/model cost beyond local tooling.
+The fixture is disposable: the test makes a Maker store in a temporary directory,
+builds the models into another one with `dev/bear-models.mjs`, serves `web/` on a
+loopback port and draws with SwiftShader, so no GPU, account or service is needed.
+It checks three distinct, shaded 3D portraits; changed 3D pixels after a
+revision; isolation between owners and between conversations; the unsupported and
+no-WebGL2 fallbacks; that nothing is drawn after close, clear or replacement while
+a model is still loading; and that a saved appearance and an active 3D face stay
+as they were, with no request but `GET`. It also rejects synthetic selection,
+selects with a browser click, rejects a stale revision and undoes. The fixture
+supplies the separate person channel; it is not proof of production authentication.
+
+To drive the same previews through the real Cogent guest, build its test binary and
+name it in `AVATAR_CHAT_GUEST`:
+
+```sh
+cargo test --locked --no-run --features cogent --manifest-path surfaces/browser-runtime/guests/Cargo.toml
+```

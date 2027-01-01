@@ -126,13 +126,21 @@ export class Stage3D {
   dispose() { this.#generation++; this.look = this.#model = this.#player = this.#loading = undefined; this.#renderer?.dispose(); this.#renderer = undefined; }
 }
 
+/** Ten still pictures in one scheme, as stills() makes them. */
+export function pictures(scheme, size, picture, active = () => !document.hidden) {
+  return stills(Array.from({ length: 10 }, (_, i) => ({ id: i + 1, scheme })), size, picture, active);
+}
+
 /**
- * Ten still pictures in one scheme, from one WebGL context that is freed afterwards.
- * `picture(id, canvas, solid)` is called for each in turn, and returns false to stop;
- * a bear that cannot be drawn in 3D gets the compact one. This fetches every model,
- * so call it only when the pictures are on screen.
+ * Still pictures of `looks` ({ id, scheme }), from one WebGL context that is freed
+ * afterwards. A scheme is a name in the library, or `{ colors }` for colors of its own.
+ * `picture(id, canvas, solid, index)` is called for each in turn, and returns false to
+ * stop. A bear that cannot be drawn in 3D gets the compact one, in the bear's original
+ * colors unless the scheme is a name. This fetches the models of `looks`, so call it
+ * only when the pictures are wanted.
  */
-export async function pictures(scheme, size, picture, active = () => !document.hidden) {
+export async function stills(looks, size, picture, active) {
+  if (!looks.length) return;
   if (!active()) return;
   let renderer, assets;
   try {
@@ -140,7 +148,7 @@ export async function pictures(scheme, size, picture, active = () => !document.h
     if (!active()) return;
     renderer = new BearRenderer(document.createElement("canvas"), assets.props);
   } catch { /* Compact pictures. */ }
-  for (let id = 1; id <= 10; id++) {
+  for (const [index, { id, scheme }] of looks.entries()) {
     if (!active()) break;
     const canvas = document.createElement("canvas"); canvas.width = canvas.height = size;
     let solid = false;
@@ -149,14 +157,15 @@ export async function pictures(scheme, size, picture, active = () => !document.h
       const model = await loadBear(id);
       if (!active()) break;
       renderer.use(model);
-      renderer.draw(size, assets.lib, assets.schemes.find(s => s.name === scheme), settled(assets.lib, model.h, "idle"));
+      renderer.draw(size, assets.lib, typeof scheme === "string" ? assets.schemes.find(s => s.name === scheme) : scheme,
+        settled(assets.lib, model.h, "idle"));
       if (renderer.lost) throw Error("WebGL context lost");
       canvas.getContext("2d").drawImage(renderer.canvas, 0, 0); solid = true;
     } catch {
       if (!active()) break;
       const compact = new Stage(canvas); compact.select({ bear: id, scheme }); compact.draw(0.5, true);
     }
-    if (!active() || picture(id, canvas, solid) === false) break;
+    if (!active() || picture(id, canvas, solid, index) === false) break;
     await new Promise(resolve => setTimeout(resolve)); // Let the page answer between bears.
   }
   renderer?.dispose();

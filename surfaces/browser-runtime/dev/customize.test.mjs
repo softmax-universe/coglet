@@ -43,13 +43,15 @@ const server = createServer(async (req, res) => {
     text = solid ? await readFile(`${models}/${model[1]}`) : undefined;
     return res.writeHead(text ? 200 : 404, { "content-type": type }).end(text);
   }
-  if (req.url === "/") {
+  // Cogora serves the page at each tab's address.
+  if (["/", "/avatar", "/customize", "/settings", "/diary", "/activity", "/log"].includes(req.url.split("?")[0])) {
     type = "text/html";
     text = (await readFile(new URL("pages/playground.html", root), "utf8")).replace('src="LOGO"', 'src="data:,"');
   } else if (req.url === "/runtime/js/playground.js") {
     text = `import './babybear.js';
       import { customize } from './customize.js';
-      import { wear } from './babybear/looks.js';
+      import { follow, wear } from './babybear/looks.js';
+      import { watch, watchAppearance } from './coglet-runtime.js';
       import { World } from './playground/world.js';
       const bear = document.querySelector('coglet-babybear');
       globalThis.bear = bear;
@@ -57,7 +59,14 @@ const server = createServer(async (req, res) => {
       globalThis.world = new World({ head: () => ({ left:0, right:0, top:0, bottom:0 }), feel() {} });
       world.home = true; world.load({ place: 'den' }); world.guest(true, true);
       globalThis.initialWear = wear(bear);
-      customize({ bear, meet: async () => true });`;
+      // The owner tabs, which playground.js gets from their own modules before this.
+      if (sessionStorage.owner) for (const name of ['settings', 'diary', 'log']) {
+        document.getElementById('cogent-tabs').append(Object.assign(document.createElement('button'),
+          { id: 'tab-' + name, type: 'button', role: 'tab', textContent: name }));
+      }
+      const looks = customize({ bear, meet: async () => true });
+      follow(bear, { watch, watchAppearance }, choice => looks.syncRemote(choice));
+      looks.route();`;
   } else if (req.url === "/runtime/js/softmax-app.js") text = 'export const watchSoftmaxApp=()=>{};';
   else if (req.url === "/runtime/js/babybear/expressions.js") {
     text = `export default ${await readFile(new URL("../../apps/softmax-mac/BabybearFace/Sources/BabybearFace/Resources/expressions.json", root), "utf8")};`;
@@ -258,6 +267,43 @@ try {
     assert.deepEqual(await page.evaluate(() => world.state.placements), kept);
     assert.deepEqual(errors, []); await page.close();
   }
+  // Every tab is a page with its own address, which Back, Forward and a reload keep.
+  const routes = await browser.newPage();
+  await routes.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
+  const at = async (path, tab, title) => {
+    await routes.waitForFunction(([path, tab]) => location.pathname + location.search === path &&
+      document.getElementById(tab)?.getAttribute('aria-selected') === 'true', [path, tab]);
+    assert.equal(await routes.title(), title);
+  };
+  const home = 'Adopt a Cogent | Softmax', length = () => routes.evaluate(() => history.length);
+  const open = async path => { await routes.goto(url + path); await routes.waitForFunction(() => globalThis.world); };
+  await open('/?new=1');
+  await at('/?new=1', 'tab-talk', home);
+  await routes.evaluate(() => { sessionStorage.owner = '1'; });
+  await routes.reload(); await routes.waitForFunction(() => globalThis.world);
+  const pages = [['tab-customize', '/avatar', 'Avatar | Softmax'], ['tab-settings', '/settings', 'Settings | Softmax'],
+    ['tab-diary', '/diary', 'Diary | Softmax'], ['tab-log', '/activity', 'Activity | Softmax']];
+  for (const [tab, path, title] of pages) { await routes.locator(`#${tab}`).click(); await at(path, tab, title); }
+  const entries = await length();
+  await routes.locator('#tab-log').click();
+  assert.equal(await length(), entries, 'the same page adds no history');
+  await routes.locator('#tab-talk').click(); await at('/?new=1', 'tab-talk', home);
+  await routes.goBack(); await at('/activity', 'tab-log', 'Activity | Softmax');
+  await routes.goBack(); await at('/diary', 'tab-diary', 'Diary | Softmax');
+  await routes.goForward(); await at('/activity', 'tab-log', 'Activity | Softmax');
+  assert.equal(await length(), entries + 1, 'Back and Forward add no history');
+  await routes.locator('#tab-log').focus(); await routes.keyboard.press('Home'); await at('/?new=1', 'tab-talk', home);
+  await routes.keyboard.press('ArrowRight'); await at('/avatar', 'tab-customize', 'Avatar | Softmax');
+  await routes.reload(); await routes.waitForFunction(() => globalThis.world);
+  await at('/avatar', 'tab-customize', 'Avatar | Softmax');
+  await routes.locator('#look-avatar [aria-checked=true]').waitFor();
+  assert.equal(await routes.locator('#talk-content').isVisible(), false);
+  for (const [tab, path, title] of pages) { await open(path); await at(path, tab, title); }
+  await open('/customize'); await at('/avatar', 'tab-customize', 'Avatar | Softmax');
+  await open('/log'); await at('/activity', 'tab-log', 'Activity | Softmax');
+  await routes.evaluate(() => sessionStorage.clear());
+  for (const path of ['/settings', '/diary', '/activity', '/log']) { await open(path); await at('/', 'tab-talk', home); }
+  await routes.close();
   saved = { avatar: "classic", colors: "original", outfit: null, explicit: false, revision: 0 };
   const fresh = await browser.newPage();
   await fresh.addInitScript(() => {
@@ -301,6 +347,60 @@ try {
   assert.equal(await corner(), newCorner, 'late startup GET cannot replace the saved corner');
   assert.deepEqual(saved, { avatar: 'mochi', colors: 'mint', outfit: null, explicit: true, revision: 1 });
   await race.close();
+  // Looks saved elsewhere arrive live: from another tab, from the runtime, and on reconnect.
+  saved = { avatar: 'classic', colors: 'original', outfit: null, explicit: false, revision: 0 };
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  await context.addInitScript(() => {
+    window.Worker = class { constructor() { window.runtime = this; } postMessage() {} terminate() {} };
+  });
+  const [here, there] = [await context.newPage(), await context.newPage()];
+  for (const tab of [here, there]) { await tab.goto(url); await tab.waitForFunction(() => globalThis.world); await tab.evaluate(() => initialWear); }
+  const worn = tab => tab.locator('coglet-babybear').locator('canvas').first().evaluate(c => c.toDataURL());
+  const changes = async (tab, before, what) => {
+    for (let tries = 0; await worn(tab) === before; tries++) { assert.ok(tries < 100, what); await tab.waitForTimeout(20); }
+  };
+  const push = (avatar, colors, revision) => here.evaluate(appearance => runtime.onmessage({ data: { type: 'appearance', appearance } }),
+    { avatar, colors, outfit: null, explicit: true, revision });
+  const chosen = () => here.locator('#look-colors [aria-checked=true]').getAttribute('data-value');
+  let before = await worn(here);
+  await push('mochi', 'mint', 1);
+  await changes(here, before, 'a pushed change reaches the corner bear');
+  assert.equal(await here.locator('#look-colors [aria-checked=true]').count(), 0, 'it loads no draft');
+  saved = { avatar: 'mochi', colors: 'mint', outfit: null, explicit: true, revision: 1 };
+  await there.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await there.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+  await here.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await here.waitForFunction(() => document.querySelector('#look-avatar [aria-checked=true]'));
+  await here.getByRole('tab', { name: 'Talk', exact: true }).click(); await here.waitForTimeout(600);
+  before = await worn(here);
+  await there.locator('#look-colors [data-value=midnight]').click();
+  await there.locator('#look-save').click();
+  await there.getByText('Saved. Your Cogent keeps these looks.').waitFor();
+  await changes(here, before, 'a save in another tab reaches the corner bear');
+  assert.equal(await chosen(), 'midnight', 'a clean draft follows');
+  before = await worn(here);
+  await push('purl', 'tuxedo', 1);
+  assert.equal(await worn(here), before, 'a stale revision changes nothing');
+  assert.equal(await chosen(), 'midnight');
+  await here.getByRole('tab', { name: 'Customize', exact: true }).click();
+  await here.locator('#look-colors [data-value=panda]').click();
+  saved = { ...saved, colors: 'blossom', revision: 3 };
+  await push('mochi', 'blossom', 3);
+  await here.getByText("Your Cogent's looks changed elsewhere. Your draft is still here.", { exact: true }).waitFor();
+  assert.equal(await chosen(), 'panda', 'a dirty draft stays');
+  await here.locator('#look-save').click();
+  await here.getByText('Your draft is still here; try Save again.').waitFor();
+  assert.equal(saved.colors, 'blossom', 'the old revision is refused');
+  await here.locator('#look-undo').click();
+  await here.locator('#look-colors [data-value=panda]').click();
+  saved = { ...saved, colors: 'sunshine', revision: 5 };
+  await push('mochi', 'sunshine', 5);
+  await here.locator('#look-undo').click();
+  assert.equal(await chosen(), 'sunshine', 'Undo goes to the newest saved looks');
+  saved = { ...saved, colors: 'cocoa', revision: 6 }; // missed while disconnected
+  await here.evaluate(() => runtime.onmessage({ data: { type: 'status', event: 'connected', features: [] } }));
+  await here.waitForFunction(() => document.querySelector('#look-colors [aria-checked=true]').dataset.value === 'cocoa');
+  await context.close();
   saved = { avatar: 'future-bear', colors: 'future-colors', outfit: 'scarf', explicit: true, revision: 4 };
   const page = await browser.newPage();
   await page.addInitScript(() => { window.Worker = class { postMessage() {} terminate() {} }; });
@@ -378,5 +478,5 @@ try {
     assert.notEqual(await preview(), stationary, 'context loss repaints fallback without an interaction or draw call');
     await three.close();
   }
-  console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone');
+  console.log('ok Customize: 80 combinations, persistence/failure/Undo, real World hidden reflow, keyboard, motion, desktop/phone, page addresses');
 } finally { await browser.close(); server.closeAllConnections(); server.close(); rmSync(models, { recursive: true, force: true }); }
