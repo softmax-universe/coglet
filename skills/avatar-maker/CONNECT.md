@@ -45,7 +45,7 @@ nothing. Browser state is cleared before logout, detected session/Cogent switch,
 signed-out reload and page teardown. Held or superseded results are discarded.
 
 The private form sends closed make/edit requests to the existing Connect route.
-It shows actual compact canvas alternatives, supports follow-up revisions and
+It shows the alternatives as 3D portraits, supports follow-up revisions and
 explicit current-state refresh; failures are not retried automatically. It does
 not parse model prose into actions, send data to a parent window or public logs,
 or install a pack. Person buttons stay disabled: there is no independent person
@@ -72,8 +72,8 @@ as that channel. Selection remains refused until an independently authenticated
 person-control boundary is identified and separately reviewed. No successful
 installed selection/undo or end-to-end installed model conversation is claimed.
 
-Compact color portraits do not render outfits, behavior or native 3D geometry.
-These proofs do not qualify a compact-only rollout. Activation, deployment and
-full-renderer qualification remain separate authorized work. Merge order is
+The portraits show the bear and its colors, not outfits, behavior or a native render
+([limitations](CONVERSATION.md#visible-limitations)). Activation and deployment
+remain separate authorized work. Merge order is
 independent: an old host does not enable this UI, and these files do not change
 a host's default refusal behavior.
