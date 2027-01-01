@@ -370,6 +370,7 @@ async function begin() {
   wear(bear);
   looks = customize({ bear, meet, onNavigate: where => where === "settings" ? ownerSettings.refresh() : where === "diary" ? ownerDiary.refresh() : where === "log" ? ownerLog.refresh() : undefined });
   if (world.home) { $("tab-talk").textContent = "Home"; $("tab-customize").textContent = "Avatar"; }
+  looks.route(); // A reload stays on its page.
   document.body.classList.add("ready");
   photos().catch(() => {}); // The page works without, and may be left before they are there.
   await known;
