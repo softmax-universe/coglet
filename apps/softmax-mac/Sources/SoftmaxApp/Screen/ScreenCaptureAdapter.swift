@@ -16,13 +16,16 @@ public typealias ScreenPerceptionEventHandler = @Sendable (String, CBORValue) ->
 ///
 /// Guarantees:
 /// - Strict on-demand capture only (no background recording/polling).
-/// - Rate-limited to at most 4 admitted captures per 10 seconds per coglet (`resource_exhausted`).
+/// - Rate-limited per coglet (`resource_exhausted`): 4 admitted captures per 10 seconds, or more for the
+///   adapter of the Computer Use screen switch.
 /// - Screen Recording TCC requested only on explicit user opt-in (`requestUserOptInPermission`).
 /// - Redacts `window_title` and refuses capture (`permission_denied`) on `private_window=true`.
 /// - Zero raw or base64 image bytes ever placed on the CBOR control wire.
 /// - Excludes all Softmax windows via `SoftmaxWindowExclusionRegistry`.
 public actor ScreenCaptureAdapter {
     public static let maxCapturesPerRateWindow = 4
+    /// For the adapter that serves `screen.capture` to a computer-use loop the user switched on.
+    public static let computerUseCapturesPerRateWindow = 30
     public static let rateLimitWindowMs: UInt64 = 10_000
 
     public let frameStore: PrivateFrameStore
@@ -35,6 +38,7 @@ public actor ScreenCaptureAdapter {
     private let captureProvider: any ScreenFrameCaptureProvider
     private let clock: any ScreenMonotonicClock
     private let privateWindowPolicy: PrivateWindowPolicy
+    private let capturesPerRateWindow: Int
 
     private var captureEnabled: Bool {
         didSet { if oldValue != captureEnabled { publishCaptureEnabled() } }
@@ -56,8 +60,10 @@ public actor ScreenCaptureAdapter {
         captureProvider: any ScreenFrameCaptureProvider = LiveScreenCaptureKitProvider(),
         clock: any ScreenMonotonicClock = SystemScreenMonotonicClock(),
         privateWindowPolicy: PrivateWindowPolicy = .default,
-        eventHandler: ScreenPerceptionEventHandler? = nil
+        eventHandler: ScreenPerceptionEventHandler? = nil,
+        capturesPerRateWindow: Int = ScreenCaptureAdapter.maxCapturesPerRateWindow
     ) {
+        self.capturesPerRateWindow = max(1, capturesPerRateWindow)
         self.captureEnabled = isCaptureEnabled
         self.frameStore = frameStore ?? PrivateFrameStore(clock: clock)
         self.documentReader = documentReader
@@ -405,7 +411,7 @@ public actor ScreenCaptureAdapter {
         var recent = (captureTimestampsByCoglet[cogletID] ?? []).filter { ts in
             now >= ts && (now - ts) < window
         }
-        guard recent.count < Self.maxCapturesPerRateWindow else {
+        guard recent.count < capturesPerRateWindow else {
             captureTimestampsByCoglet[cogletID] = recent
             throw ScreenPerceptionError.resourceExhausted
         }

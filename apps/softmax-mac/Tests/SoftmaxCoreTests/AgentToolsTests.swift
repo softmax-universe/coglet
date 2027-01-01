@@ -135,7 +135,10 @@ import XCTest
             "web.search limit,query;query", "web.search_images limit,query;query",
             "web.search_videos limit,query;query", "web.fetch url;url"
         ])
-        XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
+        // This rig takes no screenshots; ComputerUseTests covers `screen.capture`.
+        XCTAssertEqual(names(rig), AgentToolName.all.filter {
+            !AppleScriptTools.toolNames.contains($0) && $0 != ScreenCaptureCore.toolName
+        })
     }
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {

@@ -34,6 +34,8 @@ struct PermissionsSettings: View {
                 registry: model.appControls, failure: model.appControlFailure, refreshPermissions: model.refreshPermissions)
             ScreenContextSettings(model: model)
         }
+        ComputerUseSettings(plugins: model.plugins, registry: model.appControls, failure: model.appControlFailure,
+            permitsPermissionRequests: !model.testing, openPrivacy: { model.openPrivacy($0) })
     }
 
     @ViewBuilder private func summaryRow(granted: Set<GuidedPermission>) -> some View {

@@ -10,8 +10,9 @@ final class AgentToolSnapshot: @unchecked Sendable {
     func load() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return tools }
 }
 
-/// Calls run one at a time in the order they came, except `context.now`, which is answered beside them.
-/// Shutdown wakes blocked reads and writes; each reconnect registers anew.
+/// Browser and unknown calls run one at a time in the order they came, and so do calls that change
+/// the screen, on a lane of their own. Everything else runs beside them. A `cancel` frame cancels the
+/// calls of its turn. Shutdown wakes blocked reads and writes; each reconnect registers anew.
 final class ComputerDomainBridge: @unchecked Sendable {
     /// Wire objects are plain JSON values built and consumed on one lane at a time.
     struct Payload: @unchecked Sendable { let value: [String: Any] }
@@ -19,6 +20,56 @@ final class ComputerDomainBridge: @unchecked Sendable {
     struct Payloads: @unchecked Sendable { let value: [[String: Any]] }
     typealias Handler = @MainActor @Sendable (Payload) async -> Payload
     private struct Call: Sendable { let id: String; let request: Payload }
+    /// Which calls have to wait for each other.
+    enum Lane: Hashable, Sendable {
+        case ordered, gui, concurrent
+        private static let concurrentPrefixes = ["shell.", "fs.", "screen.", "applescript.", "files.", "web.",
+            "media.", "reminders.", "calendar.", "system.", "music.", "slack.", "github.", "gmail.", "clipboard."]
+        private static let concurrentTools: Set<String> = ["context.now", "overlay.clear", "macos.ax_tree",
+            "macos.ax_query", "macos.spotlight", "apps.list", "window.list"]
+        private static let guiPrefixes = ["macos.", "overlay.", "display.", "apps.", "window.", "screen_share."]
+        /// An unknown capability stays in order.
+        init(_ capability: String) {
+            if Self.concurrentTools.contains(capability)
+                || Self.concurrentPrefixes.contains(where: { capability.hasPrefix($0) }) { self = .concurrent }
+            else if Self.guiPrefixes.contains(where: { capability.hasPrefix($0) }) { self = .gui }
+            else { self = .ordered }
+        }
+    }
+    /// The calls of one connection that have not finished.
+    private final class InFlight: @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls: [UUID: (turn: String?, task: Task<Void, Never>)] = [:]
+        private var tails: [Lane: Task<Void, Never>] = [:]
+        /// False when too many calls are waiting. A call cancelled while it waits never starts.
+        func start(turn: String?, lane: Lane, _ work: @escaping @Sendable () async -> Void) -> Bool {
+            lock.withLock {
+                guard calls.count < ComputerDomainBridge.maximumWaitingCalls else { return false }
+                let key = UUID()
+                let previous = lane == .concurrent ? nil : tails[lane]
+                let task = Task {
+                    await previous?.value
+                    if !Task.isCancelled { await work() }
+                    self.finished(key)
+                }
+                calls[key] = (turn, task)
+                if lane != .concurrent { tails[lane] = task }
+                return true
+            }
+        }
+        private func finished(_ key: UUID) { lock.withLock { calls[key] = nil } }
+        func cancel(turn: String) {
+            lock.withLock { calls.values.filter { $0.turn == turn }.forEach { $0.task.cancel() } }
+        }
+        /// Cancels every call and hands them back, to be waited for.
+        func cancelAll() -> [Task<Void, Never>] {
+            lock.withLock {
+                let tasks = calls.values.map(\.task)
+                tasks.forEach { $0.cancel() }
+                return tasks
+            }
+        }
+    }
     /// Set once a connection is over, so that a call still waiting for it never starts.
     private final class Ended: @unchecked Sendable {
         private let lock = NSLock()
@@ -31,9 +82,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         }
         var isSet: Bool { lock.lock(); defer { lock.unlock() }; return ended }
     }
-    /// Only reads, and the router waits just 2 s for it before it plans.
-    private static let unqueuedTool = "context.now"
-    private static let maximumWaitingCalls = 32
+    private static let maximumWaitingCalls = 64
     /// Registration and the blocking reads.
     private let socketQueue = DispatchQueue(label: "com.softmax.app.computer-domain.socket")
     /// Results, one whole frame at a time, while the next read is blocked.
@@ -225,47 +274,44 @@ final class ComputerDomainBridge: @unchecked Sendable {
             try self.register(fd: fd, root: root, device: device, ticket: ticket)
         }
         await publishRegistration(true, ticket: ticket)
-        // The socket is read all the time, so that `context.now` doesn't wait behind a slow call.
-        let buffering = AsyncStream<Call>.Continuation.BufferingPolicy.bufferingOldest(Self.maximumWaitingCalls)
-        let (queued, queue) = AsyncStream.makeStream(of: Call.self, bufferingPolicy: buffering)
-        let (unqueued, beside) = AsyncStream.makeStream(of: Call.self, bufferingPolicy: buffering)
+        // The socket is read all the time, so that no call or `cancel` waits behind a slow one.
+        let running = InFlight()
         let ended = Ended()
-        // Returns after both lanes, so nothing reads or writes `fd` when it is closed.
-        await withTaskGroup(of: Void.self) { group in
-            for calls in [queued, unqueued] {
-                group.addTask { await self.answer(calls, fd: fd, ticket: ticket, ended: ended) }
-            }
-            do {
-                while current(ticket), !Task.isCancelled {
-                    let request = try await run(on: socketQueue, ticket: ticket) { Payload(value: try Self.read(fd: fd)) }
-                    let call = request.value
-                    guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
-                          id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-                          call["arguments"] is [String: Any] else { throw WireError.invalid }
-                    let lane = call["capability"] as? String == Self.unqueuedTool ? beside : queue
-                    guard case .enqueued = lane.yield(Call(id: id, request: request)) else { throw WireError.invalid }
+        do {
+            while current(ticket), !Task.isCancelled {
+                let request = try await run(on: socketQueue, ticket: ticket) { Payload(value: try Self.read(fd: fd)) }
+                let frame = request.value
+                if frame["kind"] as? String == "cancel" {
+                    guard let turn = frame["turn_id"] as? String else { throw WireError.invalid }
+                    running.cancel(turn: turn)
+                    continue
                 }
-            } catch { /* A registered session ended; reset the retry delay. */ }
-            end(fd, ended)
-            queue.finish()
-            beside.finish()
-            group.cancelAll()
-        }
+                guard frame["kind"] as? String == "tool_call", let id = frame["id"] as? String,
+                      id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                      frame["arguments"] is [String: Any] else { throw WireError.invalid }
+                let call = Call(id: id, request: request)
+                let lane = Lane(frame["capability"] as? String ?? "")
+                guard running.start(turn: frame["turn_id"] as? String, lane: lane, {
+                    await self.answer(call, fd: fd, ticket: ticket, ended: ended)
+                }) else { throw WireError.invalid }
+            }
+        } catch { /* A registered session ended; reset the retry delay. */ }
+        end(fd, ended)
+        // Returns after every call, so nothing reads or writes `fd` when it is closed.
+        for task in running.cancelAll() { await task.value }
         return true
     }
-    /// Runs one lane's calls in turn and sends each result.
-    private func answer(_ calls: AsyncStream<Call>, fd: Int32, ticket: UInt64, ended: Ended) async {
-        for await call in calls {
-            guard let payload = await dispatch(call.request, ticket: ticket, ended: ended),
-                  current(ticket), !Task.isCancelled, !ended.isSet else { return }
-            do {
-                try await run(on: writeQueue, ticket: ticket) {
-                    guard !ended.isSet else { throw CancellationError() }
-                    do { try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd) }
-                    catch { ended.end(fd); throw error }
-                }
-            } catch { return end(fd, ended) }
-        }
+    /// Runs one call and sends its result, unless it was cancelled meanwhile.
+    private func answer(_ call: Call, fd: Int32, ticket: UInt64, ended: Ended) async {
+        guard let payload = await dispatch(call.request, ticket: ticket, ended: ended),
+              current(ticket), !Task.isCancelled, !ended.isSet else { return }
+        do {
+            try await run(on: writeQueue, ticket: ticket) {
+                guard !ended.isSet else { throw CancellationError() }
+                do { try Self.write(["kind": "tool_result", "id": call.id, "result": payload.value], fd: fd) }
+                catch { ended.end(fd); throw error }
+            }
+        } catch { end(fd, ended) }
     }
     /// No waiting call starts after this, and a blocked read or write returns.
     private func end(_ fd: Int32, _ ended: Ended) {

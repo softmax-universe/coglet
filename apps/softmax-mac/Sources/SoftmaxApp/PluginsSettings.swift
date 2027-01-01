@@ -33,7 +33,10 @@ enum BuiltInPlugins {
 
 struct PluginsSettings: View {
     @ObservedObject var model: ShellModel
-    private var builtIn: [PluginDescriptor] { model.plugins.descriptors.filter { $0.source == .builtIn } }
+    private var builtIn: [PluginDescriptor] {
+        // The Computer Use switches have their own section under Permissions.
+        model.plugins.descriptors.filter { $0.source == .builtIn && !ComputerUseCapability.isSwitch($0.id) }
+    }
     private var external: [PluginDescriptor] { model.plugins.descriptors.filter { $0.source != .builtIn } }
 
     @State private var showsPrivacy = false

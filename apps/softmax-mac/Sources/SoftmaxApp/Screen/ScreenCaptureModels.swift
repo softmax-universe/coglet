@@ -33,10 +33,29 @@ public enum ScreenPerceptionCatalog {
 }
 
 /// Capture scope enum matching `screen-capture-args.scope`.
-public enum ScreenCaptureScope: String, Sendable, Equatable, CaseIterable {
-    case activeDisplay = "active_display"
-    case activeWindow = "active_window"
-    case cursorDisplay = "cursor_display"
+public enum ScreenCaptureScope: Sendable, Equatable, CaseIterable {
+    case activeDisplay
+    case activeWindow
+    case cursorDisplay
+    /// One window by its CoreGraphics number. Not part of the frozen CBOR contract, so it has no
+    /// place in `allCases` and `init(rawValue:)` never makes one.
+    case window(CGWindowID)
+
+    public static let allCases: [ScreenCaptureScope] = [.activeDisplay, .activeWindow, .cursorDisplay]
+
+    public var rawValue: String {
+        switch self {
+        case .activeDisplay: "active_display"
+        case .activeWindow: "active_window"
+        case .cursorDisplay: "cursor_display"
+        case .window: "window"
+        }
+    }
+
+    public init?(rawValue: String) {
+        guard let scope = Self.allCases.first(where: { $0.rawValue == rawValue }) else { return nil }
+        self = scope
+    }
 }
 
 /// Capture trigger enum matching `screen-frame-ready.trigger`.
