@@ -91,6 +91,19 @@ const ERRORS: &[&str] = &[
     "unknown_tool",
 ];
 
+/// First-party domains reported by name. Any other is `domain`.
+const DOMAINS: &[&str] = &[
+    "computer",
+    "minecraft",
+    "mindustry",
+    "chrome",
+    "browser",
+    "primer",
+    "mindister",
+    "athena",
+    "babybear",
+];
+
 fn known(codes: &[&'static str], value: &Value, other: &'static str) -> &'static str {
     let found = codes.iter().find(|code| value.as_str() == Some(**code));
     found.copied().unwrap_or(other)
@@ -123,11 +136,10 @@ pub(super) fn summary(body: &Body) -> Value {
     // From when the request began until the model could be asked.
     let prepared = body.steps.iter().find(|s| s["step"] == "preparation_wait");
     let prep_ms = millis(prepared.and_then(|s| s.get("at_ms"))).min(ms);
-    // A domain's name is the app's own, so only its kind is told.
-    let route = match field("route") {
-        Some("computer") => "computer",
-        Some(_) => "domain",
-        None => "none",
+    // Any other domain's name is the app's own, so only its kind is told.
+    let route = match body.fields.get("route") {
+        Some(name) if name.is_string() => known(DOMAINS, name, "domain"),
+        _ => "none",
     };
     let outcome = match field("outcome") {
         Some("done") => "ok",
@@ -214,7 +226,7 @@ mod tests {
             let out = summary(&body(json!({"outcome": raw}), vec![]));
             assert_eq!(out["outcome"], sent, "{raw}");
         }
-        for code in TOOLS.iter().chain(ERRORS) {
+        for code in TOOLS.iter().chain(ERRORS).chain(DOMAINS) {
             assert!(
                 (1..=64).contains(&code.len())
                     && code
@@ -222,6 +234,21 @@ mod tests {
                         .all(|b| b.is_ascii_lowercase() || b"_.".contains(&b)),
                 "{code}"
             );
+        }
+    }
+
+    #[test]
+    fn only_first_party_domains_are_named() {
+        for (raw, sent) in [
+            (Some("minecraft"), "minecraft"),
+            (Some("mindustry"), "mindustry"),
+            (Some("computer"), "computer"),
+            (Some("my-private-app"), "domain"),
+            (Some("Minecraft"), "domain"),
+            (None, "none"),
+        ] {
+            let fields = raw.map_or_else(|| json!({}), |route| json!({"route": route}));
+            assert_eq!(summary(&body(fields, vec![]))["route"], sent, "{raw:?}");
         }
     }
 
