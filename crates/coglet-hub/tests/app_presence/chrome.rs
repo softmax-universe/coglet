@@ -75,6 +75,13 @@ async fn screen(app: &mut UnixStream) {
 }
 /// The game's answer to one turn.
 async fn play(game: &mut UnixStream, turn: &Value) {
+    let step = json!({"id":turn["id"],"kind":"step","tool":"mine","error":"invalid_plan"});
+    // More steps than the 64 replies that a turn may have, and than are kept.
+    for _ in 0..70 {
+        socket::write(game, &step).await.unwrap();
+        // The hub holds few unread frames.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     for reply in [
         json!({"id":turn["id"],"kind":"speech","text":"On it.","final_chunk":true}),
         json!({"id":turn["id"],"kind":"done"}),
@@ -453,6 +460,11 @@ async fn naming_chrome_beats_the_game_in_front() {
     assert_eq!(turns.len(), 45);
     assert_eq!(turns[0]["route"], "minecraft");
     assert_eq!(turns[0]["reply"], "On it.");
+    let reported = turns[0]["steps"].as_array().unwrap();
+    let reported: Vec<_> = reported.iter().filter(|s| s["step"] == "tool").collect();
+    assert_eq!(reported.len(), 64);
+    assert_eq!(reported[0]["tool"], "mine");
+    assert_eq!(reported[0]["result"]["error"], "invalid_plan");
     let web = &turns[1];
     assert_eq!(web["route"], "computer");
     assert_eq!(web["cogent"], "caught_up");

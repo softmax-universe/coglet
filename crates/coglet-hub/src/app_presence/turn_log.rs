@@ -183,6 +183,30 @@ impl TurnLog {
     pub fn step(&self, kind: &str, value: Value) {
         self.step_at(kind, Instant::now(), value);
     }
+    /// A domain's report of one of its own steps, kept like a tool call. Only two short codes
+    /// and a time are taken from it, and a frame of any other shape is dropped.
+    pub fn domain_step(&self, frame: &Value) {
+        let code = |value: &Value| {
+            value.as_str().is_some_and(|code| {
+                (1..=64).contains(&code.len())
+                    && code
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.".contains(&b))
+            })
+        };
+        let (tool, error, took) = (&frame["tool"], &frame["error"], &frame["took_ms"]);
+        if !code(tool) || !(error.is_null() || code(error)) || !(took.is_null() || took.is_u64()) {
+            return;
+        }
+        let result = match error {
+            Value::Null => json!({}),
+            error => json!({"error": error}),
+        };
+        self.step(
+            "tool",
+            json!({"tool": tool, "result": result, "took_ms": took}),
+        );
+    }
     /// A producer's monotonic completion, not the later channel receipt.
     pub fn step_at(&self, kind: &str, completed: Instant, value: Value) {
         let at = completed

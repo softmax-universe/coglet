@@ -58,6 +58,26 @@ summaries for a minute.
 A field keeps at most 16 KiB and a line about 2 MiB; `steps_dropped` counts the
 rest.
 
+## Steps of other domains
+
+A registered domain other than `computer` may report its own steps while it
+answers a `conversation_turn`, beside its `speech`, `mood` and `done` frames:
+
+```json
+{"kind":"step","id":"<the turn's id>","tool":"mine_block","error":"invalid_plan","took_ms":1200}
+```
+
+`tool` is a code of 1 to 64 bytes from `a-z`, `0-9`, `_` and `.`. `error`, a code of
+the same shape, and `took_ms`, a non-negative integer, are optional. Other fields are
+ignored, and a frame of any other shape is dropped without ending the turn. Each is
+logged as a `tool` step with `result.error`, and the summary above sends a name that is
+not on its lists as `other` or `tool_error`.
+
+The first 64 step frames of a turn don't count against its 64 reply frames. Later ones
+do, and are not logged. Send each step as it happens: the hub holds at most 32 unread
+frames and disconnects a domain that sends more at once. A hub without this frame
+fails a turn that sends one.
+
 ## What stays out
 
 - Values of fields named like a password, token, cookie or key, and anything

@@ -832,8 +832,16 @@ async fn run_turn(
         face.progress(turn, ProgressStep::Working);
         let mut done = false;
         let mut speech = Vec::new();
-        for _ in 0..64 {
+        let (mut replies, mut steps) = (0, 0);
+        while replies < 64 {
             let value = reply.next().await?;
+            // The first 64 steps leave the reply budget alone. Later ones only use it up.
+            if value["kind"] == "step" && steps < 64 {
+                steps += 1;
+                log.domain_step(&value);
+                continue;
+            }
+            replies += 1;
             match value["kind"].as_str() {
                 Some("speech") => {
                     let text = value["text"]
@@ -866,6 +874,7 @@ async fn run_turn(
                     done = true;
                     break;
                 }
+                Some("step") => {}
                 _ => return Err("invalid domain turn reply".into()),
             }
         }
