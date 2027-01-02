@@ -19,16 +19,31 @@ public enum BoundedProcess {
                 let limit = DispatchWorkItem { child.stop() }
                 DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: limit)
                 defer { limit.cancel() }
-                var output = Data()
-                while let chunk = try? pipe.fileHandleForReading.read(upToCount: 65_536), !chunk.isEmpty {
-                    if output.count < 262_144 { output.append(chunk) }
-                }
+                let output = drain(pipe.fileHandleForReading.fileDescriptor, of: process, child)
                 process.waitUntilExit()
                 guard !child.killed, process.terminationStatus == 0 else { return nil }
                 return String(decoding: output, as: UTF8.self)
             }.value
             return Task.isCancelled ? nil : output
         } onCancel: { child.stop() }
+    }
+
+    /// Not up to the end of the pipe: programs that the child started may hold it open for long.
+    private static func drain(_ descriptor: Int32, of process: Process, _ child: Child) -> Data {
+        var output = Data(), buffer = [UInt8](repeating: 0, count: 65_536)
+        while !child.killed {
+            // Asked before the poll: what the child wrote before it ended is then there to read.
+            let running = process.isRunning
+            var ready = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            if poll(&ready, 1, 20) > 0 {
+                let count = read(descriptor, &buffer, buffer.count)
+                if count <= 0 { break }
+                if output.count < 262_144 { output.append(contentsOf: buffer[0..<count]) }
+            } else if !running {
+                break
+            }
+        }
+        return output
     }
 
     private final class Child: @unchecked Sendable {
