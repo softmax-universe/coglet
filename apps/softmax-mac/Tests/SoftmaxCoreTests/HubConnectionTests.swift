@@ -380,6 +380,53 @@ final class HubConnectionTests: XCTestCase {
         XCTAssertNil(try store.loadKey())
     }
 
+    func testMissingEntitlementIsReportedAndNeverRetried() throws {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        store.keyError = .missingEntitlement
+        let hub = HubConnection(account: HubAccount(store: store), link: link)
+        var changes = 0
+        hub.changed = { changes += 1 }
+        hub.start()
+        XCTAssertEqual(hub.errorMessage, HubConnection.missingEntitlementMessage)
+        XCTAssertEqual(hub.state, .offline)
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(link.starts, 0)
+        // A scheduled retry counts an attempt, and a wake would run it early.
+        XCTAssertEqual(hub.attempts, 0)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(store.keyLoads, 1)
+        hub.stop()
+    }
+
+    func testMissingEntitlementEndsARetryThatWasWaiting() {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        store.keyError = .storage
+        let hub = HubConnection(account: HubAccount(store: store), link: link)
+        hub.start()
+        XCTAssertEqual(hub.attempts, 1)
+        store.keyError = .missingEntitlement
+        hub.start()
+        hub.retryAfterInterruption()
+        XCTAssertEqual(store.keyLoads, 2)
+        XCTAssertEqual(hub.errorMessage, HubConnection.missingEntitlementMessage)
+        hub.stop()
+    }
+
+    func testMissingEntitlementFailsReconnectWithoutRecovery() async throws {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        store.hub = try HubPairing.parse(#"{"name":"Stored router","hub":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","addresses":["127.0.0.1:1234"]}"#)
+        store.keyError = .missingEntitlement
+        let hub = HubConnection(account: HubAccount(store: store), link: link)
+        hub.start()
+        do { try await hub.reconnectOnce(); XCTFail("reconnect succeeded") } catch {}
+        XCTAssertEqual(hub.errorMessage, HubConnection.missingEntitlementMessage)
+        XCTAssertEqual(hub.attempts, 0)
+        hub.retryAfterInterruption()
+        XCTAssertEqual(store.keyLoads, 2)
+        XCTAssertEqual(link.starts, 0)
+        hub.stop()
+    }
+
     func testPairingRejectsMalformedAndMismatchedDevice() throws {
         XCTAssertThrowsError(try HubPairing.parse("123456"))
         XCTAssertThrowsError(try HubPairing.parse(#"{"name":"Hub","hub":"invalid","addresses":[]}"#))
@@ -398,7 +445,14 @@ final class MemoryHubStore: HubStore {
     var failHubSave = false
     var failHubLoad = false
     var didLoadKey: (() -> Void)?
-    func loadKey() throws -> Data? { if fail { throw HubError.storage }; didLoadKey?(); return key }
+    var keyError: HubError?
+    var keyLoads = 0
+    func loadKey() throws -> Data? {
+        keyLoads += 1
+        if let keyError { throw keyError }
+        if fail { throw HubError.storage }
+        didLoadKey?(); return key
+    }
     func saveKey(_ value: Data) throws { if fail { throw HubError.storage }; key = value }
     func deleteKey() throws { if fail { throw HubError.storage }; key = nil }
     func loadHub() throws -> HubPairing? { if failHubLoad { throw HubError.storage }; return hub }

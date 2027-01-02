@@ -18,6 +18,14 @@ final class HubKeychainTests: XCTestCase {
         // Let the signed app's default private access group apply.
         XCTAssertNil(query[kSecAttrAccessGroup as String])
     }
+    func testMissingEntitlementIsToldApartFromOtherKeychainFailures() {
+        guard case .missingEntitlement = SecurityHubKeychain.failure(errSecMissingEntitlement, during: "read") else {
+            return XCTFail("-34018 must not look like a passing storage failure")
+        }
+        guard case .storage = SecurityHubKeychain.failure(errSecInteractionNotAllowed, during: "read") else {
+            return XCTFail("other statuses stay retryable")
+        }
+    }
     func testDeviceOnlyKeychainPolicyAndSignOutWithMemoryBackend() throws {
         let backend = MemoryKeychain()
         let suite = "HubKeychainTests." + UUID().uuidString

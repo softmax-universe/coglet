@@ -1,7 +1,8 @@
 import Foundation
+import os
 import Security
 
-public enum HubError: Error { case storage, identity, pairing, unavailable }
+public enum HubError: Error { case storage, identity, pairing, unavailable, missingEntitlement }
 
 public enum HubKeyAccessibility: Equatable, Sendable {
     case afterFirstUnlockThisDeviceOnly
@@ -21,7 +22,15 @@ public protocol HubKeychain: AnyObject {
 
 @MainActor
 public final class SecurityHubKeychain: HubKeychain {
+    private static let log = Logger(subsystem: "com.softmax.app", category: "keychain")
     public init() {}
+    /// A signature without the Keychain entitlement cannot repair itself, so
+    /// callers must tell it apart from a store that may answer later. Only the
+    /// operation and the OSStatus are logged, never a query or item bytes.
+    static func failure(_ status: OSStatus, during operation: String) -> HubError {
+        log.error("Keychain \(operation, privacy: .public) failed: OSStatus \(status, privacy: .public)")
+        return status == errSecMissingEntitlement ? .missingEntitlement : .storage
+    }
     // Internal so the backend selection policy can be tested without touching
     // a user's Keychain. All three SecItem operations share this base query.
     func query(_ service: String) -> [String: Any] {
@@ -39,7 +48,7 @@ public final class SecurityHubKeychain: HubKeychain {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data else { throw HubError.storage }
+        guard status == errSecSuccess, let data = result as? Data else { throw Self.failure(status, during: "read") }
         return data
     }
     public func add(_ data: Data, service: String, accessibility: HubKeyAccessibility) throws {
@@ -47,11 +56,12 @@ public final class SecurityHubKeychain: HubKeychain {
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = accessibility.secAttr
         // Add-only: a race cannot overwrite another identity.
-        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw HubError.storage }
+        let status = SecItemAdd(q as CFDictionary, nil)
+        guard status == errSecSuccess else { throw Self.failure(status, during: "add") }
     }
     public func delete(service: String) throws {
         let status = SecItemDelete(query(service) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw HubError.storage }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.failure(status, during: "delete") }
     }
 }
 
