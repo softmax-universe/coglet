@@ -51,9 +51,7 @@ struct PermissionsSettings: View {
                 Button("Grant Missing Permissions") {
                     Task { await model.requestSettingsPermissions() }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.25, green: 0.20, blue: 0.65))
-                .foregroundStyle(.white)
+                .modifier(SettingsProminentButton())
                 .disabled(model.requestingSettingsPermissions)
                 .nativePermissionButton("settings.permissions.grant_all", label: "Grant Missing Permissions", model: model)
             }
