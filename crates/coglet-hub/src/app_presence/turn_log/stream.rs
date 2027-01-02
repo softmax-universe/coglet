@@ -112,6 +112,21 @@ const DOMAINS: &[&str] = &[
     "babybear",
 ];
 
+/// Cogent synchronization states reported by name. Any other string is `other`.
+const SYNC: &[&str] = &[
+    "caught_up",
+    "denied",
+    "invalid_answer",
+    "late",
+    "no_answer",
+    "no_tool",
+    "nobody",
+    "paused",
+    "signed_out",
+    "stopped",
+    "unreachable",
+];
+
 fn known(codes: &[&'static str], value: &Value, other: &'static str) -> &'static str {
     let found = codes.iter().find(|code| value.as_str() == Some(**code));
     found.copied().unwrap_or(other)
@@ -155,11 +170,20 @@ pub(super) fn summary(body: &Body) -> Value {
         Some("timed_out") => "timeout",
         _ => "error",
     };
+    let cogent_sync = body
+        .fields
+        .get("cogent")
+        .filter(|v| v.is_string())
+        .map(|v| known(SYNC, v, "other"));
     let steps: Vec<_> = body.steps.iter().filter_map(call).take(64).collect();
     // Their cogent's name is theirs, and no extension's version is known here.
-    json!({"type": "turn_log", "route": route, "outcome": outcome, "ms": ms,
+    let mut record = json!({"type": "turn_log", "route": route, "outcome": outcome, "ms": ms,
         "prep_ms": prep_ms, "cogent": "default", "steps": steps,
-        "app_version": env!("CARGO_PKG_VERSION")})
+        "app_version": env!("CARGO_PKG_VERSION")});
+    if let Some(sync) = cogent_sync {
+        record["cogent_sync"] = json!(sync);
+    }
+    record
 }
 
 #[cfg(test)]
@@ -197,8 +221,33 @@ mod tests {
         assert_eq!(
             out,
             json!({"type": "turn_log", "route": "domain", "outcome": "ok", "ms": 90,
-                "prep_ms": 90, "cogent": "default", "steps": vec![call; 64],
-                "app_version": env!("CARGO_PKG_VERSION")})
+                "prep_ms": 90, "cogent": "default", "cogent_sync": "other",
+                "steps": vec![call; 64], "app_version": env!("CARGO_PKG_VERSION")})
+        );
+    }
+
+    #[test]
+    fn cogent_sync_is_closed_and_optional() {
+        for (raw, sent) in [
+            ("caught_up", "caught_up"),
+            ("late", "late"),
+            ("paused", "paused"),
+            ("private.example", "other"),
+            ("/Users/secret", "other"),
+        ] {
+            let out = summary(&body(json!({"cogent": raw}), vec![]));
+            assert_eq!(out["cogent"], "default");
+            assert_eq!(out["cogent_sync"], sent, "{raw}");
+        }
+        assert!(
+            summary(&body(json!({"route": "computer"}), vec![]))
+                .get("cogent_sync")
+                .is_none()
+        );
+        assert!(
+            summary(&body(json!({"cogent": 123}), vec![]))
+                .get("cogent_sync")
+                .is_none()
         );
     }
 
@@ -234,7 +283,7 @@ mod tests {
             let out = summary(&body(json!({"outcome": raw}), vec![]));
             assert_eq!(out["outcome"], sent, "{raw}");
         }
-        for code in TOOLS.iter().chain(ERRORS).chain(DOMAINS) {
+        for code in TOOLS.iter().chain(ERRORS).chain(DOMAINS).chain(SYNC) {
             assert!(
                 (1..=64).contains(&code.len())
                     && code
