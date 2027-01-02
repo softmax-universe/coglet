@@ -141,7 +141,7 @@ import XCTest
             "web.search_videos limit,query;query", "web.fetch url;url",
             "screen.capture max_edge_px,scope,window_id;"
         ])
-        XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
+        XCTAssertEqual(names(rig), AgentToolName.all.filter { !(AppleScriptTools.toolNames + ComputerTools.names).contains($0) })
     }
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
@@ -149,11 +149,11 @@ import XCTest
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
                         ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID, MediaGenerationCore.pluginID, WebTools.pluginID,
                         ComputerUseCapability.screen.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames + ComputerTools.names),
                        "volume, calendar, accounts, AppleScript, the clipboard, file search, windows and media are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(ComputerTools.names))
         for id in optional { rig.registry.setEnabled(false, id: id) }
         rig.registry.setEnabled(false, id: ImageGenerationCore.pluginID)
         rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)

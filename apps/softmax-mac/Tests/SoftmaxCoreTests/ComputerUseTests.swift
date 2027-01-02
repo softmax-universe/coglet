@@ -10,7 +10,7 @@ import XCTest
         }
     }
 
-    func testEverySwitchIsNewAndOffAndOnlyScreenCanBeUsed() throws {
+    func testEverySwitchIsNewAndOffAndUnbuiltOnesStayLocked() throws {
         let suite = "ComputerUseTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -20,9 +20,20 @@ import XCTest
             XCTAssertFalse(registry.isEnabled(capability.pluginID), capability.rawValue)
             XCTAssertTrue(capability.pluginID.hasPrefix("computer."))
         }
-        XCTAssertEqual(ComputerUseCapability.allCases.filter(\.isAvailable), [.screen])
+        XCTAssertEqual(ComputerUseCapability.allCases.filter(\.isAvailable), [.screen, .shell, .files, .automation])
         XCTAssertTrue(ComputerUseCapability.isSwitch("computer.shell"))
         XCTAssertFalse(ComputerUseCapability.isSwitch(ClipboardCore.pluginID))
+    }
+
+    func testNewSwitchesStartOffWhateverTheAppleScriptPluginHasStored() throws {
+        let suite = "ComputerUseTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let registry = PluginRegistry(defaults: defaults)
+        registry.register(AppleScriptTools.descriptor)
+        for capability in ComputerUseCapability.allCases { registry.register(capability.descriptor) }
+        registry.setEnabled(true, id: AppleScriptTools.pluginID)
+        XCTAssertFalse(registry.isEnabled(ComputerUseCapability.automation.pluginID))
     }
 
     func testArgumentsAreClosed() throws {

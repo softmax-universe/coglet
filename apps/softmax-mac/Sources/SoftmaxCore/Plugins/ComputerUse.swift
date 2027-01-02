@@ -11,7 +11,7 @@ public enum ComputerUseCapability: String, CaseIterable, Sendable {
 
     /// False while this version has no tool behind the switch. Such a switch stays locked, so that no
     /// consent is stored for something a later version adds.
-    public var isAvailable: Bool { self == .screen }
+    public var isAvailable: Bool { [.screen, .shell, .files, .automation].contains(self) }
 
     public var title: String {
         switch self {
@@ -28,9 +28,9 @@ public enum ComputerUseCapability: String, CaseIterable, Sendable {
         switch self {
         case .screen: "Let Softmax take screenshots when a request needs them. Softmax’s own windows, password managers and windows marked private are left out. Needs Screen Recording."
         case .control: "Click and type in other apps. Will need Accessibility, and may use Input Monitoring."
-        case .shell: "Run commands in Terminal shells."
-        case .files: "Read and change files. Protected folders need Full Disk Access."
-        case .automation: "Run AppleScript to control apps. macOS asks once for each app under Automation."
+        case .shell: "Run any command as you, including ones that change or delete files or settings."
+        case .files: "Read, change and move to Trash any of your files. Protected folders need Full Disk Access."
+        case .automation: "Run any AppleScript or JavaScript to control apps. macOS asks once for each app under Automation."
         case .clipboard: "Read what is on the clipboard and react to system events."
         }
     }

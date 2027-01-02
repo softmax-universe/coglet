@@ -401,8 +401,18 @@ final class ShellModel: ObservableObject {
         media: GeminiMedia.live(testing: testing),
         web: WebSearchPlugin(),
         screen: computerScreen,
+        shell: computerShell,
+        fileSystem: computerFiles,
+        script: appleScript,
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
+    /// `shell.*` for the router. Switching it off, or quitting, ends every terminal session.
+    lazy var computerShell: ShellPlugin = {
+        let shell = ShellPlugin()
+        plugins.register(shell)
+        return shell
+    }()
+    let computerFiles = FilesystemPlugin()
     /// `screen.capture` for the router. It has its own capture adapter: the session switch and the
     /// coglets of the local runtime share none of its consent, frames or rate limit.
     lazy var computerScreen: ComputerScreenCapture = {

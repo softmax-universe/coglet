@@ -358,6 +358,12 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
 | `screen.capture` | `scope` (`active_display`, `active_window`, `cursor_display`, `window`), `window_id` (with `window` only), `max_edge_px` (512 to 2560) | `{data, width, height, display_id, app, window_title}`; `{error}`. Only while the Computer Use screen switch is on |
+| `shell.exec` | `command` (`zsh -lc`) or `argv`, `cwd`, `env`, `timeout_ms` (100-120000, default 30000) | `{stdout, stderr, exit_code, truncated, timed_out?}`, the end of long output; the process group is killed at the timeout or on cancel |
+| `shell.start`, `shell.read`, `shell.write`, `shell.kill` | program as for `exec`; `session`, `input`, `wait_ms` (0-10000) | `{session, output, running, more, truncated, exit_code?}`; at most 8 PTY sessions, each keeping the newest 64 KiB; switching Shell off or quitting kills them |
+| `fs.read`, `fs.write`, `fs.edit` | `path`; `line`, `lines`; `content`; `edits: [{old, new, replace_all?}]` | text by line range; atomic replacement; exact edits, all or none |
+| `fs.list`, `fs.search`, `fs.stat` | `path`; `depth` (1-5), `glob`; `query`, `regex` | bounded entries or matches; links are not followed |
+| `fs.move` | `action` (`move`, `mkdir`, `trash`), `path`, `to` | never overwrites; `trash` uses the Trash, never a permanent delete |
+| `applescript.run` | `script`, `language` (`applescript`, `javascript`), `args`, `timeout_ms` | `{untrusted_output, errors, exit_code, truncated}`; `{error: "NotAllowed" \| "NoAnswer" \| "Cancelled"}` |
 | `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
 | `window.arrange` | `placement` (`left`\|`right`\|`top`\|`bottom`\|`fill`\|`centre`) | `{arranged, app}`; `{error: "NoAccessibility" \| "NoWindow" \| "NoAnswer" \| "Denied" \| "FullScreen" \| "NotMovable" \| "NotResizable" \| "NotMoved" \| "NotExact" \| "Unavailable"}` |
 
