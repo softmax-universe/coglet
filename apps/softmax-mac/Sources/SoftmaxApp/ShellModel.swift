@@ -409,10 +409,6 @@ final class ShellModel: ObservableObject {
     lazy var computerScreen: ComputerScreenCapture = {
         let screen = ComputerScreenCapture()
         plugins.register(screen)
-        screen.elements = { [weak self] app in
-            guard let self, plugins.isEnabled(ComputerUseCapability.control.pluginID) else { return nil }
-            return try? await uiControl.snapshot(app: app)
-        }
         return screen
     }()
     /// `macos.ax_*` and `macos.step` for the router, under the Mouse, Keyboard & UI Control switch.

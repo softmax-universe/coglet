@@ -117,16 +117,4 @@ import XCTest
         }
     }
 
-    func testTagsMapScreenPointsToPicturePixels() {
-        let nodes = [
-            AXElementNode(id: "e2.4", role: "AXButton", frame: CGRect(x: 110, y: 120, width: 40, height: 20), actions: ["AXPress"]),
-            AXElementNode(id: "e2.5", role: "AXGroup", frame: CGRect(x: 110, y: 120, width: 40, height: 20)),
-            AXElementNode(id: "e2.6", role: "AXTextField", frame: CGRect(x: 900, y: 900, width: 40, height: 20))
-        ]
-        let tags = MacOSElementTags.tags(nodes, area: CGRect(x: 100, y: 100, width: 400, height: 300),
-                                         picture: CGSize(width: 800, height: 600))
-        XCTAssertEqual(tags.map(\.node.id), ["e2.4"])
-        XCTAssertEqual(tags.first?.frame, CGRect(x: 20, y: 40, width: 80, height: 40))
-        XCTAssertEqual(MacOSElementTags.number("e2.4"), "4")
-    }
 }

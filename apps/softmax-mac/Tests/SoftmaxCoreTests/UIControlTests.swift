@@ -104,9 +104,4 @@ import XCTest
         for arguments in refused { XCTAssertThrowsError(try UIStep(arguments: arguments), "\(arguments)") }
     }
 
-    func testAnnotationNeedsABoolean() throws {
-        XCTAssertTrue(try ScreenShotRequest(arguments: ["annotate_elements": true]).annotateElements)
-        XCTAssertFalse(try ScreenShotRequest(arguments: [:]).annotateElements)
-        XCTAssertThrowsError(try ScreenShotRequest(arguments: ["annotate_elements": 1]))
-    }
 }

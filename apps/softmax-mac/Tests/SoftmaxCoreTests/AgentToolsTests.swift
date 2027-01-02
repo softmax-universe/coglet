@@ -147,7 +147,7 @@ import XCTest
             "media.generate_audio kind,prompt,voice;kind,prompt",
             "web.search limit,query;query", "web.search_images limit,query;query",
             "web.search_videos limit,query;query", "web.fetch url;url",
-            "screen.capture annotate_elements,max_edge_px,scope,window_id;",
+            "screen.capture max_edge_px,scope,window_id;",
             "macos.ax_tree app;", "macos.ax_query app,limit,role,text;", "macos.ax_action action,element,value;element,action",
             "macos.step action,delta_x,delta_y,display_id,element,key,text,to_element,to_x,to_y,x,y;action"
         ])

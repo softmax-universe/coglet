@@ -49,12 +49,10 @@ public struct ScreenShotRequest: Equatable, Sendable {
     public static let defaultMaxEdge = 1536
     public let scope: Scope
     public let maxEdge: Int
-    /// Draw numbered element tags on the picture. Needs the Mouse, Keyboard & UI Control switch.
-    public let annotateElements: Bool
 
     /// Closed arguments: `scope` (default `active_display`), `window_id` with `window` only, `max_edge_px`.
     public init(arguments: [String: Any]) throws {
-        guard arguments.keys.allSatisfy({ ["scope", "window_id", "max_edge_px", "annotate_elements"].contains($0) }) else {
+        guard arguments.keys.allSatisfy({ ["scope", "window_id", "max_edge_px"].contains($0) }) else {
             throw AgentToolArguments.Failure.invalid
         }
         func integer(_ key: String, _ range: ClosedRange<Int>) throws -> Int? {
@@ -80,12 +78,6 @@ public struct ScreenShotRequest: Equatable, Sendable {
         default: throw AgentToolArguments.Failure.invalid
         }
         maxEdge = try integer("max_edge_px", 512...2560) ?? Self.defaultMaxEdge
-        if let raw = arguments["annotate_elements"] {
-            guard let flag = raw as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
-                throw AgentToolArguments.Failure.invalid
-            }
-            annotateElements = flag.boolValue
-        } else { annotateElements = false }
     }
 }
 
@@ -101,12 +93,11 @@ public struct ScreenShotRequest: Equatable, Sendable {
     public static func toolSet(shooter: any ScreenShooting) -> PluginToolSet {
         PluginToolSet(pluginID: ComputerUseCapability.screen.pluginID, tools: [
             PluginTool(name: toolName,
-                description: "Take a screenshot of this Mac and look at it. scope is active_display (default), active_window, cursor_display, or window with window_id. max_edge_px limits the longer side. annotate_elements draws numbered tags on the front app's elements and lists their ids.",
+                description: "Take a screenshot of this Mac and look at it. scope is active_display (default), active_window, cursor_display, or window with window_id. max_edge_px limits the longer side.",
                 properties: [
                     "scope": ["type": "string", "enum": ["active_display", "active_window", "cursor_display", "window"]],
                     "window_id": ["type": "integer", "minimum": 1],
-                    "max_edge_px": ["type": "integer", "minimum": 512, "maximum": 2560],
-                    "annotate_elements": ["type": "boolean"]
+                    "max_edge_px": ["type": "integer", "minimum": 512, "maximum": 2560]
                 ]) { [weak shooter] args in
                     let request = try ScreenShotRequest(arguments: args)
                     return await shooter?.shoot(request) ?? ["error": "Unavailable"]

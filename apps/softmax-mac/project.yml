@@ -357,7 +357,6 @@ targets:
           - MacOSAutomationSettings.swift
           # The router's control needs the app's module; the app's tests cover it.
           - MacOSAXReader.swift
-          - MacOSElementTags.swift
           - MacOSUIControl.swift
           - MacOSUIHUD.swift
           - MacOSUIInput.swift
