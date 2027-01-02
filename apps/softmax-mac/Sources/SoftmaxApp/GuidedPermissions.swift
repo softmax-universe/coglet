@@ -17,7 +17,7 @@ struct ManualPermissionGuide: Equatable {
         explanation: "Screenshots need Softmax turned on under Screen Recording. macOS may ask you to relaunch.",
         privacyPane: "Privacy_ScreenCapture")
     static let accessibility = Self(id: "accessibility", button: "Open Accessibility Settings",
-        explanation: "Control will need Accessibility. Input Monitoring is optional, for watching the keyboard.",
+        explanation: "Control needs Accessibility. Input Monitoring is optional; with it, Esc twice stops.",
         privacyPane: "Privacy_Accessibility")
     static let fullDiskAccess = Self(id: "full_disk_access", button: "Open Full Disk Access Settings",
         explanation: "Reading Mail, Messages and other protected folders will need Full Disk Access.",

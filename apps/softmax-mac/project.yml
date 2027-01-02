@@ -355,8 +355,16 @@ targets:
         # Keep this isolated controller/policy target free of settings views.
         excludes:
           - MacOSAutomationSettings.swift
+          # The router's control needs the app's module; the app's tests cover it.
+          - MacOSAXReader.swift
+          - MacOSUIControl.swift
+          - MacOSUIHUD.swift
+          - MacOSUIInput.swift
+          - MacOSUIInterlock.swift
       - path: Tests/MacOSStepConsentTests
     dependencies:
+      - package: SoftmaxCore
+        product: SoftmaxCore
       - package: SoftmaxCore
         product: SoftmaxRuntime
       - package: CogletSurfaceSDK

@@ -401,6 +401,7 @@ final class ShellModel: ObservableObject {
         media: GeminiMedia.live(testing: testing),
         web: WebSearchPlugin(),
         screen: computerScreen,
+        control: uiControl,
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// `screen.capture` for the router. It has its own capture adapter: the session switch and the
@@ -409,6 +410,17 @@ final class ShellModel: ObservableObject {
         let screen = ComputerScreenCapture()
         plugins.register(screen)
         return screen
+    }()
+    /// `macos.ax_*` and `macos.step` for the router, under the Mouse, Keyboard & UI Control switch.
+    lazy var uiControl: MacOSUIControl = {
+        let control = MacOSUIControl()
+        control.currentTurn = { [weak self] in self?.faceHost.hubConversation.turn }
+        control.onPanic = { [weak self] in
+            self?.realtimeVoice?.interrupt()
+            self?.cancelHubConversation()
+        }
+        plugins.register(control)
+        return control
     }()
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()

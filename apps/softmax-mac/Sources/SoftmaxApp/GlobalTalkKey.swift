@@ -129,6 +129,8 @@ import SoftmaxCore
     }
     /// What the tap calls for each event. Tests call it with events they make.
     func receive(_ type: CGEventType, _ event: CGEvent) {
+        // What Softmax types for itself is not the talk key.
+        guard event.getIntegerValueField(.eventSourceUserData) != InputInterlockState.syntheticTag else { return }
         eventTimestamp = Double(event.timestamp) / 1_000_000_000
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             resetTypingChord()

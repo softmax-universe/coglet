@@ -363,18 +363,22 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         let inputs: NSEvent.EventTypeMask = [.keyDown]
         localEscape = NSEvent.addLocalMonitorForEvents(matching: inputs) { [weak self] event in
             guard let self else { return event }
-            guard event.type == .keyDown, event.keyCode == 53 else {
+            guard event.type == .keyDown, event.keyCode == 53, !Self.isSynthetic(event) else {
                 return event
             }
             return self.handleLocalEscape(keyWindow: NSApp.keyWindow) ? nil : event
         }
         // Uses only the existing monitor/grant; never requests keyboard permission.
         globalEscape = NSEvent.addGlobalMonitorForEvents(matching: inputs) { [weak self] event in
-            let escape = event.type == .keyDown && event.keyCode == 53
+            let escape = event.type == .keyDown && event.keyCode == 53 && !Self.isSynthetic(event)
             Task { @MainActor in
                 if escape { self?.handleGlobalEscape() }
             }
         }
+    }
+    /// An Escape that `macos.step` posted must not stop the turn that posted it.
+    nonisolated static func isSynthetic(_ event: NSEvent) -> Bool {
+        event.cgEvent?.getIntegerValueField(.eventSourceUserData) == InputInterlockState.syntheticTag
     }
     func handleGlobalEscape() {
         let mutingHandsFree = shell.handsFree

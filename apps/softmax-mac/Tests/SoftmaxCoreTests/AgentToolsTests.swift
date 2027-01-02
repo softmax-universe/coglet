@@ -43,6 +43,13 @@ import XCTest
         func shoot(_ request: ScreenShotRequest) async -> [String: Any] { [:] }
     }
 
+    private final class FakeControl: UIControlling {
+        func tree(app: String?) async -> [String: Any] { [:] }
+        func query(app: String?, text: String?, role: String?, limit: Int) async -> [String: Any] { [:] }
+        func action(element: String, action: String, value: String?) async -> [String: Any] { [:] }
+        func step(_ step: UIStep) async -> [String: Any] { [:] }
+    }
+
     private final class FakeClipboard: ClipboardWriting {
         private(set) var written: [String] = []
         func write(_ text: String) -> Bool { written.append(text); return true }
@@ -77,7 +84,8 @@ import XCTest
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
                            ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, WebTools.descriptor,
                            ImageGenerationCore.descriptor, MediaGenerationCore.descriptor,
-                           ComputerUseCapability.screen.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           ComputerUseCapability.screen.descriptor,
+                           ComputerUseCapability.control.descriptor] + AccountService.allCases.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
@@ -86,7 +94,7 @@ import XCTest
                                         clipboard: clipboard,
                                         files: FakeFileSearch(), appleScript: FakeAppleScripts(), windows: FakeWindows(),
                                         media: MediaGenerationCore(key: { nil }, send: { _ in (500, Data()) }), web: FixtureWeb(),
-                                        screen: FakeShooter(), computers: store, quitter: FakeQuitter(), plugins: registry)
+                                        screen: FakeShooter(), control: FakeControl(), computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
                    registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
@@ -100,7 +108,7 @@ import XCTest
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
         for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID,
-                   MediaGenerationCore.pluginID, ComputerUseCapability.screen.pluginID] {
+                   MediaGenerationCore.pluginID, ComputerUseCapability.screen.pluginID, ComputerUseCapability.control.pluginID] {
             rig.registry.setEnabled(true, id: id)
         }
         rig.registry.setAppQuittingEnabled(true)
@@ -139,7 +147,9 @@ import XCTest
             "media.generate_audio kind,prompt,voice;kind,prompt",
             "web.search limit,query;query", "web.search_images limit,query;query",
             "web.search_videos limit,query;query", "web.fetch url;url",
-            "screen.capture max_edge_px,scope,window_id;"
+            "screen.capture max_edge_px,scope,window_id;",
+            "macos.ax_tree app;", "macos.ax_query app,limit,role,text;", "macos.ax_action action,element,value;element,action",
+            "macos.step action,delta_x,delta_y,display_id,element,key,text,to_element,to_x,to_y,x,y;action"
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
@@ -148,8 +158,8 @@ import XCTest
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
                         ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID, MediaGenerationCore.pluginID, WebTools.pluginID,
-                        ComputerUseCapability.screen.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
+                        ComputerUseCapability.screen.pluginID, ComputerUseCapability.control.pluginID]
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + UIControlCore.toolNames + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
                        "volume, calendar, accounts, AppleScript, the clipboard, file search, windows and media are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)
