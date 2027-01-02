@@ -145,6 +145,10 @@ class KeychainEntitlementTests(unittest.TestCase):
         self.profile = self.app / 'Contents/embedded.provisionprofile'
         self.profile.write_bytes(b'profile')
         self.mod = load('install-dev')
+        # The nested-code identifier check has its own tests (test_dev_signing.py).
+        targets = patch.object(self.mod, 'signing_targets', return_value=[])
+        targets.start()
+        self.addCleanup(targets.stop)
 
     def verify(self, authority, entitlements):
         xml = entitlements if isinstance(entitlements, bytes) else plistlib.dumps(entitlements) if entitlements else b''

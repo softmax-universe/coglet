@@ -1,15 +1,17 @@
 """Portable control-flow tests; fake keychain/codesign are NOT TCC proof."""
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import sys
 
 # Share the complete bundle and signature-readback fixtures. These fake tools
 # prove orchestration only, never a real signature or TCC grant.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/tests"))
-from test_release import app_fixture
+from test_release import app_fixture, macho
 from test_sign_dev import FAKE_CODESIGN
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/sign-dev.sh'
@@ -107,6 +109,42 @@ class DevSigningTests(unittest.TestCase):
         self.assertIn('ad-hoc', result.stderr)
         self.assertFalse((self.root/'identity').exists())
         self.assertIn('--sign - ', (self.root/'sign.log').read_text())
+
+def load_installer():
+    spec = importlib.util.spec_from_file_location('install_dev', SCRIPT.with_name('install-dev.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class InstallIdentifierTests(unittest.TestCase):
+    """install-dev.py's identifier check; fake codesign only."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR'))
+        self.addCleanup(tmp.cleanup)
+        self.app = app_fixture(tmp.name)
+        macho(self.app / 'Contents/Helpers/SoftmaxBrowserHost')
+        self.installer = load_installer()
+
+    def verify(self, host_identifier):
+        identifiers = {'Softmax.app': 'com.softmax.app', 'SoftmaxBrowserHost': host_identifier}
+
+        def codesign(*args):
+            details = (f'Identifier={identifiers[Path(args[-1]).name]}\n'
+                       'Authority=Apple Development: Test\n')
+            return subprocess.CompletedProcess(args, 0, '', details)
+
+        with patch.object(self.installer, 'run', codesign):
+            self.installer.verify(self.app)
+
+    def test_rejects_browser_host_named_after_its_file(self):
+        with self.assertRaisesRegex(RuntimeError, 'SoftmaxBrowserHost.*com.softmax.browser-host'):
+            self.verify('SoftmaxBrowserHost')
+
+    def test_accepts_pinned_browser_host_identifier(self):
+        self.verify('com.softmax.browser-host')
+
 
 if __name__ == '__main__':
     unittest.main()

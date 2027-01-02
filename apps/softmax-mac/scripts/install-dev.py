@@ -10,9 +10,10 @@ import subprocess
 import sys
 import time
 
+# Share the signing inventory with sign-dev.sh and the release pipeline.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release import parse_entitlements  # noqa: E402
-from release_policy import TEAM  # noqa: E402
+from release_policy import TEAM, signing_targets  # noqa: E402
 
 KEYCHAIN_ENTITLEMENTS = {
     "com.apple.application-identifier": TEAM + ".com.softmax.app",
@@ -40,6 +41,17 @@ def verify(app):
     # builds use a file store and need neither.
     if any(line.startswith("Authority=Developer ID Application:") for line in details.splitlines()):
         verify_keychain_entitlement(app)
+
+    # --verify accepts any identifier, but peers such as the browser socket
+    # refuse a helper that is not signed with its pinned one.
+    root = Path(app).resolve()
+    for target, _, identifier in signing_targets(root):
+        if identifier is None:
+            continue
+        details = run("codesign", "-dv", "--verbose=4", target).stderr
+        if f"Identifier={identifier}" not in details.splitlines():
+            raise RuntimeError(f"Refusing to install: {target.relative_to(root)} "
+                               f"is not signed with Identifier={identifier}")
 
 
 def verify_keychain_entitlement(app):
@@ -192,5 +204,5 @@ def install(source, dst=Path("/Applications/Softmax.app")):
 if __name__ == "__main__":
     try:
         install(Path(sys.argv[1]))
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))
