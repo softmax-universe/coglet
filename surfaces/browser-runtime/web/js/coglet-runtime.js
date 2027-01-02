@@ -35,6 +35,7 @@ const UNKNOWN_FACE = { active: false, theirs: undefined, winner_kind: null };
 const FACE_PATIENCE = 5000; // Without an answer by then the page goes by what it knows itself.
 const faces = new Set();
 const appearances = new Set();
+const changes = new Set();
 let faceKind, face = NO_FACE, facePatience;
 let focusTimer;
 let adapter; // what `registerPageAdapter` was given
@@ -198,6 +199,7 @@ const handlers = {
   },
   face: ({ state }) => tellFace(state),
   appearance({ appearance }) { for (const listener of [...appearances]) listener(appearance); },
+  connect_changed({ kind, revision }) { for (const listener of [...changes]) listener({ kind, revision }); },
   status(data) {
     if (["connected", "disconnected", "signed-out", "terminated", "failed"].includes(data.event)) {
       clearInterval(focusTimer);
@@ -304,6 +306,13 @@ addEventListener("pagehide", ({ persisted }) => { if (!persisted) leaveFace(); }
 export function watchAppearance(listener) {
   appearances.add(listener);
   return () => appearances.delete(listener);
+}
+
+/** Watch `{kind, revision}`: Cogora says that the account's "settings" or "diary" changed.
+ *  Returns a function that stops watching. */
+export function watchConnect(listener) {
+  changes.add(listener);
+  return () => changes.delete(listener);
 }
 
 /** Send one page event to every coglet subscribed to it. */
