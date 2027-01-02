@@ -1,6 +1,7 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
 use super::resources::{
-    AdapterResource, MAX_RESOURCE_REPLY, validate_and_filter_catalog, validate_resources,
+    AdapterResource, MAX_RESOURCE_REPLY, planner_prefix, validate_and_filter_catalog,
+    validate_resources,
 };
 use super::{AppPresenceBackend, MatchRule, accounts::Accounts, socket};
 use crate::face_presence::FacePresenceSnapshot;
@@ -27,6 +28,9 @@ struct Register {
     place: Option<super::PlaceDescription>,
     #[serde(default)]
     catalog: Vec<Value>,
+    /// An App Bridge: the planner serves this domain's turns and may use its tools.
+    #[serde(default)]
+    planner: bool,
     #[serde(default)]
     subscribe_presence: bool,
     #[serde(default)]
@@ -50,11 +54,21 @@ struct Peer {
     /// The program that registered, so the Console does not list it a second time.
     pid: Option<i32>,
     generation: u64,
+    planner: bool,
+    place: Option<super::PlaceDescription>,
     sender: mpsc::Sender<Value>,
     catalog: Vec<Value>,
     docs: Vec<AdapterResource>,
     skills: Vec<AdapterResource>,
     pending: Mutex<BTreeMap<String, mpsc::Sender<Value>>>,
+}
+/// A connected `planner: true` domain.
+pub struct PlannerDomainSnapshot {
+    pub domain: String,
+    pub prefix: String,
+    pub place: Option<super::PlaceDescription>,
+    pub catalog: Vec<Value>,
+    pub skills: Vec<AdapterResource>,
 }
 pub struct Bridge {
     backend: Arc<AppPresenceBackend>,
@@ -81,6 +95,24 @@ impl Bridge {
     pub fn catalog(&self) -> Result<Vec<Value>, String> {
         self.domain_catalog("computer")
             .map_err(|_| "Computer disconnected".into())
+    }
+    pub fn is_planner_domain(&self, domain: &str) -> bool {
+        self.peer(domain).is_ok_and(|peer| peer.planner)
+    }
+    /// The connected App Bridges, ordered by domain.
+    pub fn planner_domains(&self) -> Vec<PlannerDomainSnapshot> {
+        let peers = self.peers.lock().unwrap();
+        peers
+            .iter()
+            .filter(|(_, peer)| peer.planner)
+            .map(|(domain, peer)| PlannerDomainSnapshot {
+                domain: domain.clone(),
+                prefix: planner_prefix(domain),
+                place: peer.place.clone(),
+                catalog: peer.catalog.clone(),
+                skills: peer.skills.clone(),
+            })
+            .collect()
     }
     /// A domain's advertisements are reference data, not grants or root instructions.
     pub fn domain_catalog(&self, domain: &str) -> Result<Vec<Value>, String> {
@@ -285,7 +317,7 @@ impl Bridge {
         if reg.kind != "register" {
             return Err("invalid registration".into());
         }
-        validate_and_filter_catalog(&reg.domain, &mut reg.catalog)?;
+        validate_and_filter_catalog(&reg.domain, &mut reg.catalog, reg.planner)?;
         validate_resources(&reg.docs)?;
         validate_resources(&reg.skills)?;
         // Start the nonblocking credential probe without delaying registration.
@@ -300,6 +332,8 @@ impl Bridge {
         let peer = Arc::new(Peer {
             generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             sender: tx,
+            planner: reg.planner,
+            place: reg.place.clone(),
             pid: stream.peer_cred().ok().and_then(|peer| peer.pid()),
             catalog: reg.catalog,
             docs: reg.docs,
@@ -319,6 +353,7 @@ impl Bridge {
                     reg.device.parse().map_err(|_| "invalid device")?,
                     reg.match_rules,
                     reg.place,
+                    reg.planner,
                 )
                 .await
                 .map_err(|_| "registration rejected")?;

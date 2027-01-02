@@ -10,6 +10,10 @@ import subprocess
 import sys
 import time
 
+# Share the signing inventory with sign-dev.sh and the release pipeline.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_policy import signing_targets
+
 GRACEFUL_QUIT_WAIT = 5
 QUIT_REQUEST_TIMEOUT = 5
 LAUNCH_SERVICES_REGISTER = Path(
@@ -27,6 +31,16 @@ def verify(app):
     details = run("codesign", "-dv", "--verbose=4", app).stderr
     if "Authority=" not in details or "Signature=adhoc" in details:
         raise RuntimeError("Refusing to install without a certificate-backed development identity")
+    # --verify accepts any identifier, but peers such as the browser socket
+    # refuse a helper that is not signed with its pinned one.
+    root = Path(app).resolve()
+    for target, _, identifier in signing_targets(root):
+        if identifier is None:
+            continue
+        details = run("codesign", "-dv", "--verbose=4", target).stderr
+        if f"Identifier={identifier}" not in details.splitlines():
+            raise RuntimeError(f"Refusing to install: {target.relative_to(root)} "
+                               f"is not signed with Identifier={identifier}")
 
 
 def installed_process_paths(app):
@@ -160,5 +174,5 @@ def install(source, dst=Path("/Applications/Softmax.app")):
 if __name__ == "__main__":
     try:
         install(Path(sys.argv[1]))
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

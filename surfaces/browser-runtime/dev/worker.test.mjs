@@ -230,3 +230,10 @@ test("the runtime hands the page a change of the account's looks", async () => {
   assert.deepEqual(runtime.posted.at(-1), { type: "appearance",
     appearance: { avatar: "mochi", colors: "mint", outfit: null, explicit: true, revision: 3 } });
 });
+
+test("a change of the account's settings or diary reaches the page", async () => {
+  const it = await worker([answer()]);
+  await until("connection", () => it.said("connected"));
+  globalThis.frame({ type: "connect_changed", kind: "settings", revision: 3 });
+  assert.deepEqual(it.posted.at(-1), { type: "connect_changed", kind: "settings", revision: 3 });
+});

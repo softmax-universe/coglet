@@ -22,10 +22,23 @@ export function diary({ navigate }) {
   tab.setAttribute("role", "tab"); tab.setAttribute("aria-controls", "diary"); tab.setAttribute("aria-selected", "false");
   $("cogent-tabs").append(tab);
   let owner, epoch = 0, loaded, draft = blank(), notes = new Map(), busy = false, blocked = false, fetched = false;
+  let mutation = 0; // Newer reads and writes make an older background read worthless.
+  let unpainted = false, pressed = false;
   const available = () => !!owner && !panel.hidden && !document.hidden;
   const say = text => { $("diary-status").textContent = text; };
   const valid = () => Object.entries(DIARY_LIMITS).every(([key, cap]) => bytes(draft[key]) <= cap) && !!draft.body;
+  // A new list would take the focus from a field being typed in, or a button about to be used.
+  const held = () => {
+    const on = document.activeElement;
+    return panel.contains(on) && (on.matches("input, textarea") || $("diary-entries").contains(on));
+  };
+  // Not between press and release: the button under the pointer would be gone before the click.
+  const catchUp = () => setTimeout(() => { if (unpainted && !pressed && !held()) paint(); });
+  panel.addEventListener("focusout", catchUp);
+  panel.addEventListener("pointerdown", () => { pressed = true; });
+  for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { pressed = false; catchUp(); });
   function paint() {
+    unpainted = false;
     for (const key of Object.keys(DIARY_LIMITS)) {
       const input = $(`diary-${key}`); input.value = draft[key]; input.disabled = busy || !loaded;
       input.setAttribute("aria-invalid", String(bytes(draft[key]) > DIARY_LIMITS[key]));
@@ -49,24 +62,25 @@ export function diary({ navigate }) {
       note.addEventListener("input", () => { notes.set(entry.id, note.value); note.setAttribute("aria-invalid", String(bytes(note.value) > 1024)); });
       label.append(note);
       const save = Object.assign(document.createElement("button"), { type: "button", textContent: "Save note", disabled: busy || blocked });
-      save.addEventListener("click", () => patch(entry.id, { owner_note: notes.get(entry.id) ?? entry.owner_note }));
+      save.addEventListener("click", () => patch(entry.id, { owner_note: notes.get(entry.id) ?? loaded.entries.find(each => each.id === entry.id)?.owner_note ?? entry.owner_note }));
       item.append(heading, time, mood, body, pin, label, save); list.append(item);
     }
   }
   function session(who) {
     const next = who?.state === "account" ? who.cogent : undefined;
     if (next === owner) return;
-    owner = next; epoch++; loaded = undefined; draft = blank(); notes.clear(); busy = blocked = fetched = false;
+    owner = next; epoch++; mutation++; loaded = undefined; draft = blank(); notes.clear(); busy = blocked = fetched = false;
     tab.hidden = !owner;
     if (!owner && !panel.hidden) navigate("talk");
     say(""); paint();
   }
   // Match Settings: check cookie identity before and after every operation, and fence
   // held responses with the session epoch. Never paint another account's response.
-  async function identity(run) {
+  async function identity(run, background) {
     const response = await fetch("/v1/connect", { credentials: "same-origin", headers });
     if (run !== epoch) return false;
-    if (!response.ok) { session(undefined); return false; }
+    // A passing failure of a read that nobody asked for must not drop what the person wrote.
+    if (!response.ok) { if (!background || [401, 403].includes(response.status)) session(undefined); return false; }
     const who = await response.json();
     if (run !== epoch) return false;
     if (who.state !== "account" || who.cogent !== owner) { session(undefined); return false; }
@@ -82,17 +96,28 @@ export function diary({ navigate }) {
     }
     return supported(await response.json());
   }
-  async function refresh() {
-    if (!available() || busy) return false;
-    const run = epoch; busy = true; say("Loading diary…"); paint();
+  /** In the background, after a change elsewhere, nothing is disabled and drafts stay. A
+   *  save that may have committed stays the person's to look into. */
+  async function refresh({ background = false } = {}) {
+    if (!available() || busy || (background && blocked)) return false;
+    const run = epoch, mine = ++mutation;
+    const stale = () => run !== epoch || (background && (mine !== mutation || busy || blocked));
+    if (!background) { busy = true; say("Loading diary…"); paint(); }
     try {
-      if (!await identity(run)) return false;
+      if (!await identity(run, background) || stale()) return false;
       const value = await request("GET");
-      if (run !== epoch || !await identity(run)) return false;
+      if (stale() || !await identity(run, background) || stale()) return false;
+      if (background) {
+        if (loaded && JSON.stringify(value.entries) === JSON.stringify(loaded.entries)) return true;
+        if (!loaded) say("Diary loaded.");
+        loaded = value;
+        if (pressed || held()) unpainted = true; else paint();
+        return true;
+      }
       loaded = value; fetched = true;
       say(blocked ? "Current diary fetched. Review entries and drafts, then reconcile explicitly before any retry." : "Diary loaded."); return true;
-    } catch (error) { if (run === epoch) say(error.message); return false; }
-    finally { if (run === epoch) { busy = false; paint(); } }
+    } catch (error) { if (run === epoch && !background) say(error.message); return false; }
+    finally { if (run === epoch && !background) { busy = false; paint(); } }
   }
   function edit(key, value) {
     if (!available() || busy || !loaded || !Object.hasOwn(DIARY_LIMITS, key) || typeof value !== "string") return false;
@@ -105,7 +130,7 @@ export function diary({ navigate }) {
   }
   async function write(method, path, body) {
     if (!available() || busy || !loaded || blocked || bytes(JSON.stringify(body)) > 16384) return false;
-    const run = epoch; busy = true; fetched = false; say("Saving diary…"); paint(); let sent = false, conflict = false;
+    const run = epoch; mutation++; busy = true; fetched = false; say("Saving diary…"); paint(); let sent = false, conflict = false;
     try {
       if (!await identity(run)) return false;
       sent = true;
