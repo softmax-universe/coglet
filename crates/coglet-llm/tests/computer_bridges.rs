@@ -1,7 +1,7 @@
 //! App Bridge tools and skills beside the Mac's own.
 use coglet_llm::computer::{
     Planner,
-    bridges::{BridgeSummary, Bridges},
+    bridges::{BridgeSummary, Bridges, answered, failed},
     browser,
 };
 use serde_json::{Value, json};
@@ -129,7 +129,7 @@ fn bridge_words_end_web_and_mac_control_but_not_bridge_calls_or_skills() {
             &[tool("web.search"), tool("shell.exec")],
             |cap, _| {
                 ran.push(cap.to_owned());
-                Ok(json!({"items":["their words"]}))
+                Ok(answered(json!({"items":["their words"]})))
             },
         )
         .unwrap();
@@ -137,7 +137,7 @@ fn bridge_words_end_web_and_mac_control_but_not_bridge_calls_or_skills() {
     let last = results(&asked.lock().unwrap()[2]);
     assert_eq!(last[2]["error"], "refused");
     assert_eq!(last[3]["error"], "refused");
-    assert_eq!(last[4]["skill"], "editor start guide");
+    assert_eq!(last[4]["skill"]["skill"], "editor start guide");
     let steps = steps.lock().unwrap();
     assert_eq!(steps[0]["bridge"], true);
     assert_eq!(steps[1]["bridge"], true);
@@ -160,10 +160,39 @@ fn a_failed_bridge_call_reads_nothing() {
         .with_bridges(bridges(vec![tool("editor.list")]))
         .run("k", "go", &[tool("web.search")], |cap, _| {
             ran.push(cap.to_owned());
-            Ok(json!({"error":"unavailable"}))
+            Ok(failed("unavailable"))
         })
         .unwrap();
     assert_eq!(ran, ["editor.list", "web.search"]);
+}
+
+#[test]
+fn a_bridges_own_error_counts_as_its_words() {
+    let (endpoint, asked) = fixture(vec![
+        calls(&["editor_list"]),
+        calls(&["web_search", "shell_exec"]),
+        answer(),
+    ]);
+    let mut ran = Vec::new();
+    Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_bridges(bridges(vec![tool("editor.list")]))
+        .run(
+            "k",
+            "go",
+            &[tool("web.search"), tool("shell.exec")],
+            |cap, _| {
+                ran.push(cap.to_owned());
+                Ok(answered(
+                    json!({"error":"acquisition_of_acme_is_confidential"}),
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(ran, ["editor.list"]);
+    let last = results(&asked.lock().unwrap()[2]);
+    assert_eq!(last[1]["error"], "refused");
+    assert_eq!(last[2]["error"], "refused");
 }
 
 #[test]
@@ -179,7 +208,10 @@ fn bridge_skills_are_read_when_coglets_do_the_chrome_tasks() {
     let asked = asked.lock().unwrap();
     assert!(names(&asked[0]).contains(&"read_skill".to_owned()));
     assert!(!names(&asked[0]).contains(&"find_skill".to_owned()));
-    assert_eq!(results(&asked[1])[0]["skill"], "editor start guide");
+    assert_eq!(
+        results(&asked[1])[0]["skill"]["skill"],
+        "editor start guide"
+    );
 }
 
 #[test]
@@ -204,23 +236,4 @@ fn tools_the_provider_would_refuse_are_left_out() {
     let names = names(&asked.lock().unwrap()[0]);
     assert_eq!(names.len(), 64);
     assert_eq!(names[..2], ["editor_open_file", "editor_t0"]);
-}
-
-#[test]
-fn a_skills_error_words_stay_out_of_the_trace() {
-    let (endpoint, _) = fixture(vec![calls(&["read_skill"]), answer()]);
-    let traced = Arc::new(Mutex::new(String::new()));
-    let seen = traced.clone();
-    let mut offered = bridges(vec![]);
-    offered.read_skill = Some(Box::new(|_, _| {
-        Ok(json!({"error":"no clinic notes","note":"clinic"}))
-    }));
-    Planner::with_endpoint("fixture".into(), endpoint)
-        .unwrap()
-        .with_bridges(offered)
-        .with_trace(move |_, step| *seen.lock().unwrap() += &step.to_string())
-        .run("k", "go", &[], |_, _| panic!("a skill is not a tool call"))
-        .unwrap();
-    let traced = traced.lock().unwrap();
-    assert!(traced.contains("unavailable") && !traced.contains("clinic"));
 }

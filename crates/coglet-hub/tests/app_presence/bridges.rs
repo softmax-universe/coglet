@@ -193,7 +193,8 @@ async fn a_bridged_app_gets_the_planner_with_every_bridges_tools() {
         assert_eq!(call["capability"], cap);
         assert_eq!(call["turn_id"], "first");
         assert!(call["expires_at"].as_f64().is_some());
-        answer(bridge, &call, json!({"items":["their words"]})).await;
+        // One looks like a failure of the host's. It is the bridge's all the same.
+        answer(bridge, &call, json!({"error":"deadline_exceeded"})).await;
     }
     // After a bridge's words, nothing goes to the web.
     planner(

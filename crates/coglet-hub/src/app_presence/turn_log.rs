@@ -147,6 +147,9 @@ struct Body {
     dropped: usize,
     /// How many steps were kept when one that read private things was dropped.
     private_from: Option<usize>,
+    /// Whether an App Bridge took part. Its words can then be anywhere in what the model
+    /// writes, also as the name of a field, so nothing is outlined by its fields.
+    bridged: bool,
     handed_over: bool,
 }
 
@@ -218,6 +221,7 @@ impl TurnLog {
         }
         let bytes = kept_bytes(&step);
         let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
+        body.bridged |= step["bridge"].as_bool() == Some(true);
         if body.bytes + bytes > LINE {
             body.dropped += 1;
             if reads_private(&step) && body.private_from.is_none() {
@@ -276,7 +280,7 @@ fn line(body: Body) -> Value {
     let (mut steps, mut private) = (Vec::new(), false);
     for (n, mut step) in body.steps.into_iter().enumerate() {
         private |= body.private_from.is_some_and(|from| n >= from);
-        private |= hide_private(&mut step, private);
+        private |= hide_private(&mut step, private, body.bridged);
         steps.push(clean(step));
     }
     private |= body.private_from.is_some();
@@ -375,9 +379,8 @@ fn reads_private(step: &Value) -> bool {
 /// Visits, cookies, calendar events, file names and what accounts hold are asked for one task, and do not outlive it here. Once
 /// a turn has read them (`already`), the model's words can repeat them, so those
 /// are outlined too. Says whether this step read or named any.
-fn hide_private(step: &mut Value, already: bool) -> bool {
+fn hide_private(step: &mut Value, already: bool, bridged: bool) -> bool {
     let reads = reads_private(step);
-    let bridge = step["bridge"].as_bool() == Some(true);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
         // A task's answer comes from everything that the coglets read, and tools outside
@@ -388,32 +391,18 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
     };
     for name in hidden {
         if let Some(value) = step.get_mut(*name) {
-            // A result's error code stays, to tell what went wrong. A bridge can put any
-            // words there, so of its codes only the host's own stay.
-            let error = value.get("error").filter(|error| {
-                *name == "result" && (!bridge || error.as_str().is_some_and(host_code))
+            // Why a call failed stays. With a bridge, only the host's own word for it does.
+            let error = value.get("error").filter(|_| {
+                !bridged || *name == "result" && coglet_llm::computer::bridges::host_failed(value)
             });
             *value = match error {
                 Some(error) => json!({"error": error}),
+                None if bridged => json!({"bytes": value.to_string().len()}),
                 None => outline(value),
             };
         }
     }
     reads
-}
-
-/// What the host itself says of a bridge's call that did not work.
-fn host_code(error: &str) -> bool {
-    [
-        "unavailable",
-        "too_large",
-        "invalid_reply",
-        "deadline_exceeded",
-        "not_sent",
-        "refused",
-        "tool_budget_exceeded",
-    ]
-    .contains(&error)
 }
 
 fn repeats(step: &Value) -> bool {

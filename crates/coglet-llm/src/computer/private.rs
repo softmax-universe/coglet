@@ -40,19 +40,6 @@ pub fn read(capability: &str, result: &Value) -> bool {
     TOOLS.contains(&capability) || read_untrusted_display(capability, result)
 }
 
-/// Whether an App Bridge's tool put words in front of the model. A bare error code,
-/// such as `unavailable`, holds none.
-pub fn read_bridge(result: &Value) -> bool {
-    let code = |c: &str| c.len() <= 64 && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
-    !result.as_object().is_some_and(|fields| {
-        fields.len() == 1
-            && fields
-                .get("error")
-                .and_then(Value::as_str)
-                .is_some_and(code)
-    })
-}
-
 /// Whether this result came from stranger-authored external messages or untrusted display
 /// selections, which must also gate high-privilege host execution in the same turn.
 pub fn read_external(capability: &str, result: &Value) -> bool {

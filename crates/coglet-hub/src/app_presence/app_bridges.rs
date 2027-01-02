@@ -1,6 +1,11 @@
 //! The connected App Bridges (`planner: true` domains) in one planner turn.
-use super::{bridge::Bridge, desktop_call};
-use coglet_llm::computer::bridges::{BridgeSummary, Bridges, ForegroundBridgeInfo, SkillReader};
+use super::{
+    bridge::Bridge,
+    desktop_call::{self, Answer},
+};
+use coglet_llm::computer::bridges::{
+    BridgeSummary, Bridges, ForegroundBridgeInfo, SkillReader, answered, failed,
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -97,7 +102,7 @@ impl Turn {
             return Err("turn cancelled".into());
         }
         let Some(domain) = self.routes.get(cap) else {
-            return Ok(json!({"error": "unavailable"}));
+            return Ok(failed("unavailable"));
         };
         let mut unanswered = self.unanswered.contains(domain);
         let answer = desktop_call::dispatch(
@@ -117,17 +122,18 @@ impl Turn {
             self.unanswered.insert(domain.clone());
         }
         Ok(match answer {
-            Ok(mut value) if value["kind"] == "tool_result" => {
-                let result = value["result"].take();
+            Ok(Answer::Sent(mut frame)) if frame["kind"] == "tool_result" => {
+                let result = answered(frame["result"].take());
                 if result.to_string().len() > MAX_RESULT {
-                    json!({"error": "too_large"})
+                    failed("too_large")
                 } else {
                     result
                 }
             }
-            Ok(_) => json!({"error": "invalid_reply"}),
+            Ok(Answer::Sent(_)) => failed("invalid_reply"),
+            Ok(Answer::Host(code)) => failed(code),
             Err(_) if self.stopped.load(Ordering::Acquire) => return Err("turn cancelled".into()),
-            Err(_) => json!({"error": "unavailable"}),
+            Err(_) => failed("unavailable"),
         })
     }
 }

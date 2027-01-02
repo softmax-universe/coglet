@@ -12,6 +12,25 @@ const MOST_TOOLS: usize = 125;
 const MAX_NAME: usize = 64;
 const MAX_ENTRY: usize = 8192;
 
+// What a bridge wrote is never judged by what it looks like. The host puts all of it
+// under a key of its own, with `answered`, so only `failed` can make a bare error.
+
+/// The result of a bridge's tool, as the host hands it to the planner.
+pub fn answered(result: Value) -> Value {
+    json!({"untrusted_result": result})
+}
+/// A bridge's call that the host has no answer for. `code` is the host's own word.
+pub fn failed(code: &'static str) -> Value {
+    json!({"error": code})
+}
+/// Whether this result of a bridge's tool was made by `failed`, and so holds none of
+/// the bridge's words.
+pub fn host_failed(result: &Value) -> bool {
+    result
+        .as_object()
+        .is_some_and(|fields| fields.len() == 1 && fields.contains_key("error"))
+}
+
 /// The bridge whose app the person is in.
 #[derive(Clone, Debug)]
 pub struct ForegroundBridgeInfo {
@@ -108,11 +127,15 @@ impl Bridges {
             .find(|bridge| bridge.skill_paths.iter().any(|listed| listed == path))?;
         let (_, id) = path.split_once('/')?;
         Some(match read(&bridge.domain, id) {
-            // A skill holds no error. Its words would be logged as the reason of a refusal.
-            Ok(skill) if skill.get("error").is_some() => json!({"error":"unavailable"}),
-            Ok(skill) if skill.to_string().len() <= 65_536 => skill,
-            Ok(_) => json!({"error":"too_large"}),
-            Err(_) => json!({"error":"unavailable"}),
+            Ok(skill) => {
+                let skill = json!({"path": path, "skill": skill});
+                if skill.to_string().len() <= 65_536 {
+                    skill
+                } else {
+                    failed("too_large")
+                }
+            }
+            Err(_) => failed("unavailable"),
         })
     }
     /// What the model is told about them. It changes between turns.

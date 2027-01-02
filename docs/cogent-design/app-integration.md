@@ -217,9 +217,10 @@ and read their skills with `read_skill("<domain>/<id>")`.
   model provider's limit leaves less room.
 - A call is `tool_call` with `turn_id` and `expires_at`; answer it with one
   `tool_result` of at most 64 KiB. `{"kind":"cancel","turn_id":…}` ends it.
-- A bridge's results count as private words written by someone else: the turn
-  may still call bridge tools and read skills, but no longer reaches the web or
-  controls the Mac, the log keeps only sizes, and Cogora is not told.
+- A bridge's results count as private words written by someone else, whatever
+  they hold, an error included: the planner sees each under `untrusted_result`.
+  The turn may still call bridge tools and read skills, but no longer reaches the
+  web or controls the Mac, the log keeps only sizes, and Cogora is not told.
 
 App-presence and planner integrations use the public `Bridge::domain_catalog`,
 `domain_docs`, and `domain_skills` queries for exactly one connected domain.

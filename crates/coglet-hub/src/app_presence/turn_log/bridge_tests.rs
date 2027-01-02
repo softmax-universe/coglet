@@ -1,34 +1,37 @@
 //! What the log keeps of an App Bridge's steps.
 use super::{tests::logged, *};
 
+/// A bridge's words can be anywhere, also as the names of fields, and the model can
+/// repeat them in any later step.
 #[test]
-fn only_marked_bridge_steps_are_private() {
-    for (step, private) in [
-        (json!({"tool":"antigravity.list","bridge":true}), true),
-        (json!({"tool":"antigravity.list"}), false),
-        (json!({"tool":"read_skill"}), false),
-        (json!({"tool":"world.inspect","result":{}}), false),
-    ] {
-        assert_eq!(reads_private(&step), private, "{step}");
+fn a_bridges_words_stay_out_wherever_they_are() {
+    use coglet_llm::computer::bridges::{answered, failed};
+    // Only the planner's mark makes a step a bridge's.
+    assert!(reads_private(&json!({"tool":"editor.open","bridge":true})));
+    for tool in ["editor.open", "read_skill"] {
+        assert!(!reads_private(&json!({"tool":tool})), "{tool}");
     }
-}
-
-#[test]
-fn a_bridges_words_stay_out_also_as_an_error() {
     let lines = logged(|logs| {
         let log = logs.begin("t");
-        for error in [
-            json!("Could not open the clinic notes"),
-            json!("clinic"),
-            json!({"file": "clinic"}),
-            json!("deadline_exceeded"),
+        for result in [
+            answered(json!({"error": "clinic"})),
+            answered(json!({"clinic notes": "text"})),
+            answered(json!([{"error": {"clinic": 1}}])),
+            failed("deadline_exceeded"),
         ] {
             log.step(
                 "tool",
                 json!({"tool":"editor.open","bridge":true,"args":{"error":"clinic"},
-                    "result":{"error":error}}),
+                    "result":result}),
             );
         }
+        log.step(
+            "tool",
+            json!({"tool":"reminders.set","args":{"clinic":1},
+                "result":{"clinic":{"error":"clinic"}}}),
+        );
+        log.step("model", json!({"text":"clinic"}));
+        log.set("reply", json!("clinic"));
     });
     assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
     assert_eq!(

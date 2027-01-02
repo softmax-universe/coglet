@@ -905,7 +905,7 @@ impl Planner {
                     let raw_result = execute(cap, args)?;
                     read_private |= private::read(cap, &raw_result);
                     read_external_private |= private::read_external(cap, &raw_result);
-                    read_bridge |= is_bridge && private::read_bridge(&raw_result);
+                    read_bridge |= is_bridge && !bridges::host_failed(&raw_result);
                     web.record(cap, &raw_result);
                     if cap == "screen.capture" {
                         let (stripped, picture) = browser::media::screen_picture(&raw_result);

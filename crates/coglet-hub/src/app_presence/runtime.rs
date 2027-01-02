@@ -737,6 +737,7 @@ async fn run_turn(
                                 &mut app.unanswered,
                             )
                             .await?
+                            .frame()
                         } else if app.unanswered {
                             not_sent()
                         } else if cap.starts_with("media.") {
