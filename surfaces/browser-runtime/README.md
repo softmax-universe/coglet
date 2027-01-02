@@ -315,6 +315,32 @@ Everywhere else the element is hidden and its coglet is stopped.
   not run. Whoever can open
   it acts as the token's user, so it binds to loopback and refuses other web pages.
 
+### Evaluation bundle
+
+`dev/eval-bundle.sh SOURCE OUT` packs a checkout that `build.sh` has built into
+`coglet-browser-eval-COMMIT.tar.gz`: the built pages and Wasm, the sources with
+`dev/character.mjs` and its fixtures as that commit has them, `manifest.json` with what else a
+run needs, and `SHA256SUMS`. The same commit and toolchain give the same bytes. `SOURCE` may be
+an older commit than the script's, such as the planner's merge, `69fac5c8`:
+
+```sh
+git worktree add /tmp/eval-source 69fac5c8d8b4bcc3fb7f470d4dad405007216ee0
+/tmp/eval-source/surfaces/browser-runtime/build.sh
+surfaces/browser-runtime/dev/eval-bundle.sh /tmp/eval-source /tmp/eval-out
+```
+
+To check and try a bundle:
+
+```sh
+sha256sum --check coglet-browser-eval-COMMIT.tar.gz.sha256
+tar -xzf coglet-browser-eval-COMMIT.tar.gz && cd coglet-browser-eval-COMMIT
+npm install --ignore-scripts --prefix /tmp/eval-deps playwright@1.65.2
+/tmp/eval-deps/node_modules/.bin/playwright install chromium
+NODE_PATH=/tmp/eval-deps/node_modules ./smoke.sh   # No network, model or Cogora.
+```
+
+`dev/character.mjs` also needs `cogorad` and its chat adapter, which the bundle does not have.
+
 ## Softmax Connect
 
 Any page, on any site, shows its visitors a Cogent with one script from Cogora's
