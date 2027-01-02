@@ -405,7 +405,10 @@ fn the_sign_in_asks_for_no_other_permissions() {
                 scope.starts_with("search:read.")
                     || scope == "notifications"
                     // More than Softmax needs. The owner chose it, and the code only reads.
-                    || (service.name == "gmail" && scope == "https://mail.google.com/"),
+                    || (service.name == "gmail" && scope == "https://mail.google.com/")
+                    // The other Google products only read, and learn the account's address.
+                    || (service.name.starts_with("google")
+                        && (scope.ends_with(".readonly") || scope.ends_with("/userinfo.email"))),
                 "{scope}"
             );
         }

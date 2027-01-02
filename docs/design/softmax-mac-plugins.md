@@ -356,6 +356,11 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `slack.search` | `query` (<= 500 characters), optional `hours` (1-8760, newest first) | `{messages: [{untrusted_from, untrusted_channel, untrusted_text, at}], more}`, at most 20 |
 | `github.notifications` | none | `{unread: [{untrusted_title, repository, about, why, at_utc}], maybe_more}`, at most 20 |
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
+| `googlecalendar.events` | optional `query`, `days` (1-31, default 7) | `{events: [{untrusted_title, untrusted_place, start, end}], more}` |
+| `googledrive.search` | `query` | `{files: [{untrusted_name, kind, modified_utc}], more}` |
+| `googledocs.read`, `googlesheets.read`, `googleslides.read` | `query` (part of a name) | `{found, untrusted_name, untrusted_text, cut, untrusted_other_names}` |
+| `googlecontacts.search` | `query` | `{contacts: [{untrusted_names, untrusted_mails, untrusted_phones}]}` |
+| `googletasks.list` | none | `{tasks: [{untrusted_title, untrusted_notes, due}], more}` |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
 | `screen.capture` | `scope` (`active_display`, `active_window`, `cursor_display`, `window`), `window_id` (with `window` only), `max_edge_px` (512 to 2560) | `{data, width, height, display_id, app, window_title}`; `{error}`. Only while the Computer Use screen switch is on |
 | `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
@@ -526,6 +531,22 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
   only the hub's code keeps it to reading: it sends nothing but `GET` for a search and for the sender, subject and
   first words of at most 10 mails. The project key at Composio is not limited in that way: whoever has it can also
   send and delete mail while the person is signed in.
+
+### Google products beside Gmail
+
+Calendar, Drive, Docs, Sheets, Slides, Contacts and Tasks (`googlecalendar` to `googletasks`) are each a plugin of
+their own, **off by default**, on the Google page of Settings.
+
+- **One switch, one sign-in.** Each product asks Composio for its own permissions, which only read (Drive: names and
+  details only), plus the account's address. It has its own accounts and default, as Gmail does.
+- **Two switches that agree.** The app's offers the tool. The hub keeps its own in `<product>-accounts.json` (mode
+  0600) and reads nothing while it is off or the file can't be read. Choosing a default account again repairs it.
+- **Fixed requests.** Only `GET`. The model gives search words, and for Calendar a number of days. Calendar reads the
+  main calendar, Tasks the default list, and Docs, Sheets and Slides the file changed last whose name fits (Sheets:
+  `A1:Z200` of the first sheet). What is read counts as strangers' words, as above.
+- **Not verified against Google:** that Composio's managed Google apps are approved for these permissions, and whether
+  Disconnect for one product also ends another product's sign-in of the same account. Then that one says so and asks
+  to sign in again.
 
 ## Clipboard (`clipboard`, kind `adapter`)
 

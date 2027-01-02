@@ -105,13 +105,13 @@ struct AccountRow: View {
         case .notConnected, .forgotten, .asking: return "Connect\u{2026}"
         }
     }
-    static let googlePermission = "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
+    static let googlePermission = AccountService.gmail.permission ?? ""
     static let disconnectReach = "Disconnect also signs out your other Macs that have the same login name."
 
     /// What the row says without being opened. Google's permission is on show whenever the
     /// button can open its sign-in page.
     static func notes(_ service: AccountService, _ state: ConnectedAccounts.State) -> [PluginNote] {
-        let permission = service == .gmail ? [PluginNote(text: googlePermission)] : []
+        let permission = service.permission.map { [PluginNote(text: $0)] } ?? []
         switch state {
         // Said beside the button, before it is pressed: it reaches beyond this Mac.
         case .connected: return [PluginNote(text: disconnectReach)]
@@ -123,7 +123,7 @@ struct AccountRow: View {
         case .failed:
             return [PluginNote(text: "Couldn't check \(service.name). Check that Softmax's runtime is running and that you are online.", isError: true)]
         case .forgotten:
-            let name = service == .gmail ? "Google" : service.name
+            let name = service.isGoogle ? "Google" : service.name
             return [PluginNote(text: "\(name) did not confirm the disconnect. To be sure, look for Composio among the apps you have allowed there, and remove it.", isError: true)] + permission
         }
     }

@@ -125,6 +125,24 @@ import XCTest
         XCTAssertEqual(accounts.accounts(.gmail).count, 1)
     }
 
+    /// A product's switch is the hub's too: looking sets it on, and switching off sets it off.
+    func testAProductsSwitchReachesTheHub() async {
+        let hub = Hub([.accounts([], forgotten: false), .notConnected, .accounts([], forgotten: false)])
+        let accounts = make(hub)
+        func answered() async {
+            for _ in 0..<2000 where accounts.state(.googledrive) == .asking { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        accounts.look(.googledrive)
+        await answered()
+        accounts.disable(.googledrive)
+        await answered()
+        accounts.enable(.googledrive)
+        await answered()
+        XCTAssertEqual(hub.asked, [.enable, .disable, .enable])
+        XCTAssertFalse(AccountService.gmail.isProduct)
+        XCTAssertEqual(AccountService.products.count, 7)
+    }
+
     func testAccountsAreOffUntilThePersonTurnsThemOn() async {
         for service in AccountService.allCases { XCTAssertFalse(service.descriptor.enabledByDefault) }
     }

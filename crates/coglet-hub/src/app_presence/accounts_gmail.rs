@@ -1,4 +1,4 @@
-//! Several Gmail accounts under the one Gmail setting and permission.
+//! Several accounts at Gmail, and at each other Google product, under one setting each.
 //!
 //! Composio takes a second sign-in through the same link request; its SDKs only guard that
 //! on their own side. The person chooses which account is read, never the model. An account
@@ -18,6 +18,9 @@ struct Kept {
     chosen: Option<String>,
     /// Accounts that have worked, with their address, or nothing if it isn't known.
     seen: BTreeMap<String, String>,
+    /// Whether the person switched reading on. Gmail keeps its switch in the app only.
+    #[serde(default)]
+    enabled: bool,
 }
 
 #[derive(Default)]
@@ -31,6 +34,20 @@ pub(super) struct Memory {
 }
 
 impl Memory {
+    fn load(file: PathBuf) -> Self {
+        let loaded = match std::fs::read(&file) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
+            Err(_) => Err(()),
+        };
+        Self {
+            file: Some(file),
+            load_failed: loaded.is_err(),
+            kept: loaded.unwrap_or_default(),
+            revision: 0,
+        }
+    }
+
     fn save(&self, kept: &Kept) -> Outcome<()> {
         let Some(file) = &self.file else {
             return Ok(());
@@ -80,34 +97,67 @@ fn age(account: &Value) -> (&str, &str) {
 }
 
 impl Accounts {
-    /// Keeps the choice of Gmail account in `file`, so that it lasts.
+    /// Keeps the choice of Gmail account in `file`, and each other product's choice and switch
+    /// beside it, so that they last.
     pub fn kept_at(self, file: PathBuf) -> Self {
-        let loaded = match std::fs::read(&file) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| ()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
-            Err(_) => Err(()),
-        };
-        let load_failed = loaded.is_err();
-        let kept = loaded.unwrap_or_default();
-        let file = Some(file);
-        Self {
-            gmail: Mutex::new(Memory {
-                file,
-                kept,
-                load_failed,
-                revision: 0,
-            }),
-            ..self
+        let products = SERVICES.iter().filter(|s| s.name.starts_with("google"));
+        for (memory, service) in self.google.iter().zip(products) {
+            let path = file.with_file_name(format!("{}-accounts.json", service.name));
+            if let Ok(mut memory) = memory.lock() {
+                *memory = Memory::load(path);
+            }
         }
+        let gmail = Mutex::new(Memory::load(file));
+        Self { gmail, ..self }
     }
 
-    pub(super) fn gmail_settings(&self, service: &Service, asked: &Value) -> Outcome<Value> {
+    /// Which of the other Google products this is, if it is one.
+    pub(super) fn product(&self, service: &Service) -> Option<&Mutex<Memory>> {
+        let products = SERVICES.iter().filter(|s| s.name.starts_with("google"));
+        let mut kept = self.google.iter().zip(products);
+        kept.find(|(_, s)| s.name == service.name).map(|(m, _)| m)
+    }
+
+    fn memory(&self, service: &Service) -> &Mutex<Memory> {
+        self.product(service).unwrap_or(&self.gmail)
+    }
+
+    /// Off unless the person switched it on, and off when what was kept can't be read.
+    pub(super) fn enabled(&self, service: &Service) -> bool {
+        let memory = self.memory(service).lock();
+        memory.is_ok_and(|m| !m.load_failed && m.kept.enabled)
+    }
+
+    /// The person's own switch for one product.
+    fn switch(&self, service: &Service, on: bool) -> Outcome<()> {
+        let memory = self.product(service).ok_or("unknown_request")?;
+        let mut memory = memory.lock().map_err(|_| "unavailable")?;
+        // Damaged state stays off, and is only replaced by choosing an account again. The
+        // accounts are still listed, so that the person can.
+        if memory.load_failed {
+            return Ok(());
+        }
+        let mut kept = memory.kept.clone();
+        kept.enabled = on;
+        memory.commit(kept)
+    }
+
+    pub(super) fn google_settings(&self, service: &Service, asked: &Value) -> Outcome<Value> {
         let id = match asked.get("account") {
             Some(id) => Some(id.as_str().ok_or("unknown_account")?),
             None => None,
         };
         match (asked["do"].as_str(), id) {
             (Some("status"), None) => self.gmail_list(service),
+            (Some("enable"), None) => {
+                self.switch(service, true)?;
+                self.gmail_list(service)
+            }
+            // Needs no network: switching off must not wait for one.
+            (Some("disable"), None) => {
+                self.switch(service, false)?;
+                Ok(json!({"state": "not_connected"}))
+            }
             (Some("connect"), None) => {
                 let answer = self.connect(service)?;
                 if answer["state"] != "connected" {
@@ -138,9 +188,9 @@ impl Accounts {
                 let found = listed.iter().find(|a| a.id == id && a.works());
                 let found = found.ok_or("unknown_account")?;
                 let known = Some(found.address.clone()).filter(|a| !a.is_empty());
-                let address = known.unwrap_or_else(|| self.address(id));
+                let address = known.unwrap_or_else(|| self.address(service, id));
                 {
-                    let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+                    let mut memory = self.memory(service).lock().map_err(|_| "unavailable")?;
                     let mut kept = memory.kept.clone();
                     kept.chosen = Some(id.into());
                     kept.seen.insert(id.into(), address);
@@ -152,7 +202,7 @@ impl Accounts {
             // Without a name, only where there is nothing to choose between.
             (Some("disconnect"), None) => {
                 let listed = match self.config(service)? {
-                    Some(config) => self.listed(&config)?,
+                    Some(config) => self.listed(service, &config)?,
                     None => Vec::new(),
                 };
                 match listed.as_slice() {
@@ -167,9 +217,14 @@ impl Accounts {
     }
 
     /// The account that reads go to, out of those that work.
-    pub(super) fn chosen(&self, config: &str, mut active: Vec<Value>) -> Outcome<Option<String>> {
+    pub(super) fn chosen(
+        &self,
+        service: &Service,
+        config: &str,
+        mut active: Vec<Value>,
+    ) -> Outcome<Option<String>> {
         let chosen = {
-            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            let memory = self.memory(service).lock().map_err(|_| "unavailable")?;
             if memory.load_failed {
                 return Err("unavailable");
             }
@@ -192,12 +247,12 @@ impl Accounts {
 
     fn listed_of(&self, service: &Service) -> Outcome<(String, Vec<Linked>)> {
         let config = self.config(service)?.ok_or("unknown_account")?;
-        let listed = self.listed(&config)?;
+        let listed = self.listed(service, &config)?;
         Ok((config, listed))
     }
 
     /// The accounts that work, and those that once did, oldest first.
-    fn listed(&self, config: &str) -> Outcome<Vec<Linked>> {
+    fn listed(&self, service: &Service, config: &str) -> Outcome<Vec<Linked>> {
         // Asked for apart, so that many unfinished sign-ins can't push out one that works.
         let mut found = self.accounts(config, true)?;
         for account in self.accounts(config, false)? {
@@ -207,7 +262,7 @@ impl Accounts {
         }
         found.sort_by(|a, b| age(a).cmp(&age(b)));
         let seen = {
-            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            let memory = self.memory(service).lock().map_err(|_| "unavailable")?;
             memory.kept.seen.clone()
         };
         let mut listed = Vec::new();
@@ -227,9 +282,13 @@ impl Accounts {
     }
 
     /// The address of a mailbox, which is all that is taken from its profile.
-    fn address(&self, account: &str) -> String {
-        let profile = self.proxy(account, "GET", PROFILE, None);
-        profile.map_or_else(|_| String::new(), |p| line(text(&p["emailAddress"]), 200))
+    fn address(&self, service: &Service, account: &str) -> String {
+        let (url, field) = match self.product(service) {
+            Some(_) => (google::PROFILE, "email"),
+            None => (PROFILE, "emailAddress"),
+        };
+        let profile = self.proxy(account, "GET", url, None);
+        profile.map_or_else(|_| String::new(), |p| line(text(&p[field]), 200))
     }
 
     fn gmail_list(&self, service: &Service) -> Outcome<Value> {
@@ -240,7 +299,7 @@ impl Accounts {
         // Then the list is read again, a few times at most.
         let mut tries = 0;
         let (listed, chosen) = loop {
-            if let Some(read) = self.reconciled(&config)? {
+            if let Some(read) = self.reconciled(service, &config)? {
                 break read;
             }
             tries += 1;
@@ -264,17 +323,25 @@ impl Accounts {
 
     /// One reading of the accounts and of which one is read, which is saved. Nothing if
     /// what is kept changed meanwhile: a newer choice must not be judged by an older list.
-    fn reconciled(&self, config: &str) -> Outcome<Option<(Vec<Linked>, Option<String>)>> {
+    fn reconciled(
+        &self,
+        service: &Service,
+        config: &str,
+    ) -> Outcome<Option<(Vec<Linked>, Option<String>)>> {
         // Taken before the first request, so that no change in between goes unnoticed.
-        let mut revision = self.gmail.lock().map_err(|_| "unavailable")?.revision;
-        let mut listed = self.listed(config)?;
+        let mut revision = self
+            .memory(service)
+            .lock()
+            .map_err(|_| "unavailable")?
+            .revision;
+        let mut listed = self.listed(service, config)?;
         for account in &mut listed {
             if account.works() && account.address.is_empty() {
-                account.address = self.address(&account.id);
+                account.address = self.address(service, &account.id);
             }
         }
         {
-            let memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            let memory = self.memory(service).lock().map_err(|_| "unavailable")?;
             if memory.revision != revision {
                 return Ok(None);
             }
@@ -299,7 +366,7 @@ impl Accounts {
                     {
                         // Save the association before deleting its only remote evidence.
                         // A failed save leaves the old connection available for retry.
-                        let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+                        let mut memory = self.memory(service).lock().map_err(|_| "unavailable")?;
                         if memory.revision != revision {
                             return Ok(None);
                         }
@@ -321,7 +388,7 @@ impl Accounts {
             }
             index += 1;
         }
-        let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+        let mut memory = self.memory(service).lock().map_err(|_| "unavailable")?;
         if memory.revision != revision {
             return Ok(None);
         }
@@ -338,15 +405,22 @@ impl Accounts {
             .iter()
             .map(|a| (a.id.clone(), a.address.clone()))
             .collect();
+        let enabled = memory.kept.enabled;
         memory.commit(Kept {
             chosen: chosen.clone(),
             seen,
+            enabled,
         })?;
         Ok(Some((listed, chosen)))
     }
 
     fn disconnect_one(&self, service: &Service, id: &str) -> Outcome<Value> {
-        if self.gmail.lock().map_err(|_| "unavailable")?.load_failed {
+        if self
+            .memory(service)
+            .lock()
+            .map_err(|_| "unavailable")?
+            .load_failed
+        {
             return Err("unavailable");
         }
         let (config, listed) = self.listed_of(service)?;
@@ -368,11 +442,11 @@ impl Accounts {
             self.call("DELETE", &path, &[], None)?;
             twin
         };
-        if self.listed(&config)?.iter().any(|a| a.id == id) {
+        if self.listed(service, &config)?.iter().any(|a| a.id == id) {
             return Err("unavailable");
         }
         {
-            let mut memory = self.gmail.lock().map_err(|_| "unavailable")?;
+            let mut memory = self.memory(service).lock().map_err(|_| "unavailable")?;
             let mut kept = memory.kept.clone();
             kept.seen.remove(id);
             if kept.chosen.as_deref() == Some(id) {

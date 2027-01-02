@@ -31,12 +31,12 @@ struct GoogleAccountsLink: View {
 
     static func summary(_ accounts: [LinkedAccount]) -> String {
         let labels = accounts.enumerated().map { LinkedAccountRows.name($0.element, number: $0.offset + 1) }
-        return labels.isEmpty ? "Search your Gmail. Gmail only." : labels.joined(separator: ", ")
+        return labels.isEmpty ? "Mail, calendar and files. Read-only." : labels.joined(separator: ", ")
     }
 }
 
-/// The merged account contract is Gmail-only: there are no Google-suite scopes or per-account
-/// capability switches. Keep unsupported products explicit rather than showing pretend toggles.
+/// Gmail's accounts, then a switch for each other product. Every product signs in on its own,
+/// for reading only, and stays off until its switch is pressed.
 struct GoogleAccountsSettings: View {
     @ObservedObject var accounts: ConnectedAccounts
     @ObservedObject var plugins: PluginRegistry
@@ -45,7 +45,7 @@ struct GoogleAccountsSettings: View {
     let back: () -> Void
     @State private var showsPrivacy = false
 
-    static let limitation = "Gmail only. Calendar, Drive, Docs, Sheets, Slides, Contacts and Tasks are not available through this connection."
+    static let separately = "Each one below asks for its own read-only sign-in, and is off until you switch it on."
 
     var body: some View {
         let enabled = plugins.isEnabled("gmail")
@@ -108,7 +108,8 @@ struct GoogleAccountsSettings: View {
                         route: "plugins", role: "toggle", label: "Use Gmail on this Mac",
                         verbs: ["toggle"], failure: failure)
             }
-            SettingsSectionFooter(Self.limitation)
+            SettingsSectionFooter(Self.separately)
+            ForEach(AccountService.products, id: \.self) { product($0) }
         } header: { SettingsSectionFooter("What Babybear can read").accessibilityAddTraits(.isHeader) }
         Section {
             Button { showsPrivacy.toggle() } label: {
@@ -118,13 +119,35 @@ struct GoogleAccountsSettings: View {
             .localOnlySetting(id: "settings.plugins.google.privacy", registry: registry,
                 route: "plugins", label: "Google privacy and access", failure: failure)
             if showsPrivacy {
-                SettingsSectionFooter("You sign in on Google’s page. Softmax never sees your password. Composio keeps your sign-in. Your other Macs use it too if you have the same login name there. Disconnect ends that account’s sign-in for all of them. Switching Gmail off here stops its use on this Mac only, without signing out.")
+                SettingsSectionFooter("You sign in on Google’s page. Softmax never sees your password. Composio keeps your sign-in. Your other Macs use it too if you have the same login name there. Disconnect ends that account’s sign-in for all of them. Switching Gmail or another product off here stops its use on this Mac only, without signing out.")
                 SettingsSectionFooter(AccountRow.googlePermission)
                 SettingsSectionFooter(AccountService.gmail.descriptor.summary)
+                ForEach(AccountService.products, id: \.self) { service in
+                    SettingsSectionFooter("\(service.name): \(service.descriptor.summary)")
+                }
             }
         }
         .onAppear { if enabled { accounts.look(.gmail) } }
         .onChange(of: enabled) { _, on in if on { accounts.look(.gmail) } }
+    }
+
+    /// The switch, and under it the sign-in once it is on.
+    @ViewBuilder private func product(_ service: AccountService) -> some View {
+        let title = "Use \(service.name) on this Mac"
+        SettingsRow(title: service.name, subtitle: service.reads) {
+            LocalSettingsSwitch(title, isOn: Binding(
+                get: { plugins.isEnabled(service.pluginID) },
+                set: { on in
+                    plugins.setEnabled(on, id: service.pluginID)
+                    if on { accounts.enable(service) } else { accounts.disable(service) }
+                }))
+                .labelsHidden().toggleStyle(.switch)
+                .localOnlySetting(id: "settings.plugins.google.\(service.pluginID).enabled", registry: registry,
+                    route: "plugins", role: "toggle", label: title, verbs: ["toggle"], failure: failure)
+        }
+        if plugins.isEnabled(service.pluginID) {
+            AccountRow(accounts: accounts, plugins: plugins, service: service, registry: registry, failure: failure)
+        }
     }
 }
 

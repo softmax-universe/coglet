@@ -78,7 +78,12 @@ final class PluginSettingsLayoutTests: XCTestCase {
                 open.click() // Navigation only; do not press Add or enable Gmail.
                 reveal(window.buttons["settings.plugins.google.back"], in: scroll)
                 reveal(window.buttons["settings.plugins.google.add"], in: scroll)
-                reveal(window.staticTexts["Gmail only. Calendar, Drive, Docs, Sheets, Slides, Contacts and Tasks are not available through this connection."], in: scroll)
+                reveal(window.staticTexts["Each one below asks for its own read-only sign-in, and is off until you switch it on."], in: scroll)
+                // Every product's switch is reachable and none is pressed.
+                for product in ["calendar", "drive", "docs", "sheets", "slides", "contacts", "tasks"] {
+                    reveal(window.descendants(matching: .any)["settings.plugins.google.google\(product).enabled"].firstMatch,
+                           in: scroll)
+                }
                 let privacy = window.buttons["settings.plugins.google.privacy"]
                 reveal(privacy, in: scroll)
                 privacy.click()

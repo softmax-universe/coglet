@@ -33,6 +33,13 @@ public struct PluginPresentation: Equatable, Sendable {
         (DisplaySurfaceManager.pluginID, "Display surfaces", "Show pictures, pages and tables.", "macwindow"),
         (AccountService.gmail.pluginID, "Gmail", "Search your mail.", "envelope"),
         (AccountService.slack.pluginID, "Slack", "Search your messages.", "number"),
-        (AccountService.github.pluginID, "GitHub", "Unread notifications.", "bell")
+        (AccountService.github.pluginID, "GitHub", "Unread notifications.", "bell"),
+        (AccountService.googlecalendar.pluginID, "Google Calendar", "Coming events.", "calendar"),
+        (AccountService.googledrive.pluginID, "Google Drive", "Names of your files.", "folder"),
+        (AccountService.googledocs.pluginID, "Google Docs", "Read a document.", "doc.text"),
+        (AccountService.googlesheets.pluginID, "Google Sheets", "Read a spreadsheet.", "tablecells"),
+        (AccountService.googleslides.pluginID, "Google Slides", "Read a presentation.", "play.rectangle"),
+        (AccountService.googlecontacts.pluginID, "Google Contacts", "Look up a person.", "person.crop.circle"),
+        (AccountService.googletasks.pluginID, "Google Tasks", "Open tasks.", "checkmark.circle")
     ]
 }

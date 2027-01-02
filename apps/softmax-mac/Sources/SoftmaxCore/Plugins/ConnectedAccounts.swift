@@ -5,6 +5,14 @@ import Foundation
 /// The hub keeps no password and does the reading. This side holds the switch and the sign-in button.
 public enum AccountService: String, CaseIterable, Sendable {
     case slack, github, gmail
+    case googlecalendar, googledrive, googledocs, googlesheets, googleslides, googlecontacts, googletasks
+
+    /// The Google products beside Gmail. The hub holds a switch of its own for each.
+    public static let products: [AccountService] = [
+        .googlecalendar, .googledrive, .googledocs, .googlesheets, .googleslides, .googlecontacts, .googletasks
+    ]
+    public var isProduct: Bool { Self.products.contains(self) }
+    public var isGoogle: Bool { self == .gmail || isProduct }
 
     public var pluginID: String { rawValue }
     public var name: String {
@@ -12,6 +20,13 @@ public enum AccountService: String, CaseIterable, Sendable {
         case .slack: return "Slack"
         case .github: return "GitHub"
         case .gmail: return "Gmail"
+        case .googlecalendar: return "Google Calendar"
+        case .googledrive: return "Google Drive"
+        case .googledocs: return "Google Docs"
+        case .googlesheets: return "Google Sheets"
+        case .googleslides: return "Google Slides"
+        case .googlecontacts: return "Google Contacts"
+        case .googletasks: return "Google Tasks"
         }
     }
     public var tool: String {
@@ -19,10 +34,44 @@ public enum AccountService: String, CaseIterable, Sendable {
         case .slack: return "slack.search"
         case .github: return "github.notifications"
         case .gmail: return "gmail.search"
+        case .googlecalendar: return "googlecalendar.events"
+        case .googledrive: return "googledrive.search"
+        case .googledocs: return "googledocs.read"
+        case .googlesheets: return "googlesheets.read"
+        case .googleslides: return "googleslides.read"
+        case .googlecontacts: return "googlecontacts.search"
+        case .googletasks: return "googletasks.list"
         }
     }
     public var descriptor: PluginDescriptor {
         PluginDescriptor(id: pluginID, name: name, summary: summary, kinds: [.adapter], enabledByDefault: false)
+    }
+    /// What a product's switch lets Babybear read.
+    public var reads: String {
+        switch self {
+        case .slack, .github, .gmail: return ""
+        case .googlecalendar: return "Coming events in your main calendar."
+        case .googledrive: return "Names of your files."
+        case .googledocs: return "The text of a document you ask about."
+        case .googlesheets: return "Cells of a spreadsheet you ask about."
+        case .googleslides: return "The text of a presentation you ask about."
+        case .googlecontacts: return "Names, addresses and phone numbers of your contacts."
+        case .googletasks: return "Open tasks in your default list."
+        }
+    }
+    /// What Google's sign-in page will ask, said before it opens.
+    public var permission: String? {
+        switch self {
+        case .slack, .github: return nil
+        case .gmail: return "Google will ask to let Composio read, send and delete your mail. Softmax only searches and reads."
+        case .googlecalendar: return "Google will ask to let Composio see your calendars. It cannot change them."
+        case .googledrive: return "Google will ask to let Composio see the names and details of your files. It cannot open or change them."
+        case .googledocs: return "Google will ask to let Composio see your documents and the names of your files. It cannot change them."
+        case .googlesheets: return "Google will ask to let Composio see your spreadsheets and the names of your files. It cannot change them."
+        case .googleslides: return "Google will ask to let Composio see your presentations and the names of your files. It cannot change them."
+        case .googlecontacts: return "Google will ask to let Composio see your contacts. It cannot change them."
+        case .googletasks: return "Google will ask to let Composio see your tasks. It cannot change them."
+        }
     }
     private var summary: String {
         switch self {
@@ -32,13 +81,16 @@ public enum AccountService: String, CaseIterable, Sendable {
             return "Ask what's new on GitHub. Your unread notifications go through Composio, which keeps your sign-in, to the AI model that answers you. Babybear can't change anything."
         case .gmail:
             return "Ask about your mail. Senders, subjects and first lines go through Composio, which keeps your sign-in, to the AI model that answers you. When you sign in, Google lets Composio read, send and delete your mail. Babybear only searches and reads."
+        case .googlecalendar, .googledrive, .googledocs, .googlesheets, .googleslides, .googlecontacts, .googletasks:
+            return "\(reads) What it finds goes through Composio, which keeps your sign-in, to the AI model that answers you. The sign-in only allows reading."
         }
     }
 }
 
-/// `add`, `again` and `makeDefault` are for Gmail, which can have several accounts.
+/// `add`, `again` and `makeDefault` are for Google's services, which can have several accounts.
+/// `enable` and `disable` are the hub's switch for a Google product beside Gmail.
 public enum AccountAction: String, Sendable {
-    case status, connect, disconnect, add, again, makeDefault = "default"
+    case status, connect, disconnect, add, again, enable, disable, makeDefault = "default"
 }
 
 /// One of several accounts at a service, named by Composio's ID for its sign-in.
@@ -57,7 +109,7 @@ public struct LinkedAccount: Equatable, Sendable {
 public enum AccountAnswer: Equatable, Sendable {
     /// `forgotten`: signed out here, but the service did not confirm it.
     case connected, notConnected, forgotten, signIn(URL), noKey, failed
-    /// Every Gmail account. `forgotten`: one was removed, but Google did not confirm it.
+    /// Every account at a Google service. `forgotten`: one was removed, but Google did not confirm it.
     case accounts([LinkedAccount], forgotten: Bool)
 
     /// Only Composio's own sign-in page is ever opened.
@@ -111,8 +163,11 @@ public enum AccountAnswer: Equatable, Sendable {
     /// The row came into view. A sign-in that is under way goes on, and `forgotten` stays on show.
     public func look(_ service: AccountService) {
         guard ![.asking, .signingIn, .forgotten].contains(state(service)) else { return }
-        start(service, .status)
+        // A row is only looked at while its switch is on, so the hub's is set to match.
+        start(service, service.isProduct ? .enable : .status)
     }
+    public func enable(_ service: AccountService) { start(service, .enable) }
+    public func disable(_ service: AccountService) { start(service, .disable) }
     public func connect(_ service: AccountService) { start(service, .connect) }
     public func disconnect(_ service: AccountService, account: String? = nil) { start(service, .disconnect, account) }
     public func add(_ service: AccountService) { start(service, .add) }
@@ -193,6 +248,27 @@ extension AccountService {
             description = "Search the person's Gmail, newest first, at most 10: sender, subject, first words, time, and whether it is unread. It cannot open whole mails, send, or change anything."
             properties = ["query": ["type": "string", "maxLength": 500,
                                     "description": "As in Gmail's search box, for example \"from:ana newer_than:7d\" or \"is:unread in:inbox\"."] as [String: Any]]
+            required = ["query"]
+        case .googlecalendar:
+            description = "Events in the main Google Calendar from now on, at most 20: title, place, start and end. It cannot change them."
+            properties = ["query": ["type": "string", "maxLength": 500, "description": "Only events with these words."] as [String: Any],
+                          "days": ["type": "integer", "minimum": 1, "maximum": 31,
+                                   "description": "How many days ahead. Leave out for 7."] as [String: Any]]
+        case .googledrive:
+            description = "Find Google Drive files by a part of their name, at most 20, last changed first: name, kind and time. It cannot open them."
+        case .googledocs:
+            description = "The text of the Google Docs document changed last whose name has these words, and other matching names."
+        case .googlesheets:
+            description = "Cells A1 to Z200 of the first sheet of the Google Sheets spreadsheet changed last whose name has these words."
+        case .googleslides:
+            description = "The text of the Google Slides presentation changed last whose name has these words."
+        case .googlecontacts:
+            description = "Search the person's Google contacts by name, address or number, at most 10."
+        case .googletasks:
+            description = "The open tasks in the person's default Google Tasks list, at most 20. It cannot add or complete them."
+        }
+        if [.googledrive, .googledocs, .googlesheets, .googleslides, .googlecontacts].contains(self) {
+            properties = ["query": ["type": "string", "maxLength": 500, "description": "Words to look for."] as [String: Any]]
             required = ["query"]
         }
         return PluginToolSet(pluginID: pluginID, tools: [
