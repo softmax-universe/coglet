@@ -43,6 +43,8 @@ async fn an_account_is_read_only_while_the_app_offers_it() {
         let peer = Peer {
             pid: None,
             generation: 1,
+            planner: false,
+            place: None,
             sender: mpsc::channel(1).0,
             catalog,
             docs: Vec::new(),
@@ -108,7 +110,7 @@ fn registration() -> Value {
 }
 fn check(raw: Value) -> Result<Vec<Value>, String> {
     let mut r: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
-    validate_and_filter_catalog(&r.domain, &mut r.catalog)?;
+    validate_and_filter_catalog(&r.domain, &mut r.catalog, r.planner)?;
     validate_resources(&r.docs)?;
     validate_resources(&r.skills)?;
     Ok(r.catalog)
@@ -354,4 +356,41 @@ async fn domain_indices_and_read_only_resources_round_trip() {
     assert!(task.await.unwrap().is_err());
     assert!(bridge.domain_catalog("minecraft").is_err());
     assert!(bridge.domain_docs("minecraft").is_err());
+}
+
+#[test]
+fn a_planner_domain_keeps_to_its_own_names() {
+    let tool = |name: &str| json!({"name":name,"parameters":{"type":"object"}});
+    let register = |domain: &str, catalog: Vec<Value>| {
+        check(
+            json!({"kind":"register","domain":domain,"planner":true,"match_rules":[],
+            "device":SecretKey::generate().public().to_string(),"catalog":catalog}),
+        )
+    };
+    assert!(register("my-editor", vec![tool("my_editor.open")]).is_ok());
+    for domain in [
+        "computer",
+        "chrome",
+        "app",
+        "docs",
+        "skills",
+        "web",
+        "web-page",
+        "shell",
+        "fs",
+        "browser",
+        "1password",
+    ] {
+        assert!(register(domain, vec![]).is_err(), "{domain}");
+    }
+    for name in ["other.open", "my_editor", "my-editor.open"] {
+        assert!(register("my-editor", vec![tool(name)]).is_err(), "{name}");
+    }
+    let longest = format!("my_editor.{}", "a".repeat(54));
+    assert!(register("my-editor", vec![tool(&longest)]).is_ok());
+    assert!(register("my-editor", vec![tool(&(longest + "a"))]).is_err());
+    let untyped = json!({"name":"my_editor.open","parameters":{"type":"string"}});
+    assert!(register("my-editor", vec![untyped]).is_err());
+    // Without `planner`, a registration is read as before.
+    assert!(check(registration()).is_ok());
 }

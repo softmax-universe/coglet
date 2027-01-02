@@ -245,7 +245,61 @@ try {
   assert.equal(noOp.revision, same);
   assert.equal((await bridge(page, [], "page.act", '{"lines":')).status, "failed");
   assert.equal((await bridge(page, [], "page.act", JSON.stringify({ lines: ["🐝".repeat(5000)] }))).status, "failed");
+  // Cogora says that the settings changed elsewhere: the shown panel follows, and keeps
+  // focus, drafts, newer writes and uncertain saves as they are.
+  const changed = (kind = "settings") => page.evaluate(({ kind, revision }) =>
+    workers[0].onmessage({ data: { type: "connect_changed", kind, revision } }), { kind, revision: accounts.get("ann").revision });
+  const elsewhere = changes => { const saved = accounts.get("ann"); Object.assign(saved, changes); saved.revision++; };
+  const settled = async before => {
+    for (let i = 0; gets === before && i < 100; i++) await page.waitForTimeout(10);
+    assert.ok(gets > before); await page.waitForTimeout(100);
+  };
+  const holds = async () => { for (let i = 0; !held && i < 100; i++) await page.waitForTimeout(10); assert.ok(held); };
+  const release = async () => { held(); held = undefined; await page.waitForTimeout(100); };
+  await act(page, ["settings-refresh", "settings-reconcile", "settings-save"]); // No draft is left.
+  await page.locator("#setting-about").focus();
+  const shown = await status(page);
+  elsewhere({ about: "Changed on the Mac" });
+  await changed();
+  await page.waitForFunction(() => document.getElementById("setting-about").value === "Changed on the Mac");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "setting-about");
+  assert.equal(await status(page), shown);
+  let read = gets;
+  await changed(); await page.waitForTimeout(100); // A revision that is here already.
+  assert.equal(gets, read);
+  elsewhere({ voice: "while typing" }); holding = true;
+  await changed(); await holds();
+  assert.equal(await page.locator("#setting-about").isDisabled(), false);
+  await page.locator("#setting-about").fill("Typed during the read");
+  await release(); await waitStatus(page, "draft is still here");
+  assert.equal(await page.locator("#setting-about").inputValue(), "Typed during the read");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "setting-about");
+  await page.locator("#settings-reconcile").click();
+  elsewhere({ voice: "older snapshot" }); holding = true;
+  await changed(); await holds();
+  await page.locator("#settings-refresh").click(); await waitStatus(page, "draft is still here");
+  await page.locator("#settings-reconcile").click();
+  assert.equal((await act(page, ["settings-save"])).did, 1);
+  await release();
+  assert.equal(await status(page), "Settings saved.");
+  assert.equal(await page.locator("#setting-about").inputValue(), "Typed during the read");
+  await page.locator("#setting-about").fill("Not yet saved");
+  read = gets; denied = 503;
+  elsewhere({ voice: "unreachable" }); await changed(); await page.waitForTimeout(200); denied = 0;
+  assert.equal(await page.locator("#setting-about").inputValue(), "Not yet saved");
+  uncertain = true;
+  assert.equal((await act(page, ["settings-refresh", "settings-reconcile", "settings-save"])).did, 2);
+  await waitStatus(page, "may have committed");
+  read = gets; elsewhere({ voice: "after the doubt" });
+  await changed(); await page.waitForTimeout(100);
+  assert.equal(gets, read);
+  await act(page, ["settings-refresh", "settings-reconcile"]);
+  read = gets; elsewhere({ voice: "unshown" });
+  await changed("diary"); await page.waitForTimeout(100);
+  assert.equal(gets, read);
   await act(page, ["navigate talk"]);
+  read = gets; await changed(); await page.waitForTimeout(100);
+  assert.equal(gets, read);
   assert.equal((await act(page, ["setting about hidden", "settings-save"])).did, 0);
   assert.equal((await act(page, ["weather snow"])).did, 1);
   assert.equal(await page.locator("#world").getAttribute("data-weather"), "snow");

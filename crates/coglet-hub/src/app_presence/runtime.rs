@@ -246,7 +246,10 @@ impl Runtime {
                             let history = history.clone();
                             let quiet = quiet.clone();
                             let epoch = backend.computer_session();
-                            let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
+                            // An App Bridge's turn is a Computer turn in everything but its route.
+                            let is_planner = target.as_ref().is_ok_and(|(domain, _)| domain == "computer" || bridge.is_planner_domain(domain));
+                            let gate = match &target { _ if is_planner => "computer", Ok((domain, _)) => domain, Err(_) => "" };
+                            let turn_gate = turn_gates.entry(gate.to_owned()).or_default().clone();
                             let (backend,bridge,handle,resolver,model,llm_endpoint,language)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone(),settings.language.clone());
                             turns.spawn(async move {
                                 let (target, foreground_name)=match target {
@@ -257,7 +260,7 @@ impl Runtime {
                                 log.set("app_in_front", json!(foreground_name));
                                 let asked = tokio::time::Instant::now();
                                 let mut looking = tokio::task::JoinSet::new();
-                                if target == "computer" {
+                                if is_planner {
                                     let (bridge, log) = (bridge.clone(), log.clone());
                                     looking.spawn(async move {
                                         let began = std::time::Instant::now();
@@ -266,7 +269,7 @@ impl Runtime {
                                         context
                                     });
                                 }
-                                let cogent = cogent.filter(|_| target == "computer");
+                                let cogent = cogent.filter(|_| is_planner);
                                 let catching_up = cogent.clone().map(|c| {
                                     let observe = log.observer();
                                     tokio::task::spawn_blocking(move || {
@@ -324,7 +327,7 @@ impl Runtime {
                                 let guard = CancelOnDrop::with_notify(stopped.clone(), stop_notify.clone());
                                 let original_words = text.clone();
                                 let text = if !matches!(source, Source::Voice) || !cleaner.enabled() { text }
-                                else if target == "computer" { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
+                                else if is_planner { coglet_llm::transcript_cleaner::strip_asr_prefix(&text).to_owned() }
                                 else {
                                     let asked = tokio::time::Instant::now();
                                     let context = super::cleaner::voice_context(&target, &foreground_name, backend.domain_recent_turns(&target));
@@ -371,8 +374,8 @@ impl Runtime {
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
-                                    result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, stop_notify, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings, page_foreground }))=>result.map_err(|_| ()),
+                                    result=tokio::time::timeout(if is_planner { COMPUTER_TURN } else { DOMAIN_TURN },
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, planner: is_planner, turn: &turn_id, text: &text, original_words: &original_words, image, modality, language, history: prior, stopped, stop_notify, log: log.clone(), context: &context, places, shared: cogent.is_some(), public_search_queries: super::chrome::PublicSearchQueries::default(), page_settings, page_foreground }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 match &result {
@@ -384,7 +387,7 @@ impl Runtime {
                                 let text = if image_shown { format!("(I showed you a picture.) {text}") } else { text };
                                 let completed = match result {
                                     Ok(Ok(reply)) if !*cancelled.borrow() => {
-                                        if target != "computer" {
+                                        if !is_planner {
                                             backend.record_domain_turn(&target, epoch, &text, reply.as_deref());
                                             None
                                         } else { reply.map(|reply| (text, reply)) }
@@ -566,6 +569,7 @@ async fn run_turn(
 ) -> Result<Option<String>, String> {
     let TurnRequest {
         target,
+        planner: planned,
         turn,
         text,
         original_words,
@@ -585,7 +589,7 @@ async fn run_turn(
     } = request;
     let context = context.clone();
     let mut completed = None;
-    if target == "computer" {
+    if planned {
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let mut page = match page_foreground
             .as_ref()
@@ -595,7 +599,12 @@ async fn run_turn(
             None => None,
         };
         let page_backend = backend.clone();
-        let (mut catalog, mut coglets) = super::chrome::split(bridge.catalog()?);
+        // An App Bridge's turn goes on without the Mac app, just with fewer tools.
+        let mac = match bridge.catalog() {
+            Err(_) if target != "computer" => Vec::new(),
+            mac => mac?,
+        };
+        let (mut catalog, mut coglets) = super::chrome::split(mac);
         if page.is_some() {
             super::page::offer(&mut catalog);
         }
@@ -619,6 +628,15 @@ async fn run_turn(
         let _ = original_words;
         let runtime = tokio::runtime::Handle::current();
         let app_turn = turn.to_owned();
+        let (mut bridges, mut offered) = super::app_bridges::Turn::new(
+            bridge.clone(),
+            target,
+            turn,
+            deadline,
+            stopped.clone(),
+            stop_notify.clone(),
+        );
+        offered.read_skill = Some(bridges.skill_reader(runtime.clone()));
         face.track_progress(turn);
         let (shown, shown_turn) = (face.clone(), turn.to_owned());
         let mut app = AppCalls::default();
@@ -657,6 +675,7 @@ async fn run_turn(
                 .with_places(&places)
                 .with_shared_history(shared)
                 .with_language(language)
+                .with_bridges(offered)
                 .with_deadline(deadline)
                 .with_trace(move |step, value| steps.step(step, value))
                 .with_steps(move |step| shown.progress(&shown_turn, progress_step(step)));
@@ -664,6 +683,9 @@ async fn run_turn(
                 !stopped.load(Ordering::Acquire) && std::time::Instant::now() + spare < deadline
             };
             let mut perform = |cap: &str, args: serde_json::Value| {
+                if bridges.serves(cap) {
+                    return runtime.block_on(bridges.call(cap, args));
+                }
                 if cap.starts_with("web_page.") {
                     if page_backend.page_foreground(None) != page_foreground { page = None; }
                     return Ok(match page.as_mut().filter(|_| active(Duration::ZERO)) {
@@ -704,6 +726,7 @@ async fn run_turn(
                         } else if desktop {
                             super::desktop_call::dispatch(
                                 &bridge,
+                                "computer",
                                 cap,
                                 call,
                                 &app_turn,
@@ -714,6 +737,7 @@ async fn run_turn(
                                 &mut app.unanswered,
                             )
                             .await?
+                            .frame()
                         } else if app.unanswered {
                             not_sent()
                         } else if cap.starts_with("media.") {
@@ -895,106 +919,5 @@ async fn run_turn(
     Ok(completed)
 }
 #[cfg(test)]
-mod browser_wait_tests {
-    use super::*;
-    #[test]
-    fn a_wait_always_leaves_time_to_answer() {
-        let seconds =
-            |asks, left| browser_wait(asks, Duration::from_secs(left)).map(|wait| wait.as_secs());
-        assert_eq!(seconds(true, 300), Some(240));
-        assert_eq!(seconds(true, 160), Some(110));
-        assert_eq!(seconds(true, 80), Some(30));
-        assert_eq!(seconds(true, 79), None, "too short to read a card");
-        assert_eq!(seconds(false, 300), Some(75));
-        assert_eq!(seconds(false, 60), Some(10));
-        assert_eq!(seconds(false, 50), None);
-        assert_eq!(seconds(false, 0), None);
-    }
-    #[tokio::test(start_paused = true)]
-    async fn nothing_is_sent_after_an_unanswered_call() {
-        let mut app = AppCalls::default();
-        let wait = Some(Duration::from_secs(110));
-        let answered = app.browser(wait, || async { Ok(json!("answer")) }).await;
-        assert_eq!(answered.unwrap(), json!("answer"));
-        assert!(!app.unanswered);
-        let gone = app.browser(wait, || async { Err("gone".to_owned()) }).await;
-        assert!(gone.is_err(), "a lost app still ends the turn");
-        let start = tokio::time::Instant::now();
-        let card = app.browser(wait, std::future::pending).await.unwrap();
-        assert_eq!(card["result"]["error"], "deadline_exceeded");
-        assert_eq!(start.elapsed(), Duration::from_secs(110));
-        let mut sent = false;
-        let next = app
-            .browser(wait, || {
-                sent = true;
-                async { Ok(json!("late")) }
-            })
-            .await;
-        assert_eq!(next.unwrap(), not_sent());
-        assert!(!sent);
-    }
-    #[tokio::test]
-    async fn a_call_without_enough_time_is_not_sent() {
-        let mut app = AppCalls::default();
-        let result = app
-            .browser(None, || async { panic!("must not be sent") })
-            .await;
-        assert_eq!(result.unwrap(), not_sent());
-        assert!(!app.unanswered, "later calls may still fit");
-    }
-}
-#[cfg(test)]
-mod cleaner_cancellation_tests {
-    use super::*;
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn abort_during_secret_refresh_never_sends_transcript() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let (entered, entering) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel();
-        let released = Mutex::new(released);
-        let pool = Arc::new(super::super::cleaner::CleanerPool::new(
-            format!(
-                "http://{}/v1/chat/completions",
-                listener.local_addr().unwrap()
-            ),
-            "gpt-5.4-mini".into(),
-            Arc::new(move |_| {
-                entered.send(()).unwrap();
-                released.lock().unwrap().recv().unwrap();
-                Ok("test-only-key".into())
-            }),
-        ));
-        let (done, completion) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn(async move {
-            let stopped = Arc::new(AtomicBool::new(false));
-            let _guard = CancelOnDrop::new(stopped.clone());
-            tokio::task::spawn_blocking(move || {
-                let result = pool.clean_blocking("private transcript", &Default::default(), || {
-                    !stopped.load(Ordering::Acquire)
-                });
-                let _ = done.send(result);
-            })
-            .await
-            .unwrap();
-        });
-        tokio::task::spawn_blocking(move || {
-            entering
-                .recv_timeout(std::time::Duration::from_secs(3))
-                .unwrap()
-        })
-        .await
-        .unwrap();
-        task.abort();
-        assert!(task.await.unwrap_err().is_cancelled());
-        release.send(()).unwrap();
-        assert_eq!(
-            tokio::time::timeout(std::time::Duration::from_secs(3), completion)
-                .await
-                .unwrap()
-                .unwrap(),
-            None
-        );
-        assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
-    }
-}
+#[path = "runtime_tests.rs"]
+mod tests;
