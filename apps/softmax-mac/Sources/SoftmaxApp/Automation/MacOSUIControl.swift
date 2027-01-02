@@ -145,7 +145,10 @@ import SoftmaxCore
             if let target = step.target { start = try await location(target) }
             if let destination = step.destination { end = try await location(destination) }
             // A scroll with no target goes to whatever is under the pointer, so that is checked too.
-            if step.action == .scroll, start == nil { start = CGEvent(source: nil)?.location }
+            if step.action == .scroll, start == nil {
+                guard let pointer = CGEvent(source: nil)?.location else { throw AXRefusal("UnknownTarget") }
+                start = pointer
+            }
             // Both ends are checked before the ring is drawn over them.
             for point in [start, end].compactMap({ $0 }) { try await reader.checkPoint(point) }
             for point in [start, end].compactMap({ $0 }) {

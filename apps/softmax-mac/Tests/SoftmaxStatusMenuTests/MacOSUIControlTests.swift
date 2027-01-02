@@ -44,15 +44,15 @@ import XCTest
     func testTakeOverWhileTheTargetIsSlowToAnswerStopsTheAction() throws {
         let interlock = MacOSUIInterlock(panic: {}, post: { _ in }, clock: { 100 })
         var mutations = 0
-        try interlock.act(since: interlock.mark, resolve: {}, mutate: { mutations += 1 })
+        try interlock.act(since: interlock.mark, resolve: {}, mutate: { _ in mutations += 1 })
         XCTAssertEqual(mutations, 1)
         let moved = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
                                           mouseCursorPosition: .zero, mouseButton: .left))
         XCTAssertThrowsError(try interlock.act(since: interlock.mark, resolve: {
             interlock.receive(.mouseMoved, event: moved)
-        }, mutate: { mutations += 1 })) { XCTAssertEqual(($0 as? AXRefusal)?.code, "UserTookOver") }
+        }, mutate: { _ in mutations += 1 })) { XCTAssertEqual(($0 as? AXRefusal)?.code, "UserTookOver") }
         XCTAssertThrowsError(try interlock.act(since: interlock.mark, resolve: { interlock.stop() },
-                                               mutate: { mutations += 1 })) {
+                                               mutate: { _ in mutations += 1 })) {
             XCTAssertEqual(($0 as? AXRefusal)?.code, "Stopped")
         }
         XCTAssertEqual(mutations, 1)
@@ -67,6 +67,30 @@ import XCTest
             }
         }
         XCTAssertNoThrow(try MacOSAXReader.focusTarget(.success, AXUIElementCreateSystemWide()))
+    }
+
+    /// The focused element was found; then its window or the window's title does not answer.
+    func testAFailedWindowOrTitleLookupAfterTheFocusIsRefused() {
+        let element = AXUIElementCreateSystemWide()
+        func code(window: AXError, title: AXError, _ text: String = "Inbox") -> String? {
+            do {
+                try MacOSAXReader.admit(element, bundleID: "com.apple.Safari", privacy: PrivateWindowPolicy()) { _, name in
+                    switch name {
+                    case kAXWindowAttribute: return (window, element)
+                    case kAXTitleAttribute: return (title, text as NSString)
+                    case kAXRoleAttribute: return (.success, "AXTextField" as NSString)
+                    default: return (.attributeUnsupported, nil)
+                    }
+                }
+                return nil
+            } catch { return (error as? AXRefusal)?.code }
+        }
+        XCTAssertNil(code(window: .success, title: .success))
+        XCTAssertNil(code(window: .success, title: .success, ""))
+        XCTAssertEqual(code(window: .cannotComplete, title: .success), "UnknownTarget")
+        XCTAssertEqual(code(window: .success, title: .cannotComplete), "UnknownTarget")
+        XCTAssertEqual(code(window: .success, title: .noValue), "UnknownTarget")
+        XCTAssertEqual(code(window: .success, title: .success, "Private Browsing"), "PrivateWindow")
     }
 
     func testWithoutInputMonitoringStepsStillPostAndThePillSaysHowToStop() async throws {

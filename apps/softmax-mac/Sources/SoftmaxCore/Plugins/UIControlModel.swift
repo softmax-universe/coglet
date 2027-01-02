@@ -99,6 +99,45 @@ public enum UIControlPolicy {
     }
 }
 
+/// One Accessibility read. A failed read is never taken for an empty or missing value.
+public enum AXRead<Value> {
+    case value(Value), absent, failed
+}
+
+/// The window an element is in, as far as it could be read.
+public enum AXWindowFacts {
+    case title(AXRead<String>), menuBar, unknown
+}
+
+extension UIControlPolicy {
+    /// The title to judge privacy by, or nil when it decides and could not be read.
+    public static func windowTitle(_ window: AXWindowFacts, titleDecides: Bool) -> String? {
+        guard titleDecides else { return "" }
+        switch window {
+        case .title(.value(let title)): return title
+        case .menuBar: return ""
+        case .title, .unknown: return nil
+        }
+    }
+
+    /// Refuses secure fields, and elements whose secureness could not be read.
+    public static func contentRefusal(role: AXRead<String>, subrole: AXRead<String>, protected: AXRead<Bool>) -> String? {
+        guard case .value(let role) = role else { return "UnknownTarget" }
+        var kinds = [role]
+        switch subrole {
+        case .value(let value): kinds.append(value)
+        case .absent: break
+        case .failed: return "UnknownTarget"
+        }
+        if kinds.contains("AXSecureTextField") { return "SecureField" }
+        switch protected {
+        case .value(let value): return value ? "SecureField" : nil
+        case .absent: return nil
+        case .failed: return "UnknownTarget"
+        }
+    }
+}
+
 /// Decides what an input event means while Softmax drives the Mac. Pure, so it can be tested.
 public struct InputInterlockState: Sendable {
     /// `CGEventField.eventSourceUserData` of every event Softmax posts ("SFTMAXUI").

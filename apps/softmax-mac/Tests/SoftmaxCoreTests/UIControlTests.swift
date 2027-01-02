@@ -44,6 +44,30 @@ import XCTest
         for id in [nil, "com.apple.dock", "com.apple.systemuiserver", "dev.local.build"] { XCTAssertNil(refusal(id)) }
     }
 
+    func testAFailedReadNeverPassesForAnEmptyOne() {
+        func title(_ window: AXWindowFacts, decides: Bool = true) -> String? {
+            UIControlPolicy.windowTitle(window, titleDecides: decides)
+        }
+        XCTAssertEqual(title(.title(.value(""))), "")
+        XCTAssertEqual(title(.menuBar), "")
+        XCTAssertNil(title(.title(.failed)))
+        XCTAssertNil(title(.title(.absent)))
+        XCTAssertNil(title(.unknown))
+        XCTAssertEqual(title(.unknown, decides: false), "")
+
+        func refusal(_ role: AXRead<String>, _ subrole: AXRead<String> = .absent,
+                     _ protected: AXRead<Bool> = .absent) -> String? {
+            UIControlPolicy.contentRefusal(role: role, subrole: subrole, protected: protected)
+        }
+        XCTAssertNil(refusal(.value("AXTextField")))
+        XCTAssertEqual(refusal(.failed), "UnknownTarget")
+        XCTAssertEqual(refusal(.absent), "UnknownTarget")
+        XCTAssertEqual(refusal(.value("AXTextField"), .failed), "UnknownTarget")
+        XCTAssertEqual(refusal(.value("AXTextField"), .absent, .failed), "UnknownTarget")
+        XCTAssertEqual(refusal(.value("AXTextField"), .value("AXSecureTextField")), "SecureField")
+        XCTAssertEqual(refusal(.value("AXTextField"), .absent, .value(true)), "SecureField")
+    }
+
     func testOwnEventsAreIgnoredAndOnlyTwoEscapesStop() {
         var state = InputInterlockState()
         let tag = InputInterlockState.syntheticTag
