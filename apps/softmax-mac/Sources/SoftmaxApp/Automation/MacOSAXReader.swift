@@ -53,7 +53,7 @@ actor MacOSAXReader {
             .compactMap { $0.map { ($0, 0) } }
         if window == nil { stack += children(app).reversed().map { ($0, 0) } }
         var visited = Set<CFHashCode>()
-        while let (current, depth) = stack.popLast() {
+        while case let (current, depth)? = stack.popLast() {
             if nodes.count >= Self.maxNodes || ContinuousClock.now >= deadline { truncated = true; break }
             try Task.checkCancellation()
             guard visited.insert(CFHash(current)).inserted else { continue }
