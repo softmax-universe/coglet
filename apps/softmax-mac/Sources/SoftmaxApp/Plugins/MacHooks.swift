@@ -1,10 +1,12 @@
 import AppKit
+import ApplicationServices
 import SoftmaxCore
 @preconcurrency import UserNotifications
 
 /// The system side of `MacHookTools`. Password managers are left out of what it lists and touches.
 @MainActor final class SystemMacHooks: MacHooking {
     let monitor = ScreenMonitorService()
+    private var listed = ListedWindows<AXUIElement>()
 
     func perform(_ call: MacHookCall) async -> [String: Any] {
         switch call {
@@ -38,8 +40,8 @@ import SoftmaxCore
                 ["name": app.localizedName ?? "", "bundle_id": app.bundleIdentifier ?? "",
                  "in_front": app.processIdentifier == front, "hidden": app.isHidden]
             }]
-        case .windowList: return MacWindows.list()
-        case .windowControl(let id, let title, let action): return MacWindows.control(id: id, title: title, action: action)
+        case .windowList: return MacWindows.list(&listed)
+        case .windowControl(let id, let title, let action): return MacWindows.control(id: id, title: title, action: action, listed)
         case .menus(let path, let press, let status): return MacMenus.perform(path: path, press: press, statusItems: status)
         case .clipboardRead: return Self.readClipboard(.general)
         case .shortcutsList: return await MacCommands.listShortcuts()

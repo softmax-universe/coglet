@@ -32,13 +32,17 @@ public final class ScreenMonitorService: NSObject, SCStreamOutput, SCStreamDeleg
     public var rate: Int { lock.withLock { framesPerSecond } }
 
     public func changes(seconds: TimeInterval) -> [ScreenChangeLog.Change] {
-        lock.withLock { log.since(seconds, now: Self.now()) }
+        lock.withLock {
+            log.expire(now: Self.now())
+            return log.since(seconds, now: Self.now())
+        }
     }
 
     /// Nil while not watching.
     public func latest() -> (secondsAgo: Int?, regions: Int)? {
         lock.withLock {
             guard framesPerSecond > 0 else { return nil }
+            log.expire(now: Self.now())
             guard let last = log.changes.last else { return (nil, 0) }
             return (max(0, Int(Self.now() - last.at)), last.tiles.count)
         }
@@ -92,6 +96,7 @@ public final class ScreenMonitorService: NSObject, SCStreamOutput, SCStreamDeleg
     private func follow(_ ticket: Int) async {
         var tick = 0
         while !Task.isCancelled {
+            lock.withLock { log.expire(now: Self.now()) }
             if let window = try? await metadata.activeWindowMetadata() {
                 let hidden = window.isPrivateWindow || PrivateWindowPolicy.default.isPrivate(
                     bundleID: window.appBundleID, windowTitle: window.windowTitle)

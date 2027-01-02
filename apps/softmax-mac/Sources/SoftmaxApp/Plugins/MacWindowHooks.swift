@@ -30,42 +30,44 @@ import SoftmaxCore
     }
 }
 
-/// `window.list` and `window.control`. An id is the app's process and the window's place in its list.
+/// `window.list` and `window.control`. An id stands for the Accessibility element that was listed.
 @MainActor enum MacWindows {
-    static func list() -> [String: Any] {
+    static func list(_ listed: inout ListedWindows<AXUIElement>) -> [String: Any] {
         guard AXIsProcessTrusted() else { return AXRead.denied }
         var rows: [[String: Any]] = []
+        var shown: [AXUIElement] = []
         for app in SystemMacHooks.runningApps() {
             let windows = AXRead.elements(AXRead.application(app.processIdentifier), kAXWindowsAttribute)
-            for (index, window) in windows.prefix(16).enumerated() where rows.count < 60 {
+            for window in windows.prefix(16) where rows.count < 60 {
                 let title = AXRead.title(window)
                 if PrivateWindowPolicy.default.isPrivate(bundleID: app.bundleIdentifier ?? "", windowTitle: title) { continue }
-                var row: [String: Any] = ["id": "\(app.processIdentifier):\(index)", "app": app.localizedName ?? "",
-                                          "title": title,
+                var row: [String: Any] = ["app": app.localizedName ?? "", "title": title,
                                           "minimized": AXRead.value(window, kAXMinimizedAttribute) as? Bool ?? false]
                 if let frame = frame(window) {
                     row["frame"] = ["x": Int(frame.minX), "y": Int(frame.minY),
                                     "width": Int(frame.width), "height": Int(frame.height)]
                 }
                 rows.append(row)
+                shown.append(window)
             }
         }
+        for (index, id) in listed.list(shown).enumerated() { rows[index]["id"] = id }
         return ["windows": rows]
     }
 
-    static func control(id: String, title: String, action: MacHookCall.WindowAction) -> [String: Any] {
+    static func control(id: String, title: String, action: MacHookCall.WindowAction,
+                        _ listed: ListedWindows<AXUIElement>) -> [String: Any] {
         guard AXIsProcessTrusted() else { return AXRead.denied }
-        let parts = id.split(separator: ":")
-        guard parts.count == 2, let pid = pid_t(parts[0]), let index = Int(parts[1]),
-              let app = NSRunningApplication(processIdentifier: pid), SystemMacHooks.isOpen(app) else {
-            return ["error": "NotFound"]
-        }
-        let windows = AXRead.elements(AXRead.application(pid), kAXWindowsAttribute)
-        guard windows.indices.contains(index), AXRead.title(windows[index]) == title,
+        let changed: [String: Any] = ["error": "NotFound", "note": "The windows have changed. Call window_list again."]
+        var pid: pid_t = 0
+        guard let window = listed.window(id), AXUIElementGetPid(window, &pid) == .success,
+              let app = NSRunningApplication(processIdentifier: pid), SystemMacHooks.isOpen(app),
+              AXRead.elements(AXRead.application(pid), kAXWindowsAttribute).contains(window),
+              AXRead.title(window) == title,
               !PrivateWindowPolicy.default.isPrivate(bundleID: app.bundleIdentifier ?? "", windowTitle: title) else {
-            return ["error": "NotFound", "note": "The windows have changed. Call window_list again."]
+            return changed
         }
-        let window = windows[index]
+        AXUIElementSetMessagingTimeout(window, 0.5)
         let done: Bool
         switch action {
         case .focus:

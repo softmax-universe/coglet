@@ -42,6 +42,15 @@ final class ScreenChangeLogTests: XCTestCase {
         XCTAssertEqual(log.changes.count, 1, "older than ten minutes")
     }
 
+    func testAnIdleWatchForgetsWhatIsTooOld() {
+        var log = ScreenChangeLog()
+        log.setFront((app: "Editor", title: "secret.txt"), at: 0)
+        log.expire(now: ScreenChangeLog.keptFor)
+        XCTAssertEqual(log.changes.count, 1)
+        log.expire(now: ScreenChangeLog.keptFor + 1)
+        XCTAssertEqual(log.changes, [], "no new change was needed")
+    }
+
     func testNothingIsNotedWhileAPrivateWindowIsInFront() {
         var log = ScreenChangeLog()
         log.setFront(nil, at: 0)

@@ -72,6 +72,7 @@ public struct ScreenChangeLog: Sendable {
 
     /// The first frame is the baseline and records nothing.
     public mutating func add(_ hashes: [UInt64], at: TimeInterval) {
+        expire(now: at)
         guard !isPrivate, !hashes.isEmpty else { return }
         defer { previous = hashes }
         guard previous.count == hashes.count else { return }
@@ -88,8 +89,13 @@ public struct ScreenChangeLog: Sendable {
 
     private mutating func append(_ change: Change) {
         changes.append(change)
-        changes.removeAll { change.at - $0.at > Self.keptFor }
+        expire(now: change.at)
         if changes.count > Self.capacity { changes.removeFirst(changes.count - Self.capacity) }
+    }
+
+    /// Forgets what is too old. An idle screen brings no new change, so the monitor calls this too.
+    public mutating func expire(now: TimeInterval) {
+        changes.removeAll { now - $0.at > Self.keptFor }
     }
 
     /// Changes of the last `seconds`, newest last.
