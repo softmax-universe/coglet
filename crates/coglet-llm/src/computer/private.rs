@@ -30,6 +30,19 @@ pub const TOOLS: [&str; 8] = [
     "applescript.unread_mail",
     FILES,
 ];
+/// Tools whose answer holds what is in the person's files, terminal or apps. Kept apart from
+/// `TOOLS`: they stay refused after a stranger's message, which `TOOLS` are not.
+pub const COMPUTER_READERS: [&str; 9] = [
+    "fs.read",
+    "fs.list",
+    "fs.search",
+    "fs.stat",
+    "shell.exec",
+    "shell.start",
+    "shell.read",
+    "shell.write",
+    "applescript.run",
+];
 pub const REFUSED: &str = "Not available in a turn that has read private app data, file names, the calendar or an account. The person can ask for it next, with the words to use.";
 
 /// Whether this result put private words in front of the model. An error holds none.
@@ -37,7 +50,9 @@ pub fn read(capability: &str, result: &Value) -> bool {
     if result.get("error").is_some() {
         return false;
     }
-    TOOLS.contains(&capability) || read_untrusted_display(capability, result)
+    TOOLS.contains(&capability)
+        || COMPUTER_READERS.contains(&capability)
+        || read_untrusted_display(capability, result)
 }
 
 /// Whether this result came from stranger-authored external messages or untrusted display

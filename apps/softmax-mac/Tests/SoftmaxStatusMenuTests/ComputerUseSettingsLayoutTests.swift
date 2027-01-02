@@ -39,8 +39,8 @@ import XCTest
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
 
-        // Screen & Monitoring can be used, so it and Automation offer their System Settings pane.
-        let buttons = ["screen_recording", "automation"].map { "computeruse.\($0).button" }
+        // Each switch that can be used and needs a grant offers its System Settings pane.
+        let buttons = ["screen_recording", "full_disk_access", "automation"].map { "computeruse.\($0).button" }
         let toggles = ComputerUseCapability.allCases.map { "computeruse.\($0.rawValue).toggle" }
         for id in toggles + buttons {
             let frame = try XCTUnwrap(frames[id], "\(context) \(id)")
@@ -52,6 +52,6 @@ import XCTest
             let toggle = try XCTUnwrap(frames["computeruse.\(capability.rawValue).toggle"], context)
             XCTAssertTrue(row.insetBy(dx: -1, dy: -1).contains(toggle), "\(context) \(capability)")
         }
-        XCTAssertNil(frames["computeruse.full_disk_access.button"], "no grant is offered for a locked switch")
+        XCTAssertNil(frames["computeruse.accessibility.button"], "no grant is offered for a locked switch")
     }
 }

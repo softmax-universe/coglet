@@ -20,7 +20,7 @@ struct ManualPermissionGuide: Equatable {
         explanation: "Control will need Accessibility. Input Monitoring is optional, for watching the keyboard.",
         privacyPane: "Privacy_Accessibility")
     static let fullDiskAccess = Self(id: "full_disk_access", button: "Open Full Disk Access Settings",
-        explanation: "Reading Mail, Messages and other protected folders will need Full Disk Access.",
+        explanation: "Reading Mail, Messages and other protected folders needs Full Disk Access.",
         privacyPane: "Privacy_AllFiles")
     static let automation = Self(id: "automation", button: "Open Automation Settings",
         explanation: "macOS asks the first time Softmax controls an app. Change the answers under Automation.",

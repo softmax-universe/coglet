@@ -420,8 +420,13 @@ a failed start. It is not an idle health probe.
 ## Computer Use
 
 Settings → Permissions → **Computer Use** has one local switch for each kind of computer control. All
-are off until the person turns them on, and no tool or guest can turn them. Only **Screen &
-Monitoring** has a tool so far, `screen.capture`; the other switches stay locked until theirs arrive.
+are off until the person turns them on, and no tool or guest can turn them. Switches without a tool
+stay locked. **Screen & Monitoring** offers `screen.capture`; **Shell & Terminal** `shell.*`; **Files**
+`fs.*`; **AppleScript & App Automation** `applescript.run`. The last three act as the person, with no
+sandbox and no question for each call. A turn that has read files, terminal or script
+output cannot use the planner's web or browser tools afterwards. That does not stop a command or
+script from using the network itself. The AppleScript plugin's own switch (fixed scripts) does not
+allow `applescript.run`.
 The switch is separate from *Allow on-demand screen capture*, which turning it on does not change.
 A screenshot leaves out Softmax's windows, password managers and windows marked private, is refused
 while such a window is in front, and is sent to the model as a JPEG of at most 350 KB. At most 30 are

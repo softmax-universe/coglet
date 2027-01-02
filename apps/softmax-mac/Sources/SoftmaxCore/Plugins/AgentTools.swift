@@ -8,7 +8,7 @@ public enum AgentToolName {
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + ImageGenerationCore.toolNames + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool, FileFindCore.findTool]
         + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + MediaGenerationCore.toolNames + WebTools.names
-        + [ScreenCaptureCore.toolName]
+        + [ScreenCaptureCore.toolName] + ComputerTools.names
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -29,6 +29,8 @@ public enum AgentToolName {
                 calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, files: FileSearching, appleScript: AppleScriptControlling? = nil,
                 windows: WindowArranging? = nil, media: MediaGenerationCore? = nil, web: (any WebReading)? = nil,
                 screen: (any ScreenShooting)? = nil,
+                shell: (any ComputerExecuting)? = nil, fileSystem: (any ComputerExecuting)? = nil,
+                script: (any ComputerExecuting)? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -61,6 +63,13 @@ public enum AgentToolName {
         }
         if let screen {
             do { try register(ScreenCaptureCore.toolSet(shooter: screen)) } catch { assertionFailure("\(error)") }
+        }
+        var computer: [PluginToolSet] = []
+        if let shell { computer.append(ComputerTools.shell(shell)) }
+        if let fileSystem { computer.append(ComputerTools.files(fileSystem)) }
+        if let script { computer.append(ComputerTools.script(script)) }
+        for set in computer {
+            do { try register(set) } catch { assertionFailure("\(error)") }
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }
