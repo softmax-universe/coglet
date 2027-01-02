@@ -62,8 +62,9 @@ class GuidedPermissionsTests(unittest.TestCase):
             return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
         luminance = sum(w * linear(c) for w, c in zip((.2126, .7152, .0722), (.25, .20, .65)))
         self.assertGreaterEqual(1.05 / (luminance + .05), 4.5)
-        source = (APP / "PermissionsSettings.swift").read_text()
-        self.assertIn("Color(red: 0.25, green: 0.20, blue: 0.65)", source)
+        self.assertIn(".modifier(SettingsProminentButton())", (APP / "PermissionsSettings.swift").read_text())
+        source = (APP / "SettingsRowText.swift").read_text()
+        self.assertIn("Color(.sRGB, red: 0.25, green: 0.20, blue: 0.65, opacity: 1)", source)
         self.assertIn(".foregroundStyle(.white)", source)
 
     def test_command_selection_targets_current_permission_action(self):
