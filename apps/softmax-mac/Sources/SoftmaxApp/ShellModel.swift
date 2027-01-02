@@ -237,6 +237,8 @@ final class ShellModel: ObservableObject {
                     self?.reconcileHubRuntime(force: true)
                 }
                 supervisor.faceElsewhere = { [weak self] in self?.faceHost.setElsewhere($0) }
+                supervisor.appearanceChanged = { [weak self] in self?.bearAppearanceReader.appearanceChanged() }
+                supervisor.cogoraConnected = { [weak self] in self?.bearAppearanceReader.hubStreamConnected = $0 }
                 localHubSupervisor = supervisor
                 let toolSnapshot = agentToolSnapshot
                 observeAgentToolPlugins()

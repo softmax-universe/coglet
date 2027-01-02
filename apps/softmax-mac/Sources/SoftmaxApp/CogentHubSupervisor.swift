@@ -28,6 +28,10 @@ import SoftmaxCore
     var paired: ((HubPairing?) -> Void)?
     /// Whether another face has the person, as the hub's face arbitration says.
     var faceElsewhere: ((Bool) -> Void)?
+    /// Cogora says that the person's appearance changed.
+    var appearanceChanged: (() -> Void)?
+    /// Whether the hub has a stream to Cogora that reports appearance changes.
+    var cogoraConnected: ((Bool) -> Void)?
     private var awaitingPairing = false
 
     init(executable: URL, root: URL, signInSession: SoftmaxSignInSession? = nil) {
@@ -115,8 +119,9 @@ import SoftmaxCore
             reader = Task { [weak self] in
                 for await data in lines {
                     guard let self, self.generation == current, !Task.isCancelled else { return }
-                    // Face reports share the pipe and may come before the pairing.
+                    // Face and Cogora reports share the pipe and may come before the pairing.
                     if let elsewhere = Self.faceReport(data) { self.faceElsewhere?(elsewhere); continue }
+                    if self.cogoraReport(data) { continue }
                     guard self.awaitingPairing else { continue }
                     guard let pairing = try? Self.bootstrap(data, device: device) else {
                         self.child?.terminate(); return
@@ -192,12 +197,23 @@ import SoftmaxCore
         default: return nil
         }
     }
+    /// Passes on a report about Cogora; false when the line is something else.
+    private func cogoraReport(_ data: Data) -> Bool {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return false }
+        if object["appearance"] == "changed" { appearanceChanged?(); return true }
+        switch object["cogora"] {
+        case "connected": cogoraConnected?(true)
+        case "disconnected": cogoraConnected?(false)
+        default: return false
+        }
+        return true
+    }
     private func exited(_ current: UInt64) {
         guard generation == current else { return }
         if awaitingPairing { failedStarts += 1; awaitingPairing = false }
         reader?.cancel(); reader = nil; child = nil
         try? lifeline?.close(); lifeline = nil
-        schedule(current); faceElsewhere?(false); paired?(nil)
+        schedule(current); faceElsewhere?(false); cogoraConnected?(false); paired?(nil)
     }
     private func schedule(_ current: UInt64) {
         retry?.cancel()
@@ -228,7 +244,7 @@ import SoftmaxCore
         try? lifeline?.close(); lifeline = nil
         tokenServer?.stop(); tokenServer = nil
         child = nil; device = nil; face = nil; failedStarts = 0; awaitingPairing = false
-        faceElsewhere?(false); paired?(nil)
+        faceElsewhere?(false); cogoraConnected?(false); paired?(nil)
     }
 
     /// Whether what is said here also goes to the person's cogent on Cogora, and what they said

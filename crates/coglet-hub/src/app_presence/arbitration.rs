@@ -25,7 +25,7 @@ impl Participation {
         let (stop, stopping) = oneshot::channel();
         Self {
             stop: Some(stop),
-            task: tokio::spawn(watch(settings, Face::to_app(), stopping)),
+            task: tokio::spawn(watch(settings, App::to_app(), stopping)),
         }
     }
     pub async fn shutdown(mut self) {
@@ -48,36 +48,46 @@ impl Drop for Participation {
     }
 }
 
-/// Tells the app that runs this hub when another face has the person, so that it stops
-/// drawing, listening and speaking. Only changes are said.
-struct Face {
-    say: Box<dyn FnMut(bool) + Send>,
+/// Tells the app that runs this hub what Cogora says: when another face has the person, so
+/// that it stops drawing, listening and speaking (only changes are said), that the appearance
+/// changed, and whether the stream that reports such changes is up.
+struct App {
+    say: Box<dyn FnMut(Value) + Send>,
     quiet: bool,
 }
-impl Face {
-    fn new(say: impl FnMut(bool) + Send + 'static) -> Self {
+impl App {
+    fn new(say: impl FnMut(Value) + Send + 'static) -> Self {
         Self {
             say: Box::new(say),
             quiet: false,
         }
     }
-    /// One line on stdout, a pipe that only the app holds. `local` leaves the app to itself.
+    /// One line on stdout, a pipe that only the app holds.
     fn to_app() -> Self {
-        Self::new(|quiet| {
-            let face = if quiet { "quiet" } else { "local" };
+        Self::new(|line| {
             let mut out = std::io::stdout().lock();
-            let _ = writeln!(out, "{}", json!({"face":face})).and_then(|()| out.flush());
+            let _ = writeln!(out, "{line}").and_then(|()| out.flush());
         })
     }
+    /// `local` leaves the app to itself.
     fn quiet(&mut self, quiet: bool) {
         if self.quiet != quiet {
             self.quiet = quiet;
-            (self.say)(quiet);
+            let face = if quiet { "quiet" } else { "local" };
+            (self.say)(json!({"face":face}));
         }
+    }
+    fn appearance_changed(&mut self) {
+        (self.say)(json!({"appearance":"changed"}));
+    }
+    /// `connected` is only said of a Cogora that pushes appearance changes: the app then
+    /// stops polling for them.
+    fn cogora(&mut self, state: &str) {
+        (self.say)(json!({"cogora":state}));
     }
 }
 
-async fn watch(settings: Settings, mut face: Face, mut stop: oneshot::Receiver<()>) {
+async fn watch(settings: Settings, mut app: App, mut stop: oneshot::Receiver<()>) {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -120,7 +130,7 @@ async fn watch(settings: Settings, mut face: Face, mut stop: oneshot::Receiver<(
                         &settings.url,
                         &auth,
                         &mut stream,
-                        &mut face,
+                        &mut app,
                         &mut stop,
                     );
                     if ended.await.is_ok() {
@@ -198,10 +208,10 @@ fn hex32(v: &Value) -> Option<&str> {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
-fn supported(v: &Value) -> bool {
+fn supported(v: &Value, feature: &str) -> bool {
     v["features"]
         .as_array()
-        .is_some_and(|a| a.iter().any(|v| v == "face-arbitration-v1"))
+        .is_some_and(|a| a.iter().any(|v| v == feature))
 }
 
 #[derive(Default)]
@@ -273,7 +283,21 @@ async fn session(
     base: &str,
     auth: &AuthHeader,
     events: &mut Events,
-    face: &mut Face,
+    app: &mut App,
+    stop: &mut oneshot::Receiver<()>,
+) -> Result<(), ()> {
+    let result = follow(client, base, auth, events, app, stop).await;
+    // However the session ended, nothing reports changes to the app from here on.
+    app.cogora("disconnected");
+    result
+}
+
+async fn follow(
+    client: &reqwest::Client,
+    base: &str,
+    auth: &AuthHeader,
+    events: &mut Events,
+    app: &mut App,
     stop: &mut oneshot::Receiver<()>,
 ) -> Result<(), ()> {
     let registered = tokio::select! {
@@ -289,12 +313,15 @@ async fn session(
         url: format!("{base}/v1/runtimes/{id}/frames"),
         auth,
     };
-    let mut joining = supported(&registered);
+    if supported(&registered, "appearance-v1") {
+        app.cogora("connected");
+    }
+    let mut joining = supported(&registered, "face-arbitration-v1");
     if joining {
         post.send(json!([{"type":"face_join","peer_key":"00000000000000000000000000000000","face_kind":"mac_app"}])).await?;
     }
     // Until its first winning reply this enrolled Mac has no lease to act on.
-    face.quiet(joining);
+    app.quiet(joining);
     let mut generation: Option<String> = None;
     let mut lease = Lease::default();
     let mut next = Instant::now();
@@ -307,7 +334,7 @@ async fn session(
         lease.expire(now);
         // From the first snapshot on, only a lease of our own lets this Mac's face act.
         if lease.revision > 0 {
-            face.quiet(lease.until.is_none());
+            app.quiet(lease.until.is_none());
         }
         if lease.pending.is_some_and(|sent| now >= sent + REPLY)
             || joined_by.is_some_and(|by| now >= by)
@@ -327,9 +354,10 @@ async fn session(
                         generation = Some(g.to_owned()); joining = false; joined_by = None;
                         next = Instant::now();
                     }
-                    Some("face_refused") if joining => { joining = false; joined_by = None; face.quiet(false); }
+                    Some("face_refused") if joining => { joining = false; joined_by = None; app.quiet(false); }
                     Some("face_state") => if let Some(g) = &generation
                         && lease.state(&v, Instant::now(), g).is_err() { break Err(()) },
+                    Some("appearance") => app.appearance_changed(),
                     Some("error") => break Err(()),
                     _ => {}
                 }
@@ -346,7 +374,7 @@ async fn session(
         }
     };
     // Without a connection the app is on its own again.
-    face.quiet(false);
+    app.quiet(false);
     // Network failures use the same cleanup; a failed leave never keeps a dead
     // connection alive. The next session never reuses this lease or generation.
     if let Some(g) = generation {
