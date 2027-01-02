@@ -51,6 +51,19 @@ pub fn diagnose(digest: &AuditDigest) -> Vec<Finding> {
     }
 
     // 2. Latency axis
+    if digest.turns >= 3 && digest.p50_ms > 3_000 {
+        findings.push(Finding {
+            dedup_key: "cogent-opt:coglet:high-turn-p50".into(),
+            lane: "coglet".into(),
+            axis: "latency".into(),
+            title: "Reduce turn latency (p50 > 3000ms)".into(),
+            summary: format!(
+                "p50 {}ms, p95 {}ms, p50 prep {}ms over {} turns",
+                digest.p50_ms, digest.p95_ms, digest.p50_prep_ms, digest.turns
+            ),
+        });
+    }
+
     if digest.cogent_late >= 2 {
         findings.push(Finding {
             dedup_key: "cogent-opt:softmax-app:cogent-late".into(),

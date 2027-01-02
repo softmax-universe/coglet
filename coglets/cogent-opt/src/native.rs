@@ -31,6 +31,8 @@ struct NativeTurn {
     ms: u32,
     prep_ms: u32,
     cogent: String,
+    #[serde(default)]
+    cogent_sync: Option<String>,
     steps: Vec<Step>,
     app_version: String,
     #[serde(default)]
@@ -68,6 +70,7 @@ impl NativeTurn {
             && self.kind == "turn_log"
             && code(&self.route)
             && code(&self.cogent)
+            && self.cogent_sync.as_deref().is_none_or(code)
             && version(&self.app_version)
             && self.extension_version.as_deref().is_none_or(version)
             && self.prep_ms <= self.ms
@@ -91,6 +94,7 @@ impl NativeTurn {
             outcome: outcome.into(),
             ms: self.ms.into(),
             prep_ms: self.prep_ms.into(),
+            cogent_sync: self.cogent_sync,
             tool_errors: self
                 .steps
                 .into_iter()
@@ -227,8 +231,13 @@ pub fn coverage(
     let fresh = c.stream_present
         && c.ingested_at_us
             .is_some_and(|at| at <= cx.now && cx.now - at <= audit_interval_us.saturating_mul(2));
+    let sync = if state.observations.iter().any(|r| r.cogent_sync.is_some()) {
+        ""
+    } else {
+        ",cogent_sync"
+    };
     let summary = format!(
-        "Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape,cogent_sync",
+        "Native stream={} ingest_fresh={} accepted={} gaps={} rejected={}; unavailable: turn_age,prompt_bytes,model_rounds,reply_class,heard_shape{sync}",
         c.stream_present, fresh, c.accepted, c.sequence_gaps, c.rejected
     );
     // Compare in the stored form: the journal scrubs and bounds summaries.
