@@ -8,7 +8,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const base = new URL("../", import.meta.url);
 const runtime = `
   export const cogora = location.origin, check = () => {}, reconnect = () => {};
-  export const leaveFace = () => {}, joinFace = () => {}, watchFace = () => {};
+  export const leaveFace = () => {}, joinFace = () => {}, watchFace = () => {}; export const watchConnect = () => () => {}, watchAppearance = () => () => {};
   export const registerPageAdapter = () => false;
   export function watch(tell) {
     window.watched = (window.watched ?? 0) + 1;

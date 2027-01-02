@@ -27,6 +27,7 @@ export function settings({ navigate, renamed = () => {} }) {
   $("cogent-tabs").append(tab);
   const invalid = new Set();
   let owner, epoch = 0, loaded, draft = blank(), current, busy = false, uncertain = false;
+  let mutation = 0; // Newer reads and writes make an older background read worthless.
   const available = () => !!owner && !panel.hidden && !document.hidden;
   const changed = () => loaded && fields.filter(key => draft[key] !== loaded[key]);
   const say = text => { $("settings-status").textContent = text; };
@@ -35,7 +36,9 @@ export function settings({ navigate, renamed = () => {} }) {
       const input = $(`setting-${key}`);
       if (!invalid.has(key)) input.removeAttribute("aria-invalid");
       if (invalid.has(key)) continue;
-      if (key === "memory_paused") input.checked = draft[key]; else input.value = draft[key];
+      // Writing an unchanged value could still disturb somebody who types.
+      const property = key === "memory_paused" ? "checked" : "value";
+      if (input[property] !== draft[key]) input[property] = draft[key];
       input.disabled = busy || !loaded || uncertain;
     }
     $("settings-save").disabled = busy || !loaded || !changed().length || !!current || uncertain || invalid.size > 0;
@@ -46,17 +49,18 @@ export function settings({ navigate, renamed = () => {} }) {
   function session(who) {
     const next = who?.state === "account" ? who.cogent : undefined;
     if (next === owner) return;
-    owner = next; epoch++; invalid.clear(); loaded = current = undefined; draft = blank(); busy = uncertain = false;
+    owner = next; epoch++; mutation++; invalid.clear(); loaded = current = undefined; draft = blank(); busy = uncertain = false;
     tab.hidden = !owner;
     if (!owner && !panel.hidden) navigate("talk");
     say(""); paint();
   }
   // Cookie identity may change in another tab while a request is held. Check on both
   // sides of each operation as well as handling the runtime's sign-out notification.
-  async function identity(run) {
+  async function identity(run, background) {
     const response = await fetch("/v1/connect", { credentials: "same-origin", headers });
     if (run !== epoch) return false;
-    if (!response.ok) { session(undefined); return false; }
+    // A passing failure of a read that nobody asked for must not drop what the person wrote.
+    if (!response.ok) { if (!background || [401, 403].includes(response.status)) session(undefined); return false; }
     const who = await response.json();
     if (run !== epoch) return false;
     if (who.state !== "account" || who.cogent !== owner) { session(undefined); return false; }
@@ -69,24 +73,32 @@ export function settings({ navigate, renamed = () => {} }) {
     if (response.status !== 200 && response.status !== 409) throw new Error(errors[response.status] ?? `Settings request failed (${response.status}).`);
     return { status: response.status, value: supported(await response.json()) };
   }
-  async function refresh() {
+  /** In the background, after a change elsewhere, nothing is disabled and nothing of the
+   *  person's is replaced. An uncertain save stays theirs to look into. */
+  async function refresh({ background = false, revision } = {}) {
     if (!available() || busy) return false;
-    const run = epoch; busy = true; say("Loading settings…"); paint();
+    if (background && (uncertain || (revision !== undefined && loaded?.revision >= revision))) return false;
+    const run = epoch, mine = ++mutation;
+    const stale = () => run !== epoch || (background && (mine !== mutation || busy || uncertain));
+    if (!background) { busy = true; say("Loading settings…"); paint(); }
     try {
-      if (!await identity(run)) return false;
+      if (!await identity(run, background) || stale()) return false;
       const { value } = await request("GET");
-      if (run !== epoch || !await identity(run)) return false;
+      if (stale() || !await identity(run, background) || stale()) return false;
+      if (background && loaded && value.revision <= (current ?? loaded).revision) return false;
       if (loaded && changed().length) {
         current = value;
         say("Current settings fetched. Your draft is still here. Reconcile before saving.");
       } else {
+        const news = !background || !loaded || !!current;
         loaded = value; draft = Object.fromEntries(fields.map(key => [key, value[key]])); current = undefined;
-        renamed(value.name); say("Settings loaded.");
+        renamed(value.name); if (news) say("Settings loaded.");
       }
       uncertain = false;
+      if (background) paint();
       return true;
-    } catch (error) { if (run === epoch) say(error.message); return false; }
-    finally { if (run === epoch) { busy = false; paint(); } }
+    } catch (error) { if (run === epoch && !background) say(error.message); return false; }
+    finally { if (run === epoch && !background) { busy = false; paint(); } }
   }
   function edit(key, value) {
     if (!available() || busy || !loaded || uncertain || !fields.includes(key)) return false;
@@ -114,7 +126,7 @@ export function settings({ navigate, renamed = () => {} }) {
     if (bytes(JSON.stringify({ ...loaded, ...patch })) > 8192 || bytes(JSON.stringify(body)) > 16384) {
       say("Settings are too large to save."); return false;
     }
-    const run = epoch; busy = true; say("Saving…"); paint();
+    const run = epoch; mutation++; busy = true; say("Saving…"); paint();
     let sent = false;
     try {
       if (!await identity(run)) return false;

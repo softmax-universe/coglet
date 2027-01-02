@@ -5,6 +5,8 @@ use serde_json::Value;
 use std::sync::{Arc, atomic::AtomicBool};
 pub(super) struct TurnRequest<'a> {
     pub(super) target: &'a str,
+    /// Whether the planner serves the turn: the Mac's own, or an App Bridge's.
+    pub(super) planner: bool,
     pub(super) turn: &'a str,
     pub(super) text: &'a str,
     /// The person's original text or transcript, before any cleanup.

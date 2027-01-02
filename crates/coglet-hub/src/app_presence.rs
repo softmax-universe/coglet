@@ -8,6 +8,7 @@ mod place;
 pub use place::{PlaceDescription, domain_badge};
 mod bridge;
 pub use bridge::Bridge;
+mod app_bridges;
 mod resources;
 pub use resources::AdapterResource;
 mod chrome;

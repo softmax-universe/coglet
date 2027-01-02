@@ -11,7 +11,7 @@ continue to work unchanged.
 
 The native reader accepts only the closed native `turn_log` schema plus the
 host-assigned positive `seq`: route, outcome (`ok`, `error`, `cancelled`,
-`timeout`), unsigned 32-bit ms/prep_ms, cogent, at most 64 steps (tool, nullable
+`timeout`), unsigned 32-bit ms/prep_ms, cogent, optional cogent_sync, at most 64 steps (tool, nullable
 error, ms), app_version and extension_version. Code fields are 1–64 lowercase
 ASCII letters/digits/`_.-`; versions start with a digit. Preparation cannot
 exceed total latency. Unknown fields and raw content are rejected. Native `ok`
@@ -28,11 +28,18 @@ stream presence, ingestion freshness, accepted records, gaps and the lines
 rejected in the current tail, once a
 stream has been seen. Unchanged coverage repeats every twelve audit intervals.
 Native records have **no turn timestamp**: ingestion freshness does not prove
-original turn age. Turn age, prompt bytes, model rounds, reply class, heard
-shape and cogent synchronization are explicitly unavailable. A replay does not
+original turn age. Turn age, prompt bytes, model rounds, reply class and heard
+shape are explicitly unavailable, as is cogent synchronization while no held
+observation carries `cogent_sync`. A replay does not
 refresh ingestion time. Audit, helper diagnosis and patch baselines use only
 observations from the last two audit intervals of logical time, never future
 ones; there is no stale baseline fallback. This is sampled source coverage, not all-app coverage.
+
+## Latency findings
+
+An audit of at least three recent turns with a p50 above 3000ms files one
+`coglet` latency finding with p50, p95, p50 preparation time and the turn count.
+Two or more `cogent_sync: "late"` turns file the separate catch-up finding.
 
 ## Structured audit summaries
 
