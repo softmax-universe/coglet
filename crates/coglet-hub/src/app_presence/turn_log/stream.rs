@@ -239,8 +239,16 @@ mod tests {
             assert_eq!(out["cogent"], "default");
             assert_eq!(out["cogent_sync"], sent, "{raw}");
         }
-        assert!(summary(&body(json!({"route": "computer"}), vec![])).get("cogent_sync").is_none());
-        assert!(summary(&body(json!({"cogent": 123}), vec![])).get("cogent_sync").is_none());
+        assert!(
+            summary(&body(json!({"route": "computer"}), vec![]))
+                .get("cogent_sync")
+                .is_none()
+        );
+        assert!(
+            summary(&body(json!({"cogent": 123}), vec![]))
+                .get("cogent_sync")
+                .is_none()
+        );
     }
 
     #[test]
