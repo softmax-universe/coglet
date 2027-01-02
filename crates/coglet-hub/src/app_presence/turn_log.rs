@@ -367,6 +367,7 @@ fn reads_private(step: &Value) -> bool {
         PRIVATE.contains(&t)
             || super::media::handles(t)
             || coglet_llm::computer::private::TOOLS.contains(&t)
+            || coglet_llm::computer::private::SCREEN_TEXT.contains(&t)
     })
 }
 

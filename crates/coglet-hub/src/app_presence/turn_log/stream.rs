@@ -6,6 +6,7 @@ use super::{Body, Value, json};
 /// Tools reported by name. Any other is `other`.
 const TOOLS: &[&str] = &[
     "apps.launch",
+    "apps.list",
     "apps.quit",
     "applescript.create_note",
     "applescript.finder_selection",
@@ -46,12 +47,17 @@ const TOOLS: &[&str] = &[
     "browser.watch",
     "browser.watches",
     "calendar.events",
+    "clipboard.read",
     "clipboard.write",
     "context.now",
     "files.find",
     "github.notifications",
     "gmail.search",
+    "macos.menus",
+    "macos.notify",
     "macos.open_file",
+    "macos.shortcuts",
+    "macos.spotlight",
     "media.edit_image",
     "media.generate_audio",
     "media.generate_image",
@@ -63,6 +69,10 @@ const TOOLS: &[&str] = &[
     "reminders.list",
     "reminders.set",
     "screen.active_window",
+    "screen.diff",
+    "screen.watch_start",
+    "screen.watch_status",
+    "screen.watch_stop",
     "skills.read",
     "slack.search",
     "system.battery_disk",
@@ -72,6 +82,8 @@ const TOOLS: &[&str] = &[
     "web.search_images",
     "web.search_videos",
     "window.arrange",
+    "window.control",
+    "window.list",
 ];
 
 /// Error codes reported by name. Any other error is `tool_error`.
