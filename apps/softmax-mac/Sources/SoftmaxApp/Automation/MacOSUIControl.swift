@@ -18,12 +18,9 @@ import SoftmaxCore
     var currentTurn: () -> String? = { nil }
     /// Cancels that turn and what it queued.
     var onPanic: () -> Void = {}
-
     init() { hud.stop = { [weak self] in self?.panic() } }
-
     func activate() {}
     func deactivate() { end() }
-
     func panic() {
         stoppedTurn = currentTurn()
         // A call that names no turn cannot be told apart, so all are refused for a moment.
@@ -31,15 +28,12 @@ import SoftmaxCore
         end()
         onPanic()
     }
-
     private func end() {
         idle?.cancel()
         interlock?.stop()
         interlock = nil
         hud.hide()
     }
-
-    // MARK: - Reading
 
     private func pid(of bundleID: String?) throws -> pid_t {
         if let bundleID {
@@ -52,9 +46,7 @@ import SoftmaxCore
         return front
     }
 
-    func snapshot(app: String?) async throws -> AXSnapshot {
-        try await reader.snapshot(pid: pid(of: app))
-    }
+    func snapshot(app: String?) async throws -> AXSnapshot { try await reader.snapshot(pid: pid(of: app)) }
 
     private static func answer(_ snapshot: AXSnapshot, _ nodes: [AXElementNode], cut: Bool) -> [String: Any] {
         let bounded = AXTree.bounded(nodes)
@@ -88,8 +80,6 @@ import SoftmaxCore
         } catch { return Self.failure(error) }
     }
 
-    // MARK: - Acting
-
     /// Opens or keeps the take-back watch and the pill, and waits while the person is busy.
     private func begin(_ summary: String) async throws -> MacOSUIInterlock {
         let turn = currentTurn()
@@ -107,7 +97,7 @@ import SoftmaxCore
         }
         hud.show(summary, watching: watching)
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while active.mustYield {
+        while !active.startStep() {
             guard ContinuousClock.now < deadline else { throw AXRefusal("UserActive") }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -128,9 +118,8 @@ import SoftmaxCore
         defer { settleSoon() }
         do {
             let interlock = try await begin(action == "AXSetValue" ? "set value" : String(action.dropFirst(2)).lowercased())
-            let mark = interlock.mark
             if let frame = await reader.frame(of: element) { hud.highlight(frame) }
-            try await reader.perform(element, action: action, value: value, interlock: interlock, since: mark)
+            try await reader.perform(element, action: action, value: value, interlock: interlock)
             return ["done": action]
         } catch { return Self.failure(error) }
     }

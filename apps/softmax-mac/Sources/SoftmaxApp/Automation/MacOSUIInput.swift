@@ -10,7 +10,6 @@ extension MacOSUIControl {
     ]
     /// Longer text is pasted.
     static let pasteThreshold = 1000
-
     func perform(_ step: UIStep, _ interlock: MacOSUIInterlock, reader: MacOSAXReader,
                  start: CGPoint?, end: CGPoint?) async throws {
         guard let source = CGEventSource(stateID: .privateState) else { throw AXRefusal("Unavailable") }
@@ -44,7 +43,6 @@ extension MacOSUIControl {
             }
             try await reader.checkKeyboard(frontmost: front)
         }
-
         switch step.action {
         case .move:
             guard let start else { throw AXRefusal("Unavailable") }

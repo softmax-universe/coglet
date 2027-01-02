@@ -9,8 +9,7 @@ import SwiftUI
     var stop: () -> Void = {}
 
     func show(_ action: String, watching: Bool) {
-        let pill = MacOSStopPill(text: Self.text(action, watching: watching),
-                                 stop: { [weak self] in self?.stop() })
+        let pill = MacOSStopPill(text: Self.text(action, watching: watching), stop: { [weak self] in self?.stop() })
         // An earlier ring must not be what the next hit test finds.
         overlay.clear()
         let host = FirstMouseHostingView(rootView: pill.modifier(SoftmaxTheme(paintsBackground: false)))
@@ -66,7 +65,6 @@ struct MacOSStopPill: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Color(nsColor: .windowBackgroundColor), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.35)))
-        .padding(2)
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.35))).padding(2)
     }
 }

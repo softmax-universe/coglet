@@ -1,14 +1,11 @@
 import XCTest
 @testable import SoftmaxCore
-
 @MainActor final class UIControlTests: XCTestCase {
-    private let nodes = [
-        AXElementNode(id: "e1.1", role: "AXWindow", title: "Draft"),
+    private let nodes = [AXElementNode(id: "e1.1", role: "AXWindow", title: "Draft"),
         AXElementNode(id: "e1.2", role: "AXButton", title: "Send message"),
         AXElementNode(id: "e1.3", role: "AXButton", label: "Send"),
         AXElementNode(id: "e1.4", role: "AXTextField", identifier: "recipient", frame: CGRect(x: 1, y: 2, width: 3, height: 4))
     ]
-
     func testQueryRanksExactThenPrefixAndFiltersByRole() {
         XCTAssertEqual(AXTree.query(nodes, text: "send", role: nil).map(\.id), ["e1.3", "e1.2"])
         XCTAssertEqual(AXTree.query(nodes, text: "MESSAGE send", role: "button").map(\.id), ["e1.2"])
@@ -17,7 +14,6 @@ import XCTest
         XCTAssertEqual(AXTree.query(nodes, text: "send", role: nil, limit: 1).map(\.id), ["e1.3"])
         XCTAssertTrue(AXTree.query(nodes, text: "delete", role: nil).isEmpty)
     }
-
     func testTheTreeIsBoundedAndCompact() throws {
         let all = AXTree.bounded(nodes)
         XCTAssertFalse(all.truncated)
@@ -27,7 +23,6 @@ import XCTest
         XCTAssertTrue(many.truncated)
         XCTAssertLessThan(try JSONSerialization.data(withJSONObject: many.nodes).count, 60_000)
     }
-
     func testSecurePromptsSecureInputAndSoftmaxAreAlwaysRefused() {
         func refusal(_ id: String?, own: Bool = false, secure: Bool = false) -> String? {
             UIControlPolicy.refusal(bundleID: id, isSoftmaxProcess: own, secureInput: secure)
@@ -43,7 +38,6 @@ import XCTest
         // Unsigned development apps, the menu bar and the Dock are ordinary targets.
         for id in [nil, "com.apple.dock", "com.apple.systemuiserver", "dev.local.build"] { XCTAssertNil(refusal(id)) }
     }
-
     func testAFailedReadNeverPassesForAnEmptyOne() {
         func title(_ window: AXWindowFacts, decides: Bool = true) -> String? {
             UIControlPolicy.windowTitle(window, titleDecides: decides)
@@ -54,7 +48,6 @@ import XCTest
         XCTAssertNil(title(.title(.absent)))
         XCTAssertNil(title(.unknown))
         XCTAssertEqual(title(.unknown, decides: false), "")
-
         func refusal(_ role: AXRead<String>, _ subrole: AXRead<String> = .absent,
                      _ protected: AXRead<Bool> = .absent) -> String? {
             UIControlPolicy.contentRefusal(role: role, subrole: subrole, protected: protected)
@@ -67,7 +60,6 @@ import XCTest
         XCTAssertEqual(refusal(.value("AXTextField"), .value("AXSecureTextField")), "SecureField")
         XCTAssertEqual(refusal(.value("AXTextField"), .absent, .value(true)), "SecureField")
     }
-
     func testOwnEventsAreIgnoredAndOnlyTwoEscapesStop() {
         var state = InputInterlockState()
         let tag = InputInterlockState.syntheticTag
@@ -81,7 +73,6 @@ import XCTest
         XCTAssertEqual(state.receive(tag: 0, escapeDown: false, at: 5.1), .yield)
         XCTAssertEqual(state.receive(tag: 0, escapeDown: true, at: 5.4), .panic)
     }
-
     func testStepArgumentsAreClosed() throws {
         let click = try UIStep(arguments: ["action": "click", "element": "e1.2"])
         XCTAssertEqual(click.target, .element("e1.2"))
@@ -103,5 +94,4 @@ import XCTest
         ]
         for arguments in refused { XCTAssertThrowsError(try UIStep(arguments: arguments), "\(arguments)") }
     }
-
 }

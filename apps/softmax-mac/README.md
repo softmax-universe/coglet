@@ -428,11 +428,9 @@ A screenshot leaves out Softmax's windows, password managers and windows marked 
 while such a window is in front, and is sent to the model as a JPEG of at most 350 KB. At most 30 are
 taken in 10 seconds.
 
-Control steps need Accessibility and are not asked for one by one. While they run, a pill at the
-bottom of the screen has a **Stop** button. With Input Monitoring, Esc twice also stops, and any use
-of the mouse or keyboard pauses Softmax for two seconds. Stopping cancels the turn. Password and
-authentication prompts, password managers, private windows, secure keyboard entry and Softmax's own
-windows are never read or controlled.
+Control steps need Accessibility and are not asked for one by one. A pill with **Stop** shows while they run. With
+Input Monitoring, Esc twice also stops, and your mouse or keyboard ends the step. Password prompts and managers,
+private windows, secure keyboard entry and Softmax's own windows are never read or controlled.
 
 ## Browser bridge (S4a native half)
 

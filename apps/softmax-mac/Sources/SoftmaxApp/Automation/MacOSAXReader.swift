@@ -54,49 +54,60 @@ actor MacOSAXReader {
             break
         }
         if let window { try Self.admitWindow(of: window, bundleID: bundleID, privacy: privacy) }
-        let windowTitle = window.map { string($0, kAXTitleAttribute) } ?? ""
+        let windowTitle = window.map { Self.contentRefusal($0) == nil ? string($0, kAXTitleAttribute) : "" } ?? ""
         if publish { generation += 1; elements = [:] }
-        var nodes: [AXElementNode] = []
-        var truncated = false
-        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         // A menu bar or Dock app may have no window: its children are then the roots.
         // Last is walked first: the menu bar is short, and a large window must not crowd it out.
-        var stack: [(AXUIElement, Int)] = [window, element(app, kAXMenuBarAttribute)]
-            .compactMap { $0.map { ($0, 0) } }
-        if window == nil { stack += children(app).reversed().map { ($0, 0) } }
-        var visited = Set<CFHashCode>()
-        while case let (current, depth)? = stack.popLast() {
-            if nodes.count >= Self.maxNodes || ContinuousClock.now >= deadline { truncated = true; break }
-            try Task.checkCancellation()
-            guard visited.insert(CFHash(current)).inserted else { continue }
-            AXUIElementSetMessagingTimeout(current, 0.25)
-            let role = string(current, kAXRoleAttribute)
-            guard !role.isEmpty else { continue }
-            // Without a focused window the app's other windows are walked: each is judged on its own.
-            if role == "AXWindow",
-               (try? Self.admitWindow(of: current, bundleID: bundleID, privacy: privacy)) == nil { continue }
-            let id = "e\(generation).\(nodes.count + 1)"
-            let secure = Self.contentRefusal(current) != nil
-            var names: CFArray?
-            AXUIElementCopyActionNames(current, &names)
-            if publish { elements[id] = current }
-            nodes.append(AXElementNode(id: id, depth: depth, role: role,
-                title: string(current, kAXTitleAttribute), label: string(current, kAXDescriptionAttribute),
-                value: secure ? "" : string(current, kAXValueAttribute),
-                identifier: string(current, kAXIdentifierAttribute),
-                enabled: attribute(current, kAXEnabledAttribute) as? Bool ?? true,
-                frame: frame(current), actions: (names as? [String] ?? []).filter { UIControlCore.axActions.contains($0) }))
-            // Closed menus hold hundreds of items; the bar's titles are enough to open one.
-            if depth < Self.maxDepth, role != kAXMenuBarItemRole as String || isOpen(current) {
-                stack += children(current).reversed().map { ($0, depth + 1) }
-            }
-        }
+        var roots = [window, element(app, kAXMenuBarAttribute)].compactMap { $0 }
+        if window == nil { roots += Self.children(app).reversed() }
+        let walked = try Self.walk(roots, generation: generation, bundleID: bundleID, privacy: privacy)
+        if publish { elements = walked.elements }
         return AXSnapshot(app: NSRunningApplication(processIdentifier: pid)?.localizedName ?? "",
             bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "",
-            window: windowTitle, nodes: nodes, truncated: truncated)
+            window: windowTitle, nodes: walked.nodes, truncated: walked.truncated)
     }
 
-    private func isOpen(_ item: AXUIElement) -> Bool { attribute(item, kAXSelectedAttribute) as? Bool ?? false }
+    /// A refused element is left out with everything under it, before any of its content is read.
+    static func walk(_ roots: [AXUIElement], generation: Int, bundleID: String, privacy: PrivateWindowPolicy,
+                     lookup: Lookup = MacOSAXReader.copy) throws
+        -> (nodes: [AXElementNode], elements: [String: AXUIElement], truncated: Bool) {
+        var nodes: [AXElementNode] = []
+        var elements: [String: AXUIElement] = [:]
+        var truncated = false
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        var stack = roots.map { ($0, 0) }
+        var visited = Set<CFHashCode>()
+        while case let (current, depth)? = stack.popLast() {
+            if nodes.count >= maxNodes || ContinuousClock.now >= deadline { truncated = true; break }
+            try Task.checkCancellation()
+            guard visited.insert(CFHash(current)).inserted, contentRefusal(current, lookup: lookup) == nil else { continue }
+            func text(_ name: String) -> String {
+                let value = lookup(current, name).1
+                if let text = value as? String { return AXTree.clip(text, 500) }
+                return (value as? NSNumber)?.stringValue ?? ""
+            }
+            let role = text(kAXRoleAttribute)
+            // Without a focused window the app's other windows are walked: each is judged on its own.
+            if role == "AXWindow", (try? admitWindow(of: current, bundleID: bundleID, privacy: privacy,
+                                                     lookup: lookup)) == nil { continue }
+            let id = "e\(generation).\(nodes.count + 1)"
+            var names: CFArray?
+            AXUIElementCopyActionNames(current, &names)
+            elements[id] = current
+            nodes.append(AXElementNode(id: id, depth: depth, role: role, title: text(kAXTitleAttribute),
+                label: text(kAXDescriptionAttribute), value: text(kAXValueAttribute),
+                identifier: text(kAXIdentifierAttribute),
+                enabled: lookup(current, kAXEnabledAttribute).1 as? Bool ?? true,
+                frame: frame(current, lookup: lookup),
+                actions: (names as? [String] ?? []).filter { UIControlCore.axActions.contains($0) }))
+            // Closed menus hold hundreds of items; the bar's titles are enough to open one.
+            if depth < maxDepth, role != kAXMenuBarItemRole as String
+                || lookup(current, kAXSelectedAttribute).1 as? Bool == true {
+                stack += children(current, lookup: lookup).reversed().map { ($0, depth + 1) }
+            }
+        }
+        return (nodes, elements, truncated)
+    }
 
     /// The element of the last snapshot, checked again now, with its current frame.
     private func resolve(_ id: String) throws -> (element: AXUIElement, pid: pid_t) {
@@ -108,14 +119,14 @@ actor MacOSAXReader {
     }
 
     func center(of id: String) throws -> CGPoint {
-        guard let frame = frame(try resolve(id).element), !frame.isEmpty else { throw AXRefusal("NoBounds") }
+        guard let frame = Self.frame(try resolve(id).element), !frame.isEmpty else { throw AXRefusal("NoBounds") }
         return CGPoint(x: frame.midX, y: frame.midY)
     }
 
-    func frame(of id: String) -> CGRect? { elements[id].flatMap { frame($0) } }
+    func frame(of id: String) -> CGRect? { elements[id].flatMap { Self.frame($0) } }
 
-    func perform(_ id: String, action: String, value: String?, interlock: MacOSUIInterlock, since mark: Int) throws {
-        try interlock.act(since: mark, resolve: { try resolve(id).element }) {
+    func perform(_ id: String, action: String, value: String?, interlock: MacOSUIInterlock) throws {
+        try interlock.act(resolve: { try resolve(id).element }) {
             try mutate($0, action: action, value: value)
         }
     }
@@ -164,8 +175,6 @@ actor MacOSAXReader {
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 
-    // MARK: - The gate
-
     private func admit(_ target: AXUIElement, pid: pid_t) throws {
         try check(pid: pid)
         try Self.admit(target, bundleID: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? "",
@@ -195,11 +204,20 @@ actor MacOSAXReader {
         CFGetTypeID(value) == AXUIElementGetTypeID() ? unsafeDowncast(value, to: AXUIElement.self) : nil
     }
 
-    /// The window and the content of one element. Refuses whatever could not be read.
+    /// The window of one element, and the content of it and of everything it is in.
     static func admit(_ target: AXUIElement, bundleID: String, privacy: PrivateWindowPolicy,
                       lookup: Lookup = MacOSAXReader.copy) throws {
         try admitWindow(of: target, bundleID: bundleID, privacy: privacy, lookup: lookup)
-        if let refusal = contentRefusal(target, lookup: lookup) { throw AXRefusal(refusal) }
+        var current = target
+        for _ in 0..<100 {
+            if let refusal = contentRefusal(current, lookup: lookup) { throw AXRefusal(refusal) }
+            switch read(lookup(current, kAXParentAttribute), asElement) {
+            case .value(let parent): current = parent
+            case .absent: return
+            case .failed: throw AXRefusal("UnknownTarget")
+            }
+        }
+        throw AXRefusal("UnknownTarget")
     }
 
     /// A title only makes a browser window private, or one of an app without a bundle id.
@@ -237,35 +255,28 @@ actor MacOSAXReader {
     }
 
     private static func contentRefusal(_ target: AXUIElement, lookup: Lookup = MacOSAXReader.copy) -> String? {
-        UIControlPolicy.contentRefusal(
-            role: read(lookup(target, kAXRoleAttribute)) { $0 as? String },
+        UIControlPolicy.contentRefusal(role: read(lookup(target, kAXRoleAttribute)) { $0 as? String },
             subrole: read(lookup(target, kAXSubroleAttribute)) { $0 as? String },
             protected: read(lookup(target, "AXProtectedContent")) { $0 as? Bool })
     }
 
-    private func attribute(_ target: AXUIElement, _ name: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        return AXUIElementCopyAttributeValue(target, name as CFString, &value) == .success ? value : nil
-    }
-
     private func string(_ target: AXUIElement, _ name: String) -> String {
-        let value = attribute(target, name)
+        let value = Self.copy(target, name).1
         if let text = value as? String { return AXTree.clip(text, 500) }
         return (value as? NSNumber)?.stringValue ?? ""
     }
 
     private func element(_ target: AXUIElement, _ name: String) -> AXUIElement? {
-        guard let value = attribute(target, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return unsafeDowncast(value, to: AXUIElement.self)
+        Self.copy(target, name).1.flatMap(Self.asElement)
     }
 
-    private func children(_ target: AXUIElement) -> [AXUIElement] {
-        attribute(target, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    private static func children(_ target: AXUIElement, lookup: Lookup = MacOSAXReader.copy) -> [AXUIElement] {
+        lookup(target, kAXChildrenAttribute).1 as? [AXUIElement] ?? []
     }
 
-    private func frame(_ target: AXUIElement) -> CGRect? {
-        guard let position = attribute(target, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
-              let extent = attribute(target, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID() else { return nil }
+    private static func frame(_ target: AXUIElement, lookup: Lookup = MacOSAXReader.copy) -> CGRect? {
+        guard let position = lookup(target, kAXPositionAttribute).1, CFGetTypeID(position) == AXValueGetTypeID(),
+              let extent = lookup(target, kAXSizeAttribute).1, CFGetTypeID(extent) == AXValueGetTypeID() else { return nil }
         var origin = CGPoint.zero
         var size = CGSize.zero
         guard AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &origin),

@@ -22,9 +22,7 @@ public struct AXElementNode: Equatable, Sendable {
         for (key, text) in [("title", title), ("label", label), ("value", value), ("identifier", identifier)]
         where !text.isEmpty { out[key] = AXTree.clip(text, key == "value" ? 200 : 80) }
         if !enabled { out["enabled"] = false }
-        if let frame {
-            out["bounds"] = [Int(frame.minX), Int(frame.minY), Int(frame.width), Int(frame.height)]
-        }
+        if let frame { out["bounds"] = [Int(frame.minX), Int(frame.minY), Int(frame.width), Int(frame.height)] }
         if !actions.isEmpty { out["actions"] = actions }
         return out
     }

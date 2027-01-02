@@ -12,6 +12,7 @@ final class MacOSUIInterlock: @unchecked Sendable {
     private var held: [(Int, CGEvent)] = []
     private var stopped = false
     private var personEvents = 0
+    private var stepStart = 0
     private var tap: CFMachPort?
     private var loop: CFRunLoop?
     private let panic: @Sendable () -> Void
@@ -29,19 +30,28 @@ final class MacOSUIInterlock: @unchecked Sendable {
     var isStopped: Bool { lock.withLock { stopped } }
     var mustYield: Bool { lock.withLock { state.mustYield(at: clock()) } }
 
-    /// Taken when a step starts, so that any input of the person after it counts, however long ago.
-    var mark: Int { lock.withLock { personEvents } }
+    /// A step starts here. Any input of the person after this ends it, however long ago that was.
+    /// False while the person is busy: checked and marked at once, so no input falls between the two.
+    @discardableResult func startStep() -> Bool {
+        lock.withLock {
+            guard !state.mustYield(at: clock()) else { return false }
+            stepStart = personEvents
+            return true
+        }
+    }
+
+    /// The one gate for posted events and Accessibility actions.
+    private func refusalLocked() -> String? {
+        if stopped { return "Stopped" }
+        return personEvents != stepStart || state.mustYield(at: clock()) ? "UserTookOver" : nil
+    }
 
     /// An Accessibility action posts no event, so it does not pass `send`. `resolve` asks the other
-    /// app and can take a while; `mutate` runs only if nobody has taken over or stopped meanwhile.
-    func act<Target>(since mark: Int, resolve: () throws -> Target, mutate: (Target) throws -> Void) throws {
+    /// app and can take a while; `mutate` runs only if the gate is still open.
+    func act<Target>(resolve: () throws -> Target, mutate: (Target) throws -> Void) throws {
         let target = try resolve()
         try Task.checkCancellation()
-        let refusal: String? = lock.withLock {
-            if stopped { return "Stopped" }
-            return personEvents != mark || state.mustYield(at: clock()) ? "UserTookOver" : nil
-        }
-        if let refusal { throw AXRefusal(refusal) }
+        if let refusal = lock.withLock({ refusalLocked() }) { throw AXRefusal(refusal) }
         try mutate(target)
     }
 
@@ -104,7 +114,7 @@ final class MacOSUIInterlock: @unchecked Sendable {
     /// for a held key or button if the step is interrupted before it lets go itself.
     func send(_ event: CGEvent, hold: (key: Int, release: CGEvent)? = nil, letsGo: Int? = nil) -> Bool {
         lock.withLock {
-            guard !stopped, !state.mustYield(at: clock()) else { releaseLocked(); return false }
+            guard refusalLocked() == nil else { releaseLocked(); return false }
             event.setIntegerValueField(.eventSourceUserData, value: InputInterlockState.syntheticTag)
             if let hold {
                 hold.release.setIntegerValueField(.eventSourceUserData, value: InputInterlockState.syntheticTag)
