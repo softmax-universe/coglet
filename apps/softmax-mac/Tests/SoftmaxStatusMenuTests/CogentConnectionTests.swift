@@ -32,8 +32,9 @@ final class CogentConnectionTests: XCTestCase {
         try await until { connection.offersSignIn }
         XCTAssertTrue(connection.notice?.contains("signed out") == true)
         let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "connectedapps" }
+        var frames: [String: CGRect] = [:]
         let row = CogentSharingRow(connection: connection, availability: .ready, registry: registry,
-            failure: { XCTFail("Registration failed: \($0)") }, changed: {})
+            failure: { XCTFail("Registration failed: \($0)") }, changed: {}, frameChanged: { frames[$0] = $1 })
         let host = NSHostingView(rootView: row.padding(20).modifier(SoftmaxTheme()).frame(width: 420))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 500),
             styleMask: [.titled], backing: .buffered, defer: false)
@@ -45,10 +46,43 @@ final class CogentConnectionTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         XCTAssertLessThanOrEqual(host.fittingSize.width, 421)
         XCTAssertLessThan(host.fittingSize.height, 500)
+        try await until { frames["cogent.sign_in"] != nil && frames["cogent.share"] != nil }
+        let signIn = try XCTUnwrap(frames["cogent.sign_in"])
+        let share = try XCTUnwrap(frames["cogent.share"])
+        XCTAssertLessThanOrEqual(signIn.maxY, share.minY, "Sign in stays above sharing")
+        for frame in [signIn, share] {
+            XCTAssertGreaterThan(frame.width, 0)
+            XCTAssertGreaterThanOrEqual(frame.minX, 0)
+            XCTAssertLessThanOrEqual(frame.maxX, 420)
+        }
         let press: CBORValue = .map([.init("control", .text("settings.connections.cogent_sign_in")),
             .init("verb", .text("press")), .init("window", .text("settings"))])
         XCTAssertThrowsError(try registry.perform(registry.prepare(press, sensitive: true), authorized: { true })) {
             XCTAssertEqual($0 as? ControlRegistryFailure, .unsupported)
+        }
+        // The Settings detail is 579 pt wide: the account stays on top at every text size.
+        for scale in [1.0, 1.3, 1.6] {
+            var measured: [String: CGRect] = [:]
+            let sized = NSHostingView(rootView: CogentSharingRow(connection: connection, availability: .ready,
+                    registry: ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "connectedapps" },
+                    failure: { XCTFail("Registration failed: \($0)") }, changed: {},
+                    frameChanged: { measured[$0] = $1 })
+                .padding(20).modifier(SoftmaxTheme()).environment(\.softmaxTextScale, scale).frame(width: 579))
+            sized.sizingOptions = []
+            let page = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 579, height: 900),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            page.isReleasedWhenClosed = false
+            page.contentView = sized
+            page.orderBack(nil)
+            defer { page.contentView = nil; page.close() }
+            try await until { measured["cogent.sign_in"] != nil && measured["cogent.share"] != nil }
+            let button = try XCTUnwrap(measured["cogent.sign_in"], "scale \(scale)")
+            let toggle = try XCTUnwrap(measured["cogent.share"], "scale \(scale)")
+            XCTAssertLessThanOrEqual(button.maxY, toggle.minY, "scale \(scale)")
+            for frame in [button, toggle] {
+                XCTAssertGreaterThanOrEqual(frame.minX, 20 - 0.5, "scale \(scale)")
+                XCTAssertLessThanOrEqual(frame.maxX, 559 + 0.5, "scale \(scale)")
+            }
         }
         connection.signIn()
         try await until { FileManager.default.fileExists(atPath: folder.appendingPathComponent("clicked").path) }
@@ -82,6 +116,15 @@ final class CogentConnectionTests: XCTestCase {
             let (a, b) = try (luminance(0), luminance(1))
             XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), 4.5)
         }
+    }
+
+    func testProminentButtonLabelContrast() throws {
+        let fill = try XCTUnwrap(NSColor(SettingsProminentButton.fill).usingColorSpace(.sRGB))
+        let c = [fill.redComponent, fill.greenComponent, fill.blueComponent].map {
+            $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        XCTAssertGreaterThanOrEqual(1.05 / (luminance + 0.05), 4.5)
     }
 
     private func until(_ condition: () -> Bool) async throws {

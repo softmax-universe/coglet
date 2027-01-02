@@ -375,8 +375,11 @@ struct SettingsView: View {
             if let notice = model.voiceRouteNotice {
                 Text(notice)
             }
-            CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
-                window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
+            SettingsRow(title: "Play sound cues") {
+                CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
+                    window: "settings", route: "hotkey", showsLabel: false, isOn: $model.startSound,
+                    failure: model.appControlFailure)
+            }
         } header: {
             Text("Audio")
         } footer: {

@@ -53,6 +53,15 @@ private struct SettingsTextPixelAlignment: ViewModifier {
     }
 }
 
+/// The one main action of a pane. White on this indigo passes WCAG AA in both
+/// appearances; the dark theme's light accent behind a white label does not.
+struct SettingsProminentButton: ViewModifier {
+    static let fill = Color(.sRGB, red: 0.25, green: 0.20, blue: 0.65, opacity: 1)
+    func body(content: Content) -> some View {
+        content.buttonStyle(.borderedProminent).tint(Self.fill).foregroundStyle(.white)
+    }
+}
+
 /// One native Form row, with explanatory copy kept beside its own control.
 struct SettingsRow<Control: View>: View {
     let title: String
