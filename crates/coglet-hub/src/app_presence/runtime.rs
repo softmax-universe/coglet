@@ -700,7 +700,7 @@ async fn run_turn(
                     return Ok(bridge.make_image(cap, &args, || active(Duration::ZERO)));
                 }
                 if accounts::reads(cap) {
-                    return Ok(bridge.read_account(cap, &args, active(accounts::LONGEST)));
+                    return Ok(bridge.read_account(cap, &args, active(accounts::longest(cap))));
                 }
                 runtime
                     .block_on(async {

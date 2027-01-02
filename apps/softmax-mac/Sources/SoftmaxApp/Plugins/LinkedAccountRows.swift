@@ -41,10 +41,18 @@ struct LinkedAccountRows: View {
             }
         }
         PluginRow(symbol: "plus", title: "Add a \(service.name) account", summary: Self.addSummary,
-                  notes: state == .connected ? [PluginNote(text: AccountRow.googlePermission)] : []) {
+                  notes: Self.addNotes(service, state: state, linked: linked)) {
             button("Add\u{2026}", of: "a \(service.name) account", number: nil, id: "add") { accounts.add(service) }
                 .disabled(state == .asking)
         }
+    }
+
+    /// With working accounts but no default (what this Mac kept can't be read), one must be chosen.
+    static func addNotes(_ service: AccountService, state: ConnectedAccounts.State,
+                         linked: [LinkedAccount]) -> [PluginNote] {
+        let choose = linked.contains { !$0.expired } && !linked.contains(where: \.isDefault)
+        return (choose ? [PluginNote(text: "Choose a default account to read it.", isError: true)] : [])
+            + (state == .connected ? service.permission.map { [PluginNote(text: $0)] } ?? [] : [])
     }
 
     static func name(_ account: LinkedAccount, number: Int) -> String {

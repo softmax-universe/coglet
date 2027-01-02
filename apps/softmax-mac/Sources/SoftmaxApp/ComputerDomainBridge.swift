@@ -24,7 +24,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     enum Lane: Hashable, Sendable {
         case ordered, gui, concurrent
         private static let concurrentPrefixes = ["shell.", "fs.", "screen.", "applescript.", "files.", "web.",
-            "media.", "reminders.", "calendar.", "system.", "music.", "slack.", "github.", "gmail.", "clipboard."]
+            "media.", "reminders.", "calendar.", "system.", "music.", "slack.", "github.", "gmail.", "google", "clipboard."]
         private static let concurrentTools: Set<String> = ["context.now", "overlay.clear", "macos.ax_tree",
             "macos.ax_query", "macos.spotlight", "apps.list", "window.list"]
         private static let guiPrefixes = ["macos.", "overlay.", "display.", "apps.", "window.", "screen_share."]

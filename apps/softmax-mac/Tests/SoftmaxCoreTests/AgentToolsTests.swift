@@ -134,6 +134,9 @@ import XCTest
             "calendar.events from,to;",
             "media.generate_image aspect_ratio,prompt,size;prompt", "media.edit_image aspect_ratio,path,prompt,size;prompt,path",
             "slack.search hours,query;query", "github.notifications ;", "gmail.search query;query",
+            "googlecalendar.events days,query;", "googledrive.search query;query", "googledocs.read query;query",
+            "googlesheets.read query;query", "googleslides.read query;query", "googlecontacts.search query;query",
+            "googletasks.list ;",
             "clipboard.write text;text", "files.find query;query", "window.arrange placement;placement",
             "media.generate_video aspect_ratio,duration_seconds,image_url,prompt;prompt",
             "media.generate_audio kind,prompt,voice;kind,prompt",
@@ -146,10 +149,10 @@ import XCTest
 
     func testCatalogOmitsToolsOfDisabledPlugins() throws {
         let rig = try make(); defer { rig.cleanup() }
-        let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
+        let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, AppleScriptTools.pluginID,
                         ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID, MediaGenerationCore.pluginID, WebTools.pluginID,
-                        ComputerUseCapability.screen.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
+                        ComputerUseCapability.screen.pluginID] + AccountService.allCases.map(\.pluginID)
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + AccountService.allCases.map(\.tool) + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
                        "volume, calendar, accounts, AppleScript, the clipboard, file search, windows and media are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)

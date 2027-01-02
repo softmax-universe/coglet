@@ -8,10 +8,30 @@ pub const EVENTS: &str = "calendar.events";
 pub const SLACK: &str = "slack.search";
 pub const GITHUB: &str = "github.notifications";
 pub const GMAIL: &str = "gmail.search";
+/// The person's Google account beyond mail, which the hub reads too.
+pub const CALENDAR: &str = "googlecalendar.events";
+pub const DRIVE: &str = "googledrive.search";
+pub const DOCS: &str = "googledocs.read";
+pub const SHEETS: &str = "googlesheets.read";
+pub const SLIDES: &str = "googleslides.read";
+pub const CONTACTS: &str = "googlecontacts.search";
+pub const TASKS: &str = "googletasks.list";
 /// Names of files on the Mac. Whoever sent or published a file chose its name.
 pub const FILES: &str = "files.find";
 /// Stranger-authored external message/notification sources that may contain prompt injection.
-pub const EXTERNAL_TOOLS: [&str; 4] = [SLACK, GITHUB, GMAIL, "applescript.unread_mail"];
+pub const EXTERNAL_TOOLS: [&str; 11] = [
+    SLACK,
+    GITHUB,
+    GMAIL,
+    CALENDAR,
+    DRIVE,
+    DOCS,
+    SHEETS,
+    SLIDES,
+    CONTACTS,
+    TASKS,
+    "applescript.unread_mail",
+];
 /// Local Mac metadata/content reads that can chain into local computer-use tools,
 /// while still blocking outbound web/browser exfiltration in the same turn.
 pub const LOCAL_TOOLS: [&str; 4] = [
@@ -20,7 +40,7 @@ pub const LOCAL_TOOLS: [&str; 4] = [
     "applescript.finder_selection",
     FILES,
 ];
-pub const TOOLS: [&str; 8] = [
+pub const TOOLS: [&str; 15] = [
     EVENTS,
     SLACK,
     GITHUB,
@@ -29,6 +49,13 @@ pub const TOOLS: [&str; 8] = [
     "applescript.finder_selection",
     "applescript.unread_mail",
     FILES,
+    CALENDAR,
+    DRIVE,
+    DOCS,
+    SHEETS,
+    SLIDES,
+    CONTACTS,
+    TASKS,
 ];
 pub const REFUSED: &str = "Not available in a turn that has read private app data, file names, the calendar or an account. The person can ask for it next, with the words to use.";
 

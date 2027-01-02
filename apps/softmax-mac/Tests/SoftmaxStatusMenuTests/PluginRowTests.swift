@@ -73,6 +73,12 @@ final class PluginRowTests: XCTestCase {
         for state: ConnectedAccounts.State in [.noKey, .failed, .forgotten] {
             XCTAssertTrue(AccountRow.notes(.slack, state).contains { $0.isError }, "\(state)")
         }
+        for product in AccountService.products {
+            XCTAssertTrue(AccountRow.notes(product, .notConnected).contains { $0.text == product.permission })
+            let undecided = LinkedAccountRows.addNotes(product, state: .connected,
+                                                       linked: [LinkedAccount(id: "ca_1", address: "")])
+            XCTAssertTrue(undecided.contains { $0.isError })
+        }
         for service in AccountService.allCases {
             XCTAssertEqual(AccountRow.notes(service, .connected), [PluginNote(text: AccountRow.disconnectReach)])
         }

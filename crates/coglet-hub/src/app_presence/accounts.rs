@@ -15,6 +15,8 @@ use std::{
 
 #[path = "accounts_gmail.rs"]
 mod gmail;
+#[path = "accounts_google.rs"]
+mod google;
 
 const COMPOSIO: &str = "https://backend.composio.dev";
 /// The page where the person signs in.
@@ -42,7 +44,7 @@ struct Service {
     /// Slack keeps what the app may do as the person apart from what it may do as itself.
     scopes_field: &'static str,
 }
-const SERVICES: [Service; 3] = [
+const SERVICES: [Service; 10] = [
     Service {
         name: "slack",
         tool: private::SLACK,
@@ -72,7 +74,57 @@ const SERVICES: [Service; 3] = [
         scopes: "https://mail.google.com/",
         scopes_field: "scopes",
     },
+    google::service(
+        "googlecalendar",
+        private::CALENDAR,
+        "softmax-googlecalendar-read-1",
+        "https://www.googleapis.com/auth/calendar.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
+    google::service(
+        "googledrive",
+        private::DRIVE,
+        "softmax-googledrive-read-1",
+        "https://www.googleapis.com/auth/drive.metadata.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
+    google::service(
+        "googledocs",
+        private::DOCS,
+        "softmax-googledocs-read-1",
+        "https://www.googleapis.com/auth/documents.readonly,https://www.googleapis.com/auth/drive.metadata.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
+    google::service(
+        "googlesheets",
+        private::SHEETS,
+        "softmax-googlesheets-read-1",
+        "https://www.googleapis.com/auth/spreadsheets.readonly,https://www.googleapis.com/auth/drive.metadata.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
+    google::service(
+        "googleslides",
+        private::SLIDES,
+        "softmax-googleslides-read-1",
+        "https://www.googleapis.com/auth/presentations.readonly,https://www.googleapis.com/auth/drive.metadata.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
+    google::service(
+        "googlecontacts",
+        private::CONTACTS,
+        "softmax-googlecontacts-read-1",
+        "https://www.googleapis.com/auth/contacts.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
+    google::service(
+        "googletasks",
+        private::TASKS,
+        "softmax-googletasks-read-1",
+        "https://www.googleapis.com/auth/tasks.readonly,https://www.googleapis.com/auth/userinfo.email",
+    ),
 ];
+
+/// How long a read with this tool can take.
+pub(super) fn longest(tool: &str) -> Duration {
+    match tool {
+        private::DOCS | private::SHEETS | private::SLIDES => google::LONGEST_FILE,
+        _ => LONGEST,
+    }
+}
 
 /// Whether the hub answers this tool itself.
 pub(super) fn reads(tool: &str) -> bool {
@@ -95,6 +147,8 @@ pub(super) struct Accounts {
     user: Option<String>,
     client: Mutex<Option<reqwest::blocking::Client>>,
     gmail: Mutex<gmail::Memory>,
+    /// The other Google products, each with its own sign-ins, choice and switch.
+    google: [Mutex<gmail::Memory>; google::PRODUCTS],
 }
 
 impl Accounts {
@@ -106,6 +160,7 @@ impl Accounts {
             user: std::env::home_dir().and_then(|home| user_of(&home)),
             client: Mutex::default(),
             gmail: Mutex::default(),
+            google: Default::default(),
         }
     }
 
@@ -125,7 +180,7 @@ impl Accounts {
             return json!({"kind":"account","error":"unknown_service"});
         };
         let answer = match asked["do"].as_str() {
-            _ if service.tool == private::GMAIL => self.gmail_settings(service, asked),
+            _ if is_google(service) => self.google_settings(service, asked),
             Some("status") => self.status(service),
             Some("connect") => self.connect(service),
             Some("disconnect") => self.disconnect(service),
@@ -134,6 +189,9 @@ impl Accounts {
         let mut answer = answer.unwrap_or_else(|error| json!({"error": error}));
         answer["kind"] = json!("account");
         answer["service"] = json!(service.name);
+        if self.product(service).is_some() {
+            answer["enabled"] = json!(self.enabled(service));
+        }
         answer
     }
 
@@ -143,7 +201,7 @@ impl Accounts {
             private::SLACK => self.slack(args, SystemTime::now()),
             private::GITHUB => self.github(args),
             private::GMAIL => self.gmail(args),
-            _ => Err("unknown_tool"),
+            _ => self.google(tool, args),
         };
         result.unwrap_or_else(|error| match note(error) {
             Some(note) => json!({"error": error, "note": note}),
@@ -224,8 +282,8 @@ impl Accounts {
             return Ok(None);
         };
         let active = self.accounts(&config, true)?;
-        if service.tool == private::GMAIL {
-            return self.chosen(&config, active);
+        if is_google(service) {
+            return self.chosen(service, &config, active);
         }
         active.first().map(id_of).transpose()
     }
@@ -487,6 +545,11 @@ fn user_of(home: &std::path::Path) -> Option<String> {
     (name.len() <= 64).then(|| format!("softmax-{name}"))
 }
 
+/// Google's services can have several accounts, and the person chooses which one is read.
+fn is_google(service: &Service) -> bool {
+    service.name == "gmail" || service.name.starts_with("google")
+}
+
 /// Goes into a path, so only the letters that Composio's ids have.
 fn id_of(value: &Value) -> Outcome<String> {
     let id = value["id"].as_str().unwrap_or_default();
@@ -579,6 +642,9 @@ fn note(error: &str) -> Option<&'static str> {
         "no_key" => "Nothing was read. Softmax has no access to Composio on this Mac.",
         "too_many_requests" => "Nothing was read. Try again in a minute.",
         "invalid_argument" => "Nothing was read. The arguments do not fit the tool.",
+        "switched_off" => {
+            "Nothing was read. Reading this is off on this Mac. The person can switch it on, or off and on again, in Softmax Settings, under Plugins, Google."
+        }
         _ => return None,
     })
 }
