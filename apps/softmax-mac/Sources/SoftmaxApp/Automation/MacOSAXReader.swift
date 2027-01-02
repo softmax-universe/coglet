@@ -49,7 +49,8 @@ actor MacOSAXReader {
         var truncated = false
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         // A menu bar or Dock app may have no window: its children are then the roots.
-        var stack: [(AXUIElement, Int)] = [element(app, kAXMenuBarAttribute), window]
+        // Last is walked first: the menu bar is short, and a large window must not crowd it out.
+        var stack: [(AXUIElement, Int)] = [window, element(app, kAXMenuBarAttribute)]
             .compactMap { $0.map { ($0, 0) } }
         if window == nil { stack += children(app).reversed().map { ($0, 0) } }
         var visited = Set<CFHashCode>()
