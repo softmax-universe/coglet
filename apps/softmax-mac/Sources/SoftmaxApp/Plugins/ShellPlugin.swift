@@ -1,10 +1,6 @@
 import Foundation
 import SoftmaxCore
-#if canImport(Darwin)
 import Darwin
-#else
-import Glibc
-#endif
 
 /// One program on its own terminal. A thread reads it until it ends.
 final class TerminalSession: @unchecked Sendable {

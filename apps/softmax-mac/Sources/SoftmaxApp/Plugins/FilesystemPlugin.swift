@@ -1,10 +1,6 @@
 import Foundation
 import SoftmaxCore
-#if canImport(Darwin)
 import Darwin
-#else
-import Glibc
-#endif
 
 /// `fs.*`: the person's files. Offered only while the Files switch is on. All work runs off the main actor.
 @MainActor final class FilesystemPlugin: ComputerExecuting {
@@ -12,13 +8,10 @@ import Glibc
     private let trash: Trash
     private let searchLimit: Duration
 
-    init(searchLimit: Duration = .seconds(20), trash: @escaping Trash = { url in
-        #if canImport(Darwin)
-        try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-        #else
-        throw CocoaError(.featureUnsupported)
-        #endif
-    }) { self.searchLimit = searchLimit; self.trash = trash }
+    init(searchLimit: Duration = .seconds(20),
+         trash: @escaping Trash = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
+        self.searchLimit = searchLimit; self.trash = trash
+    }
 
     func execute(_ call: ComputerCall) async -> ComputerReply {
         let trash = trash, searchLimit = searchLimit
@@ -121,14 +114,7 @@ private struct FileWork {
         }
     }
 
-    private func modified(_ info: stat) -> String {
-        #if canImport(Darwin)
-        let seconds = info.st_mtimespec.tv_sec
-        #else
-        let seconds = info.st_mtim.tv_sec
-        #endif
-        return Date(timeIntervalSince1970: TimeInterval(seconds)).ISO8601Format()
-    }
+    private func modified(_ info: stat) -> String { Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec)).ISO8601Format() }
 
     /// A regular file's bytes. A pipe or a device is refused: reading it could wait for ever.
     private func bytes(_ path: String, limit: Int) throws -> Data {
@@ -185,7 +171,7 @@ private struct FileWork {
     }
 
     /// Writes beside the target and renames over it, so a reader sees the old file or the new one.
-    /// A link is followed, and the file keeps its permissions.
+    /// A link is followed. The file keeps its permissions, ACL, flags and extended attributes, or stays as it was.
     private func replace(_ path: String, with data: Data) throws {
         var target = URL(fileURLWithPath: path)
         var info = stat()
@@ -193,6 +179,10 @@ private struct FileWork {
         var old = stat()
         let exists = fileStatus(target.path, &old) == 0
         if exists, old.st_mode & S_IFMT != S_IFREG { throw Failure("NotAFile", "That path is not a regular file.") }
+        // A locked file could not be renamed over, and its copied flags would keep the temporary file.
+        if exists, old.st_flags & UInt32(UF_IMMUTABLE | UF_APPEND | SF_IMMUTABLE | SF_APPEND) != 0 {
+            throw Failure("NotAllowed", "The file is locked.")
+        }
         let folder = target.deletingLastPathComponent()
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         let temporary = folder.appendingPathComponent(".softmax-write-\(UUID().uuidString)").path
@@ -200,12 +190,18 @@ private struct FileWork {
         guard descriptor >= 0 else { throw failure(errno) }
         var renamed = false
         defer { close(descriptor); if !renamed { unlink(temporary) } }
-        if exists { _ = fchmod(descriptor, old.st_mode & 0o7777) }
         var sent = 0
         while sent < data.count {
             let count = data.withUnsafeBytes { writeDescriptor(descriptor, $0.baseAddress! + sent, $0.count - sent) }
             guard count > 0 else { throw failure(errno) }
             sent += count
+        }
+        if exists {
+            let metadata = copyfile_flags_t(COPYFILE_ACL | COPYFILE_STAT | COPYFILE_XATTR)
+            // The old times come with it, but this file changed now.
+            guard copyfile(target.path, temporary, nil, metadata) == 0, futimes(descriptor, nil) == 0 else {
+                throw failure(errno)
+            }
         }
         guard !stop.isSet else { throw Failure("Cancelled", "The call was cancelled. The file is unchanged.") }
         guard rename(temporary, target.path) == 0 else { throw failure(errno) }
@@ -250,9 +246,7 @@ private struct FileWork {
         return fnmatch(glob, subject, 0) == 0
     }
 
-    private static func relative(_ path: String, to root: String) -> String {
-        String(path.dropFirst(root.hasSuffix("/") ? root.count : root.count + 1))
-    }
+    private static func relative(_ path: String, to root: String) -> String { String(path.dropFirst(root.hasSuffix("/") ? root.count : root.count + 1)) }
 
     private func children(_ folder: String) throws -> [Entry] {
         try manager.contentsOfDirectory(atPath: folder).sorted().compactMap { name in
@@ -323,26 +317,35 @@ private struct FileWork {
         var used = 0
         var files = 0
         var more = false
+        var unsearched: [String] = []
+        func missed(_ name: String) {
+            more = true
+            if unsearched.count < 20, unsearched.last != name { unsearched.append(name) }
+        }
         func add(_ match: [String: Any], cost: Int) -> Bool {
             used += cost + 60
             guard used <= Self.resultBudget, matches.count < 200 else { more = true; return false }
             matches.append(match)
             return true
         }
-        let closed = try walk(root, depth: 32, skip: [".git", "node_modules"]) { entry in
+        let closed = try walk(root, depth: .max, skip: [".git", "node_modules"]) { entry in
             files += 1
             guard files <= 50_000, ContinuousClock.now < deadline else { more = true; return false }
             if let glob, !Self.matches(glob, entry, under: root) { return true }
             let name = Self.relative(entry.path, to: root)
             guard let needle else { return add(["path": name], cost: ToolText.cost(name)) }
-            guard entry.info.st_mode & S_IFMT == S_IFREG, entry.info.st_size <= 4 * 1_048_576,
-                  let data = try? bytes(entry.path, limit: 4 * 1_048_576), !Self.isBinary(data),
-                  expression != nil || data.range(of: needle) != nil else { return true }
+            guard entry.info.st_mode & S_IFMT == S_IFREG else { return true }
+            guard let data = try? bytes(entry.path, limit: 4 * 1_048_576) else { missed(name); return true }
+            guard !Self.isBinary(data), expression != nil || data.range(of: needle) != nil else { return true }
             for (index, line) in data.split(separator: 10, omittingEmptySubsequences: false).enumerated() {
                 if let expression {
-                    let text = String(decoding: line.prefix(2000), as: UTF8.self)
-                    guard let hit = contains(expression, text, until: deadline) else { more = true; return false }
-                    if !hit { continue }
+                    // The whole line, so that `^` and `$` mean its real ends.
+                    switch match(expression, String(decoding: line, as: UTF8.self), until: deadline) {
+                    case .found: break
+                    case .absent: continue
+                    case .failed: missed(name); continue
+                    case .stopped: missed(name); return false
+                    }
                 } else if line.range(of: needle) == nil { continue }
                 let text = ToolText.fit(String(decoding: line, as: UTF8.self), 400).text
                 guard add(["path": name, "line": index + 1, "text": text],
@@ -351,26 +354,29 @@ private struct FileWork {
             return true
         }
         var answer: [String: Any] = ["path": root, "matches": matches, "truncated": more]
-        if !closed.isEmpty { answer["not_searched"] = closed }
+        if !closed.isEmpty || !unsearched.isEmpty { answer["not_searched"] = closed + unsearched }
         return ComputerReply(answer)
     }
 
-    /// Nil when the time ran out or the call was cancelled. A pattern can backtrack almost for ever
-    /// on one short line, so this is also asked while the match runs.
-    private func contains(_ expression: NSRegularExpression, _ text: String,
-                          until deadline: ContinuousClock.Instant) -> Bool? {
-        var hit = false, ranOut = false
-        expression.enumerateMatches(in: text, options: .reportProgress,
-                                    range: NSRange(text.startIndex..., in: text)) { match, _, halt in
-            if match != nil {
-                hit = true
-                halt.pointee = true
+    private enum Match { case found, absent, failed, stopped }
+
+    /// A pattern can backtrack almost for ever on one line, so the time limit and the cancellation are
+    /// also asked while the match runs. `failed` is the engine giving up, which is not "no match".
+    private func match(_ expression: NSRegularExpression, _ text: String,
+                       until deadline: ContinuousClock.Instant) -> Match {
+        var result = Match.absent
+        expression.enumerateMatches(in: text, options: [.reportProgress, .reportCompletion],
+                                    range: NSRange(text.startIndex..., in: text)) { found, flags, halt in
+            if found != nil {
+                result = .found
+            } else if flags.contains(.internalError) {
+                result = .failed
             } else if stop.isSet || ContinuousClock.now >= deadline {
-                ranOut = true
-                halt.pointee = true
-            }
+                result = .stopped
+            } else { return }
+            halt.pointee = true
         }
-        return ranOut ? nil : hit
+        return result
     }
 
     private func status(_ path: String) throws -> ComputerReply {
@@ -384,6 +390,4 @@ private struct FileWork {
     }
 }
 /// stat(2), which follows links. Inside `FileWork` the plain name means the struct.
-private func fileStatus(_ path: String, _ info: inout stat) -> Int32 {
-    fstatat(AT_FDCWD, path, &info, 0)
-}
+private func fileStatus(_ path: String, _ info: inout stat) -> Int32 { fstatat(AT_FDCWD, path, &info, 0) }

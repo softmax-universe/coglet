@@ -20,16 +20,13 @@ public enum ComputerCall: Equatable, Sendable {
     case exec(ShellCommand), start(ShellCommand)
     case read(session: String, waitMilliseconds: Int)
     case write(session: String, input: String, waitMilliseconds: Int)
-    case kill(session: String)
+    case kill(session: String), fileStat(path: String), makeDirectory(path: String), trash(path: String)
     case fileRead(path: String, line: Int, lines: Int)
     case fileWrite(path: String, content: String)
     case fileEdit(path: String, edits: [FileEdit])
     case fileList(path: String, depth: Int, glob: String?)
     case fileSearch(path: String, query: String?, regex: Bool, glob: String?)
-    case fileStat(path: String)
     case fileMove(from: String, to: String)
-    case makeDirectory(path: String)
-    case trash(path: String)
     case script(javaScript: Bool, source: String, arguments: [String], timeoutMilliseconds: Int)
 }
 
@@ -130,7 +127,7 @@ public enum ToolText {
             return ("List a folder with type, size and modification time. depth goes into subfolders; glob filters names.",
                     ["path": path, "depth": integer(1, 5), "glob": text(256)], ["path"])
         case "fs.search":
-            return ("Search a folder tree. query finds lines of text (a regular expression with regex true); glob limits file names, and alone finds files by name. .git and node_modules are skipped.",
+            return ("Search a folder tree. query finds lines of text (a regular expression with regex true); glob limits file names, and alone finds files by name. .git, node_modules and binary files are skipped; not_searched names what else could not be searched.",
                     ["path": path, "query": text(512), "regex": flag, "glob": text(256)], ["path"])
         case "fs.stat":
             return ("Type, size, times and permissions of one file or folder.", ["path": path], ["path"])

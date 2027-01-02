@@ -1,10 +1,6 @@
 import Foundation
 import SoftmaxCore
-#if canImport(Darwin)
 import Darwin
-#else
-import Glibc
-#endif
 
 /// Set when the caller no longer wants the result. Blocking loops look at it.
 final class StopFlag: @unchecked Sendable {
@@ -107,15 +103,9 @@ enum ChildProcess {
     /// Starts `arguments[0]` with the three pipe ends as its standard streams. Nil when it cannot start.
     static func spawn(_ arguments: [String], environment: [String: String], directory: String,
                       standard: [Int32]) -> pid_t? {
-        #if canImport(Darwin)
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
-        #else
-        var actions = posix_spawn_file_actions_t()
-        var attributes = posix_spawnattr_t()
-        let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
-        #endif
         guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
         defer { posix_spawn_file_actions_destroy(&actions) }
         guard posix_spawnattr_init(&attributes) == 0 else { return nil }
@@ -173,9 +163,7 @@ enum ChildProcess {
         close(stdin.read); close(stdout.write); close(stderr.write)
         guard let pid else { return nil }
         [writing, stdout.read, stderr.read].forEach(setNonblocking)
-        #if canImport(Darwin)
         _ = fcntl(writing, F_SETNOSIGPIPE, 1)
-        #endif
         var sent = input.startIndex
         var buffer = [UInt8](repeating: 0, count: 8192)
         func drain(_ descriptor: Int32, into tail: inout OutputTail) {

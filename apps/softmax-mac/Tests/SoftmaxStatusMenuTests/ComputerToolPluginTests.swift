@@ -47,22 +47,19 @@ import XCTest
         XCTAssertLessThan(try JSONSerialization.data(withJSONObject: long).count, 65_536)
     }
 
-    func testTimeoutKillsTheWholeProcessGroup() async throws {
-        let done = try await call(ShellPlugin(), "shell.exec",
-            ["command": "sleep 30 & echo $! > child; wait", "cwd": folder.path, "timeout_ms": 2000])
+    func testTimeoutAndCancellationKillTheWholeProcessGroup() async throws {
+        let shell = ShellPlugin()
+        let command = "sleep 30 & echo $! > child; wait"
+        let done = try await call(shell, "shell.exec", ["command": command, "cwd": folder.path, "timeout_ms": 2000])
         XCTAssertEqual(done["timed_out"] as? Bool, true)
         try await waitUntilGone("child")
-    }
-
-    func testCancellingTheCallKillsTheWholeProcessGroup() async throws {
-        let shell = ShellPlugin()
-        let parsed = try ComputerTools.parse("shell.exec",
-            ["command": "sleep 30 & echo $! > child; wait", "cwd": folder.path])
+        try FileManager.default.removeItem(atPath: path("child"))
+        let parsed = try ComputerTools.parse("shell.exec", ["command": command, "cwd": folder.path])
         let running = Task { await shell.execute(parsed) }
         try await waitForFile("child")
         running.cancel()
-        let done = await running.value.value
-        XCTAssertEqual(done["error"] as? String, "Cancelled")
+        let cancelled = await running.value.value
+        XCTAssertEqual(cancelled["error"] as? String, "Cancelled")
         try await waitUntilGone("child")
     }
 
@@ -108,6 +105,43 @@ import XCTest
         try Data([1, 0, 2]).write(to: folder.appendingPathComponent("blob"))
         let binary = try await call(files, "fs.read", ["path": path("blob")])
         XCTAssertEqual(binary["binary"] as? Bool, true)
+    }
+
+    func testReplacingAFileKeepsItsExtendedAttributesResourceForkAndACL() async throws {
+        let file = path("meta.txt")
+        try "one\n".write(toFile: file, atomically: false, encoding: .utf8)
+        let names = ["com.example.note", "com.apple.ResourceFork"]
+        for name in names { XCTAssertEqual(setxattr(file, name, "kept", 4, 0, 0), 0, name) }
+        let chmod = try await call(ShellPlugin(), "shell.exec", ["argv": ["/bin/chmod", "+a", "everyone allow read", file]])
+        XCTAssertEqual(chmod["exit_code"] as? Int, 0, "\(chmod)")
+        try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: file)
+        let files = FilesystemPlugin()
+        let changes: [(String, [String: Any])] = [("fs.edit", ["edits": [["old": "one", "new": "two"]]]),
+                                                  ("fs.write", ["content": "three\n"])]
+        for (tool, arguments) in changes {
+            let done = try await call(files, tool, arguments.merging(["path": file]) { $1 })
+            XCTAssertNil(done["error"], "\(done)")
+            for name in names { XCTAssertEqual(getxattr(file, name, nil, 0, 0, 0), 4, "\(tool) \(name)") }
+            let listed = try await call(ShellPlugin(), "shell.exec", ["argv": ["/bin/ls", "-le", file]])
+            XCTAssertTrue((listed["stdout"] as? String)?.contains("everyone allow read") == true, "\(tool) \(listed)")
+        }
+        let changed = try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date
+        XCTAssertGreaterThan(try XCTUnwrap(changed), Date(timeIntervalSinceNow: -60))
+    }
+
+    func testRegexSeesWholeLinesAndNamesWhatItCouldNotSearch() async throws {
+        let files = FilesystemPlugin()
+        let text = String(repeating: "a", count: 2000) + "!\n" + String(repeating: "b", count: 3000) + "needle\n"
+        _ = try await call(files, "fs.write", ["path": path("long.txt"), "content": text])
+        for (query, lines) in [("^a+$", []), ("needle$", [2])] {
+            let found = try await call(files, "fs.search", ["path": folder.path, "query": query, "regex": true])
+            XCTAssertEqual((found["matches"] as? [[String: Any]])?.compactMap { $0["line"] as? Int }, lines, query)
+            XCTAssertEqual(found["truncated"] as? Bool, false, query)
+        }
+        try Data(count: 5_000_000).write(to: folder.appendingPathComponent("big"))
+        let partial = try await call(files, "fs.search", ["path": folder.path, "query": "absent"])
+        XCTAssertEqual(partial["truncated"] as? Bool, true)
+        XCTAssertEqual(partial["not_searched"] as? [String], ["big"])
     }
 
     func testEditAppliesAllOrNothing() async throws {
