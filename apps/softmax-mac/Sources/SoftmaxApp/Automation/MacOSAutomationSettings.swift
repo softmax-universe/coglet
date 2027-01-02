@@ -17,14 +17,13 @@ import SwiftUI
 struct MacOSAutomationSettings: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
-    @Environment(\.colorScheme) private var scheme
     @State private var drive = false
     @State private var finder = false
     private let policy = MacOSAutomationAllowlist.shared
 
+    /// One Form row for each switch. The Form section carries the heading.
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("macOS automation").modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+        Group {
             SettingsRow(title: "Supervised Drive", subtitle: "Step through another app with approval; Escape stops.") {
                 LocalSettingsSwitch("Supervised Drive", isOn: $drive).labelsHidden().toggleStyle(.switch)
                     .onChange(of: drive) { _, enabled in policy.stepEnabled = enabled }
@@ -38,9 +37,6 @@ struct MacOSAutomationSettings: View {
                         role: "toggle", label: "Allow Finder window counts by name", verbs: ["toggle"], failure: failure)
             }
         }
-        // Use opaque token ink for the native contrast audit of the policy copy.
-        .softmaxFont(SoftmaxDesignTokens.fontBody)
-        .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
         .onAppear {
             drive = policy.stepEnabled
             finder = policy.templateEnabled

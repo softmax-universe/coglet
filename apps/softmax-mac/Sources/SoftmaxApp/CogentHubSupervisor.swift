@@ -197,6 +197,13 @@ import SoftmaxCore
         default: return nil
         }
     }
+    private func exited(_ current: UInt64) {
+        guard generation == current else { return }
+        if awaitingPairing { failedStarts += 1; awaitingPairing = false }
+        reader?.cancel(); reader = nil; child = nil
+        try? lifeline?.close(); lifeline = nil
+        schedule(current); faceElsewhere?(false); cogoraConnected?(false); paired?(nil)
+    }
     /// Passes on a report about Cogora; false when the line is something else.
     private func cogoraReport(_ data: Data) -> Bool {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return false }
@@ -207,13 +214,6 @@ import SoftmaxCore
         default: return false
         }
         return true
-    }
-    private func exited(_ current: UInt64) {
-        guard generation == current else { return }
-        if awaitingPairing { failedStarts += 1; awaitingPairing = false }
-        reader?.cancel(); reader = nil; child = nil
-        try? lifeline?.close(); lifeline = nil
-        schedule(current); faceElsewhere?(false); cogoraConnected?(false); paired?(nil)
     }
     private func schedule(_ current: UInt64) {
         retry?.cancel()
