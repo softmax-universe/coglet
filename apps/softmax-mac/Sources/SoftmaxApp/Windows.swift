@@ -159,7 +159,7 @@ struct SettingsView: View {
                                 Image(systemName: tab.symbol).frame(width: 16).accessibilityHidden(true)
                                 highlightedMatch(tab.rawValue, query: query)
                                 Spacer(minLength: 0)
-                                if tab == .permissions && missingPermissions {
+                                if model.attentionReason(for: tab) != nil {
                                     Circle().fill(.orange).frame(width: 6, height: 6)
                                         .accessibilityHidden(true)
                                 }
@@ -172,7 +172,7 @@ struct SettingsView: View {
                         }.buttonStyle(.borderless)
                             .fontWeight(model.selectedTab == tab ? .semibold : .regular)
                             .accessibilityLabel(tab.rawValue)
-                            .accessibilityHint(tab == .permissions && missingPermissions ? "Missing permissions" : "")
+                            .accessibilityHint(model.attentionReason(for: tab) ?? "")
                             .accessibilityAddTraits(model.selectedTab == tab ? .isSelected : [])
                             // The sidebar is visible on every route, so it registers under the actual open route.
                             .coglet(id: tab.controlID, registry: model.appControls,
@@ -198,6 +198,7 @@ struct SettingsView: View {
                     Text(model.selectedTab.rawValue).softmaxFont(SoftmaxDesignTokens.fontTitle, weight: .semibold)
                         .accessibilityIdentifier("settings.detail.title")
                         .padding(SoftmaxDesignTokens.spacing[4])
+                    SettingsAttentionBanner(model: model)
                     Form {
                         Group {
                             switch model.selectedTab {
@@ -207,9 +208,6 @@ struct SettingsView: View {
                             case .permissions: PermissionsSettings(model: model)
                             case .connections: connectionSections
                             case .plugins: PluginsSettings(model: model)
-                            }
-                            if let message = model.attentionMessage {
-                                Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
                             }
                         }
                         // Native grouped forms apply their own label hierarchy. Use
@@ -268,11 +266,6 @@ struct SettingsView: View {
 
     private var settingsRadioFontSize: CGFloat { SoftmaxDesignTokens.fontBody * layoutTextScale }
 
-    private var missingPermissions: Bool {
-        model.permissions.microphone != .granted || model.permissions.inputMonitoring != .granted
-            || model.settingsConsent.accessibility != "granted" || model.settingsConsent.screenRecording != "granted"
-    }
-
     private var textSizeSelection: Binding<String> {
         let scales = ["standard": 1.0, "large": 1.3, "largest": 1.6]
         return Binding(
@@ -283,12 +276,14 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var generalSections: some View {
-        Section("Startup") {
+        Section {
             SettingsRow(title: "Show floating orb", subtitle: "Click for chat, right-click for voice, or drag to a screen edge.") {
                 CogletToggle("Show floating orb", id: "floatingOrbToggle", registry: model.appControls,
                     window: "settings", route: "general", showsLabel: false, isOn: $model.orbEnabled, failure: model.appControlFailure)
             }
             LoginItemControls(model: model, window: "settings", route: "general", idPrefix: "settings.general")
+        } header: {
+            SettingsSectionHeader("Startup", .startup, model)
         }
         Section("Appearance") {
             SettingsRow(title: "Theme") {
@@ -318,8 +313,10 @@ struct SettingsView: View {
                         choices: ["standard", "large", "largest"].map { (value: $0, wire: $0) }, failure: model.appControlFailure)
             }
         }
-        Section("Updates") {
+        Section {
             UpdatesView(updates: model.updates, registry: model.appControls, failure: model.appControlFailure)
+        } header: {
+            SettingsSectionHeader("Updates", .updates, model)
         }
     }
 
@@ -378,7 +375,7 @@ struct SettingsView: View {
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
         } header: {
-            Text("Audio")
+            SettingsSectionHeader("Audio", .audio, model)
         } footer: {
             SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)
         }
@@ -405,7 +402,7 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var connectionSections: some View {
-        Section("Your cogent") {
+        Section {
             // Tests and design captures must not depend on what is installed.
             CogentSharingRow(connection: model.cogentConnection, availability: model.testing ? .ready
                 : model.hubConnection?.isLocalManaged == false ? .anotherRouter : .ready,
@@ -413,9 +410,13 @@ struct SettingsView: View {
                     model.localHubSupervisor?.restart()
                     model.configureCogentConnection()
                 }
+        } header: {
+            SettingsSectionHeader("Your cogent", .cogent, model)
         }
-        Section("Hub pairing") {
+        Section {
             HubSettings(model: model)
+        } header: {
+            SettingsSectionHeader("Hub pairing", .router, model)
         }
         Section("Connected Apps") {
             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
@@ -423,7 +424,7 @@ struct SettingsView: View {
         Section("macOS automation") {
             MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)
         }
-        Section("Advanced & Developer") {
+        Section {
             RuntimeSettings(host: model.runtime, openLogs: model.openRuntimeLogs, restart: {
                 #if SOFTMAX_TEST_HOST
                 // Isolated UI proofs never start the installed runtime.
@@ -444,6 +445,8 @@ struct SettingsView: View {
                 registry: model.appControls, failure: model.appControlFailure) {
                 BrowserWorkSettingsView(shell: model)
             }
+        } header: {
+            SettingsSectionHeader("Advanced & Developer", .runtime, model)
         }
     }
 

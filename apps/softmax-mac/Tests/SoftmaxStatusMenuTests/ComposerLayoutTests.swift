@@ -38,7 +38,7 @@ final class ComposerLayoutTests: XCTestCase {
         var action: (id: String, title: String)? {
             switch self {
             case .pairRouter: ("chat.pair_router", "Pair in Settings…")
-            case .runtimeUnavailable: ("chat.runtime_settings", "Runtime unavailable — Open Settings…")
+            case .runtimeUnavailable: ("chat.runtime_settings", "Runtime stopped — Open Connections…")
             case .allowMicrophone: ("chat.voice.allow_microphone", "Allow Microphone")
             case .microphoneSettings: ("chat.voice.microphone_settings", "Microphone Settings")
             case .noAction: nil

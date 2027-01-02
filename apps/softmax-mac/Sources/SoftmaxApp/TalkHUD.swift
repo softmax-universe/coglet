@@ -14,7 +14,7 @@ enum HUDPresentation: String, CaseIterable {
         case .cancelled: "Cancelled · nothing sent"
         case .microphoneDenied: "Microphone access is off"
         case .offline: "Hub disconnected"
-        case .error: "Audio stopped · check Settings"
+        case .error: "Microphone stopped working"
         }
     }
     func hint(for mode: TalkMode) -> String {
@@ -25,8 +25,8 @@ enum HUDPresentation: String, CaseIterable {
         case .speaking: "Esc to stop"
         case .cancelled: "Audio discarded"
         case .microphoneDenied: "Open Settings → Permissions"
-        case .offline: "Review connection in Settings"
-        case .error: "Review audio in Settings"
+        case .offline: "Can’t reach the router"
+        case .error: "Check Sound in System Settings"
         }
     }
     /// What VoiceOver hears: the panel's title, naming the recorded key where one is needed.

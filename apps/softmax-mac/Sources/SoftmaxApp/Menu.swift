@@ -101,7 +101,10 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         let checkUpdates: @MainActor (ControlRegistry.EffectContext?) async throws -> Void = { context in
             try await model.updates.checkForUpdates(context: context)
         }
-        add("Needs Attention — Open Settings…", id: "menu.needs_attention", action: settings)
+        add("Needs Attention — Open Settings…", id: "menu.needs_attention") {
+            model.routeToAttention()
+            settings()
+        }
         add("Permissions Needed…", id: "menu.permissions") {
             model.selectedTab = .permissions
             settings()
@@ -156,8 +159,12 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard !model.menuBarOpen else { return }
         menu.removeAllItems()
+        // A snapshot has a fixed state and so the fixed titles.
+        let attention = snapshotPresentation == nil ? model.settingsAttentions.first(where: \.urgent) : nil
         let action = MenuAction.resolve(
-            needsAttention: snapshotPresentation == .error || model.runtime.state == .error || model.attentionMessage != nil,
+            // Permissions keep their own item.
+            needsAttention: snapshotPresentation == .error || model.runtime.state == .error || model.attentionMessage != nil
+                || (attention != nil && attention?.tab != .permissions),
             permissionsNeeded: snapshotPresentation == nil && !model.permissions.canUseGlobalPushToTalk,
             updateAvailable: snapshotPresentation == .update || (model.updates.enabled && model.updates.updateAvailable))
         for command in commands {
@@ -166,6 +173,12 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
             if id == "menu.stop_hands_free", !model.handsFree { continue }
             if id == "menu.cogent_sign_in", !model.cogentConnection.offersSignIn { continue }
+            if id == "menu.needs_attention" {
+                command.item.title = attention?.menuTitle ?? "Needs Attention — Open Settings…"
+            }
+            if id == "menu.permissions" {
+                command.item.title = attention.flatMap { $0.tab == .permissions ? $0.menuTitle : nil } ?? "Permissions Needed…"
+            }
             if id == "menu.summon_coglet" {
                 titleHidesBabybear = model.faceHost.visible
                 command.item.title = BabybearCommand.title(visible: titleHidesBabybear)
@@ -215,7 +228,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = item.identifier?.rawValue else { continue }
             do {
                 mounts.append(try model.appControls.mount(id: id, window: "menu_bar", route: "menu",
-                    role: "button", label: id == "menu.summon_coglet" ? item.title : command.registryLabel, sensitive: command.sensitive, verbs: ["press"],
+                    role: "button", label: ["menu.summon_coglet", "menu.needs_attention", "menu.permissions"].contains(id) ? item.title : command.registryLabel, sensitive: command.sensitive, verbs: ["press"],
                     value: { .map([.init("kind", .text("none"))]) },
                     enabled: { item.isEnabled }, visible: { [weak self] in
                         guard let self else { return false }

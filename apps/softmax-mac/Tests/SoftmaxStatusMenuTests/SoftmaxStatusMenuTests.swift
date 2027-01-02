@@ -717,7 +717,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         try withStatusMenu(searchCommands: {}, settings: { settingsCalls += 1 }) { owner, menu, model in
             model.permissions = .init(microphone: .denied, inputMonitoring: .granted)
             owner.menuNeedsUpdate(menu)
-            XCTAssertEqual(menu.items.first?.title, "Permissions Needed…")
+            XCTAssertEqual(menu.items.first?.title, "Microphone access needed — Open Permissions…")
             XCTAssertTrue(try XCTUnwrap(menu.items.first).isEnabled)
             owner.menuWillOpen(menu)
             let request = try model.appControls.prepare(press("menu.permissions"), sensitive: false)
@@ -726,14 +726,16 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             XCTAssertEqual(settingsCalls, 1)
             owner.menuDidClose(menu)
 
-            model.message = "Test attention"
+            model.message = ShellModel.routerReconnectionFailure
+            model.selectedTab = .general
             owner.menuNeedsUpdate(menu)
-            XCTAssertEqual(menu.items.first?.title, "Needs Attention — Open Settings…")
+            XCTAssertEqual(menu.items.first?.title, "Router reconnection failed — Open Connections…")
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.permissions" })
             owner.menuWillOpen(menu)
             let attention = try model.appControls.prepare(press("menu.needs_attention"), sensitive: false)
             try model.appControls.perform(attention, authorized: { true })
             XCTAssertEqual(settingsCalls, 2)
+            XCTAssertEqual(model.selectedTab, .connections)
             XCTAssertThrowsError(try model.appControls.prepare(press("menu.permissions"), sensitive: false))
         }
     }
