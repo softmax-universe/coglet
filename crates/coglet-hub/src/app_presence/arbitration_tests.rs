@@ -8,9 +8,10 @@ const G: &str = "0123456789abcdef0123456789abcdef";
 
 #[test]
 fn negotiation_and_legacy_register() {
-    assert!(!supported(&json!({"type":"registered"})));
-    assert!(!supported(&json!({"features":["page-listener-v1"]})));
-    assert!(supported(&json!({"features":["face-arbitration-v1"]})));
+    let face = "face-arbitration-v1";
+    assert!(!supported(&json!({"type":"registered"}), face));
+    assert!(!supported(&json!({"features":["page-listener-v1"]}), face));
+    assert!(supported(&json!({"features":[face]}), face));
     assert_eq!(
         serde_json::from_str::<Value>(REGISTER).unwrap(),
         json!({"type":"register","compute_mode":"softmax-app-v1","namespaces":[]})
@@ -167,14 +168,14 @@ async fn stream_negotiates_polls_and_flushes_leave() {
         };
         let (stop, mut stopping) = oneshot::channel();
         let (say, mut said) = mpsc::unbounded_channel();
-        let mut face = Face::new(move |quiet| say.send(quiet).unwrap());
+        let mut app = App::new(move |line| say.send(line).unwrap());
         let task = tokio::spawn(async move {
             session(
                 &client,
                 &base,
                 "fixture",
                 &mut events,
-                &mut face,
+                &mut app,
                 &mut stopping,
             )
             .await
@@ -200,9 +201,9 @@ async fn stream_negotiates_polls_and_flushes_leave() {
                 .unwrap();
             assert!(at.elapsed() <= REPLY);
             assert_eq!(second[0]["request"], 2);
-            for quiet in [true, false] {
+            for face in ["quiet", "local"] {
                 let told = tokio::time::timeout(REPLY, said.recv()).await.unwrap();
-                assert_eq!(told, Some(quiet), "lost, then won again");
+                assert_eq!(told, Some(json!({"face":face})), "lost, then won again");
             }
         } else {
             assert_eq!(
@@ -299,19 +300,89 @@ async fn a_lost_connection_gives_the_face_back() {
     };
     let (_stop, mut stopping) = oneshot::channel();
     let (say, mut said) = mpsc::unbounded_channel();
-    let mut face = Face::new(move |quiet| say.send(quiet).unwrap());
+    let mut app = App::new(move |line| say.send(line).unwrap());
     let ended = session(
         &client,
         &base,
         "fixture",
         &mut events,
-        &mut face,
+        &mut app,
         &mut stopping,
     );
     assert!(ended.await.is_err());
     server.await.unwrap();
-    assert_eq!(
-        (said.recv().await, said.recv().await),
-        (Some(true), Some(false))
-    );
+    for line in [
+        json!({"face":"quiet"}),
+        json!({"face":"local"}),
+        json!({"cogora":"disconnected"}),
+    ] {
+        assert_eq!(said.recv().await, Some(line));
+    }
+}
+
+// Only a Cogora that advertises appearance pushes lets the app stop polling for them.
+#[tokio::test]
+async fn appearance_pushes_are_relayed_and_their_feature_gates_connected() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    for pushes in [true, false] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            request(&mut stream).await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            let features = if pushes {
+                vec!["appearance-v1"]
+            } else {
+                vec![]
+            };
+            event(
+                &mut stream,
+                json!({"type":"registered","runtime_id":G,"features":features}),
+            )
+            .await;
+            event(&mut stream, json!({"type":"appearance"})).await;
+            // Closing the connection ends the session.
+        });
+        let client = reqwest::Client::new();
+        let response = client
+            .post(format!("{base}/v1/runtimes/stream"))
+            .body(REGISTER)
+            .send()
+            .await
+            .unwrap();
+        let mut events = Events {
+            response,
+            buffer: vec![],
+        };
+        let (_stop, mut stopping) = oneshot::channel();
+        let (say, mut said) = mpsc::unbounded_channel();
+        let mut app = App::new(move |line| say.send(line).unwrap());
+        let ended = session(
+            &client,
+            &base,
+            "fixture",
+            &mut events,
+            &mut app,
+            &mut stopping,
+        );
+        assert!(ended.await.is_err());
+        server.await.unwrap();
+        drop(app);
+        let mut lines = Vec::new();
+        while let Some(line) = said.recv().await {
+            lines.push(line);
+        }
+        let mut expected = vec![
+            json!({"appearance":"changed"}),
+            json!({"cogora":"disconnected"}),
+        ];
+        if pushes {
+            expected.insert(0, json!({"cogora":"connected"}));
+        }
+        assert_eq!(lines, expected);
+    }
 }

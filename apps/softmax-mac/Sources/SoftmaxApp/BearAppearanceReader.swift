@@ -14,6 +14,11 @@ import SoftmaxCore
     private var nap: Task<Void, Never>?
     /// Set by a wake; a sync already running is followed by another one at once.
     private var woken = false
+    /// Whether the hub reports appearance changes, so that a settled reader need not poll.
+    var hubStreamConnected = false {
+        // Connecting catches up on what was missed; disconnecting goes back to polling.
+        didSet { if hubStreamConnected != oldValue { wake() } }
+    }
 
     init(looks: BearLooks, cache: BearAppearanceCache = BearAppearanceCache(),
          tokenConfiguration: BearAppearanceTokenCommand.Configuration = .init()) {
@@ -34,22 +39,28 @@ import SoftmaxCore
         }
     }
 
+    func appearanceChanged() { wake() }
+
     private func wake() {
         woken = true
         nap?.cancel()
     }
 
-    /// Sleep that a wake or the loop's cancellation ends early.
-    private func pause(for duration: Duration) async {
+    /// Sleep that a wake or the loop's cancellation ends early; without a duration, only they do.
+    private func pause(for duration: Duration?) async {
         guard !woken else { return }
-        let nap = Task { _ = try? await Task.sleep(for: duration) }
+        let nap = Task { _ = try? await Task.sleep(for: duration ?? .seconds(Int32.max)) }
         self.nap = nap
         await withTaskCancellationHandler { await nap.value } onCancel: { nap.cancel() }
     }
 
     /// A choice that did not reach the server is retried after 2, 4, 8, then every 15 seconds.
-    nonisolated static func delay(pushable: Bool, failures: Int) -> Duration {
-        .seconds(pushable ? min(2 << min(failures, 3), 15) : 30)
+    /// Otherwise the next read is after 30 seconds, or, once a read succeeded and the hub
+    /// reports changes, only after a wake (nil).
+    nonisolated static func delay(pushable: Bool, failures: Int,
+                                  synced: Bool = false, hubStreamConnected: Bool = false) -> Duration? {
+        if pushable { return .seconds(min(2 << min(failures, 3), 15)) }
+        return synced && hubStreamConnected ? nil : .seconds(30)
     }
 
     func configure(enabled: Bool) {
@@ -68,9 +79,10 @@ import SoftmaxCore
                 var delay = Self.delay(pushable: false, failures: 0)
                 if let token = await self.existingToken(),
                    !Task.isCancelled {
-                    await self.synchronize(token: token)
+                    let synced = await self.synchronize(token: token)
                     let pushable = BearAppearanceSync().hasPushableChoice
-                    delay = Self.delay(pushable: pushable, failures: failures)
+                    delay = Self.delay(pushable: pushable, failures: failures,
+                                       synced: synced, hubStreamConnected: self.hubStreamConnected)
                     failures = pushable ? failures + 1 : 0
                 }
                 await self.pause(for: delay)
@@ -78,27 +90,29 @@ import SoftmaxCore
         }
     }
 
-    private func synchronize(token: String) async {
-        guard let owner = BearAppearanceSync.account(token: token) else { return }
+    /// True when the read, and the write it led to, reached the server.
+    private func synchronize(token: String) async -> Bool {
+        guard let owner = BearAppearanceSync.account(token: token) else { return false }
         let sync = BearAppearanceSync()
-        guard let looks else { return }
+        guard let looks else { return false }
         looks.bindAppearance(owner: owner)
         let generation = sync.generation
-        guard let appearance = try? await Self.read(token: token), !Task.isCancelled else { return }
+        guard let appearance = try? await Self.read(token: token), !Task.isCancelled else { return false }
         // Refresh credentials after the read. Never send a queued choice with a
         // newly selected account's token, nor apply a reply to a new local edit.
         guard let current = await existingToken(),
               BearAppearanceSync.account(token: current) == owner,
-              !Task.isCancelled else { return }
+              !Task.isCancelled else { return false }
         if let change = sync.read(appearance, owner: owner, generation: generation) {
             guard let result = try? await Self.request(token: current, change: change), !Task.isCancelled,
                   let latest = await existingToken(),
-                  BearAppearanceSync.account(token: latest) == owner else { return }
+                  BearAppearanceSync.account(token: latest) == owner else { return false }
             sync.finish(result.0, conflict: result.1 == 409, owner: owner, generation: generation)
         }
         if sync.generation == generation, !sync.hasPendingChoice, cache.saved != nil {
             looks.showSaved()
         }
+        return true
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {

@@ -129,8 +129,18 @@ final class BearAppearanceReaderProcessTests: XCTestCase {
 
     func testRetryBacksOffOnlyForAPushableChoice() {
         XCTAssertEqual((0...5).map { BearAppearanceReader.delay(pushable: true, failures: $0) },
-                       [2, 4, 8, 15, 15, 15].map { Duration.seconds($0) })
+                       [2, 4, 8, 15, 15, 15].map { Duration.seconds($0) } as [Duration?])
         XCTAssertEqual(BearAppearanceReader.delay(pushable: false, failures: 3), .seconds(30))
+    }
+
+    func testOnlyASettledReaderWithAConnectedHubStopsPolling() {
+        func delay(pushable: Bool = false, synced: Bool = true, connected: Bool = true) -> Duration? {
+            BearAppearanceReader.delay(pushable: pushable, failures: 0, synced: synced, hubStreamConnected: connected)
+        }
+        XCTAssertNil(delay())
+        XCTAssertEqual(delay(synced: false), .seconds(30), "a failed read is retried")
+        XCTAssertEqual(delay(connected: false), .seconds(30), "without the hub the reader polls")
+        XCTAssertEqual(delay(pushable: true), .seconds(2), "an unsent choice keeps its backoff")
     }
 
     /// The helper fails, so each read ends before any request and then waits 30 seconds.
@@ -149,6 +159,12 @@ final class BearAppearanceReaderProcessTests: XCTestCase {
         try await awaitLaunches(witness, count: 2)
         NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         try await awaitLaunches(witness, count: 3)
+        reader.appearanceChanged()
+        try await awaitLaunches(witness, count: 4)
+        reader.hubStreamConnected = true
+        try await awaitLaunches(witness, count: 5)
+        reader.hubStreamConnected = false
+        try await awaitLaunches(witness, count: 6)
     }
 
     @MainActor func testDisableReenableJoinsOldWorkerBeforeLaunching() async throws {
