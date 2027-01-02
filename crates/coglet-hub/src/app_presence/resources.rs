@@ -40,10 +40,44 @@ fn capability_name(s: &str) -> bool {
 /// unknown capabilities are stripped for mixed-version compatibility.
 const MAX_COMPUTER_PREFILTER: usize = 256;
 
+/// What every tool of a `planner: true` domain starts with.
+pub(super) fn planner_prefix(domain: &str) -> String {
+    domain.replace('-', "_") + "."
+}
+
+/// A planner domain's tools stand next to the Mac's, so its name must not be one of theirs.
+fn validate_planner(domain: &str, catalog: &[Value]) -> Result<(), String> {
+    let prefix = planner_prefix(domain);
+    let mut reserved = coglet_llm::computer::CAPABILITIES
+        .iter()
+        .filter_map(|cap| cap.split('.').next())
+        .chain(["computer", "chrome", "app", "docs", "skills"]);
+    if !domain.starts_with(|c: char| c.is_ascii_lowercase())
+        || reserved.any(|name| name == prefix.trim_end_matches('.'))
+    {
+        return Err("reserved planner domain".into());
+    }
+    let fits = |cap: &Value| {
+        cap["name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with(&prefix) && name.len() <= 64)
+            && cap["parameters"]["type"] == "object"
+            && cap.to_string().len() <= 8192
+    };
+    if !catalog.iter().all(fits) {
+        return Err("unsupported planner capability".into());
+    }
+    Ok(())
+}
+
 pub(super) fn validate_and_filter_catalog(
     domain: &str,
     catalog: &mut Vec<Value>,
+    planner: bool,
 ) -> Result<(), String> {
+    if planner {
+        validate_planner(domain, catalog)?;
+    }
     let computer = domain == "computer";
     if computer {
         if catalog.len() > MAX_COMPUTER_PREFILTER {

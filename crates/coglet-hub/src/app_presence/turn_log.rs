@@ -147,6 +147,9 @@ struct Body {
     dropped: usize,
     /// How many steps were kept when one that read private things was dropped.
     private_from: Option<usize>,
+    /// Whether an App Bridge took part. Its words can then be anywhere in what the model
+    /// writes, also as the name of a field, so nothing is outlined by its fields.
+    bridged: bool,
     handed_over: bool,
 }
 
@@ -218,6 +221,7 @@ impl TurnLog {
         }
         let bytes = kept_bytes(&step);
         let mut body = self.0.body.lock().unwrap_or_else(|e| e.into_inner());
+        body.bridged |= step["bridge"].as_bool() == Some(true);
         if body.bytes + bytes > LINE {
             body.dropped += 1;
             if reads_private(&step) && body.private_from.is_none() {
@@ -276,7 +280,7 @@ fn line(body: Body) -> Value {
     let (mut steps, mut private) = (Vec::new(), false);
     for (n, mut step) in body.steps.into_iter().enumerate() {
         private |= body.private_from.is_some_and(|from| n >= from);
-        private |= hide_private(&mut step, private);
+        private |= hide_private(&mut step, private, body.bridged);
         steps.push(clean(step));
     }
     private |= body.private_from.is_some();
@@ -363,18 +367,20 @@ fn reads_private(step: &Value) -> bool {
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    step["tool"].as_str().is_some_and(|t| {
-        PRIVATE.contains(&t)
-            || super::media::handles(t)
-            || coglet_llm::computer::private::TOOLS.contains(&t)
-            || coglet_llm::computer::private::COMPUTER_READERS.contains(&t)
-    })
+    // The planner marks the tools of App Bridges, which hold another app's words.
+    step["bridge"].as_bool() == Some(true)
+        || step["tool"].as_str().is_some_and(|t| {
+            PRIVATE.contains(&t)
+                || super::media::handles(t)
+                || coglet_llm::computer::private::TOOLS.contains(&t)
+                || coglet_llm::computer::private::COMPUTER_READERS.contains(&t)
+        })
 }
 
 /// Visits, cookies, calendar events, file names and what accounts hold are asked for one task, and do not outlive it here. Once
 /// a turn has read them (`already`), the model's words can repeat them, so those
 /// are outlined too. Says whether this step read or named any.
-fn hide_private(step: &mut Value, already: bool) -> bool {
+fn hide_private(step: &mut Value, already: bool, bridged: bool) -> bool {
     let reads = reads_private(step);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
@@ -386,8 +392,13 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
     };
     for name in hidden {
         if let Some(value) = step.get_mut(*name) {
-            *value = match value.get("error") {
+            // Why a call failed stays. With a bridge, only the host's own word for it does.
+            let error = value.get("error").filter(|_| {
+                !bridged || *name == "result" && coglet_llm::computer::bridges::host_failed(value)
+            });
+            *value = match error {
                 Some(error) => json!({"error": error}),
+                None if bridged => json!({"bytes": value.to_string().len()}),
                 None => outline(value),
             };
         }
@@ -618,7 +629,7 @@ mod tests {
     }
 
     /// Runs `turn` with logging into `dir` and returns what was written.
-    fn logged(turn: impl FnOnce(Logs)) -> Vec<Value> {
+    pub(super) fn logged(turn: impl FnOnce(Logs)) -> Vec<Value> {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("logs");
         fs::write(root.path().join(SWITCH), format!("{}\n", dir.display())).unwrap();
@@ -961,3 +972,6 @@ mod tests {
         assert_eq!(lines[0]["steps"].as_array().unwrap().len(), 80);
     }
 }
+#[cfg(test)]
+#[path = "turn_log/bridge_tests.rs"]
+mod bridge_tests;

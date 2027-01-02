@@ -35,6 +35,23 @@ fn bind_turn_call(call: &mut Value, turn: &str, wait: Duration) {
     );
 }
 
+/// What came of a call. The two are kept apart, because a program can send any words.
+pub(super) enum Answer {
+    /// The frame that the program sent.
+    Sent(Value),
+    /// Why the host has none.
+    Host(&'static str),
+}
+impl Answer {
+    /// As a frame, for a caller that takes the host's word and the Mac app's alike.
+    pub(super) fn frame(self) -> Value {
+        match self {
+            Self::Sent(frame) => frame,
+            Self::Host(code) => json!({"kind": "tool_result", "result": {"error": code}}),
+        }
+    }
+}
+
 pub(super) struct CancelOnDrop {
     stopped: Arc<AtomicBool>,
     notify: Option<Arc<Notify>>,
@@ -62,8 +79,10 @@ impl Drop for CancelOnDrop {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch(
     bridge: &Bridge,
+    domain: &str,
     cap: &str,
     mut call: Value,
     app_turn: &str,
@@ -72,36 +91,40 @@ pub(super) async fn dispatch(
     stop_notify: &Notify,
     concurrent: bool,
     unanswered: &mut bool,
-) -> Result<Value, String> {
+) -> Result<Answer, String> {
     let left = deadline.saturating_duration_since(Instant::now());
     let Some(wait) = desktop_wait(cap, left) else {
-        return Ok(json!({"kind": "tool_result", "result": {"error": "deadline_exceeded"}}));
+        return Ok(Answer::Host("deadline_exceeded"));
     };
     if !concurrent && *unanswered {
-        return Ok(json!({"kind": "tool_result", "result": {"error": "not_sent"}}));
+        return Ok(Answer::Host("not_sent"));
     }
     bind_turn_call(&mut call, app_turn, wait);
-    let mut reply = bridge.request("computer", call).await?;
+    let mut reply = bridge.request(domain, call).await?;
     let notified = stop_notify.notified();
     tokio::pin!(notified);
     notified.as_mut().enable();
     if stopped.load(Ordering::Acquire) {
-        bridge.send_cancel("computer", app_turn).await;
+        bridge.send_cancel(domain, app_turn).await;
         return Err("turn cancelled".to_owned());
     }
     tokio::select! {
         biased;
         _ = &mut notified => {
-            bridge.send_cancel("computer", app_turn).await;
+            bridge.send_cancel(domain, app_turn).await;
             Err("turn cancelled".to_owned())
         }
         answer = reply.next_within(wait) => match answer {
-            Ok(value) => Ok(value),
+            Ok(value) => Ok(Answer::Sent(value)),
             Err(err) if err == "domain reply timeout" => {
+                // The Mac app expires its own calls. A bridge is told to stop.
+                if domain != "computer" {
+                    bridge.send_cancel(domain, app_turn).await;
+                }
                 if !concurrent {
                     *unanswered = true;
                 }
-                Ok(json!({"kind": "tool_result", "result": {"error": "deadline_exceeded"}}))
+                Ok(Answer::Host("deadline_exceeded"))
             }
             Err(err) => Err(err),
         }

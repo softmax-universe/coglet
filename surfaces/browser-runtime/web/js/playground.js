@@ -8,7 +8,7 @@ import { customize } from "./customize.js";
 import { follow, wear } from "./babybear/looks.js";
 import { adopt, signIn } from "./adopt.js";
 import "./babybear.js";
-import { reconnect, registerPageAdapter, watch, watchAppearance } from "./coglet-runtime.js";
+import { reconnect, registerPageAdapter, watch, watchAppearance, watchConnect } from "./coglet-runtime.js";
 import { pageAdapter, serveSite } from "./playground/site.js";
 import { Pointer } from "./playground/pointer.js";
 import { growth } from "./playground/growth.js";
@@ -252,6 +252,10 @@ bear.addEventListener("cogent-ready", async () => {
   else if (at && there?.at !== at) leave(); // The page went away before it could.
 });
 watch(({ event }) => { if (event === "signed-out") ownerSession(undefined); if (event === "disconnected" || event === "terminated") running = false; });
+watchConnect(({ kind, revision }) => { // A hidden panel reads again when it is opened.
+  if (kind === "settings" && !$("settings").hidden) ownerSettings.refresh({ background: true, revision });
+  if (kind === "diary" && !$("diary").hidden) ownerDiary.refresh({ background: true });
+});
 for (const each of document.querySelectorAll("[data-actions]")) {
   each.addEventListener("click", async () => {
     touched = true;

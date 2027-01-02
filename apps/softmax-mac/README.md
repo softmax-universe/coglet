@@ -55,7 +55,9 @@ Stable permission grants and launch-at-login behavior require a consistently sig
 To replace `/Applications/Softmax.app`, opt in with `bash scripts/build-dev.sh --install`.
 This requires XcodeGen 2.44.1+ and a stable development signing identity (no ad-hoc
 fallback). Set `SOFTMAX_DEV_SIGNING_IDENTITY` to an available certificate's SHA-1
-fingerprint when automatic selection is ambiguous. The installer verifies a `ditto`
+fingerprint when automatic selection is ambiguous. The installer refuses a bundle whose
+helpers or nested code lack their pinned signing identifiers (for example
+`SoftmaxBrowserHost` must be `com.softmax.browser-host`). It verifies a `ditto`
 staged `.next` bundle, gracefully stops only executables inside the installed app
 (including bundled helpers), and swaps via `.prev` with rollback on rename or
 post-install verification failure. It never merges app directories or force-kills

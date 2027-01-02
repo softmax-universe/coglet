@@ -199,6 +199,29 @@ are allowed. Optional versions are 1–64 control-free bytes; SHA-256 metadata i
 64 lowercase hexadecimal characters, an adapter assertion, not an authenticity
 proof. Unknown manifest fields, including inline bodies, are rejected.
 
+### App Bridges (`planner: true`)
+
+A registration with `"planner": true` (default `false`) is an App Bridge for
+other software, such as an editor adapter or a headless MCP server. It gets no
+`conversation_turn`. While its app is in front, the runtime's planner serves the
+turn, with the same history, screen facts and time limit as on the desktop.
+Every planner turn, in front or not, may call the tools of all connected bridges
+and read their skills with `read_skill("<domain>/<id>")`.
+
+- `match_rules` may be empty: such a bridge is never in front.
+- The domain starts with a letter and must not take the first part of a Computer
+  capability's name, nor `computer`, `chrome`, `app`, `docs` or `skills`.
+- Each tool name starts with the domain, `-` written as `_`, and a dot, and is
+  at most 64 bytes. Each catalog entry is at most 8 KiB.
+- One turn offers at most 64 bridge tools, by domain order, and fewer if the
+  model provider's limit leaves less room.
+- A call is `tool_call` with `turn_id` and `expires_at`; answer it with one
+  `tool_result` of at most 64 KiB. `{"kind":"cancel","turn_id":…}` ends it.
+- A bridge's results count as private words written by someone else, whatever
+  they hold, an error included: the planner sees each under `untrusted_result`.
+  The turn may still call bridge tools and read skills, but no longer reaches the
+  web or controls the Mac, the log keeps only sizes, and Cogora is not told.
+
 App-presence and planner integrations use the public `Bridge::domain_catalog`,
 `domain_docs`, and `domain_skills` queries for exactly one connected domain.
 Disconnected domains return an error, while connected empty indices return empty
