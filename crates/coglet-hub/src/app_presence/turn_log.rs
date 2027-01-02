@@ -363,11 +363,13 @@ fn reads_private(step: &Value) -> bool {
         "browser.cookies",
         "browser.delete_cookies",
     ];
-    step["tool"].as_str().is_some_and(|t| {
-        PRIVATE.contains(&t)
-            || super::media::handles(t)
-            || coglet_llm::computer::private::TOOLS.contains(&t)
-    })
+    // The planner marks the tools of App Bridges, which hold another app's words.
+    step["bridge"].as_bool() == Some(true)
+        || step["tool"].as_str().is_some_and(|t| {
+            PRIVATE.contains(&t)
+                || super::media::handles(t)
+                || coglet_llm::computer::private::TOOLS.contains(&t)
+        })
 }
 
 /// Visits, cookies, calendar events, file names and what accounts hold are asked for one task, and do not outlive it here. Once
@@ -833,6 +835,18 @@ mod tests {
             log.set("reply", json!("clinic.pdf is in Downloads"));
         });
         assert!(!lines[0].to_string().contains("clinic"), "{}", lines[0]);
+    }
+
+    #[test]
+    fn only_marked_bridge_steps_are_private() {
+        for (step, private) in [
+            (json!({"tool":"antigravity.list","bridge":true}), true),
+            (json!({"tool":"antigravity.list"}), false),
+            (json!({"tool":"read_skill"}), false),
+            (json!({"tool":"world.inspect","result":{}}), false),
+        ] {
+            assert_eq!(reads_private(&step), private, "{step}");
+        }
     }
 
     #[test]

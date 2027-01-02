@@ -32,6 +32,7 @@ async fn one_record_for_app_game_page_and_legacy_registration() {
                     name: name.into(),
                     icon: None,
                 }),
+                false,
             )
             .await
             .unwrap();

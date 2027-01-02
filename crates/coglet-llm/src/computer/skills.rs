@@ -175,6 +175,10 @@ impl Skills {
     pub fn can_read(&self) -> bool {
         self.reads < READS
     }
+    /// Counts a read that was answered elsewhere.
+    pub(super) fn spend(&mut self) {
+        self.reads += 1;
+    }
     pub fn answer(&mut self, tool: &str, args: &Value) -> Value {
         if !self.can_read() {
             return json!({"error":"skill_limit_reached","note":"Continue with what you have read."});
@@ -202,6 +206,6 @@ impl Skills {
 /// Only lookup metadata goes into turn logs, never the guidance text.
 pub fn trace_result(tool: &str, args: &Value, result: &Value) -> Value {
     json!({"path":args.get("path"),"query":args.get("query"),
-        "found": if tool == FIND { result["skills"].as_array().is_some_and(|hits| !hits.is_empty()) } else { result.get("skill").is_some() },
+        "found": if tool == FIND { result["skills"].as_array().is_some_and(|hits| !hits.is_empty()) } else { result.get("error").is_none() },
         "error":result.get("error")})
 }

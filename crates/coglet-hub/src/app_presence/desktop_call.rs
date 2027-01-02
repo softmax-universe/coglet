@@ -62,8 +62,10 @@ impl Drop for CancelOnDrop {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn dispatch(
     bridge: &Bridge,
+    domain: &str,
     cap: &str,
     mut call: Value,
     app_turn: &str,
@@ -81,23 +83,27 @@ pub(super) async fn dispatch(
         return Ok(json!({"kind": "tool_result", "result": {"error": "not_sent"}}));
     }
     bind_turn_call(&mut call, app_turn, wait);
-    let mut reply = bridge.request("computer", call).await?;
+    let mut reply = bridge.request(domain, call).await?;
     let notified = stop_notify.notified();
     tokio::pin!(notified);
     notified.as_mut().enable();
     if stopped.load(Ordering::Acquire) {
-        bridge.send_cancel("computer", app_turn).await;
+        bridge.send_cancel(domain, app_turn).await;
         return Err("turn cancelled".to_owned());
     }
     tokio::select! {
         biased;
         _ = &mut notified => {
-            bridge.send_cancel("computer", app_turn).await;
+            bridge.send_cancel(domain, app_turn).await;
             Err("turn cancelled".to_owned())
         }
         answer = reply.next_within(wait) => match answer {
             Ok(value) => Ok(value),
             Err(err) if err == "domain reply timeout" => {
+                // The Mac app expires its own calls. A bridge is told to stop.
+                if domain != "computer" {
+                    bridge.send_cancel(domain, app_turn).await;
+                }
                 if !concurrent {
                     *unanswered = true;
                 }
