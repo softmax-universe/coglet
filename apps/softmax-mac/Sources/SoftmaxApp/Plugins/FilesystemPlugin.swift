@@ -383,7 +383,6 @@ private struct FileWork {
         return ComputerReply(answer)
     }
 }
-
 /// stat(2), which follows links. Inside `FileWork` the plain name means the struct.
 private func fileStatus(_ path: String, _ info: inout stat) -> Int32 {
     fstatat(AT_FDCWD, path, &info, 0)
