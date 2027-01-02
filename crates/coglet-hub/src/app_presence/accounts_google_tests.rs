@@ -32,8 +32,11 @@ fn google(dir: &Path) -> (Accounts, Receiver<(String, Value)>) {
             json!({"status":200,"data":{"body":{"content":[{"paragraph":{"elements":[
                 {"textRun":{"content":"Ship it\n"}}]}}]}}})
         } else if url.contains("sheets.googleapis") {
-            json!({"status":200,"data":{"sheets":[{"data":[{"rowData":[{"values":[
-                {"formattedValue":"Total"},{"formattedValue":"4"}]}]}]}]}})
+            // B1, all of row 2 and C3 are empty.
+            json!({"status":200,"data":{"sheets":[{"data":[{"rowData":[
+                {"values":[{"formattedValue":"Ana"},{},{"formattedValue":"100"}]},
+                {},
+                {"values":[{"formattedValue":"Bo"},{"formattedValue":"200"},{}]}]}]}]}})
         } else if url.contains("slides.googleapis") {
             json!({"status":200,"data":{"slides":[{"pageElements":[{"shape":{"text":{
                 "textElements":[{"textRun":{"content":"Welcome"}}]}}}]}]}})
@@ -139,7 +142,10 @@ fn each_product_reads_its_own_default_account_with_get_only() {
     }
     let text = |tool| accounts.read(tool, &args(tool))["untrusted_text"].clone();
     assert_eq!(text(private::DOCS), "Ship it");
-    assert_eq!(text(private::SHEETS), "Total | 4 |");
+    assert_eq!(
+        text(private::SHEETS),
+        "A1: Ana | C1: 100 | A3: Bo | B3: 200 |"
+    );
     assert_eq!(text(private::SLIDES), "Welcome");
 }
 

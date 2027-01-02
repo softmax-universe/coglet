@@ -259,7 +259,7 @@ extension AccountService {
         case .googledocs:
             description = "The text of the Google Docs document changed last whose name has these words, and other matching names."
         case .googlesheets:
-            description = "Cells A1 to Z200 of the first sheet of the Google Sheets spreadsheet changed last whose name has these words."
+            description = "Cells A1 to Z200 of the first sheet of the Google Sheets spreadsheet changed last whose name has these words. Each filled cell follows its address, such as C2."
         case .googleslides:
             description = "The text of the Google Slides presentation changed last whose name has these words."
         case .googlecontacts:

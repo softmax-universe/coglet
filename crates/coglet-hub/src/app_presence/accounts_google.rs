@@ -174,7 +174,10 @@ impl Accounts {
         let query: Vec<_> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let answer = self.get(&account, &url, &query)?;
         let mut read = String::new();
-        words_of(&answer, &mut read);
+        match tool {
+            private::SHEETS => cells_of(&answer, &mut read),
+            _ => words_of(&answer, &mut read),
+        }
         let short = line(&read, MAX_TEXT);
         let cut = short.len() < line(&read, usize::MAX).len();
         Ok(
@@ -234,7 +237,7 @@ fn items<'a>(answer: &'a Value, key: &str) -> Outcome<impl Iterator<Item = &'a V
     Ok(found.iter().take(MAX_ITEMS))
 }
 
-/// Every run of text and every cell, in the order of the file.
+/// Every run of text, in the order of the file.
 fn words_of(value: &Value, out: &mut String) {
     match value {
         Value::Array(list) => list.iter().for_each(|v| words_of(v, out)),
@@ -242,15 +245,25 @@ fn words_of(value: &Value, out: &mut String) {
             for (key, value) in fields {
                 match (key.as_str(), value.as_str()) {
                     ("content", Some(run)) => out.push_str(run),
-                    ("formattedValue", Some(cell)) => {
-                        out.push_str(cell);
-                        out.push_str(" | ");
-                    }
                     _ => words_of(value, out),
                 }
             }
         }
         _ => {}
+    }
+}
+
+/// Every filled cell behind its address, as `C2: 4 |`. The range starts at A1 and ends in column
+/// Z, and Google keeps the place of an empty cell or row before a filled one.
+fn cells_of(answer: &Value, out: &mut String) {
+    let rows = answer["sheets"][0]["data"][0]["rowData"].as_array();
+    for (row, cells) in rows.into_iter().flatten().enumerate() {
+        let cells = cells["values"].as_array().into_iter().flatten();
+        for (column, cell) in ('A'..='Z').zip(cells) {
+            if let Some(value) = cell["formattedValue"].as_str() {
+                out.push_str(&format!("{column}{}: {value} | ", row + 1));
+            }
+        }
     }
 }
 

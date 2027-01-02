@@ -543,7 +543,7 @@ their own, **off by default**, on the Google page of Settings.
   0600) and reads nothing while it is off or the file can't be read. Choosing a default account again repairs it.
 - **Fixed requests.** Only `GET`. The model gives search words, and for Calendar a number of days. Calendar reads the
   main calendar, Tasks the default list, and Docs, Sheets and Slides the file changed last whose name fits (Sheets:
-  `A1:Z200` of the first sheet). What is read counts as strangers' words, as above.
+  `A1:Z200` of the first sheet, each filled cell behind its address). What is read counts as strangers' words, as above.
 - **Not verified against Google:** that Composio's managed Google apps are approved for these permissions, and whether
   Disconnect for one product also ends another product's sign-in of the same account. Then that one says so and asks
   to sign in again.
