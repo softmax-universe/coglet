@@ -230,3 +230,31 @@ fn native_ingest_accepts_null_and_omitted_extension_version() {
     assert_eq!(st.native.rejected, 0);
     assert_eq!(st.observations.len(), 2);
 }
+
+#[test]
+fn native_cogent_sync_feeds_late_count_and_coverage() {
+    let heartbeat = crate::state::DEFAULT_HEARTBEAT_INTERVAL_US;
+    let mut st = State::default();
+    let mut cx = Cx::at(100);
+    // Legacy records omit the field.
+    ingest(&mut st, Some(&bytes(native(1))), 100);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
+    assert_eq!(st.observations[0].cogent_sync, None);
+    assert!(st.recent_journal[0].summary.ends_with(",cogent_sync"));
+    let mut late = native(2);
+    late["cogent_sync"] = json!("late");
+    ingest(&mut st, Some(&bytes(late)), 100);
+    coverage(&mut st, &mut cx, INTERVAL, heartbeat);
+    assert_eq!(st.native.rejected, 0);
+    assert_eq!(st.observations[1].cogent_sync.as_deref(), Some("late"));
+    assert_eq!(
+        crate::observer::AuditDigest::recent(&st.observations, 100, INTERVAL).cogent_late,
+        1
+    );
+    assert!(st.recent_journal[1].summary.ends_with(",heard_shape"));
+    let mut invalid = native(3);
+    invalid["cogent_sync"] = json!("Not A Code");
+    ingest(&mut st, Some(&bytes(invalid)), 100);
+    assert_eq!(st.native.rejected, 1);
+    assert_eq!(st.observations.len(), 2);
+}
