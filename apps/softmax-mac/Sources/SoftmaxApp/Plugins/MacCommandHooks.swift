@@ -1,32 +1,10 @@
 import Foundation
+import SoftmaxCore
 
-/// Apple's `shortcuts` and `mdfind` tools, without a shell, bounded in time and output.
+/// Apple's `shortcuts` and `mdfind` tools.
 @MainActor enum MacCommands {
-    nonisolated static func run(_ tool: String, _ arguments: [String], seconds: Double = 20) async -> String? {
-        await Task.detached { () -> String? in
-            let process = Process(), pipe = Pipe()
-            process.executableURL = URL(fileURLWithPath: tool)
-            process.arguments = arguments
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-            process.standardInput = FileHandle.nullDevice
-            do { try process.run() } catch { return nil }
-            nonisolated(unsafe) let child = process
-            let limit = DispatchWorkItem { child.terminate() }
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: limit)
-            defer { limit.cancel() }
-            var output = Data()
-            while let chunk = try? pipe.fileHandleForReading.read(upToCount: 65_536), !chunk.isEmpty {
-                if output.count < 262_144 { output.append(chunk) }
-            }
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-            return String(decoding: output, as: UTF8.self)
-        }.value
-    }
-
     private static func names() async -> [String]? {
-        await run("/usr/bin/shortcuts", ["list"]).map { $0.split(separator: "\n").map(String.init) }
+        await BoundedProcess.run("/usr/bin/shortcuts", ["list"]).map { $0.split(separator: "\n").map(String.init) }
     }
 
     static func listShortcuts() async -> [String: Any] {
@@ -48,7 +26,7 @@ import Foundation
                                                  attributes: [.posixPermissions: 0o600]) else { return ["error": "Unavailable"] }
             arguments += ["--input-path", file.path]
         }
-        guard let output = await run("/usr/bin/shortcuts", arguments, seconds: 30) else {
+        guard let output = await BoundedProcess.run("/usr/bin/shortcuts", arguments, seconds: 30) else {
             return ["error": "Failed", "note": "The Shortcut failed or took longer than 30 seconds."]
         }
         return ["ran": name, "output": String(output.prefix(4096))]
@@ -56,7 +34,7 @@ import Foundation
 
     static func spotlight(_ query: String) async -> [String: Any] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        guard let output = await run("/usr/bin/mdfind", ["-onlyin", home, query]) else { return ["error": "Unavailable"] }
+        guard let output = await BoundedProcess.run("/usr/bin/mdfind", ["-onlyin", home, query]) else { return ["error": "Unavailable"] }
         // The Library holds other apps' private data.
         let paths = output.split(separator: "\n").map(String.init).filter { !$0.hasPrefix(home + "/Library/") }
         return ["paths": Array(paths.prefix(50)), "more": paths.count > 50]

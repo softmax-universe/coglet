@@ -80,7 +80,10 @@ import SoftmaxCore
 
     private static func notify(title: String, body: String) async -> [String: Any] {
         let center = UNUserNotificationCenter.current()
-        guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else {
+        let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) == true
+        // The person may have switched this off while macOS was asking them.
+        guard !Task.isCancelled else { return ["error": "Unavailable"] }
+        guard allowed else {
             return ["error": "Denied", "note": "Notifications for Softmax are off in System Settings."]
         }
         let content = UNMutableNotificationContent()

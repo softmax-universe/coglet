@@ -66,8 +66,8 @@ public final class ScreenMonitorService: NSObject, SCStreamOutput, SCStreamDeleg
             try await created.startCapture()
         } catch { return false }
         let installed = lock.withLock { () -> Bool in
-            // Stopped or started again while macOS was starting this one.
-            guard generation == ticket else { return false }
+            // Stopped, started again or cancelled while macOS was starting this one.
+            guard generation == ticket, !Task.isCancelled else { return false }
             active = created
             framesPerSecond = rate
             poll = Task { [weak self] in await self?.follow(ticket) }

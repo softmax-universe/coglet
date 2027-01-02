@@ -20,10 +20,14 @@ import SoftmaxCore
     static func elements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
         value(element, attribute) as? [AXUIElement] ?? []
     }
-    static func title(_ element: AXUIElement) -> String {
+    static func title(_ element: AXUIElement) -> String { String(fullTitle(element).prefix(120)) }
+    static func fullTitle(_ element: AXUIElement) -> String {
         let text = value(element, kAXTitleAttribute) as? String ?? ""
-        let shown = text.isEmpty ? value(element, kAXDescriptionAttribute) as? String ?? "" : text
-        return String(shown.prefix(120))
+        return text.isEmpty ? value(element, kAXDescriptionAttribute) as? String ?? "" : text
+    }
+    /// The one privacy check for a window. The whole title: its private marker is often at the end.
+    static func isPrivate(_ window: AXUIElement, of app: NSRunningApplication) -> Bool {
+        PrivateWindowPolicy.default.isPrivate(bundleID: app.bundleIdentifier ?? "", windowTitle: fullTitle(window))
     }
     static var denied: [String: Any] {
         ["error": "NoAccessibility", "note": "Softmax does not have Accessibility access. The person can allow it in Softmax Settings, under Permissions."]
@@ -39,8 +43,8 @@ import SoftmaxCore
         for app in SystemMacHooks.runningApps() {
             let windows = AXRead.elements(AXRead.application(app.processIdentifier), kAXWindowsAttribute)
             for window in windows.prefix(16) where rows.count < 60 {
+                if AXRead.isPrivate(window, of: app) { continue }
                 let title = AXRead.title(window)
-                if PrivateWindowPolicy.default.isPrivate(bundleID: app.bundleIdentifier ?? "", windowTitle: title) { continue }
                 var row: [String: Any] = ["app": app.localizedName ?? "", "title": title,
                                           "minimized": AXRead.value(window, kAXMinimizedAttribute) as? Bool ?? false]
                 if let frame = frame(window) {
@@ -64,7 +68,7 @@ import SoftmaxCore
               let app = NSRunningApplication(processIdentifier: pid), SystemMacHooks.isOpen(app),
               AXRead.elements(AXRead.application(pid), kAXWindowsAttribute).contains(window),
               AXRead.title(window) == title,
-              !PrivateWindowPolicy.default.isPrivate(bundleID: app.bundleIdentifier ?? "", windowTitle: title) else {
+              !AXRead.isPrivate(window, of: app) else {
             return changed
         }
         AXUIElementSetMessagingTimeout(window, 0.5)
@@ -108,12 +112,32 @@ import SoftmaxCore
 
 /// `macos.menus`: the menu bar, or the status items, of the app in front.
 @MainActor enum MacMenus {
+    static func holdsPrivateWindow(_ titles: [String], bundleID: String) -> Bool {
+        titles.contains { PrivateWindowPolicy.default.isPrivate(bundleID: bundleID, windowTitle: $0) }
+    }
+
+    /// Nil when the app does not tell. The window server also knows windows on other Spaces,
+    /// and names them when Softmax has Screen Recording.
+    private static func windowTitles(_ app: NSRunningApplication) -> [String]? {
+        let element = AXRead.application(app.processIdentifier)
+        guard let windows = AXRead.value(element, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        let server = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.map { AXRead.fullTitle($0) } + server.compactMap {
+            ($0[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier
+                ? $0[kCGWindowName as String] as? String : nil
+        }
+    }
+
     static func perform(path: [String], press: Bool, statusItems: Bool) -> [String: Any] {
         guard AXIsProcessTrusted() else { return AXRead.denied }
         guard let app = NSWorkspace.shared.frontmostApplication, SystemMacHooks.isOpen(app),
               let bar = AXRead.element(AXRead.application(app.processIdentifier),
                                        statusItems ? "AXExtrasMenuBar" : kAXMenuBarAttribute) else {
             return ["error": "NotFound", "note": "There is no such menu bar to read."]
+        }
+        // Menus name the app's windows and pages, also those behind the front one.
+        guard let titles = windowTitles(app), !holdsPrivateWindow(titles, bundleID: app.bundleIdentifier ?? "") else {
+            return ["error": "Private", "note": "This app has a private window open, or its windows could not be checked, so its menus are left alone."]
         }
         var items = AXRead.elements(bar, kAXChildrenAttribute)
         var found: AXUIElement?
