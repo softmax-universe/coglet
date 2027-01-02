@@ -14,7 +14,7 @@ import Foundation
     public nonisolated static let maxTextBytes = 8192
     public nonisolated static let descriptor = PluginDescriptor(
         id: ClipboardCore.pluginID, name: "Clipboard",
-        summary: "Copy text to this Mac’s clipboard when you ask. It cannot read what is there.",
+        summary: "Copy text to this Mac’s clipboard when you ask. Reading it has its own Computer Use switch.",
         kinds: [.adapter], enabledByDefault: false)
     private let controller: ClipboardWriting
     public init(controller: ClipboardWriting) { self.controller = controller }
@@ -31,7 +31,7 @@ import Foundation
         PluginToolSet(pluginID: Self.pluginID, tools: [
             PluginTool(
                 name: Self.writeTool,
-                description: "Put text on this Mac's clipboard, replacing what is there, when the person asks to copy something. Give exactly the text to paste, at most 8192 UTF-8 bytes. The clipboard cannot be read.",
+                description: "Put text on this Mac's clipboard, replacing what is there, when the person asks to copy something. Give exactly the text to paste, at most 8192 UTF-8 bytes.",
                 properties: ["text": PluginTool.string(Self.maxTextBytes)], required: ["text"],
                 perform: { try self.write($0) })
         ])

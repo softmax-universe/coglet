@@ -40,12 +40,11 @@ pub const TOOLS: [&str; 10] = [
 /// What other apps show: window, menu and Shortcut names, which a web page or a sender
 /// can choose. It blocks the web like other private reads, but is not in [`TOOLS`], so that a
 /// turn which has read a stranger's message cannot go on to click menus or run Shortcuts.
-pub const SCREEN_TEXT: [&str; 5] = [
+pub const SCREEN_TEXT: [&str; 4] = [
     "window.list",
     "screen.diff",
     "macos.menus",
     "macos.shortcuts",
-    "apps.list",
 ];
 pub const REFUSED: &str = "Not available in a turn that has read private app data, file names, the calendar or an account. The person can ask for it next, with the words to use.";
 

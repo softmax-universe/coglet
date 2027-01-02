@@ -358,6 +358,11 @@ prompt tells the model to use `display_show` for "see/watch/show" requests and
 | `gmail.search` | `query` (<= 500 characters, Gmail's search syntax) | `{mails: [{untrusted_from, untrusted_subject, untrusted_text, at, unread}], more, failed}`, at most 10, and `failed` counts the ones on the list that could not be read |
 | `clipboard.write` | `text` (<= 8192 UTF-8 B, not only spaces) | `{copied: true}`; `{error: "Denied" \| "Unavailable"}`. The text is never in the answer |
 | `screen.capture` | `scope` (`active_display`, `active_window`, `cursor_display`, `window`), `window_id` (with `window` only), `max_edge_px` (512 to 2560) | `{data, width, height, display_id, app, window_title}`; `{error}`. Only while the Computer Use screen switch is on |
+| `screen.watch_start` / `_stop` / `_status`, `screen.diff` | `frames_per_second` (2 to 5); `seconds` (1 to 600) | Changed areas and front window, never pixels. Screen Watching switch |
+| `window.list`, `window.control` | `id`, `title` (as listed), `action` (`focus`, `minimize`, `close`, `move`), `x`, `y`, `width`, `height` | Windows & Menus switch, Accessibility. Spaces cannot be switched: macOS has no public API for it |
+| `macos.menus` | `path` (<= 4 titles), `press`, `status_items` | Menu titles of the app in front. Windows & Menus switch, Accessibility |
+| `macos.shortcuts` | `action` (`list`, `run`), `name`, `input` | Only Shortcuts on the allowed list run. Shortcuts switch |
+| `clipboard.read`, `apps.list`, `macos.notify`, `macos.spotlight` | `title`, `body`; `query` | Clipboard switch. Marked secrets are not read; Spotlight stays in the home folder, without Library |
 | `files.find` | `query` (<= 200 UTF-8 B, not only spaces) | `{files: [{untrusted_name, untrusted_folder, modified}], more}`, at most 20, newest first, with `not_searched: [folders]` when macOS keeps some closed; `{error: "NotAllowed" \| "TimedOut" \| "Unavailable"}` |
 | `window.arrange` | `placement` (`left`\|`right`\|`top`\|`bottom`\|`fill`\|`centre`) | `{arranged, app}`; `{error: "NoAccessibility" \| "NoWindow" \| "NoAnswer" \| "Denied" \| "FullScreen" \| "NotMovable" \| "NotResizable" \| "NotMoved" \| "NotExact" \| "Unavailable"}` |
 
@@ -531,8 +536,8 @@ Built-in plugins, **off by default**, that answer questions from the person's ow
 
 A built-in plugin, **off by default**, so that "copy that" works. It needs no macOS permission or entitlement.
 
-- **Write only.** `clipboard.write` replaces what is on the clipboard with plain text. Nothing reads the
-  clipboard: the app's seam (`ClipboardWriting`) has no way to.
+- **This plugin writes only.** Reading is `clipboard.read`, behind its own Computer Use switch. `clipboard.write` replaces what is on the clipboard with plain text. Its seam
+  (`ClipboardWriting`) has no way to read.
 - **After strangers' words.** Once a turn has read a web page, private app data, the calendar or an
   account, the hub refuses the call, so none of those can choose what the person pastes. Later turns are
   not covered: words that stayed in the short conversation history can be copied when the person asks.

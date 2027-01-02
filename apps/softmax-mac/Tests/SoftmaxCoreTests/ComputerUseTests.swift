@@ -10,7 +10,7 @@ import XCTest
         }
     }
 
-    func testEverySwitchIsNewAndOffAndOnlyScreenCanBeUsed() throws {
+    func testEverySwitchIsOffAndUnbuiltOnesStayLocked() throws {
         let suite = "ComputerUseTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -20,7 +20,7 @@ import XCTest
             XCTAssertFalse(registry.isEnabled(capability.pluginID), capability.rawValue)
             XCTAssertTrue(capability.pluginID.hasPrefix("computer."))
         }
-        XCTAssertEqual(ComputerUseCapability.allCases.filter(\.isAvailable), [.screen])
+        XCTAssertEqual(ComputerUseCapability.allCases.filter(\.isAvailable), [.screen, .monitor, .control, .automation, .clipboard])
         XCTAssertTrue(ComputerUseCapability.isSwitch("computer.shell"))
         XCTAssertFalse(ComputerUseCapability.isSwitch(ClipboardCore.pluginID))
     }
