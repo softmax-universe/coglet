@@ -228,7 +228,52 @@ try {
     return pointer.name(document.querySelector('#diary-entries .diary-body'), 0, 0);
   });
   assert.equal(privatePointer, undefined);
+  // Cogora says that the diary changed: the shown panel follows, and keeps focus, drafts,
+  // newer writes and uncertain saves as they are.
+  let reads = 0;
+  page.on("request", request => { if (request.method() === "GET" && request.url().endsWith("/v1/connect/diary")) reads++; });
+  const changed = () => page.evaluate(() => workers[0].onmessage({ data: { type: "connect_changed", kind: "diary", revision: 1 } }));
+  const elsewhere = body => { const entries = accounts.get("ann").entries; entries.push({ ...seed(++serial), body }); };
+  const shows = text => page.waitForFunction(text => document.getElementById("diary-entries").textContent.includes(text), text);
+  const holds = async () => { for (let i = 0; !held && i < 100; i++) await page.waitForTimeout(10); assert.ok(held); };
+  const release = async () => { held(); held = undefined; await page.waitForTimeout(100); };
+  accounts.set("ann", { entries: [seed(1)] }); serial = 200;
+  await act(page, ["diary-refresh", "diary-reconcile"]);
+  const idle = await status(page);
+  elsewhere("from the Mac"); await changed(); await shows("from the Mac");
+  assert.equal(await status(page), idle);
+  await page.evaluate(() => { window.first = document.querySelector("#diary-entries li"); });
+  await changed(); await page.waitForTimeout(200); // Nothing new, so nothing is redrawn.
+  assert.equal(await page.evaluate(() => window.first.isConnected), true);
+  await page.locator("#diary-body").fill("half typed");
+  elsewhere("while composing"); await changed(); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "diary-body");
+  assert.equal(await page.locator("#diary-body").isDisabled(), false);
+  await page.locator("#diary-body").blur(); await shows("while composing");
+  assert.equal(await page.locator("#diary-body").inputValue(), "half typed");
+  const note = page.locator("#diary-entries textarea").first();
+  await note.fill("my note");
+  elsewhere("while noting"); await changed(); await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.activeElement.value), "my note");
+  assert.doesNotMatch(await page.locator("#diary-entries").textContent(), /while noting/);
+  // Leaving the field by pressing Save note must not lose the press.
+  await page.getByRole("button", { name: "Save note", exact: true }).first().click();
+  await waitStatus(page, "saved"); await shows("while noting");
+  assert.equal(accounts.get("ann").entries[0].owner_note, "my note");
+  elsewhere("older snapshot"); hold = true; await changed(); await holds();
+  await act(page, ["diary-draft body newer write", "diary-create"]);
+  await release();
+  await shows("newer write");
+  assert.equal(await status(page), "Diary saved.");
+  drop = true;
+  assert.equal((await act(page, ["diary-draft body doubtful", "diary-create"])).did, 1); // The draft, not the create.
+  const before = reads; elsewhere("after the doubt");
+  await changed(); await page.waitForTimeout(100);
+  assert.equal(reads, before);
+  await act(page, ["diary-refresh", "diary-reconcile", "diary-draft body "]);
   await act(page, ["navigate talk"]);
+  const unshown = reads; await changed(); await page.waitForTimeout(100);
+  assert.equal(reads, unshown);
   assert.doesNotMatch((await bridge(page, [], "page.describe")).result.text, /no capacity|Held write|adapter note/);
   assert.equal((await act(page, ["diary-create", `diary-pin ${id} true`])).did, 0);
   assert.equal((await act(page, ["weather snow"])).did, 1);

@@ -229,6 +229,8 @@ const fromCogora = {
   appearance({ avatar, colors, outfit, explicit, revision }) {
     post({ type: "appearance", appearance: { avatar, colors, outfit: outfit ?? null, explicit, revision } });
   },
+  /** The account's settings or diary were written, here or elsewhere. */
+  connect_changed({ kind, revision }) { post({ type: "connect_changed", kind, revision }); },
   page_reporting({ session }) {
     if (!runtime || !pageAnnounced) return;
     pageSession = typeof session === "string" && session.length > 0 && session.length <= 128 ? session : undefined;
