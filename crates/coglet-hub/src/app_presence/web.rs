@@ -2,7 +2,7 @@
 //! them on an event stream, which is open only while a browser is in front on this Mac.
 use super::{
     AppPresenceBackend,
-    cogent::{Cogent, Settings},
+    cogent::{AuthHeader, Cogent, Settings},
 };
 use base64::Engine;
 use coglet_proto::conversation::{MAX_SITE_ICON, PresenceSite};
@@ -120,7 +120,8 @@ struct Source {
     url: String,
     cogent: Arc<Cogent>,
     client: reqwest::Client,
-    token: Option<String>,
+    token: Option<AuthHeader>,
+    rejected: Option<String>,
 }
 
 /// Keeps the backend's pages current while a browser is in front. Never returns otherwise.
@@ -139,6 +140,7 @@ pub async fn watch(backend: Arc<AppPresenceBackend>, settings: Settings) {
         cogent: Arc::new(Cogent::new(settings)),
         client,
         token: None,
+        rejected: None,
     };
     let mut browsing = backend.browsing();
     let mut not_before = Instant::now();
@@ -187,21 +189,22 @@ async fn follow(
     struct Listed {
         pages: Vec<Page>,
     }
-    let token = match source.token.clone() {
-        Some(token) => token,
+    let auth = match source.token.clone() {
+        Some(auth) => auth,
         None => {
             let cogent = source.cogent.clone();
+            let rejected = source.rejected.take();
             let token = tokio::select! {
                 biased;
                 _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
-                token = tokio::task::spawn_blocking(move || cogent.token()) => token,
+                token = tokio::task::spawn_blocking(move || cogent.auth_header(rejected.as_deref())) => token,
             };
-            let token = token.map_err(|_| false)?.map_err(|_| false)?;
-            source.token.insert(token).clone()
+            let auth = token.map_err(|_| false)?.map_err(|_| false)?;
+            source.token.insert(auth).clone()
         }
     };
     let request = source.client.get(&source.url);
-    let request = request.header("cf-access-token", token).send();
+    let request = request.header(auth.name, &auth.value).send();
     let mut response = tokio::select! {
         biased;
         _ = browsing.wait_for(|b| *b != epoch) => return Ok(()),
@@ -210,7 +213,7 @@ async fn follow(
     match response.status().as_u16() {
         200 => {}
         300..=399 | 401 => {
-            source.token = None;
+            source.rejected = source.token.take().map(|auth| auth.value);
             return Err(false);
         }
         status => return Err(matches!(status, 403 | 404)),

@@ -317,7 +317,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     /// Lasts as long as the window, so that a theme chosen while it is closed is there on reopen.
     private var appearanceObservation: AnyCancellable?
     /// The coglets outside this app's runtime. Read only while the Console is on screen.
-    private let cohortReader = ConsoleCohortReader()
+    private let cohortReader: ConsoleCohortReader
+    private var signInObservation: AnyCancellable?
     /// Host-owned inspectable nodes. Empty by default: inspection fails closed.
     var inspectionAuthority: ConsoleInspectionAuthority = .none {
         didSet { if inspectionAuthority != oldValue { refreshPatchHistory(); pushSnapshot() } }
@@ -355,7 +356,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
         self.model = model
         self.onVisibilityChanged = onVisibilityChanged
+        self.cohortReader = ConsoleCohortReader(signInSession: model.softmaxSignIn)
         super.init()
+        self.signInObservation = model.softmaxSignIn.$signedIn.dropFirst().sink { [weak self] _ in
+            self?.cohortReader.refreshCloudNow()
+        }
     }
 
     /// The appearance for the Theme setting. `nil` makes the window, and so the page's

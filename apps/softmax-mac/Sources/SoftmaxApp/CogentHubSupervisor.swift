@@ -6,6 +6,8 @@ import SoftmaxCore
 @MainActor final class CogentHubSupervisor {
     private let executable: URL
     let root: URL
+    private let signInSession: SoftmaxSignInSession?
+    private var tokenServer: CogoraTokenServer?
     private var child: Process?
     /// Write end of the child's stdin pipe. When this app dies (even via SIGKILL)
     /// the kernel closes it and the hub's `--watch-stdin` watcher shuts it down.
@@ -32,7 +34,11 @@ import SoftmaxCore
     var cogoraConnected: ((Bool) -> Void)?
     private var awaitingPairing = false
 
-    init(executable: URL, root: URL) { self.executable = executable; self.root = root }
+    init(executable: URL, root: URL, signInSession: SoftmaxSignInSession? = nil) {
+        self.executable = executable
+        self.root = root
+        self.signInSession = signInSession
+    }
 
     /// The running hub's process.
     var pid: Int32? { child.flatMap { $0.isRunning ? $0.processIdentifier : nil } }
@@ -54,15 +60,38 @@ import SoftmaxCore
         let current = generation
         do {
             let fm = FileManager.default
-            guard root.appendingPathComponent("domains.sock").path.utf8.count < 104 else { throw HubError.unavailable }
+            let authSocketPath = root.appendingPathComponent("auth.sock").path
+            guard root.appendingPathComponent("domains.sock").path.utf8.count < 104,
+                  authSocketPath.utf8.count < 104 else { throw HubError.unavailable }
             try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             var info = stat()
             guard lstat(root.path, &info) == 0, info.st_uid == geteuid(),
                   info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
+            let activeTokenSocket: String?
+            if let session = signInSession {
+                if tokenServer == nil {
+                    let server = CogoraTokenServer(socketPath: authSocketPath) { rejected in
+                        await MainActor.run {
+                            if let rejected { session.reject(rejected) }
+                        }
+                        if await MainActor.run(body: { session.signedIn }),
+                           let token = try? await session.token(), !token.isEmpty {
+                            return .bearer(token)
+                        }
+                        return nil
+                    }
+                    try server.start()
+                    tokenServer = server
+                }
+                activeTokenSocket = authSocketPath
+            } else {
+                activeTokenSocket = nil
+            }
             let config = Self.hubConfiguration(device: device, face: face,
                 environment: Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser),
                 home: fm.homeDirectoryForCurrentUser, language: VoiceLanguage.preferred()?.tag,
-                sharesConversation: UserDefaults.standard.bool(forKey: Self.shareConversation))
+                sharesConversation: UserDefaults.standard.bool(forKey: Self.shareConversation),
+                tokenSocket: activeTokenSocket)
             let url = root.appendingPathComponent("config.json")
             try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
             guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
@@ -213,6 +242,7 @@ import SoftmaxCore
         child?.terminationHandler = nil
         if child?.isRunning == true { child?.terminate() }
         try? lifeline?.close(); lifeline = nil
+        tokenServer?.stop(); tokenServer = nil
         child = nil; device = nil; face = nil; failedStarts = 0; awaitingPairing = false
         faceElsewhere?(false); cogoraConnected?(false); paired?(nil)
     }
@@ -225,6 +255,7 @@ import SoftmaxCore
     /// `token-broker` and a safe `python3` exist; provider keys never enter this file.
     static func hubConfiguration(device: String, face: String, environment: [String: String], home: URL,
                                  language: String? = nil, sharesConversation: Bool = false,
+                                 tokenSocket: String? = nil,
                                  isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:),
                                  pathExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> [String: Any] {
         var brokerCandidates: [String] = []
@@ -243,9 +274,12 @@ import SoftmaxCore
         let spoken: [String: Any] = language.map { ["language": $0] } ?? [:]
         var presence: [String: Any] = ["paired_device": device, "face_coglet": face,
             "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]
-        if let tool = cloudflared(home: home, isExecutable: isExecutable) {
-            presence["web_presence"] = ["cloudflared": tool]
-            if sharesConversation { presence["cogent"] = ["cloudflared": tool] }
+        var cogoraConfig: [String: Any] = [:]
+        if let tokenSocket, !tokenSocket.isEmpty { cogoraConfig["token_socket"] = tokenSocket }
+        if let tool = cloudflared(home: home, isExecutable: isExecutable) { cogoraConfig["cloudflared"] = tool }
+        if !cogoraConfig.isEmpty {
+            presence["web_presence"] = cogoraConfig
+            if sharesConversation { presence["cogent"] = cogoraConfig }
         }
         var config: [String: Any] = ["bind_loopback": true,
             "app_presence": presence.merging(spoken) { current, _ in current }]

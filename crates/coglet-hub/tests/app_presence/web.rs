@@ -160,7 +160,8 @@ fn settings(root: &std::path::Path, url: String) -> Settings {
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
     Settings {
         stream_turn_logs: false,
-        cloudflared: tool,
+        cloudflared: Some(tool),
+        token_socket: None,
         url,
     }
 }

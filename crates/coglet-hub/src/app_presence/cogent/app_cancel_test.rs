@@ -14,7 +14,8 @@
         ]);
         let cogent = Cogent::new(Settings {
             stream_turn_logs: false,
-            cloudflared: tool(&dir, "echo aa.bb.cc"),
+            cloudflared: Some(tool(&dir, "echo aa.bb.cc")),
+            token_socket: None,
             url,
         });
         let app = "/user/dana/runtimes/w1";
@@ -58,7 +59,8 @@
             std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
             let (url, told) = cogora(vec![whose()]);
             let cogent = Arc::new(Cogent::new(Settings {
-                cloudflared: executable,
+                cloudflared: Some(executable),
+                token_socket: None,
                 url,
                 stream_turn_logs: false,
             }));
@@ -66,7 +68,10 @@
             let mut lock = cogent.state.lock().unwrap();
             if !during_token {
                 cogent.client(&mut lock).unwrap();
-                lock.token = Some("aa.bb.cc".into());
+                lock.token = Some(AuthHeader {
+                    name: "cf-access-token",
+                    value: "aa.bb.cc".into(),
+                });
                 lock.path = Some(("/user/dana/cogent".into(), Instant::now()));
             }
             let (started, waiting) = mpsc::channel();
