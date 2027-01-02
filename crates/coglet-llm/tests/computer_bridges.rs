@@ -205,3 +205,22 @@ fn tools_the_provider_would_refuse_are_left_out() {
     assert_eq!(names.len(), 64);
     assert_eq!(names[..2], ["editor_open_file", "editor_t0"]);
 }
+
+#[test]
+fn a_skills_error_words_stay_out_of_the_trace() {
+    let (endpoint, _) = fixture(vec![calls(&["read_skill"]), answer()]);
+    let traced = Arc::new(Mutex::new(String::new()));
+    let seen = traced.clone();
+    let mut offered = bridges(vec![]);
+    offered.read_skill = Some(Box::new(|_, _| {
+        Ok(json!({"error":"no clinic notes","note":"clinic"}))
+    }));
+    Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_bridges(offered)
+        .with_trace(move |_, step| *seen.lock().unwrap() += &step.to_string())
+        .run("k", "go", &[], |_, _| panic!("a skill is not a tool call"))
+        .unwrap();
+    let traced = traced.lock().unwrap();
+    assert!(traced.contains("unavailable") && !traced.contains("clinic"));
+}

@@ -377,6 +377,7 @@ fn reads_private(step: &Value) -> bool {
 /// are outlined too. Says whether this step read or named any.
 fn hide_private(step: &mut Value, already: bool) -> bool {
     let reads = reads_private(step);
+    let bridge = step["bridge"].as_bool() == Some(true);
     let hidden: &[&str] = match (reads, already) {
         (true, _) => &["args", "result"],
         // A task's answer comes from everything that the coglets read, and tools outside
@@ -387,13 +388,32 @@ fn hide_private(step: &mut Value, already: bool) -> bool {
     };
     for name in hidden {
         if let Some(value) = step.get_mut(*name) {
-            *value = match value.get("error") {
+            // A result's error code stays, to tell what went wrong. A bridge can put any
+            // words there, so of its codes only the host's own stay.
+            let error = value.get("error").filter(|error| {
+                *name == "result" && (!bridge || error.as_str().is_some_and(host_code))
+            });
+            *value = match error {
                 Some(error) => json!({"error": error}),
                 None => outline(value),
             };
         }
     }
     reads
+}
+
+/// What the host itself says of a bridge's call that did not work.
+fn host_code(error: &str) -> bool {
+    [
+        "unavailable",
+        "too_large",
+        "invalid_reply",
+        "deadline_exceeded",
+        "not_sent",
+        "refused",
+        "tool_budget_exceeded",
+    ]
+    .contains(&error)
 }
 
 fn repeats(step: &Value) -> bool {
@@ -619,7 +639,7 @@ mod tests {
     }
 
     /// Runs `turn` with logging into `dir` and returns what was written.
-    fn logged(turn: impl FnOnce(Logs)) -> Vec<Value> {
+    pub(super) fn logged(turn: impl FnOnce(Logs)) -> Vec<Value> {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("logs");
         fs::write(root.path().join(SWITCH), format!("{}\n", dir.display())).unwrap();
@@ -838,18 +858,6 @@ mod tests {
     }
 
     #[test]
-    fn only_marked_bridge_steps_are_private() {
-        for (step, private) in [
-            (json!({"tool":"antigravity.list","bridge":true}), true),
-            (json!({"tool":"antigravity.list"}), false),
-            (json!({"tool":"read_skill"}), false),
-            (json!({"tool":"world.inspect","result":{}}), false),
-        ] {
-            assert_eq!(reads_private(&step), private, "{step}");
-        }
-    }
-
-    #[test]
     fn a_turn_knows_whether_it_read_private_things() {
         logged(|logs| {
             let log = logs.begin("t");
@@ -974,3 +982,6 @@ mod tests {
         assert_eq!(lines[0]["steps"].as_array().unwrap().len(), 80);
     }
 }
+#[cfg(test)]
+#[path = "turn_log/bridge_tests.rs"]
+mod bridge_tests;

@@ -108,6 +108,8 @@ impl Bridges {
             .find(|bridge| bridge.skill_paths.iter().any(|listed| listed == path))?;
         let (_, id) = path.split_once('/')?;
         Some(match read(&bridge.domain, id) {
+            // A skill holds no error. Its words would be logged as the reason of a refusal.
+            Ok(skill) if skill.get("error").is_some() => json!({"error":"unavailable"}),
             Ok(skill) if skill.to_string().len() <= 65_536 => skill,
             Ok(_) => json!({"error":"too_large"}),
             Err(_) => json!({"error":"unavailable"}),
