@@ -10,6 +10,14 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release import parse_entitlements  # noqa: E402
+from release_policy import TEAM  # noqa: E402
+
+KEYCHAIN_ENTITLEMENTS = {
+    "com.apple.application-identifier": TEAM + ".com.softmax.app",
+    "com.apple.developer.team-identifier": TEAM,
+}
 GRACEFUL_QUIT_WAIT = 5
 QUIT_REQUEST_TIMEOUT = 5
 LAUNCH_SERVICES_REGISTER = Path(
@@ -18,8 +26,8 @@ LAUNCH_SERVICES_REGISTER = Path(
 )
 
 
-def run(*args):
-    return subprocess.run([str(arg) for arg in args], check=True, capture_output=True, text=True)
+def run(*args, text=True):
+    return subprocess.run([str(arg) for arg in args], check=True, capture_output=True, text=text)
 
 
 def verify(app):
@@ -27,6 +35,30 @@ def verify(app):
     details = run("codesign", "-dv", "--verbose=4", app).stderr
     if "Authority=" not in details or "Signature=adhoc" in details:
         raise RuntimeError("Refusing to install without a certificate-backed development identity")
+    # Release builds keep the device identity in the Data Protection Keychain,
+    # which refuses every call (-34018) without these. Development-signed Debug
+    # builds use a file store and need neither.
+    if any(line.startswith("Authority=Developer ID Application:") for line in details.splitlines()):
+        verify_keychain_entitlement(app)
+
+
+def verify_keychain_entitlement(app):
+    missing = []
+    profile = Path(app) / "Contents/embedded.provisionprofile"
+    if not profile.is_file():
+        missing.append("Contents/embedded.provisionprofile")
+    output = run("codesign", "-d", "--entitlements", "-", "--xml", app, text=False).stdout
+    try:
+        entitlements = parse_entitlements(output)
+    except ValueError:
+        entitlements = {}  # Unreadable entitlements prove nothing.
+    missing += [f"entitlement {key} = {value}" for key, value in KEYCHAIN_ENTITLEMENTS.items()
+                if entitlements.get(key) != value]
+    if missing:
+        raise RuntimeError(
+            "Refusing to install a Developer ID bundle without Keychain access (errSecMissingEntitlement -34018). "
+            "Missing: " + "; ".join(missing) + ". Install a signed Softmax release, or sign a Debug build "
+            "with an Apple Development identity (SOFTMAX_DEV_SIGNING_IDENTITY).")
 
 
 def installed_process_paths(app):

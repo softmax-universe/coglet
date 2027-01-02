@@ -36,6 +36,8 @@ public protocol HubLink: AnyObject {
 
 @MainActor
 public final class HubConnection {
+    public static let missingEntitlementMessage =
+        "App signature is missing Keychain entitlement (-34018). Reinstall a signed Softmax release."
     public private(set) var state: HubConnectionState = .offline
     public private(set) var deviceID: String?
     public private(set) var pairing: HubPairing?
@@ -122,6 +124,7 @@ public final class HubConnection {
         generation &+= 1
         let current = generation
         errorMessage = nil
+        retry?.cancel(); retry = nil
         do {
             destination = pairing == nil ? .unknown : .remote
             pairing = try account.store.loadHub()?.withoutInvite
@@ -132,6 +135,10 @@ public final class HubConnection {
                 guard let self, self.running, self.generation == current else { return }
                 self.receive(event)
             }
+        } catch HubError.missingEntitlement {
+            // Only a reinstall repairs the signature: report it and do not retry.
+            stopLink()
+            errorMessage = Self.missingEntitlementMessage
         } catch {
             stopLink()
             errorMessage = "Cannot load device identity or start hub connection. Retrying…"
@@ -287,6 +294,8 @@ public final class HubConnection {
         retry?.cancel(); retry = nil
         stopLink(); state = .offline
         errorMessage = command.enrolling ? "Could not complete router enrollment." : "Could not complete router reconnection."
+        var recover = recover
+        if case HubError.missingEntitlement = error { errorMessage = Self.missingEntitlementMessage; recover = false }
         command.completion.resume(throwing: error)
         // Restore the pre-existing product's background connection lifecycle,
         // not this action: no command, continuation or authorization is retained.
@@ -356,6 +365,7 @@ public final class HubConnection {
         do { try account.signOut(); pairing = nil; destination = .local; deviceID = nil; errorMessage = nil }
         catch {
             errorMessage = "Sign out could not remove local identity or hub data. Try again."
+            if case HubError.missingEntitlement = error { errorMessage = Self.missingEntitlementMessage }
             changed?()
             throw error
         }
