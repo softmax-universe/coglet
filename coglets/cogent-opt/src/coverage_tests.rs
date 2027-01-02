@@ -177,3 +177,29 @@ fn populated_queries_report_measured_metrics() {
     assert!(text.contains("p50 123ms"));
     assert_eq!(st.recent_journal.back().unwrap().metrics.unwrap().turns, 1);
 }
+
+#[test]
+fn high_p50_needs_three_turns_above_three_seconds() {
+    let find = |turns: u32, p50_ms: u64| {
+        let digest = AuditDigest {
+            turns,
+            p50_ms,
+            p95_ms: 6_000,
+            p50_prep_ms: 1_500,
+            ..Default::default()
+        };
+        optimizer::diagnose(&digest)
+    };
+    let findings = find(3, 3_001);
+    assert_eq!(findings.len(), 1);
+    let f = &findings[0];
+    assert_eq!(f.dedup_key, "cogent-opt:coglet:high-turn-p50");
+    assert_eq!((f.lane.as_str(), f.axis.as_str()), ("coglet", "latency"));
+    assert_eq!(f.title, "Reduce turn latency (p50 > 3000ms)");
+    assert_eq!(
+        f.summary,
+        "p50 3001ms, p95 6000ms, p50 prep 1500ms over 3 turns"
+    );
+    assert!(find(2, 4_775).is_empty());
+    assert!(find(3, 3_000).is_empty());
+}
