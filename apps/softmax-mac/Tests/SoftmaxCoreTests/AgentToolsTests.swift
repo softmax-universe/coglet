@@ -58,8 +58,11 @@ import XCTest
         let volume: FakeVolume
         let clipboard: FakeClipboard
         let registry: PluginRegistry
+        let hooks: FakeMacHooks
         let cleanup: () -> Void
     }
+
+    private static let hookSwitches: [ComputerUseCapability] = [.monitor, .control, .automation, .clipboard]
 
     private func make(apps: [InstalledApp] = []) throws -> Rig {
         let suite = "AgentToolsTests.\(UUID().uuidString)"
@@ -71,13 +74,15 @@ import XCTest
         let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
         let launcher = FakeLauncher(apps), opener = FakeOpener(), music = FakeMusicPlayers(), volume = FakeVolume()
         let clipboard = FakeClipboard()
+        let hooks = FakeMacHooks()
         let registry = PluginRegistry(defaults: defaults)
         for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor,
                            MusicControlCore.descriptor, SystemVolumeCore.descriptor, RemindersCore.descriptor,
                            CalendarCore.descriptor, AppleScriptTools.descriptor,
                            ClipboardCore.descriptor, FileFindCore.descriptor, WindowArrangeCore.descriptor, WebTools.descriptor,
                            ImageGenerationCore.descriptor, MediaGenerationCore.descriptor,
-                           ComputerUseCapability.screen.descriptor] + AccountService.allCases.map(\.descriptor) {
+                           ComputerUseCapability.screen.descriptor] + AccountService.allCases.map(\.descriptor)
+            + Self.hookSwitches.map(\.descriptor) {
             registry.register(descriptor)
         }
         let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener }, music: music, spotify: FakeSpotify(),
@@ -86,10 +91,10 @@ import XCTest
                                         clipboard: clipboard,
                                         files: FakeFileSearch(), appleScript: FakeAppleScripts(), windows: FakeWindows(),
                                         media: MediaGenerationCore(key: { nil }, send: { _ in (500, Data()) }), web: FixtureWeb(),
-                                        screen: FakeShooter(), computers: store, quitter: FakeQuitter(), plugins: registry)
+                                        screen: FakeShooter(), hooks: hooks, computers: store, quitter: FakeQuitter(), plugins: registry)
         return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener, music: music, volume: volume,
                    clipboard: clipboard,
-                   registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
+                   registry: registry, hooks: hooks, cleanup: { defaults.removePersistentDomain(forName: suite) })
     }
 
     private func names(_ rig: Rig) -> [String] { rig.tools.catalog().compactMap { $0["name"] as? String } }
@@ -100,7 +105,7 @@ import XCTest
     func testCatalogKeepsItsToolsOrderAndArguments() throws {
         let rig = try make(); defer { rig.cleanup() }
         for id in [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID,
-                   MediaGenerationCore.pluginID, ComputerUseCapability.screen.pluginID] {
+                   MediaGenerationCore.pluginID, ComputerUseCapability.screen.pluginID] + Self.hookSwitches.map(\.pluginID) {
             rig.registry.setEnabled(true, id: id)
         }
         rig.registry.setAppQuittingEnabled(true)
@@ -139,7 +144,11 @@ import XCTest
             "media.generate_audio kind,prompt,voice;kind,prompt",
             "web.search limit,query;query", "web.search_images limit,query;query",
             "web.search_videos limit,query;query", "web.fetch url;url",
-            "screen.capture max_edge_px,scope,window_id;"
+            "screen.capture max_edge_px,scope,window_id;",
+            "screen.watch_start frames_per_second;", "screen.watch_stop ;", "screen.watch_status ;", "screen.diff seconds;",
+            "window.list ;", "window.control action,height,id,title,width,x,y;id,title,action",
+            "macos.menus path,press,status_items;", "macos.shortcuts action,input,name;action",
+            "clipboard.read ;", "apps.list ;", "macos.notify body,title;title", "macos.spotlight query;query"
         ])
         XCTAssertEqual(names(rig), AgentToolName.all.filter { !AppleScriptTools.toolNames.contains($0) })
     }
@@ -148,8 +157,8 @@ import XCTest
         let rig = try make(); defer { rig.cleanup() }
         let optional = [SystemVolumeCore.pluginID, CalendarCore.pluginID, "slack", "github", "gmail", AppleScriptTools.pluginID,
                         ClipboardCore.pluginID, FileFindCore.pluginID, WindowArrangeCore.pluginID, MediaGenerationCore.pluginID, WebTools.pluginID,
-                        ComputerUseCapability.screen.pluginID]
-        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
+                        ComputerUseCapability.screen.pluginID] + Self.hookSwitches.map(\.pluginID)
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all).subtracting(["system.volume", "system.battery_disk", "apps.quit", "calendar.events", "slack.search", "github.notifications", "gmail.search", "clipboard.write", "files.find", "window.arrange", "screen.capture"] + MacHookTools.toolNames + AppleScriptTools.toolNames + MediaGenerationCore.toolNames),
                        "volume, calendar, accounts, AppleScript, the clipboard, file search, windows and media are off until the person turns them on")
         for id in optional { rig.registry.setEnabled(true, id: id) }
         rig.registry.setAppQuittingEnabled(true)

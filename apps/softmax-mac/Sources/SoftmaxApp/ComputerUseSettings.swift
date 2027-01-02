@@ -61,7 +61,7 @@ struct ComputerUseSettings: View {
         guard capability.isAvailable else { return }
         plugins.setEnabled(on, id: capability.pluginID)
         // The person's own click is the moment to ask macOS. A later grant works without another click.
-        if on, capability == .screen, permitsPermissionRequests, !CGPreflightScreenCaptureAccess() {
+        if on, capability == .screen || capability == .monitor, permitsPermissionRequests, !CGPreflightScreenCaptureAccess() {
             _ = CGRequestScreenCaptureAccess()
         }
     }

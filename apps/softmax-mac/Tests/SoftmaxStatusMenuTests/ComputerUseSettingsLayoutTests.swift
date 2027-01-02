@@ -39,8 +39,8 @@ import XCTest
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
 
-        // Screen & Monitoring can be used, so it and Automation offer their System Settings pane.
-        let buttons = ["screen_recording", "automation"].map { "computeruse.\($0).button" }
+        // Screenshots and windows need a grant, so each offers its System Settings pane.
+        let buttons = ["screen_recording", "accessibility"].map { "computeruse.\($0).button" }
         let toggles = ComputerUseCapability.allCases.map { "computeruse.\($0.rawValue).toggle" }
         for id in toggles + buttons {
             let frame = try XCTUnwrap(frames[id], "\(context) \(id)")

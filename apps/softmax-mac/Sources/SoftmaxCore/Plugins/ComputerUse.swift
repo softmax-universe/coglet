@@ -3,7 +3,7 @@ import Foundation
 /// What a computer-use model may do on this Mac, one master switch each. Every switch is off until the
 /// person turns it on in Settings; no tool and no guest can turn one.
 public enum ComputerUseCapability: String, CaseIterable, Sendable {
-    case screen, control, shell, files, automation, clipboard
+    case screen, monitor, control, shell, files, automation, clipboard
 
     public var pluginID: String { "computer.\(rawValue)" }
 
@@ -11,15 +11,16 @@ public enum ComputerUseCapability: String, CaseIterable, Sendable {
 
     /// False while this version has no tool behind the switch. Such a switch stays locked, so that no
     /// consent is stored for something a later version adds.
-    public var isAvailable: Bool { self == .screen }
+    public var isAvailable: Bool { self != .shell && self != .files }
 
     public var title: String {
         switch self {
-        case .screen: "Screen & Monitoring"
-        case .control: "Mouse, Keyboard & UI Control"
+        case .screen: "Screenshots"
+        case .monitor: "Screen Watching"
+        case .control: "Windows & Menus"
         case .shell: "Shell & Terminal"
         case .files: "Files"
-        case .automation: "AppleScript & App Automation"
+        case .automation: "Shortcuts"
         case .clipboard: "Clipboard Read & OS Hooks"
         }
     }
@@ -27,11 +28,12 @@ public enum ComputerUseCapability: String, CaseIterable, Sendable {
     public var summary: String {
         switch self {
         case .screen: "Let Softmax take screenshots when a request needs them. Softmax’s own windows, password managers and windows marked private are left out. Needs Screen Recording."
-        case .control: "Click and type in other apps. Will need Accessibility, and may use Input Monitoring."
+        case .monitor: "Let Softmax watch the screen for changes when asked. It keeps which areas changed and which window was in front, in memory only. Needs Screen Recording."
+        case .control: "List, focus, move and close windows, and read and click menus. Needs Accessibility."
         case .shell: "Run commands in Terminal shells."
         case .files: "Read and change files. Protected folders need Full Disk Access."
-        case .automation: "Run AppleScript to control apps. macOS asks once for each app under Automation."
-        case .clipboard: "Read what is on the clipboard and react to system events."
+        case .automation: "List your Apple Shortcuts and run those on your allowed list."
+        case .clipboard: "Read the clipboard, list running apps, search Spotlight and show notifications. What is read goes to the model."
         }
     }
 
@@ -86,7 +88,7 @@ public struct ScreenShotRequest: Equatable, Sendable {
     func shoot(_ request: ScreenShotRequest) async -> [String: Any]
 }
 
-/// The `screen.capture` agent tool, offered only while the Screen & Monitoring switch is on.
+/// The `screen.capture` agent tool, offered only while the Screenshots switch is on.
 @MainActor public enum ScreenCaptureCore {
     public nonisolated static let toolName = "screen.capture"
 

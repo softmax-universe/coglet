@@ -1252,3 +1252,70 @@ fn truncated_audio_transcript_gets_room_and_a_complete_retry() {
     assert_eq!(seen, [("display.show_audio".to_owned(), args)]);
     server.join().unwrap();
 }
+
+/// The prompt says that the clipboard can be read, what was read stays out of the trace,
+/// and it cannot lead on to the web, other apps or the clipboard in the same turn.
+#[test]
+fn clipboard_text_is_offered_to_the_model_and_kept_out_of_the_trace() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str| json!({"id":id,"type":"function","function":{"name":name,"arguments":"{}"}});
+    let (endpoint, server) = fixture(
+        vec![
+            json!({"role":"assistant","tool_calls":[call("1", "clipboard_read")]}),
+            json!({"role":"assistant","tool_calls":[call("2", "window_control"), call("3", "web_fetch")]}),
+            json!({"role":"assistant","content":"done"}),
+        ],
+        |index, req| {
+            let system = req["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("Use clipboard_read"));
+            assert!(!system.contains("You cannot read the clipboard"));
+            if index == 2 {
+                let messages = req["messages"].as_array().unwrap();
+                let results: Vec<&str> = messages
+                    .iter()
+                    .filter(|m| m["role"] == "tool")
+                    .map(|m| m["content"].as_str().unwrap())
+                    .collect();
+                assert!(results[0].contains("hunter2"));
+                assert!(results[1].contains("refused") && results[2].contains("refused"));
+            }
+        },
+    );
+    let traced = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let steps = traced.clone();
+    let planner = Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_trace(move |_, value| steps.lock().unwrap().push(value.to_string()));
+    let mut seen = Vec::new();
+    planner
+        .run(
+            "k",
+            "what did I copy?",
+            &[
+                tool("clipboard.read"),
+                tool("clipboard.write"),
+                tool("window.control"),
+                tool("web.fetch"),
+            ],
+            |cap, _| {
+                seen.push(cap.to_owned());
+                Ok(json!({"text":"hunter2"}))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, ["clipboard.read"]);
+    let traced = traced.lock().unwrap().join("\n");
+    assert!(traced.contains("clipboard.read"));
+    assert!(!traced.contains("hunter2"), "{traced}");
+    server.join().unwrap();
+}
+
+#[test]
+fn screen_text_blocks_the_web_but_never_follows_a_strangers_message() {
+    for capability in private::SCREEN_TEXT {
+        assert!(private::read(capability, &json!({})), "{capability}");
+        assert!(private::allowed_after_local("macos.menus"));
+        assert!(!private::allowed_after(capability), "{capability}");
+        assert!(!private::allowed_after_local("web.fetch"));
+    }
+}

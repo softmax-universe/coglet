@@ -21,7 +21,13 @@ extension ShellModel {
         let browser = await browserService.attention()
         // It may have been turned off while Chrome was answering.
         guard screenContext.isRunning else { return ["error": "Unavailable"] }
-        return screenContext.facts(browser: browser, browserBundleID: browserService.connectedBundleID)
+        var facts = screenContext.facts(browser: browser, browserBundleID: browserService.connectedBundleID)
+        if let latest = macHooks.monitor.latest() {
+            var watch: [String: Any] = ["active": true, "changed_regions": latest.regions]
+            if let seconds = latest.secondsAgo { watch["seconds_ago"] = seconds }
+            facts["screen_watch"] = watch
+        }
+        return facts
     }
 }
 

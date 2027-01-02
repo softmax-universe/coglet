@@ -401,6 +401,7 @@ final class ShellModel: ObservableObject {
         media: GeminiMedia.live(testing: testing),
         web: WebSearchPlugin(),
         screen: computerScreen,
+        hooks: macHooks,
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
     /// `screen.capture` for the router. It has its own capture adapter: the session switch and the
@@ -409,6 +410,14 @@ final class ShellModel: ObservableObject {
         let screen = ComputerScreenCapture()
         plugins.register(screen)
         return screen
+    }()
+    /// Screen watching ends with its switch, which forgets what was noted.
+    lazy var macHooks: SystemMacHooks = {
+        let hooks = SystemMacHooks()
+        plugins.onSwitchOff { [weak hooks] id in
+            if id == ComputerUseCapability.monitor.pluginID { hooks?.monitor.stop() }
+        }
+        return hooks
     }()
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
