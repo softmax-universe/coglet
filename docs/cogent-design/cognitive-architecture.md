@@ -1,11 +1,10 @@
 # Cogent cognitive architecture
 
-Part of the [cogent design](README.md): the coglets that do the cogent's
-thinking and learning, and how they are wired. None of them is a centre. Every
-runtime runs a **hub**, a router and an optimizer, and every other coglet
-reaches the rest through its hub's router
-([ADR-0036](../adr/0036-distributed-cogent-and-presence.md),
-[ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)).
+An example [cogent anatomy](README.md). The diagrams group the host router,
+attending router and optimizer together. These are separate roles. The table
+describes intended interactions. It does not register these names with the
+[local namespace](../../spec/cogent-namespace.md). Reserved messages such as
+`intent.request` need their own supported bindings.
 
 ## Who talks to whom
 
@@ -18,17 +17,17 @@ the table below.*
 
 | From | Message | Payload | To | Carried by |
 |---|---|---|---|---|
-| Face | `intent.request` | `UserIntent` | an app coglet | their runtime's router |
-| app coglet | `intent.report` | `IntentReport` | Face | their runtime's router |
-| Face | `feature.request` | `FeatureRequest` | router | their runtime's router |
-| router | `feature.request` | `FeatureRequest` | optimizer | their runtime's router |
-| router, optimizer | `feature.update` | `FeatureUpdate` | Face | their runtime's router |
-| optimizer | `ticket.submit`, `.update`, `.answer`, `.amend`, `.cancel`, `.result` | ticket requests | factory | the routers of their hubs |
-| factory | `ticket.receipt`, `.update`, `.result` | ticket reports | optimizer | the routers of their hubs |
-| optimizer | `patch` | a `Candidate` | any coglet | the manage port, through the router |
-| optimizer | `tail_log`, `read_state` | | its hub's router | the manage port |
-| router, optimizer | `memory.write`, `memory.query` | `MemoryWrite`, `MemoryQuery` | memory | the routers of their hubs |
-| memory | `memory.result` | `MemoryResult` | the asker | the routers of their hubs |
+| Face | `intent.request` | `UserIntent` | an app coglet | host delivery |
+| app coglet | `intent.report` | `IntentReport` | Face | host delivery |
+| Face | `feature.request` | `FeatureRequest` | router | host delivery |
+| router | `feature.request` | `FeatureRequest` | optimizer | host delivery |
+| router, optimizer | `feature.update` | `FeatureUpdate` | Face | host delivery |
+| optimizer | `ticket.submit`, `.update`, `.answer`, `.amend`, `.cancel`, `.result` | ticket requests | factory | host delivery |
+| factory | `ticket.receipt`, `.update`, `.result` | ticket reports | optimizer | host delivery |
+| optimizer | `patch` | a `Candidate` | any coglet | the host manage port |
+| optimizer | `tail_log`, `read_state` | | its assigned target | the manage port |
+| router, optimizer | `memory.write`, `memory.query` | `MemoryWrite`, `MemoryQuery` | memory | host delivery |
+| memory | `memory.result` | `MemoryResult` | the asker | host delivery |
 | attending router, owner | `presence.set` | `PresenceChange` | router | the router |
 | any coglet, usually an absent one | `presence.request` | `PresenceRequest` | attending router | the router |
 | router | `presence.check_in` | `CheckIn` | attending router | the router |
@@ -41,7 +40,7 @@ the table below.*
 Softmax app here) runs a hub, Face and the coglets for its apps, next to their
 adapters. A Softmax-hosted runtime runs another hub, the factory and memory.
 Neither is the centre: the two hubs' routers peer, and any coglet could run on
-either runtime.*
+either runtime if the required capabilities and transport are available.*
 
 ## FaceCoglet
 
@@ -462,11 +461,9 @@ MemoryRecord
 
 ## RouterCoglet
 
-The heart of a hub. It combines **Address Routing** (resolving `cog://`
-hierarchical addresses and `CogletId`s across local coglets and peered hubs,
-installing coglets, and carrying manage operations such as `patch`) with
-**Content Routing** (the cogent's **fast loop** and **attention**,
-[ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md)). It answers what
+An optional policy guest for content routing and attention. Host services
+resolve addresses, deliver messages and enforce management authority.
+It answers what
 present coglets send, takes feature requests from Face, checks memory, forwards
 requests requiring new capabilities to its hub's **optimizer**, optionally
 auto-logs grant-scoped routing summaries into hub memory for the **Journalist**,
@@ -483,7 +480,7 @@ messages, so one can replace another by patch.
 ```idl
 RouterCoglet
   subscribes  presence.changed
-  needs       llm.complete, deliver, install, feature.request, feature.update,
+  needs       llm.complete, feature.request, feature.update,
               memory.write, memory.query, presence.get, presence.set
   owns        (nothing)
 
@@ -504,13 +501,7 @@ RouterCoglet
   calls     presence.set        PresenceChange  bound
 ```
 
-The router carries manage-port `patch` operations issued by the optimizer (and
-never files factory tickets or initiates policy patches on its own).
-
-It is a coglet like the others: it has a policy, memory and a
-manage port, so it can be patched and watched the same way. What passes
-between it and a runtime is listed under
-[Runtime and router](coglets-and-runtime.md#runtime-and-router).
-
-Messages between two coglets on the same runtime go through that runtime's own
-router too, as an in-process hop; the runtime checks the grant first.
+The attending router forwards requests for new skills to the optimizer.
+The [host](coglets-and-runtime.md#runtime-and-router) enforces management
+authority over both programs. Ordinary messages can bypass attention policy
+when the anatomy permits direct addressing.

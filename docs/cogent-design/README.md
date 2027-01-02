@@ -4,11 +4,15 @@
 
 A **cogent** is one logical agent. It has an **identity**, a **name** and an
 **owner**, and it runs as a **collection of coglets** spread over many runtimes.
-Each runtime hosts coglets on plain content-addressed filesystems (`/code`,
-`/data`, `/logs`, [ADR-0031](../adr/0031-manage-port-and-filesystem-patches.md) +
-[ADR-0035](../adr/0035-state-hash-git-tree-id.md)), exposes **adapters** as
-capability boundaries, and runs a **hub** — a smart **router** plus an
-**optimizer** that improves it — whose routers peer to hold the cogent together.
+An **anatomy** specifies the members, their placement, allowed messages,
+grants and management relationships. Start with a predefined anatomy. The
+runtime runs each program in isolation. The host delivers addressed messages.
+An optional router coglet chooses where to forward work.
+
+See [the implementation plan](implementation-plan.md) for contract owners,
+current limits and proposed acceptance tests. The illustrations show one
+distributed design. Their hub boxes group separately deployable roles.
+
 Hosted cold-path execution (replays, forks, factory gates) targets **CAOS
 directly** without an Unforged layer ([docs/plan.md](../plan.md)). There is no
 centre: memory, factories and databases are coglets just like Face or the
@@ -23,13 +27,7 @@ Pages: [Coglets and runtime](coglets-and-runtime.md) ·
 [Secrets and adapters](secrets.md) ·
 [LLMs on coglets](llms.md)
 
-![A cogent has no centre: every runtime it uses, on a laptop, a robot, a phone, in the Softmax Universe and on a Softmax-hosted runtime, runs a hub (a router and an optimizer), and the hubs' routers peer. Devices run Face and the coglets for their apps; the hosted runtime runs the factory, memory and a database. The cogent is present on Face and Blender on the laptop; the rest run on their own.](diagrams/cogent.svg)
-
-*A cogent: hubs on many runtimes, peered with each other, and coglets attached
-to each hub. On each device, a hub, Face and the coglets for that device's
-apps; on a Softmax-hosted runtime, a hub with the factory, memory and a
-database. Apps have adapters, and coglets use the apps through them. The
-outlined coglets are where the cogent is present right now.*
+![Example distributed deployment with local and hosted coglets](diagrams/cogent.svg)
 
 ## Implementation and verification map
 
@@ -41,7 +39,7 @@ toolchain (Apple checks require macOS/Swift). Specs remain normative.
 | Subsystem | Canonical docs / implementation roots | Fast check (from repository root) |
 | --- | --- | --- |
 | rust_runtime | [Runtime design](coglets-and-runtime.md) · [crates](../../crates/) | `python3 scripts/check_structure.py && cargo test --locked -p coglet-types -p coglet-fs -p coglet-runtime --lib` |
-| wasm_guests | [Coglet design](coglets-and-runtime.md) · [guest SDK](../../sdk/guest-rust/) · [coglets](../../coglets/) | `python3 scripts/check_structure.py && cargo test --locked -p coglet-guest-rust -p coglet-fast-loop -p coglet-memory -p coglet-surface-rust` |
+| wasm_guests | [Coglet design](coglets-and-runtime.md) · [guest SDK](../../sdk/guest-rust/) · [coglets](../../coglets/) | `python3 scripts/check_structure.py && cargo test --locked -p coglet-decision-core -p coglet-guest-rust -p coglet-fast-loop -p coglet-memory -p coglet-surface-rust` |
 | conformance | [Plan](../plan.md) · [conformance](../../conformance/) · [codegen](../../codegen/) | `codegen/run --check && python3 scripts/ci/python-tests.py && python3 -m unittest discover -s conformance/tests -v` |
 | python_sdk_sim | [App integration](app-integration.md) · [Python SDK](../../sdk/surface-python/) · [simulator](../../sim/) · [console](../../tools/console/) | `(cd sdk/surface-python && uv run --locked pytest -q) && (cd sim && uv run --locked pytest -q)` |
 | go_sdk | [App integration](app-integration.md) · [Go SDK](../../sdk/surface-go/) | `(cd sdk/surface-go && go test ./...)` |
@@ -198,14 +196,14 @@ provides and calls, and a patch can swap one implementation for another.
 
 | Canonical type | Role | Concrete specializations in this design |
 |---|---|---|
-| [Router](#router) | Passes messages and patches to the right destination (`Address` routing by `cog://` target, `Content` routing by payload/context); holds `Presence`. | `RouterCoglet` (rule-table on small devices, model-driven on hosted runtimes). |
+| [Router](#router) | Filters or fans out incoming work to allowed destinations. | An attending router can hold presence. |
 | **Interface** | Transcodes between an external **Adapter** (or another protocol/namespace) and coglet messages. *(An [Adapter](#adapter) itself is not a coglet: it is the trusted host boundary that holds secrets, enforces grants, and owns the kill switch.)* | [Face](#face) (`FaceCoglet`), **App coglet**, **Controller** (hardware actuator/sensor driver). |
 | [Factory](cognitive-architecture.md#factorycoglet) | Compiles descriptions/tickets into usable artifacts and candidate `/code` patches; replies to caller rather than forwarding. | `FactoryCoglet` (code & skill builds). |
 | [Memory](cognitive-architecture.md#memorycoglet) / **Database** | **Memory** provides dereference & lookup (key, path, hash, tag, or embedding retrieval — no query compiler); **Database** compiles and executes declarative queries (SQL/OLAP/joins). Both reply to caller rather than forwarding. | `MemoryCoglet` (hub context & lookup memory); structured SQL/record `Database` stores (`spec/capabilities/database.md`). |
 
 **Relational patterns** describe how coglets wire together:
 
-- **Optimizer** — watches a target coglet's logs/state (`tail_log`, `read_state`) and updates it through its manage port (`patch`). Hubs run two speeds of optimizer: a fast **Journalist** (updates hub memory and routing context from routed traffic) and a slow **Code Optimizer** (files `Factory` tickets and applies signed `/code` patches).
+- **Optimizer** — watches a target coglet's logs/state (`tail_log`, `read_state`) and updates it through its manage port (`patch`). An anatomy can include two speeds of optimizer: a fast **Journalist** (updates hub memory and routing context from routed traffic) and a slow **Code Optimizer** (files `Factory` tickets and applies signed `/code` patches).
 - **Reporter (Mirror)** — observes a coglet or hub through explicitly granted read-only state/log views (never ambient filesystem access) and produces summaries or diagnostics.
 - **Ownership** — a manager or owner inspects and patches an owned coglet's policy/state through its manage port, subject to per-operation grants.
 
@@ -250,11 +248,8 @@ coglets it runs: for example a database, a key-value store, a random number
 generator, an LLM and a GPU. Like engines, these can differ from one runtime to the
 next.
 
-**Routing.** Every message goes through the runtime's own router, part of its
-[hub](#hub). Between two coglets on the same runtime that is an in-process hop;
-to a coglet on another runtime, the router passes it to that runtime's router
-over the network.
-Either way the coglets see the same thing.
+**Routing.** See [delivery and addressing](coglets-and-runtime.md#messages-between-coglets).
+The host checks each hop, including sends by a router coglet.
 
 **Interfaces.**
 
@@ -267,7 +262,7 @@ Runtime
       Open a link to an adapter, learn its capabilities and grants, and expose
       it to granted coglets.
   join(cogent)
-      Start this runtime's hub and peer it with the cogent's other hubs.
+      Bind the configured members and permitted routes (design operation).
 ```
 
 **Messages.**
@@ -275,11 +270,8 @@ Runtime
 | It generates | It processes |
 |---|---|
 | Timer wakes | Everything passing between its coglets and its adapters |
-| A notice to a coglet when something it asked for was refused | Messages between two of its own coglets, which it hands to its hub's router, in process |
-| Health reports to its hub's router | From the router: install, start, stop, patch and read requests, and messages for its coglets |
-
-A runtime writes almost nothing of its own. Its work is carrying other parts'
-messages to the right place, in order.
+| A rejection after dispatch | Local messages addressed to configured members |
+| Health reports | Authorized management requests |
 
 Detail: [Coglets and runtime](coglets-and-runtime.md#runtime).
 
@@ -287,65 +279,34 @@ Detail: [Coglets and runtime](coglets-and-runtime.md#runtime).
 
 - Coglets never connect to each other directly; the runtime and its router carry
   every message.
-- Nothing returns a value in place; a result arrives later as a new event.
+- Staged actions report outcomes asynchronously. Local ABI calls can return within a step.
 - An adapter has the final say over its own app or hardware.
 - Latency-sensitive work, such as voice, stays on the local runtime.
 
 ## Router
 
-The router is a coglet that carries **messages and patches** between coglets,
-within its runtime and to the routers of other hubs. It is also **smart**: it is
-the cogent's **fast loop** and its **attention**. It answers what present
-coglets send, decides what to forward and where, checks memory, forwards feature
-requests to its hub's optimizer, and sets presence.
+A **router coglet** is an ordinary program with a policy for choosing recipients.
+For example, A can send one observation to R. R can filter it and emit separate
+messages to X and Y. Each send can succeed or fail independently. If A already
+knows X, it can address X without involving R. No guest opens a peer socket.
 
-There are several router implementations, from a plain table of rules on a
-small device to a model-driven one on a hosted runtime; they provide the same
-messages, so one can replace another by patch.
-
-```idl
-Router
-  -- carries
-  deliver(Message)
-      To a coglet on this runtime, or to the router of the hub that has it.
-  install(coglet, Runtime), patch(coglet, Patch)
-      Through the target coglet's manage port (carried on behalf of the optimizer).
-
-  -- thinks: the fast loop
-  on feature.request, intent.report needs_help, presence.request, presence.check_in
-      Answer, check memory, or forward to the hub's optimizer.
-
-  -- attends: presence (ADR-0036)
-  presence.get, presence.set, presence.changed
-```
-
-Detail: [RouterCoglet](cognitive-architecture.md#routercoglet).
+The anatomy assigns R an owner and lifetime. Adding a subscriber grants no
+right to patch R. Removing X leaves R and Y in place until the operator
+changes the anatomy. R can have its own optimizer. See the
+[attention example](cognitive-architecture.md#routercoglet).
 
 ## Hub
 
-A **hub** is a **router** plus **optimizers** that improve it (and its hub
-memory). Each hub runs a two-speed optimization loop:
+The **host router** or **hub** carries traffic and enforces authority. The
+[router protocol](../../spec/hub-protocol.md) uses `hub.*` for this role.
+The [event router](../TERMINOLOGY.md#event-router) dispatches runtime events.
+Neither requires a policy guest to run. The native service in
+[`coglet-hub`](../../crates/coglet-hub/) has no guest manage port.
 
-- **Fast context loop (`Journalist`)**: a memory-level optimizer that watches
-  grant-scoped, auto-logged hub routing traffic and synthesizes hub-wide
-  context and routing-table updates ("truths now") in hub memory — no code
-  build required.
-- **Slow code loop (`Code Optimizer`)**: watches how the router routes and
-  decides, handles feature requests that require new capabilities, **files
-  tickets with the factory**, and **applies (or rolls back) the resulting
-  signed `/code` patches** to the router's policy and any other coglets it is
-  granted.
-
-Every runtime that joins a cogent runs a hub, and the hubs **peer**: their
-routers know each other and carry messages between their runtimes. A cogent is
-a set of peered hubs and the coglets attached to them. A hub on a
-Softmax-hosted runtime is one hub among several, not the centre.
-
-**On a device**, the runtime runs a hub, a **Face**, and the coglets that manage
-that device's adapters: an app coglet for Blender, a controller for a robot's
-wheels.
-
-Detail: [ADR-0040](../adr/0040-hubs-and-coglets-on-unforged.md).
+Older diagrams call the whole collection of delivery, attention and optimization
+a hub. Read “hub’s router” as the host for transport and as the attending
+coglet for policy. An optimizer needs separate authority to request an update.
+The runtime validates and applies it.
 
 ## Face
 
@@ -355,29 +316,22 @@ grants, so it knows what the user is doing and pointing at.
 
 It can **drive an app a little**, for small and obvious things, but mostly it
 **asks the right coglet** to act: it sends a `UserIntent` to the app coglet for
-the app in question, through the router, and tells the user what happened.
+the app in question, through host delivery, and tells the user what happened.
 
 Detail: [FaceCoglet](cognitive-architecture.md#facecoglet).
 
 ## Cogent
 
-A cogent is one logical agent: a self-editing collective of coglets with a
-durable **social identity** bound to a name in the Softmax account namespace
-(**`cog://<name>`**, e.g. `cog://alice`), an **identity** key, and an
-**owner**. Hierarchical `cog://` paths address coglets logically (for example
-`cog://alice/cloud/memory`, `cog://alice/device/face`,
-`cog://alice/apps/active`) and resolve to underlying `iroh` peer routers and
-`CogletId`s.
+A cogent has an owner and an identity. Its public address acts as a front door
+to a configured group. In the local namespace the group address selects a
+route. It need not name an extra guest. Naming a member conveys no authority.
+Private children remain behind their owner. Global names and placement across
+peers are design goals. The [local contract](../../spec/cogent-namespace.md)
+defines what resolves now.
 
-It has no centre. `cog://name` is a routable social anchor, not a mandatory
-single cloud hub: a cogent is a set of **peered hubs**, one on every runtime it
-uses, and the coglets attached to them:
-
-- on each **device**: a hub, **Face**, and **app coglets** and **controllers**
-  for that device's apps and hardware. One coglet can drive several apps, and
-  several coglets can share one app.
-- on a **Softmax-hosted runtime**, typically: a hub, **factories**, **memory**
-  and **databases**, where there is compute and storage.
+For example, a device may run Face and app controllers while a hosted runtime
+runs memory and a factory. This arrangement requires a supported transport
+between the two.
 
 Not everything it connects to is a device the user owns. Games hosted in the
 Softmax Universe, such as Paintbot, GOTA and PudgeWars, have adapters too, and
@@ -385,8 +339,7 @@ the cogent runs coglets for them in the same way.
 
 All of these are equally part of the cogent. A coglet runs where it makes
 sense: on the device, where the microphone or the app is and latency matters,
-or on a hosted runtime, where there is compute and storage. Any of them can move
-to another runtime, including the user's own machine.
+or on a hosted runtime, where there is compute and storage. Changing placement requires a compatible host, grants and state transfer.
 
 ### Presence
 
@@ -440,18 +393,17 @@ the router, optimizer, memory and factory are wherever they run.*
    through the Blender adapter and reports `done`.
 3. If it does not, it reports `needs_help`. Face tells the user, asks for an
    explanation or a demonstration, and captures the answer and its context.
-4. Face sends a `FeatureRequest` to its hub's router.
+4. Face sends a `FeatureRequest` to the attending router.
 5. The router checks memory for whether the cogent already knows how, finds
-   nothing, and hands the request to its hub's **optimizer**, which files a
+   nothing, and hands the request to the configured **optimizer**, which files a
    ticket (`ticket.submit`) with the factory.
 6. The factory writes the new skill, tests it against a local Blender
    simulator, and returns the patch in its ticket result to the optimizer.
 7. The **optimizer** applies the patch to the Blender coglet (`patch` on its
-   manage port, carried by the router): a signed `manage.patch` applied to
+   manage port, enforced by the host): a signed `manage.patch` applied to
    `/code/skills/` between steps, which is how skills arrive. The router sends a
    `FeatureUpdate` to Face, which tells the user it can now draw tori.
 
 **Ownership (decided 2026-12-01):** The **optimizer** files tickets with the
 factory and applies (or rolls back) the resulting patches through the manage
-port. The **router** stays focused on real-time fast-loop routing, presence, and
-carrying messages and manage operations.
+port. The **router** stays focused on real-time fast-loop routing, presence and forwarding requests.

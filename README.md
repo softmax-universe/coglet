@@ -1,6 +1,8 @@
 # coglet
 
-Sandboxed Wasm coglets, the adapters that host them, and the router that controls them.
+Independent event-driven programs, the runtime that hosts them and the adapters that connect them to the world.
+
+Start with the [architecture and implementation plan](docs/cogent-design/implementation-plan.md) for component ownership, supported configurations and gaps.
 
 - Cogent design: [docs/cogent-design/README.md](docs/cogent-design/README.md), one of the core design documents: what a cogent, a coglet, an adapter, a runtime, a router and a hub are, and how they fit together
 - Architecture primer: [softmax-universe/cogarch](https://github.com/softmax-universe/cogarch) ([cogs.nexus.softmax.com](https://cogs.nexus.softmax.com/)), the interactive Coglets & Cogents architecture primer and diagrams

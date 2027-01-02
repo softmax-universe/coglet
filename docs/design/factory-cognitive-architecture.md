@@ -1,6 +1,7 @@
 # Factory cognitive architecture (v1 proposal)
 
-Status: Design proposal; requires ADR review before protocol/spec changes.
+Historical proposal. For the [Factory interface](../cogent-design/cognitive-architecture.md#factorycoglet)
+and [ticket contract](../../spec/tickets.md) use their respective design pages.
 Date: 2026-11-22
 
 ## Summary
