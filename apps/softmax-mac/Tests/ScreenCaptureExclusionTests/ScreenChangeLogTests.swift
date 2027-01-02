@@ -12,6 +12,12 @@ final class ScreenChangeLogTests: XCTestCase {
         }
     }
 
+    /// A frame, and the later look at the screen that lets it count.
+    private func see(_ log: inout ScreenChangeLog, _ hashes: [UInt64], at: TimeInterval) {
+        log.add(hashes, at: at)
+        log.check(at: at + ScreenChangeLog.settledAfter, hidden: false)
+    }
+
     func testOnlyTheTouchedTilesChange() {
         let before = hashes(), after = hashes(changing: [(319, 199)])
         XCTAssertEqual(before.count, 160)
@@ -25,20 +31,20 @@ final class ScreenChangeLogTests: XCTestCase {
     func testChangesAreJoinedBoundedAndForgotten() {
         var log = ScreenChangeLog()
         log.setFront((app: "Editor", title: "a.txt"), at: 0)
-        log.add(hashes(), at: 0)
-        log.add(hashes(), at: 5)
+        see(&log, hashes(), at: 0)
+        see(&log, hashes(), at: 5)
         XCTAssertEqual(log.changes.map { $0.tiles.count }, [0], "only the window transition so far")
-        log.add(hashes(changing: [(0, 0)]), at: 10)
-        log.add(hashes(changing: [(319, 199)]), at: 10.5)
+        see(&log, hashes(changing: [(0, 0)]), at: 10)
+        see(&log, hashes(changing: [(319, 199)]), at: 10.5)
         XCTAssertEqual(log.changes.count, 2)
         XCTAssertEqual(log.changes.last?.tiles, [0, 159])
         XCTAssertEqual(log.changes.last?.box.width, 100)
         for step in 0..<200 {
-            log.add(hashes(changing: step.isMultiple(of: 2) ? [(0, 0)] : []), at: 20 + Double(step) * 2)
+            see(&log, hashes(changing: step.isMultiple(of: 2) ? [(0, 0)] : []), at: 20 + Double(step) * 2)
         }
         XCTAssertEqual(log.changes.count, ScreenChangeLog.capacity)
         XCTAssertEqual(log.since(3, now: 418).count, 2)
-        log.add(hashes(changing: [(0, 0)]), at: 2000)
+        see(&log, hashes(changing: [(0, 0)]), at: 2000)
         XCTAssertEqual(log.changes.count, 1, "older than ten minutes")
     }
 
@@ -51,14 +57,31 @@ final class ScreenChangeLogTests: XCTestCase {
         XCTAssertEqual(log.changes, [], "no new change was needed")
     }
 
+    func testAPrivateWindowThatAppearsWhileWatchingLeavesNoChange() {
+        var log = ScreenChangeLog()
+        log.setFront((app: "Editor", title: "a"), at: 0)
+        see(&log, hashes(), at: 0)
+        // It shows before its title says that it is private.
+        log.add(hashes(changing: [(0, 0)]), at: 5)
+        log.check(at: 5.5, hidden: true)
+        // Also the frames while it is open, and the one that shows it closing.
+        see(&log, hashes(changing: [(319, 199)]), at: 6)
+        log.check(at: 8, hidden: true)
+        see(&log, hashes(changing: [(0, 0)]), at: 8.5)
+        see(&log, hashes(), at: 10)
+        XCTAssertEqual(log.changes.map { $0.tiles.count }, [0], "only the editor's own transition")
+        see(&log, hashes(changing: [(0, 0)]), at: 12)
+        XCTAssertEqual(log.changes.last?.tiles, [0], "and watching goes on")
+    }
+
     func testNothingIsNotedWhileAPrivateWindowIsInFront() {
         var log = ScreenChangeLog()
         log.setFront(nil, at: 0)
-        log.add(hashes(), at: 1)
-        log.add(hashes(changing: [(0, 0)]), at: 3)
+        see(&log, hashes(), at: 1)
+        see(&log, hashes(changing: [(0, 0)]), at: 3)
         XCTAssertEqual(log.changes, [])
         log.setFront((app: "Editor", title: "b"), at: 4)
-        log.add(hashes(), at: 5)
+        see(&log, hashes(), at: 5)
         XCTAssertEqual(log.changes.map { $0.tiles.count }, [0], "the first frame after it is a new baseline")
     }
 }

@@ -49,6 +49,13 @@ public struct ScreenChangeLog: Sendable {
     /// Changes closer together than this, in the same window, are one change (a video, typing).
     public static let joinedWithin: TimeInterval = 1
 
+    /// A frame counts only when no private window was seen this long before or after it. A window
+    /// may get its private title late, and a frame may arrive after its window has closed.
+    public static let settledAfter: TimeInterval = 1
+
+    private var held: [(hashes: [UInt64], at: TimeInterval, app: String, title: String)] = []
+    private var hiddenAt = -TimeInterval.infinity
+    private var isPrivate = false
     public private(set) var changes: [Change] = []
     private var previous: [UInt64] = []
     private var front: (app: String, title: String) = ("", "")
@@ -59,7 +66,7 @@ public struct ScreenChangeLog: Sendable {
     public mutating func setFront(_ value: (app: String, title: String)?, at: TimeInterval) {
         guard let value else {
             front = ("", "")
-            previous = []
+            check(at: at, hidden: true)
             isPrivate = true
             return
         }
@@ -68,28 +75,48 @@ public struct ScreenChangeLog: Sendable {
         front = value
         append(Change(at: at, tiles: [], app: value.app, title: value.title))
     }
-    private var isPrivate = false
+
+    /// Says whether a private window is on screen now. If one is, the frames still held are
+    /// dropped. If none is, those held long enough are recorded.
+    public mutating func check(at: TimeInterval, hidden: Bool) {
+        expire(now: at)
+        if hidden {
+            held = []
+            previous = []
+            hiddenAt = at
+        }
+        while let frame = held.first, at - frame.at >= Self.settledAfter {
+            held.removeFirst()
+            record(frame.hashes, at: frame.at, app: frame.app, title: frame.title)
+        }
+    }
+
+    /// Holds a frame until a later `check` finds it safe to record.
+    public mutating func add(_ hashes: [UInt64], at: TimeInterval) {
+        guard !isPrivate, !hashes.isEmpty, at - hiddenAt >= Self.settledAfter else { return }
+        held.append((hashes, at, front.app, front.title))
+    }
 
     /// The first frame is the baseline and records nothing.
-    public mutating func add(_ hashes: [UInt64], at: TimeInterval) {
-        expire(now: at)
-        guard !isPrivate, !hashes.isEmpty else { return }
+    private mutating func record(_ hashes: [UInt64], at: TimeInterval, app: String, title: String) {
         defer { previous = hashes }
         guard previous.count == hashes.count else { return }
         let tiles = Set(hashes.indices.filter { hashes[$0] != previous[$0] })
         guard !tiles.isEmpty else { return }
-        if var last = changes.last, at - last.at <= Self.joinedWithin, last.app == front.app, last.title == front.title {
+        if var last = changes.last, at - last.at <= Self.joinedWithin, last.app == app, last.title == title {
             last.at = at
             last.tiles.formUnion(tiles)
             changes[changes.count - 1] = last
         } else {
-            append(Change(at: at, tiles: tiles, app: front.app, title: front.title))
+            append(Change(at: at, tiles: tiles, app: app, title: title))
         }
     }
 
     private mutating func append(_ change: Change) {
         changes.append(change)
-        expire(now: change.at)
+        // A held frame is recorded after a window transition that followed it.
+        changes.sort { $0.at < $1.at }
+        expire(now: changes.last?.at ?? change.at)
         if changes.count > Self.capacity { changes.removeFirst(changes.count - Self.capacity) }
     }
 

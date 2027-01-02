@@ -48,7 +48,7 @@ public enum MacHookCall: Equatable, Sendable {
         }
         return [
             set(.monitor, [
-                tool("screen.watch_start", "Start watching the main display for changes, until screen_watch_stop. Only which areas changed and which window was in front are kept, in memory, for 10 minutes.",
+                tool("screen.watch_start", "Start watching the main display for changes, until screen_watch_stop. Only which areas changed and which window was in front are kept, in memory, for 10 minutes. Nothing is noted while a private window is on screen.",
                      ["frames_per_second": integer(2, 5)]),
                 tool("screen.watch_stop", "Stop watching the screen and forget what was noted."),
                 tool("screen.watch_status", "Whether the screen is being watched."),

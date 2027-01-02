@@ -96,7 +96,8 @@ public final class ScreenMonitorService: NSObject, SCStreamOutput, SCStreamDeleg
     private func follow(_ ticket: Int) async {
         var tick = 0
         while !Task.isCancelled {
-            lock.withLock { log.expire(now: Self.now()) }
+            let covered = Self.showsPrivateWindow()
+            lock.withLock { log.check(at: Self.now(), hidden: covered) }
             if let window = try? await metadata.activeWindowMetadata() {
                 let hidden = window.isPrivateWindow || PrivateWindowPolicy.default.isPrivate(
                     bundleID: window.appBundleID, windowTitle: window.windowTitle)
@@ -111,6 +112,26 @@ public final class ScreenMonitorService: NSObject, SCStreamOutput, SCStreamDeleg
                 try? await current.updateContentFilter(shown)
             }
             try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    private static func showsPrivateWindow() -> Bool {
+        showsPrivateWindow(CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) {
+            NSRunningApplication(processIdentifier: $0)?.bundleIdentifier ?? ""
+        }
+    }
+
+    /// Whether a private window is on any display. No list counts as one. Low windows are left
+    /// out: a password manager's menu bar icon is one, and is always there.
+    static func showsPrivateWindow(_ windows: [[String: Any]]?, bundleID: (pid_t) -> String) -> Bool {
+        guard let windows else { return true }
+        return windows.contains { window in
+            guard (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.height > 40,
+                  let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return false }
+            return PrivateWindowPolicy.default.isPrivate(
+                bundleID: bundleID(pid), windowTitle: window[kCGWindowName as String] as? String ?? "")
         }
     }
 
@@ -135,9 +156,13 @@ public final class ScreenMonitorService: NSObject, SCStreamOutput, SCStreamDeleg
         let height = CVPixelBufferGetHeight(pixels), stride = CVPixelBufferGetBytesPerRow(pixels)
         let hashes = ScreenTileHash.hashes(UnsafeRawBufferPointer(start: base, count: stride * height),
             width: CVPixelBufferGetWidth(pixels), height: height, bytesPerRow: stride)
+        // Asked after the frame was made, so a window that is in it is listed.
+        let covered = Self.showsPrivateWindow()
         lock.withLock {
             guard stream === self.active else { return }
-            log.add(hashes, at: Self.now())
+            let now = Self.now()
+            log.check(at: now, hidden: covered)
+            log.add(hashes, at: now)
         }
     }
 
