@@ -13,6 +13,9 @@ import SoftmaxCore
         self.adapter = adapter
     }
 
+    /// A fresh element snapshot of an app, or nil while Mouse, Keyboard & UI Control is off.
+    var elements: (@MainActor (String) async -> AXSnapshot?)?
+
     func activate() { sync(true) }
     func deactivate() { sync(false) }
 
@@ -30,11 +33,31 @@ import SoftmaxCore
             let shot = try await ComputerScreenshot.take(request, adapter: adapter)
             let app = NSRunningApplication.runningApplications(withBundleIdentifier: shot.appBundleID)
                 .first?.localizedName ?? shot.appBundleID
-            return ["data": shot.picture.base64, "width": shot.picture.width, "height": shot.picture.height,
-                    "display_id": shot.displayID, "app": app, "window_title": shot.windowTitle]
+            var answer: [String: Any] = ["data": shot.picture.base64, "width": shot.picture.width,
+                "height": shot.picture.height, "display_id": shot.displayID, "app": app, "window_title": shot.windowTitle]
+            if request.annotateElements { await annotate(&answer, shot) }
+            return answer
         } catch let error as ScreenPerceptionError {
             return ["error": error.wireCode]
         } catch { return ["error": "Unavailable"] }
+    }
+
+    private func annotate(_ answer: inout [String: Any], _ shot: ComputerScreenshot.Shot) async {
+        guard let snapshot = await elements?(shot.appBundleID) else {
+            answer["annotation"] = "No element tags: Mouse, Keyboard & UI Control is off, or this app cannot be read."
+            return
+        }
+        let area = CGRect(x: CGFloat(shot.bounds.x), y: CGFloat(shot.bounds.y),
+                          width: CGFloat(shot.bounds.width), height: CGFloat(shot.bounds.height))
+        let tags = MacOSElementTags.tags(snapshot.nodes, area: area,
+            picture: CGSize(width: shot.picture.width, height: shot.picture.height))
+        let base64 = shot.picture.base64
+        let drawing = Task.detached(priority: .userInitiated) { try MacOSElementTags.draw(tags, on: base64) }
+        guard let picture = try? await drawing.value else { return }
+        answer["data"] = picture.base64
+        answer["width"] = picture.width
+        answer["height"] = picture.height
+        answer["elements"] = AXTree.bounded(tags.map(\.node), maxBytes: 16_000).nodes
     }
 }
 

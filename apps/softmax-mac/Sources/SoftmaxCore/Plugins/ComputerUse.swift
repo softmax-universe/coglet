@@ -11,7 +11,7 @@ public enum ComputerUseCapability: String, CaseIterable, Sendable {
 
     /// False while this version has no tool behind the switch. Such a switch stays locked, so that no
     /// consent is stored for something a later version adds.
-    public var isAvailable: Bool { self == .screen }
+    public var isAvailable: Bool { self == .screen || self == .control }
 
     public var title: String {
         switch self {
@@ -27,7 +27,7 @@ public enum ComputerUseCapability: String, CaseIterable, Sendable {
     public var summary: String {
         switch self {
         case .screen: "Let Softmax take screenshots when a request needs them. Softmax’s own windows, password managers and windows marked private are left out. Needs Screen Recording."
-        case .control: "Click and type in other apps. Will need Accessibility, and may use Input Monitoring."
+        case .control: "Read other apps’ windows, and click and type in them without asking each time. Press Esc twice to stop. Needs Accessibility; Input Monitoring is optional."
         case .shell: "Run commands in Terminal shells."
         case .files: "Read and change files. Protected folders need Full Disk Access."
         case .automation: "Run AppleScript to control apps. macOS asks once for each app under Automation."
@@ -49,10 +49,12 @@ public struct ScreenShotRequest: Equatable, Sendable {
     public static let defaultMaxEdge = 1536
     public let scope: Scope
     public let maxEdge: Int
+    /// Draw numbered element tags on the picture. Needs the Mouse, Keyboard & UI Control switch.
+    public let annotateElements: Bool
 
     /// Closed arguments: `scope` (default `active_display`), `window_id` with `window` only, `max_edge_px`.
     public init(arguments: [String: Any]) throws {
-        guard arguments.keys.allSatisfy({ ["scope", "window_id", "max_edge_px"].contains($0) }) else {
+        guard arguments.keys.allSatisfy({ ["scope", "window_id", "max_edge_px", "annotate_elements"].contains($0) }) else {
             throw AgentToolArguments.Failure.invalid
         }
         func integer(_ key: String, _ range: ClosedRange<Int>) throws -> Int? {
@@ -78,6 +80,12 @@ public struct ScreenShotRequest: Equatable, Sendable {
         default: throw AgentToolArguments.Failure.invalid
         }
         maxEdge = try integer("max_edge_px", 512...2560) ?? Self.defaultMaxEdge
+        if let raw = arguments["annotate_elements"] {
+            guard let flag = raw as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+                throw AgentToolArguments.Failure.invalid
+            }
+            annotateElements = flag.boolValue
+        } else { annotateElements = false }
     }
 }
 
@@ -93,11 +101,12 @@ public struct ScreenShotRequest: Equatable, Sendable {
     public static func toolSet(shooter: any ScreenShooting) -> PluginToolSet {
         PluginToolSet(pluginID: ComputerUseCapability.screen.pluginID, tools: [
             PluginTool(name: toolName,
-                description: "Take a screenshot of this Mac and look at it. scope is active_display (default), active_window, cursor_display, or window with window_id. max_edge_px limits the longer side.",
+                description: "Take a screenshot of this Mac and look at it. scope is active_display (default), active_window, cursor_display, or window with window_id. max_edge_px limits the longer side. annotate_elements draws numbered tags on the front app's elements and lists their ids.",
                 properties: [
                     "scope": ["type": "string", "enum": ["active_display", "active_window", "cursor_display", "window"]],
                     "window_id": ["type": "integer", "minimum": 1],
-                    "max_edge_px": ["type": "integer", "minimum": 512, "maximum": 2560]
+                    "max_edge_px": ["type": "integer", "minimum": 512, "maximum": 2560],
+                    "annotate_elements": ["type": "boolean"]
                 ]) { [weak shooter] args in
                     let request = try ScreenShotRequest(arguments: args)
                     return await shooter?.shoot(request) ?? ["error": "Unavailable"]

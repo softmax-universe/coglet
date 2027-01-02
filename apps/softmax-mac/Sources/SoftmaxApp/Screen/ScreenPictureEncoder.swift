@@ -60,6 +60,8 @@ public enum ComputerScreenshot {
         public let displayID: UInt64
         public let appBundleID: String
         public let windowTitle: String
+        /// The captured part of the screen, in points.
+        public let bounds: RectPx
     }
 
     public static func take(scope: ScreenCaptureScope, maxEdgePx: UInt64,
@@ -80,6 +82,6 @@ public enum ComputerScreenshot {
         let picture = try await encoding.value
         try Task.checkCancellation()
         return Shot(picture: picture, displayID: result.bounds.displayID,
-                    appBundleID: result.appBundleID, windowTitle: result.windowTitle)
+                    appBundleID: result.appBundleID, windowTitle: result.windowTitle, bounds: result.bounds)
     }
 }

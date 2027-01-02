@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SoftmaxCore
 
 enum MacOSInterruption: String, Sendable {
     case userEscape = "user_escape"
@@ -70,7 +71,8 @@ final class MacOSEscapeInterlock: @unchecked Sendable {
     }
 
     func receive(_ type: CGEventType, event: CGEvent) {
-        if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53 {
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == 53,
+           event.getIntegerValueField(.eventSourceUserData) != InputInterlockState.syntheticTag {
             abort(.userEscape)
         } else if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             abort(.tccRevoked)
