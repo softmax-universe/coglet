@@ -143,6 +143,17 @@ import XCTest
         XCTAssertEqual(AccountService.products.count, 7)
     }
 
+    /// A damaged file leaves the hub's switch off, and choosing an account is the only press that repairs it.
+    func testChoosingAProductsAccountSwitchesTheHubOnAgain() async {
+        let hub = Hub([.accounts([LinkedAccount(id: "ca_1", address: "")], forgotten: false)])
+        let accounts = make(hub)
+        for service in [AccountService.googledrive, .gmail] {
+            accounts.makeDefault(service, account: "ca_1")
+            for _ in 0..<2000 where accounts.state(service) == .asking { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        XCTAssertEqual(hub.asked, [.makeDefault, .enable, .makeDefault])
+    }
+
     func testAccountsAreOffUntilThePersonTurnsThemOn() async {
         for service in AccountService.allCases { XCTAssertFalse(service.descriptor.enabledByDefault) }
     }

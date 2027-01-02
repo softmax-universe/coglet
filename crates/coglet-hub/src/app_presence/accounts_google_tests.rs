@@ -166,6 +166,9 @@ fn damaged_state_and_odd_requests_read_nothing() {
     accounts.settings(
         &json!({"kind":"account","service":"googledrive","do":"default","account":"ca_work"}),
     );
+    // Repairing alone switches nothing on. The app asks for that next.
+    let read = accounts.read(private::DRIVE, &args(private::DRIVE));
+    assert_eq!(read["error"], "switched_off");
     ask(&accounts, "googledrive", "enable");
     assert!(accounts.read(private::DRIVE, &args(private::DRIVE))["files"].is_array());
     for bad in [

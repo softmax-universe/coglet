@@ -183,8 +183,14 @@ public enum AccountAnswer: Equatable, Sendable {
     }
 
     private func run(_ service: AccountService, _ action: AccountAction, _ account: String?) async {
-        let answer = await ask(service, action, account)
+        var answer = await ask(service, action, account)
         guard !Task.isCancelled else { return }
+        // Choosing an account repairs a file the hub couldn't read, with its switch off. The button only
+        // shows while the app's switch is on, so the hub's is set to match.
+        if action == .makeDefault, service.isProduct, case .accounts = answer {
+            answer = await ask(service, .enable, nil)
+            guard !Task.isCancelled else { return }
+        }
         guard case .signIn(let page) = answer else { show(service, answer); return }
         states[service] = .signingIn
         // With another account already working, only a new one ends the wait.
