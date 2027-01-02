@@ -1464,6 +1464,86 @@ private final class LockedCounter: @unchecked Sendable {
 
 // MARK: - Screen context (ADR-0063)
 
+/// `screen.capture` for computer use: policy, rate limit and the size of the picture.
+final class ComputerScreenshotTests: XCTestCase {
+    /// Noise, so that JPEG cannot make it small by itself.
+    private func noise(width: Int, height: Int) throws -> Data {
+        var generator = SystemRandomNumberGenerator()
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        for index in bytes.indices { bytes[index] = UInt8.random(in: 0...255, using: &generator) }
+        let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
+        let image = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider,
+            decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        return try LiveScreenCaptureKitProvider.encode(cgImage: image, mime: .jpeg, jpegQuality: 0.95)
+    }
+
+    private func makeAdapter(enabled: Bool, app: String = "com.apple.Terminal", limit: Int = 30,
+                             width: Int = 1536, height: Int = 960) throws
+        -> ScreenCaptureAdapter {
+        let bounds = try RectPx(displayID: 5, x: 0, y: 0, width: 1440, height: 900, scaleMilli: 2000)
+        let data = try noise(width: width, height: height)
+        return ScreenCaptureAdapter(isCaptureEnabled: enabled,
+            permissionProvider: MockPermissionProvider(granted: true),
+            windowProvider: MockWindowMetadataProvider(metadata: ActiveWindowMetadata(displayID: 5,
+                windowID: 9, owningProcessID: 1, appBundleID: app, appName: "App", windowTitle: "title",
+                bounds: bounds)),
+            captureProvider: MockFrameCaptureProvider(payloads: [CapturedFramePayload(imageData: data,
+                mime: .jpeg, widthPx: 1536, heightPx: 960, bounds: bounds, appBundleID: app,
+                windowTitle: "title", fingerprint: 1)]),
+            capturesPerRateWindow: limit)
+    }
+
+    private func take(_ adapter: ScreenCaptureAdapter) async throws -> ComputerScreenshot.Shot {
+        try await ComputerScreenshot.take(scope: .activeDisplay, maxEdgePx: 1536, adapter: adapter)
+    }
+
+    func testAPictureFitsTheLimitAndNothingStaysCached() async throws {
+        let adapter = try makeAdapter(enabled: true)
+        let shot = try await take(adapter)
+        XCTAssertLessThanOrEqual(shot.picture.base64.utf8.count, ScreenPictureEncoder.maxBase64Bytes)
+        let decoded = try XCTUnwrap(Data(base64Encoded: shot.picture.base64))
+        XCTAssertEqual(Array(decoded.prefix(2)), [0xff, 0xd8])
+        XCTAssertEqual(shot.displayID, 5)
+        XCTAssertEqual(shot.windowTitle, "title")
+        let left = await adapter.frameStore.liveFrameCount()
+        XCTAssertEqual(left, 0)
+    }
+
+    func testASmallPictureKeepsItsSize() throws {
+        let picture = try ScreenPictureEncoder.jpeg(from: try noise(width: 48, height: 48))
+        XCTAssertEqual([picture.width, picture.height], [48, 48])
+        XCTAssertEqual(Data(base64Encoded: picture.base64)?.prefix(2), Data([0xff, 0xd8]))
+    }
+
+    func testAPictureTooLargeAtAnyQualityIsMadeSmaller() throws {
+        let picture = try ScreenPictureEncoder.jpeg(from: try noise(width: 1536, height: 960), maxBase64Bytes: 40_000)
+        XCTAssertLessThan(picture.width, 1536)
+        XCTAssertLessThanOrEqual(picture.base64.utf8.count, 40_000)
+    }
+
+    func testOffOrPrivateTakesNoPicture() async throws {
+        for adapter in [try makeAdapter(enabled: false), try makeAdapter(enabled: true, app: "com.bitwarden.desktop")] {
+            do {
+                _ = try await take(adapter)
+                XCTFail("expected permissionDenied")
+            } catch { XCTAssertEqual(error as? ScreenPerceptionError, .permissionDenied) }
+        }
+    }
+
+    func testTheRaisedRateLimitIsStillALimit() async throws {
+        let adapter = try makeAdapter(enabled: true, limit: 5, width: 64, height: 64)
+        for _ in 0..<5 { _ = try await take(adapter) }
+        do {
+            _ = try await take(adapter)
+            XCTFail("expected resourceExhausted")
+        } catch { XCTAssertEqual(error as? ScreenPerceptionError, .resourceExhausted) }
+        XCTAssertGreaterThan(ScreenCaptureAdapter.computerUseCapturesPerRateWindow,
+                             ScreenCaptureAdapter.maxCapturesPerRateWindow)
+    }
+}
+
 final class ScreenContextTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_000_000)
 

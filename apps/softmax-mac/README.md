@@ -415,6 +415,16 @@ If the provider refuses the installed session's WebSocket upgrade with 401 or 40
 `credential_rejected` startup record and the browser-work status names the provider route. This reports
 a failed start. It is not an idle health probe.
 
+## Computer Use
+
+Settings → Permissions → **Computer Use** has one local switch for each kind of computer control. All
+are off until the person turns them on, and no tool or guest can turn them. Only **Screen &
+Monitoring** has a tool so far, `screen.capture`; the other switches stay locked until theirs arrive.
+The switch is separate from *Allow on-demand screen capture*, which turning it on does not change.
+A screenshot leaves out Softmax's windows, password managers and windows marked private, is refused
+while such a window is in front, and is sent to the model as a JPEG of at most 350 KB. At most 30 are
+taken in 10 seconds.
+
 ## Browser bridge (S4a native half)
 
 `BrowserHost/Sources/SoftmaxBrowserKit` (framing, trust, private socket, host relay) is compiled into the

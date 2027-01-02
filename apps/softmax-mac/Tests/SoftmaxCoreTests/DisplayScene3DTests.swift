@@ -165,7 +165,7 @@ import XCTest
     func testHubAllowsEveryPluginTool() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let source = try ["computer.rs", "computer/private.rs"].map {
+        let source = try ["computer.rs", "computer/capabilities.rs", "computer/private.rs"].map {
             try String(contentsOf: root.appendingPathComponent("crates/coglet-llm/src/" + $0), encoding: .utf8)
         }.joined()
         for name in AgentToolName.all { XCTAssertTrue(source.contains("\"\(name)\""), name) }

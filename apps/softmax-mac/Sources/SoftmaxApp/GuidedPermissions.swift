@@ -6,6 +6,43 @@ import CoreGraphics
 import SoftmaxCore
 import SwiftUI
 
+/// Guidance for the grants of Computer Use. The guided flow never asks for these on its own.
+struct ManualPermissionGuide: Equatable {
+    let id: String
+    let button: String
+    let explanation: String
+    let privacyPane: String
+
+    static let screenRecording = Self(id: "screen_recording", button: "Open Screen Recording Settings",
+        explanation: "Screenshots need Softmax turned on under Screen Recording. macOS may ask you to relaunch.",
+        privacyPane: "Privacy_ScreenCapture")
+    static let accessibility = Self(id: "accessibility", button: "Open Accessibility Settings",
+        explanation: "Control will need Accessibility. Input Monitoring is optional, for watching the keyboard.",
+        privacyPane: "Privacy_Accessibility")
+    static let fullDiskAccess = Self(id: "full_disk_access", button: "Open Full Disk Access Settings",
+        explanation: "Reading Mail, Messages and other protected folders will need Full Disk Access.",
+        privacyPane: "Privacy_AllFiles")
+    static let automation = Self(id: "automation", button: "Open Automation Settings",
+        explanation: "macOS asks the first time Softmax controls an app. Change the answers under Automation.",
+        privacyPane: "Privacy_Automation")
+
+    static func guide(for capability: ComputerUseCapability) -> Self? {
+        switch capability {
+        case .screen: .screenRecording
+        case .control: .accessibility
+        case .files: .fullDiskAccess
+        case .automation: .automation
+        case .shell, .clipboard: nil
+        }
+    }
+
+    /// No button sends the person to grant something that nothing here uses yet. Automation is used
+    /// already, by the Music and the Notes, Finder and Mail plugins.
+    static func offersSettings(for capability: ComputerUseCapability) -> Bool {
+        capability.isAvailable || capability == .automation
+    }
+}
+
 /// User-only OS consent flow. Never enables capture or automation policy.
 @MainActor final class GuidedPermissions: ObservableObject {
     @Published private(set) var step: GuidedPermission?

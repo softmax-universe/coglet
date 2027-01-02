@@ -283,7 +283,11 @@ public struct LiveScreenCaptureKitProvider: ScreenFrameCaptureProvider, Sendable
     public let preferredMime: ScreenImageMime
     public let jpegQuality: Double
 
-    public init(preferredMime: ScreenImageMime = .jpeg, jpegQuality: Double = 0.82) {
+    private let privateWindowPolicy: PrivateWindowPolicy
+
+    public init(preferredMime: ScreenImageMime = .jpeg, jpegQuality: Double = 0.82,
+                privateWindowPolicy: PrivateWindowPolicy = .default) {
+        self.privateWindowPolicy = privateWindowPolicy
         self.preferredMime = preferredMime
         self.jpegQuality = max(0.1, min(1.0, jpegQuality))
     }
@@ -306,6 +310,8 @@ public struct LiveScreenCaptureKitProvider: ScreenFrameCaptureProvider, Sendable
         let sourceHeightPt: Double
         let captureBounds: RectPx
         let scaleFactor: Double
+        var appBundleID = activeWindow.appBundleID
+        var windowTitle = activeWindow.windowTitle
 
         switch scope {
         case .activeWindow:
@@ -319,6 +325,27 @@ public struct LiveScreenCaptureKitProvider: ScreenFrameCaptureProvider, Sendable
             scaleFactor = Double(activeWindow.bounds.scaleMilli) / 1000.0
             captureBounds = activeWindow.bounds
 
+        case .window(let windowID):
+            guard let scWindow = content.windows.first(where: { $0.windowID == windowID }) else {
+                throw ScreenPerceptionError.notFound
+            }
+            appBundleID = scWindow.owningApplication?.bundleIdentifier ?? ""
+            windowTitle = scWindow.title ?? ""
+            guard !privateWindowPolicy.isPrivate(bundleID: appBundleID, windowTitle: windowTitle) else {
+                throw ScreenPerceptionError.permissionDenied
+            }
+            filter = try await exclusionRegistry.makeWindowFilter(window: scWindow)
+            sourceWidthPt = max(1, Double(scWindow.frame.width))
+            sourceHeightPt = max(1, Double(scWindow.frame.height))
+            let frame = scWindow.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            let displayID = content.displays.first(where: { $0.frame.contains(center) })?.displayID
+                ?? CGMainDisplayID()
+            scaleFactor = await MainActor.run { Self.scaleFactor(for: displayID) }
+            captureBounds = RectPx.clamped(displayID: UInt64(displayID),
+                x: Double(frame.origin.x), y: Double(frame.origin.y),
+                width: Double(frame.width), height: Double(frame.height), scaleFactor: scaleFactor)
+
         case .activeDisplay, .cursorDisplay:
             let targetDisplayID: CGDirectDisplayID
             if scope == .cursorDisplay {
@@ -330,10 +357,14 @@ public struct LiveScreenCaptureKitProvider: ScreenFrameCaptureProvider, Sendable
                     ?? content.displays.first else {
                 throw ScreenPerceptionError.unavailable
             }
-            filter = await exclusionRegistry.makeDisplayFilter(
-                display: display,
-                shareableWindows: content.windows
-            )
+            // A password manager or private window behind the front one is left out too.
+            let hidden = content.windows.filter {
+                privateWindowPolicy.isPrivate(bundleID: $0.owningApplication?.bundleIdentifier ?? "",
+                                              windowTitle: $0.title ?? "")
+            }
+            let excluded = await exclusionRegistry.excludedSCWindows(from: content.windows)
+            filter = SCContentFilter(display: display, excludingWindows: excluded
+                + hidden.filter { window in !excluded.contains { $0.windowID == window.windowID } })
             sourceWidthPt = max(1, Double(display.width))
             sourceHeightPt = max(1, Double(display.height))
             let resolvedDisplayID = display.displayID
@@ -381,8 +412,8 @@ public struct LiveScreenCaptureKitProvider: ScreenFrameCaptureProvider, Sendable
             widthPx: actualWidth,
             heightPx: actualHeight,
             bounds: captureBounds,
-            appBundleID: activeWindow.appBundleID,
-            windowTitle: activeWindow.windowTitle,
+            appBundleID: appBundleID,
+            windowTitle: windowTitle,
             fingerprint: fingerprint
         )
     }

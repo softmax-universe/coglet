@@ -8,6 +8,7 @@ public enum AgentToolName {
         + MusicControlCore.toolNames + [SystemVolumeCore.volumeTool, SystemVolumeCore.batteryDiskTool, AppQuitCore.quitTool] + RemindersCore.toolNames + [CalendarCore.eventsTool] + ImageGenerationCore.toolNames + AccountService.allCases.map(\.tool)
         + [ClipboardCore.writeTool, FileFindCore.findTool]
         + AppleScriptTools.toolNames + [WindowArrangeCore.arrangeTool] + MediaGenerationCore.toolNames + WebTools.names
+        + [ScreenCaptureCore.toolName]
     public static func handles(_ name: String) -> Bool { all.contains(name) }
 }
 
@@ -27,6 +28,7 @@ public enum AgentToolName {
                 opener: @escaping () -> ScreenSharingOpening, music: MusicControlling, spotify: SpotifyFinding, reminders: RemindersCore,
                 calendar: CalendarCore, volume: VolumeControlling, batteryDisk: BatteryDiskReading, clipboard: ClipboardWriting, files: FileSearching, appleScript: AppleScriptControlling? = nil,
                 windows: WindowArranging? = nil, media: MediaGenerationCore? = nil, web: (any WebReading)? = nil,
+                screen: (any ScreenShooting)? = nil,
                 computers: RemoteComputerStore = RemoteComputerStore(),
                 resolver: AppNameResolver = AppNameResolver(), quitter: AppQuitting? = nil, plugins: PluginRegistry) {
         self.plugins = plugins
@@ -56,6 +58,9 @@ public enum AgentToolName {
         }
         if let web {
             do { try register(WebTools.toolSet(reader: web)) } catch { assertionFailure("\(error)") }
+        }
+        if let screen {
+            do { try register(ScreenCaptureCore.toolSet(shooter: screen)) } catch { assertionFailure("\(error)") }
         }
         plugins.onSwitchOff { [weak self] in self?.cancel(pluginID: $0) }
     }

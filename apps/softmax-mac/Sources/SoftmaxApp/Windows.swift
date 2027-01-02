@@ -64,7 +64,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: "launch at login startup appearance theme system dark light mode dock orb face text size updates version download install release"
         case .avatar: "avatar bear colors colours " + BearCatalog.bears.map(\.name).joined(separator: " ")
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues route speech on-device mac openai realtime gemini live google text only"
-        case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites"
+        case .permissions: "privacy security microphone accessibility input monitoring screen recording consent awareness capture context looking clicks blocked sites computer use screenshot monitoring mouse keyboard control shell terminal files full disk access applescript automation clipboard"
         case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation supervised drive finder window counts display surfaces mcp servers tools developer device identity restart signed browser work session cogent cogora share sharing conversation memory"
         // Plugin names come from the descriptors; the words here are only other ways to ask.
         case .plugins: "plugins extensions adapters external signed launcher spotify enable disable volume timer notes finder mail google spotlight window arrange " + BuiltInPlugins.searchNames

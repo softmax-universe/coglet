@@ -315,6 +315,7 @@ final class ShellModel: ObservableObject {
     let plugins: PluginRegistry = {
         let registry = PluginRegistry()
         for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
+        for capability in ComputerUseCapability.allCases { registry.register(capability.descriptor) }
         return registry
     }()
     /// Local intents matched before hub delivery (see `deliverConversation`).
@@ -397,8 +398,16 @@ final class ShellModel: ObservableObject {
         windows: AXWindowArranger(),
         media: GeminiMedia.live(testing: testing),
         web: WebSearchPlugin(),
+        screen: computerScreen,
         quitter: WorkspaceAppQuitter(),
         plugins: plugins)
+    /// `screen.capture` for the router. It has its own capture adapter: the session switch and the
+    /// coglets of the local runtime share none of its consent, frames or rate limit.
+    lazy var computerScreen: ComputerScreenCapture = {
+        let screen = ComputerScreenCapture()
+        plugins.register(screen)
+        return screen
+    }()
     /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
     let agentToolSnapshot = AgentToolSnapshot()
     lazy var defaultAppLauncher: AppLaunching = WorkspaceAppLauncher()
