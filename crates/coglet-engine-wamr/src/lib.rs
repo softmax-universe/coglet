@@ -92,6 +92,16 @@ pub enum EntryError<E> {
 }
 
 impl WamrInstance {
+    /// Whether the module loads and instantiates within these limits, which
+    /// neither `load` nor `instantiate` tries. Runs no guest code and drops the
+    /// native module and instance before it returns.
+    pub fn preflight(self) -> Result<()> {
+        native::preflight(&self.module.lease, &self.limits, self.import_policy())
+    }
+    fn import_policy(&self) -> i32 {
+        i32::from(self.allow_db) | (i32::from(self.allow_read) << 1)
+    }
+
     /// Run the entry fence during this module's turn, immediately before the
     /// first guest call. The fence must not reenter WAMR.
     pub fn handle_at_entry<E>(
@@ -100,12 +110,13 @@ impl WamrInstance {
         host: &mut dyn Host,
         enter: impl FnOnce() -> std::result::Result<(), E>,
     ) -> std::result::Result<StepOutcome, EntryError<E>> {
+        let import_policy = self.import_policy();
         native::execute(
             &self.module.lease,
             self.limits,
             input,
             host,
-            i32::from(self.allow_db) | (i32::from(self.allow_read) << 1),
+            import_policy,
             enter,
         )
     }

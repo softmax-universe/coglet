@@ -285,6 +285,21 @@ impl Drop for Watchdog {
     }
 }
 impl Native {
+    /// The caller destroys the instance before it unloads `module`.
+    fn new(module: &Loaded, limits: &Limits, import_policy: i32) -> Result<Self> {
+        let ctx = unsafe {
+            ce_create(
+                module.module,
+                limits.stack_bytes,
+                limits.memory_pages,
+                import_policy,
+            )
+        };
+        if ctx.is_null() {
+            return Err(Error::MemoryExhausted);
+        }
+        Ok(Self { ctx })
+    }
     fn call(&mut self, name: &str, argc: u32, args: &mut [u32], deadline: Instant) -> Result<()> {
         if Instant::now() >= deadline {
             return Err(Error::DeadlineExceeded);
@@ -322,6 +337,14 @@ impl Native {
         Err(Error::Trap(text))
     }
 }
+/// Load and instantiate in a pool of its own, then drop both. No guest code runs
+/// and the lease's cached module is neither used nor changed.
+pub(super) fn preflight(lease: &ModuleLease, limits: &Limits, import_policy: i32) -> Result<()> {
+    let module = Loaded::new(&lease.bytes, limits.runtime_bytes)?;
+    // Declared AFTER `module`, so it is destroyed first.
+    let _native = Native::new(&module, limits, import_policy)?;
+    Ok(())
+}
 pub(super) fn execute<E>(
     lease: &ModuleLease,
     limits: Limits,
@@ -353,21 +376,13 @@ pub(super) fn execute<E>(
         *slot = None;
         *slot = Some(Loaded::new(&lease.bytes, limits.runtime_bytes).map_err(EntryError::Setup)?);
     }
-    let module = slot.as_ref().expect("loaded above").module;
-    let ctx = unsafe {
-        ce_create(
-            module,
-            limits.stack_bytes,
-            limits.memory_pages,
-            import_policy,
-        )
-    };
-    if ctx.is_null() {
-        *slot = None;
-        return Err(EntryError::Setup(Error::MemoryExhausted));
-    }
     // Declared AFTER `slot`: the instance is destroyed before its module's turn ends.
-    let mut native = Native { ctx };
+    let created = Native::new(slot.as_ref().expect("loaded above"), &limits, import_policy);
+    if created.is_err() {
+        *slot = None;
+    }
+    let mut native = created.map_err(EntryError::Setup)?;
+    let ctx = native.ctx;
     unsafe { ce_set_budget(ctx, limits.compute as i32) };
     let budget = StepBudget::new(limits.compute, limits.host_bytes, limits.deadline)
         .map_err(EntryError::Setup)?;

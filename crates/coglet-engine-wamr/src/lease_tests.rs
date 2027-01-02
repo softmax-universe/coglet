@@ -377,3 +377,15 @@ fn a_host_panic_is_caught_without_poisoning_the_module() {
     assert_eq!(handle(&m, limits(), &mut Callback(|| ())).result, Ok(()));
     assert_eq!(loads(), n);
 }
+#[test]
+fn preflight_keeps_nothing_loaded() {
+    let _test = TEST.lock().unwrap();
+    let module = module();
+    let (before_loads, before_live) = (loads(), live());
+    crate::Wamr::interpreter()
+        .instantiate(&module, limits())
+        .unwrap()
+        .preflight()
+        .unwrap();
+    assert_eq!((loads(), live()), (before_loads + 1, before_live));
+}
