@@ -134,10 +134,14 @@ final class ShellModel: ObservableObject {
     }
     let foregroundObserver = ForegroundAppObserver()
     let screenContext = ScreenContextObserver()
-    lazy var cogentConnection = CogentConnection(
-        reader: ConsoleCohortReader(signInSession: softmaxSignIn),
-        session: softmaxSignIn
-    )
+    lazy var cogentConnection: CogentConnection = makeCogentConnection()
+    private var cogentSubscription: AnyCancellable?
+    private func makeCogentConnection() -> CogentConnection {
+        let connection = CogentConnection(reader: ConsoleCohortReader(signInSession: softmaxSignIn),
+                                          session: softmaxSignIn)
+        cogentSubscription = connection.$state.removeDuplicates().dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        return connection
+    }
     var localHubSupervisor: CogentHubSupervisor?
     var computerBridge: ComputerDomainBridge? {
         didSet {
@@ -377,11 +381,14 @@ final class ShellModel: ObservableObject {
     private var reminderClock: ReminderClock?
     private let calendar = CalendarCore(reader: EventKitCalendar())
     lazy var accounts: ConnectedAccounts = makeAccounts()
+    private var accountsSubscription: AnyCancellable?
     private func makeAccounts() -> ConnectedAccounts {
-        ConnectedAccounts(ask: { [weak self] service, action, account in
+        let accounts = ConnectedAccounts(ask: { [weak self] service, action, account in
             guard let self, !self.testing, let root = self.localHubSupervisor?.root else { return .failed }
             return await HubAccounts.ask(service, action, account: account, root: root)
         }, open: { NSWorkspace.shared.open($0) })
+        accountsSubscription = accounts.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        return accounts
     }
     /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect, music.*, system.volume, system.battery_disk, reminders.*, calendar.events, slack.search, github.notifications, gmail.search, clipboard.write, files.find, window.arrange, media.*), gated per plugin.
     lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
@@ -472,6 +479,8 @@ final class ShellModel: ObservableObject {
     func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
     /// Said above Babybear too: a turn that fails in silence looks like one that was never heard.
     func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure); replies.presenter.notice(failure) }
+    /// Asks the Plugins tab to open Google Accounts, once.
+    @Published var googleAccountsRequested = false
     @Published var selectedTab: SettingsTab = .general {
         didSet {
             #if SOFTMAX_TEST_HOST
@@ -587,13 +596,21 @@ final class ShellModel: ObservableObject {
         } catch {
             textSendError = hubConnection?.conversationDestination == .remote
                 ? "Message not sent — check router connection and conversation support."
-                : "Message not sent — check Runtime & logs in Settings."
+                : Self.runtimeSendFailure(runtime.state)
             return false
         }
         if localTurnRecorded { localTurnRecorded = false; return true }
         conversationTurns.append(image == nil ? text : "(I showed you a picture.) \(text)")
         if conversationTurns.count > 100 { conversationTurns.removeFirst() }
         return true
+    }
+    static func runtimeSendFailure(_ state: RuntimeState) -> String {
+        let cause = switch state {
+        case .stopped: "this Mac's runtime is stopped"
+        case .error: "this Mac's runtime stopped with an error"
+        case .running: "this Mac's runtime did not accept it"
+        }
+        return "Message not sent — \(cause). See Connections & Advanced in Settings."
     }
     /// Runtime/Face installs the actual synchronous playback stop before speaking.
     var stopFacePlayback: (() -> Void)?

@@ -54,9 +54,17 @@ struct PluginsSettings: View {
                                    registry: model.appControls, failure: model.appControlFailure) {
                 showsGoogle = false
             }
+            .onChange(of: model.googleAccountsRequested) { model.googleAccountsRequested = false }
         } else {
-            pluginsList
+            pluginsList.onAppear(perform: openRequestedAccounts)
+                .onChange(of: model.googleAccountsRequested) { openRequestedAccounts() }
         }
+    }
+
+    private func openRequestedAccounts() {
+        guard model.googleAccountsRequested else { return }
+        model.googleAccountsRequested = false
+        showsGoogle = true
     }
 
     @ViewBuilder private var pluginsList: some View {
@@ -74,7 +82,14 @@ struct PluginsSettings: View {
                 SpotifyAccountRow(account: model.spotify, flow: model.spotifySignIn,
                                   registry: model.appControls, failure: model.appControlFailure)
             }
-        } header: { heading("Accounts") }
+        } header: {
+            HStack {
+                heading("Accounts")
+                if model.settingsAttentions.contains(where: { $0.section == .accounts }) {
+                    StatusPill(title: "Needs action", tone: .attention)
+                }
+            }
+        }
         Section {
             ForEach(onThisMac) { descriptor in
                 let text = PluginPresentation(descriptor)

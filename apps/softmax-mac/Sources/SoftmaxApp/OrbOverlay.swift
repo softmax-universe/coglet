@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import SoftmaxRuntime
 import SoftmaxCore
 import SoftmaxAppSurface
 import FaceMac
@@ -647,14 +648,24 @@ struct BabybearComposerView: View {
         .fixedSize(horizontal: true, vertical: true)
     }
 
+    private var runtimeActionTitle: String {
+        switch model.runtime.state {
+        case .error: "Runtime error — Open Connections…"
+        case .stopped: "Runtime stopped — Open Connections…"
+        case .running: "Runtime not ready — Connections…"
+        }
+    }
+
     /// At most one prioritized status action: pair router, then runtime, then microphone.
     @ViewBuilder private var statusAction: some View {
         if !model.routerConnected {
-            CogletButton("Pair in Settings…", id: "chat.pair_router", registry: model.appControls,
+            CogletButton(model.hubConnection?.pairing == nil ? "Pair in Settings…" : "Router offline — Open Connections…",
+                id: "chat.pair_router", registry: model.appControls,
                 window: "chat", route: "chat", failure: model.appControlFailure) { model.routeConnections?() }
                 .modifier(ComposerFrameReport(id: "chat.pair_router", report: frameChanged))
         } else if model.hubConnection?.conversationDestination != .remote && !model.runtime.canSubmitTranscript {
-            CogletButton("Runtime unavailable — Open Settings…", id: "chat.runtime_settings",
+            CogletButton(runtimeActionTitle,
+                id: "chat.runtime_settings",
                 registry: model.appControls, window: "chat", route: "chat",
                 failure: model.appControlFailure) { model.routeConnections?() }
                 .modifier(ComposerFrameReport(id: "chat.runtime_settings", report: frameChanged))

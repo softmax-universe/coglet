@@ -218,8 +218,8 @@ final class FaceHost: ObservableObject {
         guard let shell else { return }
         if routerInjured != shell.shouldShowRouterInjured { routerInjured = shell.shouldShowRouterInjured }
         switch shell.talkState {
-        case .error: voiceStatus = "Audio stopped · check Settings"
-        case .offline: voiceStatus = "Hub disconnected · check Settings"
+        case .error: voiceStatus = "Microphone stopped working"
+        case .offline: voiceStatus = "Router disconnected"
         default: voiceStatus = nil
         }
         guard !speech.active else { return }

@@ -919,7 +919,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
         for (state, title) in [("thinking", "Thinking"),
                                ("speaking", "Speaking · Esc to stop"), ("offline", "Hub disconnected"),
-                               ("error", "Audio stopped · check Settings")] {
+                               ("error", "Microphone stopped working")] {
             _ = try XCTUnwrap(try freshProbe("hud-present-" + state, presentation: state))
             // A borderless native panel may be exposed as window or dialog.
             // Both candidates retain the EXACT product window identifier.
@@ -977,8 +977,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             XCTAssertFalse(app.dialogs["softmax.hud"].exists)
             XCTAssertFalse(app.windows["softmax.hud"].exists)
             try snapshotHUD(fresh.probe, state: state, visible: false)
-            let status: String? = state == "error" ? "Audio stopped · check Settings"
-                : state == "offline" ? "Hub disconnected · check Settings" : nil
+            let status: String? = state == "error" ? "Microphone stopped working"
+                : state == "offline" ? "Router disconnected" : nil
             XCTAssertEqual(fresh.probe.faceStatus, status)
             XCTAssertEqual(fresh.probe.faceState, state == "error" || state == "offline" ? "Idle" : state.capitalized)
             XCTAssertEqual(fresh.probe.faceLevel, state == "listening" ? 0.5 : 0)

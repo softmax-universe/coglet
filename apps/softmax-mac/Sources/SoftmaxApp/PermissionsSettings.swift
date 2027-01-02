@@ -20,7 +20,7 @@ struct PermissionsSettings: View {
                 permissionRow(permission, isGranted: granted.contains(permission))
             }
         } header: {
-            Text("macOS permissions")
+            SettingsSectionHeader("macOS permissions", .permissions, model)
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsSectionFooter(GuidedPermissionPlan.relaunchNote)
