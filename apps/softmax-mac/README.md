@@ -53,6 +53,8 @@ The raw Xcode build is unsigned. For normal development use **`bash scripts/buil
 instead: build, sign embedded frameworks, sign the app, then verify its signature.
 Stable permission grants and launch-at-login behavior require a consistently signed app.
 To replace `/Applications/Softmax.app`, opt in with `bash scripts/build-dev.sh --install`.
+The installer refuses a Developer ID bundle without its provisioning profile and
+Keychain identity entitlements, which Release builds need.
 This requires XcodeGen 2.44.1+ and a stable development signing identity (no ad-hoc
 fallback). Set `SOFTMAX_DEV_SIGNING_IDENTITY` to an available certificate's SHA-1
 fingerprint when automatic selection is ambiguous. The installer refuses a bundle whose

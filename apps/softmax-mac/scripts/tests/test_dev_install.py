@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -127,6 +128,74 @@ class InstallTests(unittest.TestCase):
         with patch.object(original, 'run', return_value=subprocess.CompletedProcess([], 0, '', 'Signature=adhoc')):
             with self.assertRaises(RuntimeError):
                 original.verify(self.source)
+
+
+class KeychainEntitlementTests(unittest.TestCase):
+    developer_id = 'Authority=Developer ID Application: Example (Z7589R323Y)\nAuthority=Apple Root CA\n'
+    entitled = {
+        'com.apple.application-identifier': 'Z7589R323Y.com.softmax.app',
+        'com.apple.developer.team-identifier': 'Z7589R323Y',
+    }
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.app = Path(tmp.name) / 'Softmax.app'
+        (self.app / 'Contents').mkdir(parents=True)
+        self.profile = self.app / 'Contents/embedded.provisionprofile'
+        self.profile.write_bytes(b'profile')
+        self.mod = load('install-dev')
+        # The nested-code identifier check has its own tests (test_dev_signing.py).
+        targets = patch.object(self.mod, 'signing_targets', return_value=[])
+        targets.start()
+        self.addCleanup(targets.stop)
+
+    def verify(self, authority, entitlements):
+        xml = entitlements if isinstance(entitlements, bytes) else plistlib.dumps(entitlements) if entitlements else b''
+
+        def run(*args, text=True):
+            stdout = xml if '--entitlements' in args else ''
+            return subprocess.CompletedProcess(args, 0, stdout, authority)
+
+        with patch.object(self.mod, 'run', side_effect=run) as command:
+            self.mod.verify(self.app)
+        return command
+
+    def test_entitled_developer_id_bundle_is_accepted(self):
+        command = self.verify(self.developer_id, self.entitled)
+        self.assertIn(call('codesign', '-d', '--entitlements', '-', '--xml', self.app, text=False),
+                      command.call_args_list)
+
+    def test_developer_id_bundle_without_profile_is_refused(self):
+        self.profile.unlink()
+        with self.assertRaisesRegex(RuntimeError, 'embedded.provisionprofile'):
+            self.verify(self.developer_id, self.entitled)
+
+    def test_developer_id_bundle_without_either_entitlement_is_refused(self):
+        for key in self.entitled:
+            for value in (None, 'OTHER'):
+                with self.subTest(key=key, value=value):
+                    entitlements = dict(self.entitled)
+                    if value is None:
+                        del entitlements[key]
+                    else:
+                        entitlements[key] = value
+                    with self.assertRaisesRegex(RuntimeError, '-34018.*' + key):
+                        self.verify(self.developer_id, entitlements)
+
+    def test_unreadable_entitlements_are_refused(self):
+        for output in (b'', b'not a plist', b'<?xml version="1.0"?><plist><dict>', plistlib.dumps([])):
+            with self.subTest(output=output), self.assertRaisesRegex(RuntimeError, '-34018'):
+                self.verify(self.developer_id, output)
+
+    def test_entitlement_blob_header_is_accepted(self):
+        xml = plistlib.dumps(self.entitled)
+        self.verify(self.developer_id, bytes.fromhex('fade7171') + (len(xml) + 8).to_bytes(4, 'big') + xml)
+
+    def test_apple_development_build_needs_no_profile(self):
+        self.profile.unlink()
+        command = self.verify('Authority=Apple Development: Example (ABCDE12345)\n', {})
+        self.assertEqual(command.call_count, 2)
 
 
 class StopInstalledTests(unittest.TestCase):
