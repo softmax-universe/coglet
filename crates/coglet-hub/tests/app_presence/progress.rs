@@ -17,7 +17,7 @@ use tokio::{
     time::timeout,
 };
 
-async fn endpoint() -> Endpoint {
+pub(super) async fn endpoint() -> Endpoint {
     Endpoint::builder(presets::Minimal)
         .alpns(vec![conversation::ALPN.to_vec()])
         .clear_ip_transports()
@@ -28,7 +28,7 @@ async fn endpoint() -> Endpoint {
         .unwrap()
 }
 /// The next frame of a turn.
-async fn next(app: &mut Conversation) -> Message {
+pub(super) async fn next(app: &mut Conversation) -> Message {
     timeout(Duration::from_secs(10), async {
         loop {
             match app.next().await.unwrap() {
@@ -40,7 +40,7 @@ async fn next(app: &mut Conversation) -> Message {
     .await
     .unwrap()
 }
-async fn say(app: &mut Conversation, turn: &str) {
+pub(super) async fn say(app: &mut Conversation, turn: &str) {
     conversation::write(
         &mut app.send,
         &Message::ConversationTurn {
