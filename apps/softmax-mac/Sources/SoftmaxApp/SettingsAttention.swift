@@ -1,4 +1,5 @@
 import SwiftUI
+import SoftmaxAppSurface
 import SoftmaxCore
 import SoftmaxRuntime
 
