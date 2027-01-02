@@ -189,6 +189,8 @@ final class TerminalSession: @unchecked Sendable {
                 directory: directory, timeoutMilliseconds: command.timeoutMilliseconds, stop: stop) else {
                 return .error("NotStarted", "The program could not be started.")
             }
+            // An error holds no output: the planner takes that to mean nothing private was read.
+            if done.stopped { return .error("Cancelled", "The command was stopped. Some of it may have run.") }
             let out = done.stdout, err = done.stderr
             // The end of the output matters most, where errors and results are.
             let stderr = ToolText.fit(String(decoding: err.data, as: UTF8.self), 12_000, keepEnd: true)
@@ -196,7 +198,6 @@ final class TerminalSession: @unchecked Sendable {
             var answer: [String: Any] = ["stdout": stdout.text, "stderr": stderr.text, "exit_code": done.exit,
                 "truncated": out.dropped || err.dropped || stdout.cut || stderr.cut]
             if done.timedOut { answer["timed_out"] = true }
-            if done.stopped { answer["error"] = "Cancelled" }
             return ComputerReply(answer)
         }
     }

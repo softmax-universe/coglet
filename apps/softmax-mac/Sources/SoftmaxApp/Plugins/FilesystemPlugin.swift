@@ -10,19 +10,20 @@ import Glibc
 @MainActor final class FilesystemPlugin: ComputerExecuting {
     typealias Trash = @Sendable (URL) throws -> Void
     private let trash: Trash
+    private let searchLimit: Duration
 
-    init(trash: @escaping Trash = { url in
+    init(searchLimit: Duration = .seconds(20), trash: @escaping Trash = { url in
         #if canImport(Darwin)
         try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         #else
         throw CocoaError(.featureUnsupported)
         #endif
-    }) { self.trash = trash }
+    }) { self.searchLimit = searchLimit; self.trash = trash }
 
     func execute(_ call: ComputerCall) async -> ComputerReply {
-        let trash = trash
+        let trash = trash, searchLimit = searchLimit
         return await offMain { stop in
-            do { return try FileWork(stop: stop, trash: trash).perform(call) }
+            do { return try FileWork(stop: stop, trash: trash, searchLimit: searchLimit).perform(call) }
             catch let failure as FileWork.Failure { return .error(failure.code, failure.note) }
             catch { return FileWork.explain(error) }
         }
@@ -42,6 +43,7 @@ private struct FileWork {
 
     let stop: StopFlag
     let trash: FilesystemPlugin.Trash
+    let searchLimit: Duration
     private var manager: FileManager { .default }
 
     func perform(_ call: ComputerCall) throws -> ComputerReply {
@@ -316,7 +318,7 @@ private struct FileWork {
             expression = compiled
         }
         let needle = query.map { Data($0.utf8) }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        let deadline = ContinuousClock.now.advanced(by: searchLimit)
         var matches: [[String: Any]] = []
         var used = 0
         var files = 0
@@ -338,10 +340,9 @@ private struct FileWork {
                   expression != nil || data.range(of: needle) != nil else { return true }
             for (index, line) in data.split(separator: 10, omittingEmptySubsequences: false).enumerated() {
                 if let expression {
-                    // Short lines only, so that no pattern can run for long.
                     let text = String(decoding: line.prefix(2000), as: UTF8.self)
-                    if expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil { continue }
-                    if stop.isSet || ContinuousClock.now >= deadline { more = true; return false }
+                    guard let hit = contains(expression, text, until: deadline) else { more = true; return false }
+                    if !hit { continue }
                 } else if line.range(of: needle) == nil { continue }
                 let text = ToolText.fit(String(decoding: line, as: UTF8.self), 400).text
                 guard add(["path": name, "line": index + 1, "text": text],
@@ -352,6 +353,24 @@ private struct FileWork {
         var answer: [String: Any] = ["path": root, "matches": matches, "truncated": more]
         if !closed.isEmpty { answer["not_searched"] = closed }
         return ComputerReply(answer)
+    }
+
+    /// Nil when the time ran out or the call was cancelled. A pattern can backtrack almost for ever
+    /// on one short line, so this is also asked while the match runs.
+    private func contains(_ expression: NSRegularExpression, _ text: String,
+                          until deadline: ContinuousClock.Instant) -> Bool? {
+        var hit = false, ranOut = false
+        expression.enumerateMatches(in: text, options: .reportProgress,
+                                    range: NSRange(text.startIndex..., in: text)) { match, _, halt in
+            if match != nil {
+                hit = true
+                halt.pointee = true
+            } else if stop.isSet || ContinuousClock.now >= deadline {
+                ranOut = true
+                halt.pointee = true
+            }
+        }
+        return ranOut ? nil : hit
     }
 
     private func status(_ path: String) throws -> ComputerReply {

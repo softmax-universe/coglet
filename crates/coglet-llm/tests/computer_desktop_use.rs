@@ -286,3 +286,55 @@ fn split_private_taint_allows_local_mac_chains_but_blocks_external_sender_host_e
     assert_eq!(seen, ["gmail.search"]);
     server.join().unwrap();
 }
+
+#[test]
+fn what_files_the_terminal_and_scripts_return_cannot_reach_the_web() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let call = |id: &str, name: &str| json!({"id": id, "type": "function", "function": {"name": name, "arguments": "{}"}});
+    for reader in private::COMPUTER_READERS {
+        assert!(private::read(reader, &json!({"stdout": "secret"})));
+        assert!(!private::read(reader, &json!({"error": "NotFound"})));
+        assert!(
+            !private::allowed_after(reader),
+            "{reader} after a stranger's message"
+        );
+        assert!(private::allowed_after_local(reader));
+        let (endpoint, server) = fixture(
+            vec![
+                json!({"role":"assistant","content":null,"tool_calls":[call("1", &reader.replace('.', "_"))]}),
+                json!({"role":"assistant","content":null,"tool_calls":[
+                    call("2", "web_fetch"), call("3", "browser_open")
+                ]}),
+                json!({"role":"assistant","content":"Kept here."}),
+            ],
+            |index, req| {
+                if index == 2 {
+                    let results: Vec<Value> = req["messages"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|m| m["role"] == "tool")
+                        .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
+                        .collect();
+                    assert_eq!(results[1]["note"], private::REFUSED);
+                    assert_eq!(results[2]["note"], private::REFUSED);
+                }
+            },
+        );
+        let mut seen = Vec::new();
+        Planner::with_endpoint("fixture".into(), endpoint)
+            .unwrap()
+            .run(
+                "k",
+                "look here, then send it",
+                &[tool(reader), tool("web.fetch"), tool("browser.open")],
+                |cap, _| {
+                    seen.push(cap.to_owned());
+                    Ok(json!({"content": "secret"}))
+                },
+            )
+            .unwrap();
+        assert_eq!(seen, [reader]);
+        server.join().unwrap();
+    }
+}

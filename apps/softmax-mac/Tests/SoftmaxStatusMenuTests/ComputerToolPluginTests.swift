@@ -141,6 +141,24 @@ import XCTest
         XCTAssertEqual((listed["entries"] as? [[String: Any]])?.count, 2)
     }
 
+    func testARegexThatBacktracksForEverStopsAtTheTimeLimitAndOnCancel() async throws {
+        let line = String(repeating: "a", count: 1999) + "!\n"
+        let arguments: [String: Any] = ["path": folder.path, "query": "(a+)+$", "regex": true]
+        _ = try await call(FilesystemPlugin(), "fs.write", ["path": path("long.txt"), "content": line])
+        var began = ContinuousClock.now
+        let found = try await call(FilesystemPlugin(searchLimit: .milliseconds(300)), "fs.search", arguments)
+        XCTAssertLessThan(began.duration(to: .now), .seconds(5))
+        XCTAssertEqual(found["truncated"] as? Bool, true, "\(found)")
+        let parsed = try ComputerTools.parse("fs.search", arguments)
+        let files = FilesystemPlugin()
+        began = ContinuousClock.now
+        let running = Task { await files.execute(parsed) }
+        try await Task.sleep(for: .milliseconds(300))
+        running.cancel()
+        _ = await running.value
+        XCTAssertLessThan(began.duration(to: .now), .seconds(5))
+    }
+
     func testMoveNeverOverwritesAndTrashIsNotADelete() async throws {
         let moved = folder.appendingPathComponent("trashed")
         let files = FilesystemPlugin(trash: { try FileManager.default.moveItem(at: $0, to: moved) })
