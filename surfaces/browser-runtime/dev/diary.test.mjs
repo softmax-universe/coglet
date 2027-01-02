@@ -260,6 +260,19 @@ try {
   await page.getByRole("button", { name: "Save note", exact: true }).first().click();
   await waitStatus(page, "saved"); await shows("while noting");
   assert.equal(accounts.get("ann").entries[0].owner_note, "my note");
+  // Safari does not focus a pressed button: the press alone has to hold the redraw back.
+  await page.evaluate(() => { document.activeElement.blur(); addEventListener("mousedown", event => event.preventDefault(), { once: true }); });
+  await page.locator("#diary-entries textarea").first().evaluate(field => { field.value = "pressed note"; field.dispatchEvent(new Event("input")); });
+  const button = page.getByRole("button", { name: "Save note", exact: true }).first();
+  await button.scrollIntoViewIfNeeded();
+  elsewhere("while pressing"); hold = true; await changed(); await holds();
+  await button.hover(); await page.mouse.down();
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  await release(); await page.waitForTimeout(100);
+  assert.doesNotMatch(await page.locator("#diary-entries").textContent(), /while pressing/);
+  await page.mouse.up();
+  await waitStatus(page, "saved"); await shows("while pressing");
+  assert.equal(accounts.get("ann").entries[0].owner_note, "pressed note");
   elsewhere("older snapshot"); hold = true; await changed(); await holds();
   await act(page, ["diary-draft body newer write", "diary-create"]);
   await release();

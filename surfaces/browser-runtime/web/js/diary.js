@@ -111,7 +111,7 @@ export function diary({ navigate }) {
         if (loaded && JSON.stringify(value.entries) === JSON.stringify(loaded.entries)) return true;
         if (!loaded) say("Diary loaded.");
         loaded = value;
-        if (held()) unpainted = true; else paint();
+        if (pressed || held()) unpainted = true; else paint();
         return true;
       }
       loaded = value; fetched = true;
