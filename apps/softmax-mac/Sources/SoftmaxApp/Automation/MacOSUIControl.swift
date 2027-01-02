@@ -128,10 +128,9 @@ import SoftmaxCore
         defer { settleSoon() }
         do {
             let interlock = try await begin(action == "AXSetValue" ? "set value" : String(action.dropFirst(2)).lowercased())
+            let mark = interlock.mark
             if let frame = await reader.frame(of: element) { hud.highlight(frame) }
-            try Task.checkCancellation()
-            guard !interlock.isStopped else { throw AXRefusal("Stopped") }
-            try await reader.perform(element, action: action, value: value)
+            try await reader.perform(element, action: action, value: value, interlock: interlock, since: mark)
             return ["done": action]
         } catch { return Self.failure(error) }
     }

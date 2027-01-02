@@ -101,8 +101,13 @@ actor MacOSAXReader {
 
     func frame(of id: String) -> CGRect? { elements[id].flatMap { frame($0) } }
 
-    func perform(_ id: String, action: String, value: String?) throws {
-        let target = try resolve(id).element
+    func perform(_ id: String, action: String, value: String?, interlock: MacOSUIInterlock, since mark: Int) throws {
+        try interlock.act(since: mark, resolve: { try resolve(id).element }) {
+            try mutate($0, action: action, value: value)
+        }
+    }
+
+    private func mutate(_ target: AXUIElement, action: String, value: String?) throws {
         let result: AXError
         switch action {
         case "AXSetValue": result = AXUIElementSetAttributeValue(target, kAXValueAttribute as CFString, (value ?? "") as CFString)
@@ -131,11 +136,21 @@ actor MacOSAXReader {
         try check(pid: frontmost)
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.25)
-        guard let focused = element(system, kAXFocusedUIElementAttribute) else { return }
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
+        let focused = try Self.focusTarget(status, value)
         var pid: pid_t = 0
         guard AXUIElementGetPid(focused, &pid) == .success else { throw AXRefusal("UnknownTarget") }
         try check(pid: pid, title: element(focused, kAXWindowAttribute).map { string($0, kAXTitleAttribute) } ?? "")
         if isSecure(focused, role: string(focused, kAXRoleAttribute)) { throw AXRefusal("SecureField") }
+    }
+
+    /// Without the focused element it is unknown where keys would go, a private window perhaps.
+    static func focusTarget(_ status: AXError, _ value: CFTypeRef?) throws -> AXUIElement {
+        guard status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() else {
+            throw AXRefusal("UnknownTarget")
+        }
+        return unsafeDowncast(value, to: AXUIElement.self)
     }
 
     private func isSecure(_ target: AXUIElement, role: String) -> Bool {

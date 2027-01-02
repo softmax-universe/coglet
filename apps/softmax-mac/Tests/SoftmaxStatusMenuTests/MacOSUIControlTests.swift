@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SoftmaxCore
 import SwiftUI
 import XCTest
@@ -38,6 +39,34 @@ import XCTest
         interlock.receive(.keyDown, event: try key(53))
         XCTAssertTrue(interlock.isStopped)
         XCTAssertEqual(log.values.filter { $0 == "panic" }.count, 1)
+    }
+
+    func testTakeOverWhileTheTargetIsSlowToAnswerStopsTheAction() throws {
+        let interlock = MacOSUIInterlock(panic: {}, post: { _ in }, clock: { 100 })
+        var mutations = 0
+        try interlock.act(since: interlock.mark, resolve: {}, mutate: { mutations += 1 })
+        XCTAssertEqual(mutations, 1)
+        let moved = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                          mouseCursorPosition: .zero, mouseButton: .left))
+        XCTAssertThrowsError(try interlock.act(since: interlock.mark, resolve: {
+            interlock.receive(.mouseMoved, event: moved)
+        }, mutate: { mutations += 1 })) { XCTAssertEqual(($0 as? AXRefusal)?.code, "UserTookOver") }
+        XCTAssertThrowsError(try interlock.act(since: interlock.mark, resolve: { interlock.stop() },
+                                               mutate: { mutations += 1 })) {
+            XCTAssertEqual(($0 as? AXRefusal)?.code, "Stopped")
+        }
+        XCTAssertEqual(mutations, 1)
+    }
+
+    func testKeysAreRefusedWhenTheFocusCannotBeRead() {
+        let lookups: [(AXError, CFTypeRef?)] = [(.noValue, nil), (.cannotComplete, nil), (.success, nil),
+                                               (.success, NSString(string: "not an element"))]
+        for (status, value) in lookups {
+            XCTAssertThrowsError(try MacOSAXReader.focusTarget(status, value)) {
+                XCTAssertEqual(($0 as? AXRefusal)?.code, "UnknownTarget")
+            }
+        }
+        XCTAssertNoThrow(try MacOSAXReader.focusTarget(.success, AXUIElementCreateSystemWide()))
     }
 
     func testWithoutInputMonitoringStepsStillPostAndThePillSaysHowToStop() async throws {

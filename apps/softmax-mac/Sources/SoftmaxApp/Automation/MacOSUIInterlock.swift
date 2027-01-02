@@ -11,6 +11,7 @@ final class MacOSUIInterlock: @unchecked Sendable {
     private var state = InputInterlockState()
     private var held: [(Int, CGEvent)] = []
     private var stopped = false
+    private var personEvents = 0
     private var tap: CFMachPort?
     private var loop: CFRunLoop?
     private let panic: @Sendable () -> Void
@@ -27,6 +28,22 @@ final class MacOSUIInterlock: @unchecked Sendable {
 
     var isStopped: Bool { lock.withLock { stopped } }
     var mustYield: Bool { lock.withLock { state.mustYield(at: clock()) } }
+
+    /// Taken when a step starts, so that any input of the person after it counts, however long ago.
+    var mark: Int { lock.withLock { personEvents } }
+
+    /// An Accessibility action posts no event, so it does not pass `send`. `resolve` asks the other
+    /// app and can take a while; `mutate` runs only if nobody has taken over or stopped meanwhile.
+    func act<Target>(since mark: Int, resolve: () throws -> Target, mutate: (Target) throws -> Void) throws {
+        let target = try resolve()
+        try Task.checkCancellation()
+        let refusal: String? = lock.withLock {
+            if stopped { return "Stopped" }
+            return personEvents != mark || state.mustYield(at: clock()) ? "UserTookOver" : nil
+        }
+        if let refusal { throw AXRefusal(refusal) }
+        try mutate(target)
+    }
 
     /// False when the person's input cannot be watched. That is no failure: nothing else depends on it.
     @discardableResult
@@ -77,7 +94,7 @@ final class MacOSUIInterlock: @unchecked Sendable {
         let verdict = lock.withLock {
             let verdict = state.receive(tag: event.getIntegerValueField(.eventSourceUserData),
                                         escapeDown: escape, at: clock())
-            if verdict != .synthetic { releaseLocked() }
+            if verdict != .synthetic { personEvents += 1; releaseLocked() }
             return verdict
         }
         if verdict == .panic { stop(); panic() }
