@@ -51,10 +51,26 @@ final class ScreenChangeLogTests: XCTestCase {
     func testAnIdleWatchForgetsWhatIsTooOld() {
         var log = ScreenChangeLog()
         log.setFront((app: "Editor", title: "secret.txt"), at: 0)
+        log.check(at: ScreenChangeLog.settledAfter, hidden: false)
         log.expire(now: ScreenChangeLog.keptFor)
         XCTAssertEqual(log.changes.count, 1)
         log.expire(now: ScreenChangeLog.keptFor + 1)
         XCTAssertEqual(log.changes, [], "no new change was needed")
+    }
+
+    func testATitleThatTurnsPrivateShortlyAfterIsNeverRecorded() {
+        var log = ScreenChangeLog()
+        log.setFront((app: "Safari", title: "Bank statement"), at: 0)
+        XCTAssertEqual(log.changes, [], "not before a later look")
+        log.check(at: 0.9, hidden: false)
+        XCTAssertEqual(log.changes, [])
+        // The next poll finds the private marker.
+        log.setFront(nil, at: 1.1)
+        log.check(at: 5, hidden: false)
+        XCTAssertEqual(log.changes, [])
+        log.setFront((app: "Editor", title: "a"), at: 6)
+        log.check(at: 7, hidden: false)
+        XCTAssertEqual(log.changes.map { $0.title }, ["a"])
     }
 
     func testAPrivateWindowThatAppearsWhileWatchingLeavesNoChange() {
